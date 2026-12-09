@@ -156,7 +156,6 @@ class TestStairsCache(unittest.TestCase):
         game.start_new_game("harcos", seed=77)
         game.load_floor(20)
         renderer = game.renderer
-        game.level.update_fov(game.player.x, game.player.y, force=True)
 
         def stairs_faces():
             return [face for face in renderer._static
@@ -166,7 +165,6 @@ class TestStairsCache(unittest.TestCase):
         self.assertEqual(stairs_faces(), [],
                          "a living boss must hide the descent")
         boss = game.level.boss
-        boss.hp = 0
         boss.alive = False
         game.engine._on_death(boss, None)
         # No reset_level() call: the same level with a new boss state has to
