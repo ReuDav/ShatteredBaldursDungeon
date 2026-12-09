@@ -150,5 +150,31 @@ class TestWorldRenderer(unittest.TestCase):
         game.load_floor(1)
 
 
+class TestStairsCache(unittest.TestCase):
+    def test_boss_death_reveals_stairs_without_a_cache_reset(self):
+        game = Game(seed=77)
+        game.start_new_game("harcos", seed=77)
+        game.load_floor(20)
+        renderer = game.renderer
+        game.level.update_fov(game.player.x, game.player.y, force=True)
+
+        def stairs_faces():
+            return [face for face in renderer._static
+                    if face.kind.startswith("stairs")]
+
+        game.draw()
+        self.assertEqual(stairs_faces(), [],
+                         "a living boss must hide the descent")
+        boss = game.level.boss
+        boss.hp = 0
+        boss.alive = False
+        game.engine._on_death(boss, None)
+        # No reset_level() call: the same level with a new boss state has to
+        # rebuild the cached static geometry on its own.
+        game.draw()
+        self.assertTrue(stairs_faces(),
+                        "the stairs must appear once the boss is dead")
+
+
 if __name__ == "__main__":
     unittest.main()
