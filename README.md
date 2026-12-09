@@ -684,6 +684,10 @@ Mindkettő) szintén itt állítható. A kiosztás a `settings.json`-ba mentődi
 
 ### Kasztok
 
+![Kasztválasztó képernyő: a négy kaszt kártyája](docs/screenshot_menu.png)
+
+*A kasztválasztó képernyő: `1`–`4` vagy egérrel választhatsz, `Enter` indít.*
+
 | Kaszt | STR / DEX / CON / INT / WIS / CHA | HP | THAC0 | Kezdőfelszerelés | Egyedi képességek (2 / 3 / 5) |
 |---|---|---|---|---|---|
 | **Harcos** | 17 / 13 / 16 / 9 / 10 / 10 | 48 | 19 | ősi kard, láncing, kis pajzs, gyógyitalok | Erőteljes csapás / Pajzslökés / Csatakiáltás |
@@ -780,6 +784,11 @@ ITEM=poisoned_dagger|QTY=2
 ```
 
 ### Tárgyak, fejlesztési tekercs és 3D tooltip
+
+![Felszerelés és hátizsák nézet 3D tárgykártyával](docs/screenshot_inventory.png)
+
+*A felszerelés/hátizsák nézet (`I`): bal klikk felszerelés vagy használat, jobb
+klikk eldobás, a kurzor alatti tárgyról 3D kártya és tooltip nyílik.*
 
 * **Kategóriák:** italok (gyógyital, nagy gyógyital, **ellenméreg ital**, védőital,
 **erő itala**), tekercsek (gyógyító, **fejlesztési**), fegyverek (kard, tőr,
