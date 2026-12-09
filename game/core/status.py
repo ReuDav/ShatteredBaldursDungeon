@@ -1,0 +1,280 @@
+"""Status effects (burning, acid corrosion, poison, stun, slow, root, ...).
+
+Effects are plain data objects attached to entities.  The combat engine ticks
+them and applies their damage; movement/AC/attack modifiers are queried by the
+entity and the rules layer.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+
+@dataclass
+class StatusEffect:
+    key: str
+    name: str
+    duration: float
+    ac_mod: int = 0               # + makes AC worse (descending AC)
+    speed_mult: float = 1.0
+    stunned: bool = False
+    tick_damage: int = 0          # fixed hit points per tick
+    tick_interval: float = 1.0
+    damage_type: str = "necrotic"
+    tags: frozenset[str] = frozenset()
+    potency: int = 0
+    color: tuple[int, int, int] = (200, 60, 60)
+    remaining: float = 0.0
+    tick_timer: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.remaining <= 0:
+            self.remaining = self.duration
+        if self.tags is None:
+            self.tags = frozenset()
+
+    def clone(self) -> "StatusEffect":
+        return replace(self, remaining=self.duration, tick_timer=0.0)
+
+    @property
+    def expired(self) -> bool:
+        return self.remaining <= 0
+
+    @property
+    def washable(self) -> bool:
+        return "washable" in self.tags
+
+
+# ---------------------------------------------------------------------------
+# Effect factories.  Each call returns an independent instance.
+# ---------------------------------------------------------------------------
+
+def burning(duration: float = 4.0, damage: int = 2) -> StatusEffect:
+    # Water puts the flames out: the washable tag is what lets a pool tile
+    # extinguish a burning hero before the ten-second timer runs out.
+    return StatusEffect("burn", "Égés", duration, tick_damage=damage, tick_interval=1.0,
+                        damage_type="fire", tags=frozenset({"washable", "fire"}),
+                        color=(232, 120, 40))
+
+
+def corrosion(duration: float = 7.0, damage: int = 1) -> StatusEffect:
+    # Goo's acid: damages and worsens AC.  Washing in water removes it.
+    return StatusEffect("corrosion", "Maró nyálka", duration, ac_mod=2,
+                        tick_damage=damage, tick_interval=1.0, damage_type="acid",
+                        tags=frozenset({"washable", "acid"}), color=(130, 190, 60))
+
+
+def poison(duration: float = 8.0, damage: int = 2) -> StatusEffect:
+    return StatusEffect("poison", "Méreg", duration, tick_damage=damage, tick_interval=1.5,
+                        damage_type="poison", tags=frozenset({"poison"}), color=(120, 160, 60))
+
+
+def bleeding(duration: float = 4.0, damage: int = 2) -> StatusEffect:
+    return StatusEffect("bleed", "Vérzés", duration, tick_damage=damage, tick_interval=1.0,
+                        damage_type="bleed", color=(170, 30, 30))
+
+
+def stunned(duration: float = 1.0) -> StatusEffect:
+    return StatusEffect("stun", "Kábultság", duration, stunned=True, color=(230, 210, 120))
+
+
+def slowed(duration: float = 4.0, multiplier: float = 0.5) -> StatusEffect:
+    return StatusEffect("slow", "Lassulás", duration, speed_mult=multiplier, color=(110, 150, 200))
+
+
+def crippled(duration: float = 12.0, multiplier: float = 0.45) -> StatusEffect:
+    """Falling injury: the hero limps, moving at a fraction of the speed."""
+    return StatusEffect("cripple", "Sántulás", duration, speed_mult=multiplier,
+                        tags=frozenset({"debuff"}), color=(190, 130, 90))
+
+
+def rooted(duration: float = 2.5) -> StatusEffect:
+    return StatusEffect("root", "Legyökerezve", duration, speed_mult=0.0, color=(120, 90, 50))
+
+
+def confused(duration: float = 7.0) -> StatusEffect:
+    """Gas confusion: the world tilts, aim and footing suffer."""
+    return StatusEffect("confusion", "Zavartság", duration, ac_mod=1,
+                        speed_mult=0.72, tags=frozenset({"debuff"}),
+                        color=(186, 154, 230))
+
+
+def blinded(duration: float = 4.0) -> StatusEffect:
+    return StatusEffect("blind", "Vakság", duration, ac_mod=3, color=(90, 90, 110))
+
+
+def shielded(duration: float = 8.0, ac_bonus: int = 2) -> StatusEffect:
+    return StatusEffect("shield", "Hit pajzsa", duration, ac_mod=-ac_bonus, color=(110, 180, 210))
+
+
+def blessed(duration: float = 10.0) -> StatusEffect:
+    return StatusEffect("bless", "Áldás", duration, potency=1,
+                        tags=frozenset({"buff"}), color=(220, 200, 120))
+
+
+def weakened(duration: float = 6.0, potency: int = 1) -> StatusEffect:
+    return StatusEffect("weaken", "Gyengülés", duration, potency=potency,
+                        tags=frozenset({"debuff"}), color=(160, 130, 160))
+
+
+def battle_cry(duration: float = 12.0) -> StatusEffect:
+    """Fighter shout: +2 attack/damage and a small AC bonus."""
+    return StatusEffect("battle_cry", "Csatakiáltás", duration, ac_mod=-1, potency=2,
+                        tags=frozenset({"buff"}), color=(232, 186, 104))
+
+
+def marked(duration: float = 15.0) -> StatusEffect:
+    """Hunter's Mark: easier to hit and takes extra damage from every hit."""
+    return StatusEffect("marked", "Vadászjel", duration, ac_mod=3,
+                        tags=frozenset({"debuff"}), color=(238, 158, 84))
+
+
+def hasted(duration: float = 20.0, multiplier: float = 1.6) -> StatusEffect:
+    """Potion of Haste: move faster for a while."""
+    return StatusEffect("haste", "Sietés", duration, speed_mult=multiplier,
+                        tags=frozenset({"buff"}), color=(238, 158, 76))
+
+
+def invisible(duration: float = 15.0) -> StatusEffect:
+    """Potion of Invisibility: monsters cannot track the hero."""
+    return StatusEffect("invisible", "Láthatatlanság", duration,
+                        tags=frozenset({"buff"}), color=(206, 222, 232))
+
+
+def levitating(duration: float = 20.0) -> StatusEffect:
+    """Potion of Levitation: walk over chasms and water."""
+    return StatusEffect("levitate", "Levitáció", duration,
+                        tags=frozenset({"buff"}), color=(196, 174, 232))
+
+
+def mind_vision(duration: float = 20.0) -> StatusEffect:
+    """Potion of Mind Vision: every living enemy is revealed."""
+    return StatusEffect("mind_vision", "Elmevízió", duration,
+                        tags=frozenset({"buff"}), color=(118, 216, 214))
+
+
+def enchanted(duration: float = 20.0, potency: int = 3) -> StatusEffect:
+    """Scroll of Enchantment: temporary weapon damage bonus."""
+    return StatusEffect("enchant", "Bűbáj", duration, potency=potency,
+                        tags=frozenset({"buff"}), color=(220, 176, 108))
+
+
+def poison_ward(duration: float = 30.0) -> StatusEffect:
+    """Antidote protection: poison saves are easier and poison damage is halved."""
+    return StatusEffect("poison_ward", "Ellenméreg-védelem", duration,
+                        tags=frozenset({"buff", "poison_ward"}),
+                        color=(120, 200, 110))
+
+
+EFFECT_FACTORIES = {
+    "burn": burning,
+    "corrosion": corrosion,
+    "poison": poison,
+    "bleed": bleeding,
+    "stun": stunned,
+    "slow": slowed,
+    "root": rooted,
+    "cripple": crippled,
+    "blind": blinded,
+    "confusion": confused,
+    "shield": shielded,
+    "bless": blessed,
+    "weaken": weakened,
+    "battle_cry": battle_cry,
+    "marked": marked,
+    "poison_ward": poison_ward,
+    "haste": hasted,
+    "invisible": invisible,
+    "levitate": levitating,
+    "mind_vision": mind_vision,
+    "enchant": enchanted,
+}
+
+
+def make_effect(key: str, **kwargs) -> StatusEffect:
+    factory = EFFECT_FACTORIES.get(key)
+    if factory is None:
+        raise KeyError(f"unknown status effect: {key}")
+    return factory(**kwargs)
+
+
+class StatusSet:
+    """Active effects on one entity, keyed by effect id (non-stacking)."""
+
+    def __init__(self) -> None:
+        self.effects: dict[str, StatusEffect] = {}
+
+    def add(self, effect: StatusEffect) -> StatusEffect:
+        clone = effect.clone()
+        existing = self.effects.get(clone.key)
+        if existing is not None:
+            clone.remaining = max(existing.remaining, clone.remaining)
+            clone.potency = max(existing.potency, clone.potency)
+            clone.tick_timer = existing.tick_timer
+        self.effects[clone.key] = clone
+        return clone
+
+    def remove(self, key: str) -> StatusEffect | None:
+        return self.effects.pop(key, None)
+
+    def has(self, key: str) -> bool:
+        return key in self.effects
+
+    def has_tag(self, tag: str) -> bool:
+        return any(tag in effect.tags for effect in self.effects.values())
+
+    def get(self, key: str) -> StatusEffect | None:
+        return self.effects.get(key)
+
+    def clear_washable(self) -> list[str]:
+        removed = [key for key, effect in self.effects.items() if effect.washable]
+        for key in removed:
+            del self.effects[key]
+        return removed
+
+    def clear_all(self) -> None:
+        self.effects.clear()
+
+    def tick(self, dt: float) -> list[tuple[StatusEffect, int]]:
+        """Advance all effects.  Returns ``(effect, damage)`` events."""
+        events: list[tuple[StatusEffect, int]] = []
+        expired: list[str] = []
+        for key, effect in self.effects.items():
+            effect.remaining -= dt
+            if effect.tick_damage > 0:
+                effect.tick_timer += dt
+                while effect.tick_timer >= effect.tick_interval and effect.remaining > -1e-6:
+                    events.append((effect, effect.tick_damage))
+                    effect.tick_timer -= effect.tick_interval
+            if effect.remaining <= 0:
+                expired.append(key)
+        for key in expired:
+            del self.effects[key]
+        return events
+
+    # --- aggregate modifiers -------------------------------------------------
+    @property
+    def speed_multiplier(self) -> float:
+        value = 1.0
+        for effect in self.effects.values():
+            value = min(value, effect.speed_mult)
+        return max(0.0, value)
+
+    @property
+    def stunned(self) -> bool:
+        return any(effect.stunned for effect in self.effects.values())
+
+    @property
+    def ac_mod(self) -> int:
+        return sum(effect.ac_mod for effect in self.effects.values())
+
+    @property
+    def hit_bonus(self) -> int:
+        return sum(effect.potency for effect in self.effects.values() if "buff" in effect.tags)
+
+    @property
+    def damage_bonus(self) -> int:
+        return sum(effect.potency for effect in self.effects.values() if "buff" in effect.tags)
+
+    def describe(self) -> list[str]:
+        return [effect.name for effect in self.effects.values()]

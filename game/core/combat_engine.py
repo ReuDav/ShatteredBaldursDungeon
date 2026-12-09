@@ -1,0 +1,2459 @@
+"""Real-time-with-pause combat engine.
+
+The engine advances only when :meth:`CombatEngine.update` is called with a
+``dt`` in seconds, so pausing is literally "do not call update".  All damage
+goes through the deterministic rules module and is written to the combat log.
+
+Responsibilities
+----------------
+* entity cooldowns, status ticks, windups and interruption
+* melee / ranged attacks, projectiles
+* telegraphed circles and lasers (blocked by cover)
+* hazards, traps, ghoul corpses
+* boss hooks (``update_boss``)
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+
+from game.config import TILE
+from game.core.dice_and_rules import (
+    Dice,
+    DiceRoller,
+    attack_roll,
+    roll_damage,
+    saving_throw,
+)
+from game.core.entities import AttackStyle, Entity, PendingAttack
+from game.core.status import make_effect
+from game.core.world import CHASM, DOOR, Corpse, GroundItem, HazardField, LAVA, WATER
+from game.data.bestiary import make_monster
+from game.data.items import (
+    ARMORS, CONSUMABLES, POTION_KEYS, SCROLL_KEYS, SHIELDS, WEAPONS, ZONE_LOOT,
+    enchantment_of, find_item, is_cursed, is_throwable_potion,
+    is_thrown_weapon, item_category, item_display_name, item_name, split_upgrade,
+)
+from game.data.traps import trap_color
+from game.data.zones import zone_for
+
+
+# Healing draughts restore a share of the hero's maximum HP.  The share falls
+# slowly with depth, so an early potion is a rescue and a late one is a
+# reinforcement - never a full reset.
+HEAL_FRACTIONS = {"small_heal": 0.25, "heal_potion": 0.45, "greater_heal": 0.80}
+HEAL_DEPTH_FALLOFF = 0.018
+HEAL_MIN_SCALE = 0.55
+
+# Player-facing names for saving throws.  The log says what the hero resisted
+# (poison, fire, corrosive slime, death...) instead of exposing the rules term.
+SAVE_DANGER_NAMES = {
+    "poison": "méreg", "burn": "égés", "corrosion": "maró nyálka",
+    "bleed": "vérzés", "stun": "kábítás", "root": "gyökér",
+    "blind": "vakság", "slow": "lassulás", "weaken": "gyengülés",
+    "marked": "megjelölés",
+}
+
+
+def save_danger(key: str | None) -> str:
+    return SAVE_DANGER_NAMES.get(str(key or ""), "hatás")
+
+
+# ---------------------------------------------------------------------------
+# Effects in flight
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Projectile:
+    x: float
+    y: float
+    vx: float
+    vy: float
+    team: str
+    source: Entity | None
+    dice: Dice
+    color: tuple[int, int, int]
+    damage_type: str = "physical"
+    status_key: str | None = None
+    flat_bonus: int = 0
+    radius: int = 6
+    ttl: float = 3.0
+    label: str = "lövedék"
+    # A hurled weapon flies as its own 3D model: the renderer builds that mesh
+    # from ``model_key`` instead of drawing a projectile sphere.  ``limit`` is
+    # the ground distance where it falls, ``thrown_hit`` marks a landed hit
+    # (which is what wears the weapon down).
+    model_key: str | None = None
+    travel: float = 0.0
+    limit: float = 0.0
+    thrown_hit: bool = False
+
+
+@dataclass
+class CircleTelegraph:
+    x: float
+    y: float
+    radius: float
+    delay: float
+    dice: Dice
+    source: Entity | None
+    color: tuple[int, int, int]
+    label: str
+    damage_type: str = "physical"
+    status_key: str | None = None
+    # Boss ground slams use a guaranteed, explicitly timed stun (DM-300's
+    # 2-5 second shockwave) instead of the usual CON save.
+    status_duration: float = 0.0
+    status_guaranteed: bool = False
+    save_dc: int | None = None
+    save_stat: str = "DEX"
+    timer: float = 0.0
+    fired: bool = False
+    linger: float = 0.35
+
+    @property
+    def progress(self) -> float:
+        return min(1.0, self.timer / self.delay) if self.delay > 0 else 1.0
+
+
+@dataclass
+class BeamTelegraph:
+    x: float
+    y: float
+    angle: float
+    length: float
+    width: float
+    delay: float
+    dice: Dice
+    source: Entity | None
+    color: tuple[int, int, int]
+    label: str
+    damage_type: str = "fire"
+    status_key: str | None = None
+    save_dc: int | None = None
+    save_stat: str = "DEX"
+    timer: float = 0.0
+    phase: str = "telegraph"    # telegraph -> fire -> done
+    fire_time: float = 0.30
+    end: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def progress(self) -> float:
+        if self.phase == "fire":
+            return 1.0
+        return min(1.0, self.timer / self.delay) if self.delay > 0 else 1.0
+
+
+@dataclass
+class HealBurst:
+    """Red '+' motes rising around a healed creature.
+
+    Purely visual: the amount only scales how many motes are drawn, never the
+    hit points restored.
+    """
+    x: float
+    y: float
+    age: float = 0.0
+    life: float = 1.15
+    strength: float = 1.0
+
+    @property
+    def progress(self) -> float:
+        return max(0.0, min(1.0, self.age / self.life if self.life > 0 else 1.0))
+
+
+@dataclass
+class FloatingText:
+    x: float
+    y: float
+    text: str
+    color: tuple[int, int, int]
+    life: float = 0.9
+    age: float = 0.0
+
+
+@dataclass
+class AbilityBurst:
+    """A fading 3D rune ring for a cast super ability.
+
+    Purely visual: it scales up, dims and disappears, never touching damage.
+    """
+    x: float
+    y: float
+    color: tuple[int, int, int]
+    life: float = 1.1
+    radius: float = 3.0
+    age: float = 0.0
+
+    @property
+    def progress(self) -> float:
+        return max(0.0, min(1.0, self.age / self.life if self.life > 0 else 1.0))
+
+
+# ---------------------------------------------------------------------------
+# Engine
+# ---------------------------------------------------------------------------
+
+class CombatEngine:
+    def __init__(self, level, player, log, seed: int | None = None) -> None:
+        self.level = level
+        self.player = player
+        self.log = log
+        self.roller = DiceRoller(seed)
+        self.rng = random.Random(seed)
+        self.time = 0.0
+        self.projectiles: list[Projectile] = []
+        self.circles: list[CircleTelegraph] = []
+        self.beams: list[BeamTelegraph] = []
+        self.floating: list[FloatingText] = []
+        self.visuals: list[AbilityBurst] = []
+        self.heal_bursts: list[HealBurst] = []
+        # Curse smoke: black puffs drawn into the hero, white puffs rising
+        # after the curse is broken.  Purely visual, ticked with the engine.
+        self.curse_fx: list[dict] = []
+        # Expanding dust rings for earthquake attacks (pure visual).
+        self.quakes: list[dict] = []
+        # Thrown harmful draughts leave a lingering patch on the floor: a
+        # pool of fire, a stunning gas or a toxic cloud, each of them hurting
+        # every creature (the hero included) standing inside it.
+        self.ground_effects: list[dict] = []
+        # Golden rain around an Ankh revival (pure visual).
+        self.ankh_rain_timer = 0.0
+        self.ankh_rain_pos = (0.0, 0.0)
+        # Cached once per tick: the up-stairs room is a safe pocket where
+        # ordinary monsters neither enter nor attack (boss floors excepted).
+        self._refuge = False
+        self.rules = {
+            "attack_mode": "thac0",
+            "crit_multiplier": 2,
+            "nat20_auto_hit": True,
+            "nat1_auto_miss": True,
+        }
+        self.player_dead = False
+        self.victory = False
+        self.kills = 0
+        self.damage_dealt = 0
+        self.damage_taken = 0
+        self.seed = seed
+        # Put the player on the floor list so generic queries see it.
+        if player not in level.entities:
+            level.entities.append(player)
+
+    # --- queries -------------------------------------------------------------
+    def all_entities(self) -> list[Entity]:
+        return [e for e in self.level.entities if e.alive]
+
+    def enemies_of(self, team: str) -> list[Entity]:
+        return [e for e in self.all_entities() if e.team != team]
+
+    def nearest_enemy(self, px: float, py: float, max_dist: float = 48.0) -> Entity | None:
+        best = None
+        best_dist = max_dist
+        for entity in self.all_entities():
+            if entity.team == self.player.team:
+                continue
+            dist = math.hypot(entity.x - px, entity.y - py)
+            if dist <= best_dist:
+                best, best_dist = entity, dist
+        return best
+
+    def nearest_corpse(self, px: float, py: float, max_dist: float = 46.0) -> Corpse | None:
+        return self.level.find_corpse_near(px, py, max_dist)
+
+    @staticmethod
+    def in_reach(attacker: Entity, target: Entity, style: AttackStyle) -> bool:
+        """Melee reach measured to the target's body, not its centre."""
+        reach_px = style.reach * TILE + target.radius
+        return attacker.distance_to(target) <= reach_px
+
+    # --- main loop -----------------------------------------------------------
+    def update(self, dt: float) -> None:
+        dt = min(0.05, max(0.0, float(dt)))   # clamp long frames / alt-tab
+        self.time += dt
+        self.level.update_environment(dt, self)
+        self._update_circles(dt)
+        self._update_beams(dt)
+        self._update_entity_timers(dt)
+        self._maintain_floor_contact()
+        self._update_projectiles(dt)
+        self._refuge = self._player_in_refuge()
+        self._update_monster_ai(dt)
+        self._update_specials(dt)
+        self._update_demon_spawner(dt)
+        self._update_floating(dt)
+        self._update_visuals(dt)
+        self._update_ground_effects(dt)
+        self._update_heal_bursts(dt)
+        self._update_curse_fx(dt)
+        self.ankh_rain_timer = max(0.0, self.ankh_rain_timer - dt)
+        self._cleanup()
+        self.level.update_fov(self.player.x, self.player.y)
+
+    def _maintain_floor_contact(self) -> None:
+        """Never let a creature fight from inside a wall or below the floor.
+
+        Teleports, summons, reviving ghouls and boss phases can all move an
+        entity; this is the single safety net that snaps it back onto the
+        walkable surface and cancels a windup that started out of bounds.
+        """
+        for entity in self.level.entities:
+            if getattr(entity, "is_player", False):
+                if entity.z < 0:
+                    entity.z = 0.0
+                continue
+            if entity.z >= 0.0 and self.level.can_stand(entity.x, entity.y, entity.radius):
+                continue
+            was_pending = entity.pending is not None
+            self.level.ensure_on_floor(entity)
+            if was_pending:
+                entity.pending = None
+
+    def _crit_multiplier(self, attacker: Entity) -> int:
+        base = int(self.rules.get("crit_multiplier", 2))
+        scaler = getattr(attacker, "crit_multiplier", None)
+        if callable(scaler):
+            return int(scaler(base))
+        return max(1, base + max(0, attacker.stat_mod("STR")) // 4)
+
+    def _update_floating(self, dt: float) -> None:
+        for item in list(self.floating):
+            item.age += dt
+            item.y -= 18 * dt
+            if item.age >= item.life:
+                self.floating.remove(item)
+
+    def _update_visuals(self, dt: float) -> None:
+        for burst in list(self.visuals):
+            burst.age += dt
+            if burst.age >= burst.life:
+                self.visuals.remove(burst)
+        for quake in list(self.quakes):
+            quake["age"] = float(quake.get("age", 0.0)) + dt
+            if quake["age"] >= float(quake.get("life", 0.7)):
+                self.quakes.remove(quake)
+
+    def spawn_quake(self, x: float, y: float, radius: float = 2.4,
+                    life: float = 0.7, color: tuple[int, int, int] = (206, 170, 96)) -> None:
+        """A short dust ring for a ground slam (no gameplay effect)."""
+        self.quakes.append({"x": float(x), "y": float(y),
+                            "radius": float(radius) * TILE, "life": float(life),
+                            "age": 0.0, "color": color})
+        if len(self.quakes) > 24:
+            del self.quakes[:-24]
+
+    def start_ankh_rain(self, x: float, y: float, duration: float = 3.0) -> None:
+        self.ankh_rain_timer = float(duration)
+        self.ankh_rain_pos = (float(x), float(y))
+
+    def _update_heal_bursts(self, dt: float) -> None:
+        for burst in list(self.heal_bursts):
+            burst.age += dt
+            if burst.age >= burst.life:
+                self.heal_bursts.remove(burst)
+
+    def spawn_heal_effect(self, entity, amount: float = 1.0) -> HealBurst:
+        """Show the red '+' healing motes around ``entity``."""
+        burst = HealBurst(entity.x, entity.y, strength=max(0.6, min(3.0, amount / 8.0)))
+        self.heal_bursts.append(burst)
+        # Keep the effect list bounded even after a long fight.
+        if len(self.heal_bursts) > 24:
+            del self.heal_bursts[:-24]
+        return burst
+
+    def _update_curse_fx(self, dt: float) -> None:
+        for effect in list(self.curse_fx):
+            effect["age"] = float(effect.get("age", 0.0)) + dt
+            if effect["age"] >= float(effect.get("life", 1.8)):
+                self.curse_fx.remove(effect)
+
+    def spawn_curse_smoke(self, entity, mode: str = "in",
+                          life: float = 1.8) -> dict:
+        """Black smoke sinking into the hero, or white smoke leaving it."""
+        effect = {"x": float(entity.x), "y": float(entity.y),
+                  "mode": "out" if mode == "out" else "in",
+                  "age": 0.0, "life": float(life)}
+        self.curse_fx.append(effect)
+        if len(self.curse_fx) > 4:
+            del self.curse_fx[:-4]
+        return effect
+
+    def add_burst(self, x: float, y: float, color: tuple[int, int, int],
+                  life: float = 1.1, radius: float = 3.0) -> AbilityBurst:
+        burst = AbilityBurst(x=x, y=y, color=color, life=life, radius=radius)
+        self.visuals.append(burst)
+        return burst
+
+    # --- thrown weapons ----------------------------------------------------
+    def throw_weapon(self, key: str, aim: tuple[float, float] | None = None) -> bool:
+        """Hurl a carried throwing weapon toward ``aim`` as its own model.
+
+        One copy leaves the pack at the moment of the throw.  Its 3D mesh
+        flies to the chosen point (or the weapon's range limit), and if it is
+        still intact it stays on the floor there, ready to be picked up.  A
+        hit wears one point off its durability; at zero it shatters and is
+        gone for good.
+        """
+        player = self.player
+        if not is_thrown_weapon(key):
+            return False
+        if player.pending is not None or player.statuses.stunned:
+            self.log.add("Most nem tudsz dobni.", "combat")
+            return False
+        base, _upgrade = split_upgrade(key)
+        weapon = WEAPONS.get(base)
+        if weapon is None or player.item_count(key) <= 0:
+            self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
+            return False
+        ax, ay = aim if aim is not None else (
+            player.x + player.facing[0] * TILE, player.y + player.facing[1] * TILE)
+        dx, dy = ax - player.x, ay - player.y
+        distance = math.hypot(dx, dy)
+        if distance < 1.0:
+            # A quick-slot throw with the cursor over the HUD still hurls the
+            # weapon forward instead of dropping it on the hero's toes.
+            dx, dy = player.facing if any(player.facing) else (1.0, 0.0)
+            distance = min(max(2.0, weapon.reach * 0.6), weapon.reach) * TILE
+        ux, uy = dx / distance, dy / distance
+        distance = min(distance, max(1.5, weapon.reach) * TILE)
+        target = (player.x + ux * distance, player.y + uy * distance)
+        if not player.consume_thrown_weapon(key):
+            return False
+        # A fresh weapon starts with its full hit budget; the same exact item
+        # key keeps its remaining hits while it lies on the floor.
+        player.thrown_uses.setdefault(key, max(1, int(weapon.durability or 1)))
+        style = AttackStyle(
+            name=item_name(key),
+            dice=player.upgraded_dice(key),
+            windup=0.0,
+            cooldown=0.45,
+            reach=max(1.5, weapon.reach),
+            ranged=True,
+            projectile_speed=weapon.projectile_speed or 620.0,
+            hit_bonus=weapon.hit_bonus,
+            damage_type=weapon.damage_type,
+            status_key=weapon.status_key,
+            color=weapon.color,
+        )
+        self.fire_projectile(player, style, target, model_key=key, limit=distance)
+        player.attack_cooldown = max(player.attack_cooldown, 0.35)
+        self.add_burst(player.x, player.y, weapon.color, life=0.45, radius=1.1)
+        self.add_floating(player.x, player.y - 30, "ELDOBVA", weapon.color)
+        self.log.add(f"Eldobtad: {item_name(key)} - a saját modellje repül a cél felé.",
+                     "combat")
+        return True
+
+    def _land_thrown_weapon(self, projectile: Projectile, x: float, y: float) -> None:
+        """Wear the weapon down after a hit, or leave it lying where it fell."""
+        key = projectile.model_key
+        if not key:
+            return
+        name = item_name(key)
+        if projectile.thrown_hit:
+            player = self.player
+            remaining = player.thrown_uses.get(key)
+            if remaining is None:
+                weapon = WEAPONS.get(split_upgrade(key)[0])
+                remaining = max(1, int(getattr(weapon, "durability", 1) or 1))
+            remaining = int(remaining) - 1
+            if remaining <= 0:
+                player.thrown_uses.pop(key, None)
+                self.add_burst(x, y, (210, 190, 160), life=0.55, radius=0.9)
+                self.add_floating(x, y - 26, "ELTÖRT", (226, 120, 96))
+                self.log.add(f"{name} eltört a találatban - a fegyver "
+                             "megsemmisült, nem maradt a földön.", "damage")
+                return
+            player.thrown_uses[key] = remaining
+            self.log.add(f"{name}: {remaining} találat van még benne.", "system")
+        spot = self.level.snap_to_floor(x, y, 8) or (x, y)
+        self.level.drop_item(key, "weapon", spot[0], spot[1], dropped=True)
+        self.add_floating(spot[0], spot[1] - 22, "FÖLDÖN", (204, 194, 166))
+        self.log.add(f"{name} a földre hullott (F: felvétel).", "loot")
+
+    # --- thrown harmful draughts -----------------------------------------
+    def throw_potion(self, key: str, x: float, y: float) -> bool:
+        """Hurl a harmful draught at ``(x, y)`` as a lingering area attack."""
+        player = self.player
+        if player.pending is not None:
+            self.log.add("Támadás közben nem tudsz italt eldobni.", "system")
+            return False
+        if not is_throwable_potion(key):
+            self.log.add(f"{item_display_name(key, player)} nem dobható el.", "system")
+            return False
+        if key not in player.identified_potions:
+            # Throwing does not teach the hero what the bottle holds.  It must
+            # be drunk first; only the identified draught can be hurled safely.
+            self.log.add(f"{item_display_name(key, player)} ismeretlen - előbb "
+                         "meg kell inni, hogy kiderüljön, mi az.", "system")
+            self.add_floating(player.x, player.y - 30, "ELŐBB IGYÁL MEG",
+                              (236, 196, 112))
+            return False
+        if not player.consume(key):
+            self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
+            return False
+        if key == "liquid_flame":
+            # The fire pool itself dies out in under three seconds, but
+            # everything it touches keeps burning for ten.
+            effect = {"kind": "fire", "life": 2.8,
+                      "radius": 2.5 * TILE, "color": (240, 132, 52),
+                      "interval": 0.4}
+        elif key == "paralytic_gas":
+            effect = {"kind": "paralytic", "life": 7.0,
+                      "radius": 2.8 * TILE, "color": (150, 196, 118),
+                      "interval": 0.35}
+        elif key == "corrosive_gas":
+            effect = {"kind": "corrosive", "life": 8.0,
+                      "radius": 2.8 * TILE, "color": (163, 230, 53),
+                      "interval": 0.5}
+        else:
+            effect = {"kind": "toxic", "life": 10.0,
+                      "radius": 2.8 * TILE, "color": (132, 180, 84),
+                      "interval": 0.5}
+        effect.update({"x": float(x), "y": float(y), "age": 0.0,
+                       "ticks": 0.0, "inside": set()})
+        self.ground_effects.append(effect)
+        if len(self.ground_effects) > 12:
+            del self.ground_effects[:-12]
+        if effect["kind"] == "fire":
+            # The shattered bottle splashes the nearby grass alight too.
+            reach = int(math.ceil(effect["radius"] / TILE))
+            ctx_, cty = int(x // TILE), int(y // TILE)
+            for ty in range(cty - reach, cty + reach + 1):
+                for tx in range(ctx_ - reach, ctx_ + reach + 1):
+                    if math.hypot((tx + 0.5) * TILE - x,
+                                   (ty + 0.5) * TILE - y) <= effect["radius"]:
+                        self.level.ignite_vegetation(tx, ty, 4.0)
+        self.add_burst(x, y, effect["color"], life=0.9, radius=2.6)
+        self.add_floating(x, y - 22, "ELDOBVA", effect["color"])
+        self.log.add(f"{item_display_name(key, player)} a földhöz csapódik - "
+                     f"{effect['life']:.0f} mp-ig ható terület.", "magic")
+        return True
+
+    def _update_ground_effects(self, dt: float) -> None:
+        """Tick every lingering thrown potion and hurt whoever stands in it."""
+        for effect in list(self.ground_effects):
+            effect["age"] += dt
+            kind = effect["kind"]
+            radius = float(effect["radius"])
+            ex, ey = float(effect["x"]), float(effect["y"])
+            expired = effect["age"] >= float(effect["life"])
+            effect["ticks"] = float(effect.get("ticks", 0.0)) + dt
+            interval = max(0.05, float(effect.get("interval", 0.5)))
+            striking = effect["ticks"] >= interval
+            if striking:
+                effect["ticks"] -= interval
+            for entity in list(self.all_entities()):
+                inside = math.hypot(entity.x - ex, entity.y - ey) <= \
+                    radius + entity.radius * 0.5
+                was_inside = entity in effect["inside"]
+                if not inside and was_inside:
+                    effect["inside"].discard(entity)
+                    if kind == "toxic" and entity.alive:
+                        self._leave_cloud_status(entity, "poison", 3.0)
+                        if entity.is_player:
+                            self.log.add("A mérgező felhőből kilépve 3 mp-re "
+                                         "megmérgeződsz.", "damage")
+                    elif kind == "corrosive" and entity.alive:
+                        self._leave_cloud_status(entity, "corrosion", 3.0)
+                        if entity.is_player:
+                            self.log.add("A maró felhőből kilépve 3 mp-ig mar "
+                                         "a nyálka.", "damage")
+                if not inside:
+                    continue
+                effect["inside"].add(entity)
+                if not was_inside and not expired:
+                    # Entering a gas cloud applies its full status at once,
+                    # before the first damage tick, so the hero and monsters
+                    # both carry the poison/corrosion out of the area.
+                    if kind == "toxic" and "undead" not in getattr(entity, "traits", set()):
+                        entity.statuses.add(make_effect("poison", duration=10.0))
+                    elif kind == "corrosive":
+                        entity.statuses.add(make_effect("corrosion", duration=10.0))
+                if expired or not striking:
+                    continue
+                if kind == "fire":
+                    if not getattr(entity, "fire_immune", False):
+                        self.apply_damage(entity, 3 + self.level.floor // 2, "fire",
+                                          None, show=False)
+                        entity.statuses.add(make_effect("burn", duration=10.0))
+                elif kind == "paralytic":
+                    entity.statuses.add(make_effect("stun", duration=0.8))
+                    if entity.is_player:
+                        self.log.add("A bénító gáz kábít - csak a szünet "
+                                     "használható.", "damage")
+                elif kind == "toxic":
+                    if "undead" in getattr(entity, "traits", set()):
+                        continue
+                    self.apply_damage(entity, 2 + self.level.floor // 3, "poison",
+                                      None, show=False)
+                elif kind == "corrosive":
+                    self.apply_damage(entity, 2 + self.level.floor // 3, "acid",
+                                      None, show=False)
+            if expired:
+                self.ground_effects.remove(effect)
+                for entity in list(effect["inside"]):
+                    if not entity.alive:
+                        continue
+                    if kind == "toxic":
+                        self._leave_cloud_status(entity, "poison", 3.0)
+                    elif kind == "corrosive":
+                        self._leave_cloud_status(entity, "corrosion", 3.0)
+                effect["inside"].clear()
+
+    @staticmethod
+    def _leave_cloud_status(entity: Entity, key: str, duration: float) -> None:
+        """Cap a cloud's lingering status instead of extending it."""
+        effect = entity.statuses.get(key)
+        if effect is None:
+            entity.statuses.add(make_effect(key, duration=duration))
+        else:
+            effect.remaining = min(effect.remaining, duration)
+
+    # --- timers / statuses ---------------------------------------------------
+    def _update_entity_timers(self, dt: float) -> None:
+        for entity in self.all_entities():
+            if entity.is_player:
+                entity.tick_cooldowns(dt)
+                entity.invulnerable_timer = max(
+                    0.0, float(getattr(entity, "invulnerable_timer", 0.0)) - dt)
+            else:
+                entity.attack_cooldown = max(0.0, entity.attack_cooldown - dt)
+                for key in list(entity.cooldowns):
+                    entity.cooldowns[key] = max(0.0, entity.cooldowns[key] - dt)
+
+            if entity.is_player:
+                for healed in entity.tick_heal_queue(dt):
+                    self.spawn_heal_effect(entity, healed)
+                    self.add_floating(entity.x, entity.y - 22, f"+{healed}",
+                                      (238, 118, 118))
+
+            had_levitation = entity.is_player and entity.statuses.has("levitate")
+            for effect, damage in entity.statuses.tick(dt):
+                self.apply_damage(entity, damage, effect.damage_type, None, show=False)
+                if entity is self.player:
+                    self.log.add(f"{effect.name}: {damage} sebzés ({self.player.hp}/{self.player.max_hp} HP).",
+                                 "damage")
+            if had_levitation and not entity.statuses.has("levitate"):
+                self._resolve_levitation_expiry(entity)
+
+            if entity.pending is not None:
+                if entity.statuses.stunned:
+                    self._interrupt(entity, "kábultság")
+                    continue
+                entity.pending.timer -= dt
+                if entity.pending.timer <= 0:
+                    pending = entity.pending
+                    entity.pending = None
+                    self._resolve_pending(entity, pending)
+
+            # Water washes Goo's acid off the player.
+            if entity.is_player and self.level.is_water(entity.x, entity.y):
+                removed = entity.statuses.clear_washable()
+                if removed:
+                    if "burn" in removed and "corrosion" in removed:
+                        self.log.add("A víz eloltja a lángokat és lemossa a maró "
+                                     "nyálkát.", "system")
+                    elif "burn" in removed:
+                        self.log.add("A víz eloltja az égő ruhát - az égés megszűnt.",
+                                     "system")
+                    else:
+                        self.log.add("A víz lemossa a maró nyálkát.", "system")
+
+    def _resolve_levitation_expiry(self, player: Entity) -> None:
+        """The levitation ran out while the hero stood above the void."""
+        if player is None or not player.alive:
+            return
+        if self.level.tile_at_px(player.x, player.y) != CHASM:
+            return
+        loss = max(1, int(round(player.max_hp * 0.5)))
+        # Route the fall through the ordinary damage gate so God Mode and the
+        # Ankh's invulnerability window protect the hero here too.  A normal
+        # hero still loses exactly half of their maximum HP.
+        dealt = self.apply_damage(player, loss, "physical", None, show=False)
+        if dealt == 0:
+            guard = "a God Mode" if getattr(player, "godmode", False) else \
+                "az Ankh védelme"
+            self.log.add(f"A levitáció elszállt a szakadék fölött, de {guard} "
+                         "felfogja a zuhanást.", "system")
+            self.add_floating(player.x, player.y - 38, "HALHATATLAN",
+                              (244, 214, 120))
+        else:
+            self.log.add(f"A levitáció elszállt a szakadék fölött - a mélybe "
+                         f"zuhansz: -{dealt} HP (a maximum életerőd fele).", "damage")
+            self.add_floating(player.x, player.y - 38, f"ZUHANÁS -{dealt}",
+                              (196, 174, 232))
+        self.add_burst(player.x, player.y, (196, 174, 232), life=1.2, radius=2.6)
+        if not player.alive:
+            return
+        spot = self.level.nearest_walkable(player.x, player.y, rng=self.rng)
+        player.x, player.y = spot
+        player.z = 0.0
+        self.level.update_fov(player.x, player.y, force=True)
+
+    def _interrupt(self, entity: Entity, reason: str) -> None:
+        if entity.pending is None:
+            return
+        entity.pending = None
+        who = "A támadásod" if entity.is_player else f"{entity.name} támadása"
+        self.log.add(f"{who} megszakadt ({reason}).", "combat")
+        self.add_floating(entity.x, entity.y - 18, "MEGSZAKÍTVA", (230, 200, 120))
+
+    # --- player actions ------------------------------------------------------
+    def player_attack(self, target: Entity | None, aim: tuple[float, float] | None = None) -> bool:
+        player = self.player
+        if not player.alive or player.pending is not None or player.attack_cooldown > 0:
+            return False
+        if player.statuses.stunned:
+            self.log.add("Kábult vagy, nem tudsz támadni.", "combat")
+            return False
+        style = player.attack_style()
+        if target is None and aim is None:
+            return False
+        if target is not None:
+            aim = (target.x, target.y)
+        if target is None and not style.ranged:
+            return False
+        if target is not None and target.alive and not style.ranged:
+            dist = player.distance_tiles(target)
+            if not self.in_reach(player, target, style):
+                # Walk-up is intentionally manual: show the range instead.
+                self.log.add(f"Célpont túl messze ({dist:.1f} csempe, max {style.reach:.1f}).", "combat")
+                return False
+        player.pending = PendingAttack(
+            style=style,
+            timer=style.windup,
+            duration=style.windup,
+            target=target,
+            aim=aim,
+            kind="weapon",
+        )
+        player.attack_cooldown = style.cooldown
+        return True
+
+    def begin_ability(self, key: str, aim: tuple[float, float] | None = None,
+                      target: Entity | None = None) -> bool:
+        """Start the hero's class ability identified by ``key``.
+
+        The ability data (dice, cooldown, scaling, status) comes from
+        :mod:`game.data.abilities`; this method only validates the command and
+        starts the windup.  The actual effect resolves in ``_resolve_ability``.
+        """
+        player = self.player
+        if not player.alive or player.pending is not None or player.statuses.stunned:
+            return False
+        ability = player.abilities.get(key)
+        if ability is None or not player.ability_ready(key):
+            return False
+        if target is not None and getattr(target, "alive", False):
+            aim = (target.x, target.y)
+            if ability.kind in ("strike", "projectile", "mark"):
+                if not self.level.has_los((player.x, player.y), (target.x, target.y)):
+                    self.log.add(f"{ability.name}: nincs rálátás a célpontra.", "combat")
+                    return False
+                dist = player.distance_tiles(target)
+                if dist > ability.reach + target.radius / TILE:
+                    self.log.add(f"{ability.name}: a célpont túl messze "
+                                 f"({dist:.1f} csempe, max {ability.reach:.1f}).", "combat")
+                    return False
+        if aim is None:
+            aim = (player.x + player.facing[0] * 80, player.y + player.facing[1] * 80)
+        style = AttackStyle(
+            ability.name, Dice(*ability.dice), ability.windup, ability.cooldown,
+            reach=ability.reach,
+            ranged=ability.kind in ("projectile", "trap"),
+            projectile_speed=ability.projectile_speed,
+            hit_bonus=ability.hit_bonus,
+            damage_type=ability.damage_type,
+            color=ability.color,
+        )
+        player.pending = PendingAttack(
+            style=style, timer=ability.windup, duration=ability.windup,
+            target=target if target is not None and target.alive else None,
+            aim=aim, kind=ability.kind, ability=key,
+        )
+        player.cooldowns[key] = ability.cooldown
+        # Every active ability gets its own visible effect: a rune ring that
+        # expands, fades and disappears.  The third (super) ability casts a
+        # larger, longer-lived ring; the others get a tighter one on key 2/3,
+        # so each button always answers with a distinct visual.
+        index = list(player.abilities).index(key)
+        super_cast = index == 2
+        self.add_burst(player.x, player.y, ability.color,
+                       life=1.25 if super_cast else 0.85,
+                       radius=max(2.6, ability.radius) if super_cast
+                       else max(1.5, ability.radius * 0.7))
+        self.add_floating(player.x, player.y - 34, ability.name.upper(),
+                          ability.color)
+        return True
+
+    def _drink_unknown_harmful(self, key: str, player: Entity) -> None:
+        """The first, unknowing sip of a harmful draught: identify + hit.
+
+        A known harmful potion is only ever thrown, but before its colour has
+        been learned the hero cannot know what the bottle holds and drinks it.
+        The full effect lands immediately, exactly as the label promises.
+        """
+        name = CONSUMABLES[key].name
+        self.log.add(f"Ismeretlen ital: {name} - a hatás azonnal sújt.", "damage")
+        if key == "liquid_flame":
+            player.statuses.add(make_effect("burn", duration=10.0))
+            self.log.add("A folyékony láng végigfut a torkodon: 10 mp égés. "
+                         "Vízes blokk eloltja.", "damage")
+            self.add_floating(player.x, player.y - 34, "LÁNGRA LOBBANSZ",
+                              (255, 156, 58))
+            self.add_burst(player.x, player.y, (242, 132, 52), life=1.1,
+                           radius=2.2)
+            tx, ty = int(player.x // TILE), int(player.y // TILE)
+            self.level.ignite_vegetation(tx, ty, 2.0)
+        elif key == "toxic_gas":
+            player.statuses.add(make_effect("poison", duration=10.0))
+            self.log.add("A mérges gáz a gyomrodba mar: 10 mp mérgezés. "
+                         "Ellenméreg megszünteti.", "damage")
+            self.add_floating(player.x, player.y - 34, "MÉRGEZETT", (132, 200, 92))
+            self.add_burst(player.x, player.y, (132, 180, 84), life=1.0,
+                           radius=2.0)
+        elif key == "corrosive_gas":
+            player.statuses.add(make_effect("corrosion", duration=10.0))
+            self.apply_damage(player, 3 + self.level.floor // 3, "acid", None)
+            self.log.add("A maró gáz roncsolja a bőrödet: maró nyálka 10 mp-re.",
+                         "damage")
+            self.add_floating(player.x, player.y - 34, "MARÓ", (198, 238, 92))
+            self.add_burst(player.x, player.y, (163, 230, 53), life=1.0,
+                           radius=2.0)
+        else:
+            player.statuses.add(make_effect("stun", duration=3.0))
+            self.log.add("A bénító gáz megdermeszt: 3 mp kábultság.", "damage")
+            self.add_floating(player.x, player.y - 34, "MEGBÉNULVA", (226, 214, 116))
+            self.add_burst(player.x, player.y, (150, 196, 118), life=1.0,
+                           radius=2.0)
+
+    def use_item(self, key: str, target: Entity | None = None) -> bool:
+        player = self.player
+        if player.pending is not None:
+            self.log.add("Támadás közben nem tudsz tárgyat használni.", "system")
+            return False
+        item = CONSUMABLES.get(key)
+        if item is None:
+            self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
+            return False
+        harmful = is_throwable_potion(key)
+        was_unknown_harmful = harmful and key not in player.identified_potions
+        if harmful and not was_unknown_harmful:
+            # Once the hero knows what the bottle is, it is a throwing weapon:
+            # never drunk again.  Unknown draughts fall through to the sip.
+            self.log.add(f"{item.name} csak eldobható: nyomd meg a dobás gombot, "
+                         "és jelöld ki a földet, ahová zuhanjon.", "system")
+            self.add_floating(player.x, player.y - 30, "CSAK DOBHATÓ",
+                              (240, 176, 96))
+            return False
+        uses_cooldown = key in POTION_KEYS or item.kind == "food"
+        if uses_cooldown and player.use_cooldown > 0.0:
+            self.log.add(f"Még {player.use_cooldown:.1f} mp, mire a gyomrod "
+                         "újra kész egy újabb italra vagy falatra.", "system")
+            return False
+        if not player.consume(key):
+            self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
+            return False
+        if uses_cooldown:
+            player.use_cooldown = 2.0
+        # The first use reveals the type for the rest of the run.  Until then
+        # the inventory only shows the potion's colour or the scroll's rune.
+        revealed = False
+        if key in POTION_KEYS:
+            revealed = player.identify_potion(key)
+        elif key in SCROLL_KEYS:
+            revealed = player.identify_scroll(key)
+        if revealed:
+            self.log.add(f"Felismerted: {item.name}.", "magic")
+            self.add_floating(player.x, player.y - 34, "FELISMERVE",
+                              (236, 224, 150))
+        if was_unknown_harmful:
+            self._drink_unknown_harmful(key, player)
+            return True
+        if item.kind == "heal" and key in HEAL_FRACTIONS:
+            # Share-of-max-HP healing: strong early, still useful in the deep.
+            scale = max(HEAL_MIN_SCALE,
+                        1.0 - max(0, self.level.floor - 1) * HEAL_DEPTH_FALLOFF)
+            total = max(1, int(round(player.max_hp * HEAL_FRACTIONS[key] * scale)))
+            removed_bleed = player.statuses.remove("bleed") is not None
+            if key == "small_heal":
+                instant = max(1, int(round(player.max_hp * 0.15 * scale)))
+                healed = player.heal(instant)
+                rest = max(0, total - instant)
+                if rest:
+                    # +5% / +3% / +2% of max HP over ten seconds.
+                    parts = ((3.5, int(round(rest * 0.50))),
+                             (6.5, int(round(rest * 0.30))),
+                             (10.0, rest - int(round(rest * 0.50))
+                              - int(round(rest * 0.30))))
+                    for delay, amount in parts:
+                        player.queue_heal(delay, amount)
+                self.log.add(
+                    f"{item.name}: {healed} HP azonnal, további {max(0, rest)} HP tíz "
+                    f"másodperc alatt ({player.hp}/{player.max_hp} HP)"
+                    + (" - a vérzés eláll." if removed_bleed else "."), "magic")
+                self.add_floating(player.x, player.y - 26, f"+{healed}",
+                                  (236, 116, 116))
+            else:
+                healed = player.heal(total)
+                self.log.add(
+                    f"{item.name}: {healed} HP gyógyulás ({player.hp}/{player.max_hp} HP)"
+                    + (" - a vérzés eláll." if removed_bleed else "."), "magic")
+                self.add_floating(player.x, player.y - 26, f"+{healed}",
+                                  (236, 116, 116))
+            # A healing draught also eases the sharpest pains: the bleeding
+            # stops and a fall's limp / a slowing hex fades with it.
+            eased = []
+            for pain_key in ("cripple", "slow"):
+                if player.statuses.remove(pain_key) is not None:
+                    eased.append(pain_key)
+            if eased:
+                self.log.add(f"{item.name}: a fájdalom enyhül ({', '.join(eased)}).",
+                             "magic")
+            self.spawn_heal_effect(player, total)
+        elif item.kind == "heal":
+            # Scrolls and other dice-based cures keep their own roll.
+            rolled = self.roller.roll_dice(item.dice)
+            healed = player.heal(rolled.total)
+            player.statuses.remove("bleed")
+            self.log.add(f"{item.name}: {rolled.detail()} = {healed} HP gyógyulás "
+                         f"({player.hp}/{player.max_hp}).", "magic")
+            self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
+            self.spawn_heal_effect(player, rolled.total)
+        if item.kind == "food":
+            rolled = self.roller.roll_dice(item.dice)
+            healed = player.heal(rolled.total)
+            self.log.add(f"{item.name}: {rolled.detail()} = {healed} HP gyógyulás "
+                         f"({player.hp}/{player.max_hp}).", "magic")
+            self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
+            self.spawn_heal_effect(player, rolled.total)
+            satiety = {"meat": 120.0, "fruit": 60.0,
+                       "bread": 30.0, "ration": 300.0}.get(key, 30.0)
+            player.feed(satiety)
+            minutes = int(satiety // 60)
+            seconds = int(satiety % 60)
+            span = f"{minutes} perc" if not seconds else f"{minutes}:{seconds:02d}"
+            self.log.add(f"Jóllakott: {item.name} +{span} jóllakottság "
+                         f"({player.hunger_label} {player.hunger_clock_text()}).",
+                         "system")
+            self.add_floating(player.x, player.y - 44, "JÓLLAKOTT", (196, 206, 128))
+        elif item.kind == "antidote":
+            active = [effect.name for effect in player.statuses.effects.values()
+                      if effect.key in ("poison", "corrosion")]
+            player.cure()
+            player.statuses.add(make_effect("poison_ward", duration=30.0))
+            text = ", ".join(active) if active else "nem volt aktív méreg"
+            self.log.add(f"{item.name}: {text} semlegesítve; 30 mp méregvédelem "
+                         f"(+5 mentés, felezett méregsebzés).", "magic")
+            self.add_floating(player.x, player.y - 26, "MÉREGTELEN", (120, 210, 120))
+        elif item.kind == "holy":
+            rolled = self.roller.roll_dice(item.dice)
+            self.log.add(f"{item.name}: szent fény ({rolled.detail()}).", "magic")
+            for entity in self.all_entities():
+                if entity.team == "enemy" and entity.distance_tiles(player) <= 3.2:
+                    duration = 0
+                    if "undead" in getattr(entity, "traits", set()):
+                        self.apply_damage(entity, rolled.total, "radiant", player)
+                        self.add_floating(entity.x, entity.y - 20, "SZENTELT", (230, 230, 160))
+            for corpse in list(self.level.corpses):
+                if math.hypot(corpse.x - player.x, corpse.y - player.y) <= 3.2 * TILE:
+                    corpse.destroy()
+                    self.log.add(f"A szentelt víz elpusztítja {corpse.name} tetemét.", "magic")
+        elif item.kind == "ward":
+            if key == "ring_ward":
+                duration, bonus = 12.0, 3
+            else:
+                duration, bonus = 8.0, 2
+            player.statuses.add(make_effect("shield", duration=duration,
+                                            ac_bonus=bonus))
+            self.log.add(f"{item.name}: -{bonus} AC {duration:.0f} mp-re.", "magic")
+        elif item.kind == "strength":
+            before = int(player.stats.get("STR", 10))
+            player.stats["STR"] = min(25, before + 1)
+            gained = player.stats["STR"] - before
+            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']} "
+                         f"(állandó erőnövelés).", "magic")
+            self.add_floating(player.x, player.y - 26, f"+{gained} STR",
+                              (236, 178, 96))
+        elif item.kind == "might":
+            before = int(player.stats.get("STR", 10))
+            player.stats["STR"] = min(25, before + 2)
+            gained = player.stats["STR"] - before
+            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']} "
+                         f"(állandó +2 erő).", "magic")
+            self.add_floating(player.x, player.y - 26, f"+{gained} STR",
+                              (236, 178, 96))
+        elif item.kind == "experience":
+            gained_xp = 40 + self.level.floor * 12
+            player.gain_xp(gained_xp, self.roller, self.log)
+            self.log.add(f"{item.name}: +{gained_xp} tapasztalat.", "magic")
+            self.add_floating(player.x, player.y - 26, f"+{gained_xp} XP",
+                              (240, 214, 120))
+        elif item.kind == "frost":
+            radius = 4.0 * TILE
+            hits = 0
+            for enemy in self.all_entities():
+                if enemy.team == "enemy" and enemy.alive and \
+                        math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
+                    self.apply_damage(enemy, 6 + self.level.floor,
+                                      "cold", player)
+                    if enemy.alive:
+                        self.try_status(enemy, "slow", dc=13, stat="CON",
+                                        duration=6.0)
+                    hits += 1
+            self.log.add(f"{item.name}: jeges pára dermeszti meg a levegőt.",
+                         "magic")
+            self.add_burst(player.x, player.y, (176, 224, 246), life=0.9,
+                           radius=4.0)
+        elif item.kind == "haste":
+            player.statuses.add(make_effect("haste", duration=20.0))
+            self.log.add(f"{item.name}: 20 mp sietés.", "magic")
+        elif item.kind == "invisibility":
+            player.statuses.add(make_effect("invisible", duration=15.0))
+            self.log.add(f"{item.name}: 15 mp láthatatlanság.", "magic")
+        elif item.kind == "levitation":
+            player.statuses.add(make_effect("levitate", duration=20.0))
+            self.log.add(f"{item.name}: 20 mp levitáció - a csapdák nem "
+                         "aktiválódnak alattad.", "magic")
+        elif item.kind == "mind_vision":
+            player.statuses.add(make_effect("mind_vision", duration=20.0))
+            self.log.add(f"{item.name}: az elméd feltérképezi a szint minden "
+                         "élőlényét - a minimap 20 mp-ig mutatja őket.", "magic")
+            self.add_burst(player.x, player.y, (118, 216, 214), life=1.1,
+                           radius=3.0)
+        elif item.kind == "purity":
+            removed = player.purge_debuffs()
+            player.statuses.add(make_effect("poison_ward", duration=10.0))
+            self.log.add(f"{item.name}: megtisztultál ({', '.join(removed) or 'nem volt rossz hatás'}); "
+                         "10 mp méregvédelem.", "magic")
+            self.add_floating(player.x, player.y - 26, "TISZTA", (238, 238, 224))
+        elif item.kind == "identify":
+            # Never reveal the whole shelf: one unknown type is uncovered,
+            # and that type's every copy becomes known with it.  In normal
+            # play the game asks the hero which item to identify instead.
+            revealed = None
+            for scroll_key in SCROLL_KEYS:
+                if scroll_key not in player.identified_scrolls:
+                    revealed = scroll_key if player.identify_scroll(scroll_key) else None
+                    break
+            if revealed is None:
+                for potion_key in POTION_KEYS:
+                    if potion_key not in player.identified_potions:
+                        revealed = potion_key if player.identify_potion(potion_key) else None
+                        break
+            if revealed is not None:
+                self.log.add(f"{item.name}: {CONSUMABLES[revealed].name} felismerve - "
+                             "ennek minden példánya ismert lett.", "magic")
+        elif item.kind == "terror":
+            radius = 5.0 * TILE
+            hits = 0
+            for enemy in self.all_entities():
+                if enemy.team == "enemy" and enemy.alive and \
+                        math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
+                    enemy.aggro = False
+                    self.try_status(enemy, "slow", dc=13, stat="WIS",
+                                    duration=6.0)
+                    self.try_status(enemy, "weaken", dc=13, stat="WIS",
+                                    duration=6.0)
+                    hits += 1
+            self.log.add(f"{item.name}: rettegés fut végig a folyosón.",
+                         "magic")
+        elif item.kind == "magic_mapping":
+            for ty in range(len(self.level.tiles)):
+                for tx in range(len(self.level.tiles[ty])):
+                    self.level.explored.add((tx, ty))
+            self.log.add(f"{item.name}: a teljes szint térképe feltárult.", "magic")
+        elif item.kind == "remove_curse":
+            removed = player.purge_debuffs()
+            player.cure()
+            cursed_keys: list[str] = []
+            for candidate in [player.weapon_key, player.armor_key,
+                              player.shield_key, *player.inventory]:
+                if candidate and candidate not in cursed_keys and is_cursed(candidate):
+                    cursed_keys.append(candidate)
+            lifted = []
+            for cursed_key in cursed_keys:
+                result = player.break_curse(cursed_key)
+                if result is not None:
+                    lifted.append(item_name(result[0]))
+            self.spawn_curse_smoke(player, "out")
+            self.log.add(f"{item.name}: minden átok lefoszlott "
+                         f"({', '.join(lifted) or ', '.join(removed) or 'nem volt aktív átok'}).",
+                         "magic")
+        elif item.kind == "recharging":
+            player.cooldowns.clear()
+            player.attack_cooldown = 0.0
+            self.log.add(f"{item.name}: minden képesség újra készen áll.", "magic")
+        elif item.kind == "challenge":
+            player.statuses.add(make_effect("battle_cry", duration=15.0))
+            for enemy in self.all_entities():
+                if enemy.team == "enemy" and enemy.alive:
+                    enemy.aggro = True
+                    enemy.aggro_range = max(getattr(enemy, "aggro_range", 8.0), 14.0)
+            self.log.add(f"{item.name}: csatakiáltás - az ellenfelek feléd "
+                         "fordulnak, te pedig erősebben harcolsz.", "magic")
+        elif item.kind == "teleportation":
+            spot = None
+            for _ in range(240):
+                tx = self.rng.randint(2, len(self.level.tiles[0]) - 3)
+                ty = self.rng.randint(2, len(self.level.tiles) - 3)
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if self.level.can_stand(px, py, player.radius):
+                    spot = (px, py)
+                    break
+            if spot:
+                player.x, player.y = spot
+                self.level.update_fov(player.x, player.y, force=True)
+                self.log.add(f"{item.name}: a tér összehajlik - máshol bukkansz fel.",
+                             "magic")
+                self.add_burst(player.x, player.y, (166, 132, 224), life=0.9,
+                               radius=2.0)
+        elif item.kind == "psionic_blast":
+            radius = 4.5 * TILE
+            hits = 0
+            for enemy in self.all_entities():
+                if enemy.team == "enemy" and enemy.alive and \
+                        math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
+                    self.apply_damage(enemy, 14 + self.level.floor * 2,
+                                      "psychic", player)
+                    if enemy.alive:
+                        self.try_status(enemy, "stun", dc=12, stat="WIS",
+                                        duration=2.0)
+                    hits += 1
+            self.log.add(f"{item.name}: pszionikus hullám söpör végig a terepen.",
+                         "magic")
+            self.add_burst(player.x, player.y, (206, 120, 224), life=1.0,
+                           radius=4.5)
+        elif item.kind == "wipe_out":
+            hits = 0
+            for enemy in list(self.all_entities()):
+                if enemy.team == "enemy" and enemy.alive \
+                        and not getattr(enemy, "is_boss", False):
+                    self.apply_damage(enemy, 9999, "fire", player)
+                    hits += 1
+            self.log.add(f"{item.name}: a közönséges ellenfelek porrá válnak.",
+                         "boss")
+        elif item.kind == "lullaby":
+            radius = 4.5 * TILE
+            hits = 0
+            for enemy in self.all_entities():
+                if enemy.team == "enemy" and enemy.alive and \
+                        math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
+                    if self.try_status(enemy, "stun", dc=12, stat="WIS",
+                                       duration=8.0):
+                        hits += 1
+            self.log.add(f"{item.name}: lágy dallam ringatja álomba a közelieket.",
+                         "magic")
+        elif item.kind == "mirror_image":
+            player.statuses.add(make_effect("shield", duration=20.0, ac_bonus=3))
+            self.log.add(f"{item.name}: három tükörkép lép elő - 20 mp-re -3 AC.",
+                         "magic")
+        elif item.kind == "enchantment":
+            player.statuses.add(make_effect("enchant", duration=20.0, potency=3))
+            self.log.add(f"{item.name}: a fegyvered +3 sebzést kap 20 mp-re.",
+                         "magic")
+        if key in POTION_KEYS:
+            # Every draught answers with its own colour: a rising ring and a
+            # short shower of particles, on top of its specific status halo.
+            self.add_burst(player.x, player.y, item.color, life=0.8, radius=1.7)
+            self.add_floating(player.x, player.y - 36, item.name.upper(),
+                              item.color)
+        return True
+
+    def destroy_corpse(self) -> bool:
+        corpse = self.level.find_corpse_near(self.player.x, self.player.y)
+        if corpse is None:
+            return False
+        corpse.destroy()
+        self.level.corpses.remove(corpse)
+        self.log.add(f"{corpse.name} tetemét megsemmisítetted - nem kel fel újra.", "combat")
+        return True
+
+    # --- resolving ------------------------------------------------------------
+    def _resolve_pending(self, attacker: Entity, pending: PendingAttack) -> None:
+        ability = None
+        if pending.ability:
+            ability = getattr(attacker, "abilities", {}).get(pending.ability)
+        if ability is not None:
+            self._resolve_ability(attacker, pending, ability)
+            return
+        if pending.kind == "weapon":
+            if pending.style.ranged:
+                target = pending.target if pending.target and pending.target.alive else None
+                aim = (target.x, target.y) if target else pending.aim
+                self.fire_projectile(attacker, pending.style, aim, label=pending.style.name)
+                self._play_windup_effect(attacker, pending.style)
+            else:
+                target = pending.target
+                if target is not None and target.alive and \
+                        self.in_reach(attacker, target, pending.style):
+                    self._melee_attack(attacker, target, pending.style)
+                elif target is not None and target.alive:
+                    self.log.add(f"{attacker.name} kitért a csapás elől.", "combat")
+                    self.add_floating(target.x, target.y - 24, "KITÉRÉS", (190, 220, 240))
+                elif target is not None:
+                    self.log.add(f"{attacker.name} támadása célt tévesztett (a célpont elesett).", "combat")
+    # --- class abilities -----------------------------------------------------
+    def _resolve_ability(self, attacker: Entity, pending: PendingAttack, ability) -> None:
+        """Resolve one class ability after its windup finished."""
+        mod = max(0, attacker.stat_mod(ability.scale)) * max(1, ability.scale_mult)
+        dice = Dice(*ability.dice)
+        kind = ability.kind
+        if kind == "strike":
+            self._ability_strike(attacker, pending, ability, dice, mod)
+        elif kind == "projectile":
+            self.fire_projectile(attacker, pending.style, pending.aim, dice=dice,
+                                 damage_type=ability.damage_type,
+                                 status_key=ability.status_key, color=ability.color,
+                                 label=ability.name, flat_bonus=mod)
+            self.log.add(f"{ability.name} suhan a cél felé (+{mod} {ability.scale}).",
+                         "magic")
+        elif kind == "nova":
+            self._ability_nova(attacker, ability, dice, mod)
+        elif kind == "chain":
+            self._ability_chain(attacker, pending, ability, dice, mod)
+        elif kind == "trap":
+            self._ability_trap(attacker, pending, ability, dice)
+        elif kind == "mark":
+            self._ability_mark(attacker, pending, ability)
+        elif kind == "buff":
+            effect = make_effect(ability.status_key or "battle_cry",
+                                 duration=ability.status_duration)
+            attacker.statuses.add(effect)
+            self.log.add(f"{ability.name}: +2 támadás/sebzés, -1 AC "
+                         f"{ability.status_duration:.0f} mp-re.", "magic")
+            self.add_floating(attacker.x, attacker.y - 30, effect.name.upper(),
+                              effect.color)
+        elif kind == "smoke":
+            self._ability_smoke(attacker, ability)
+        elif kind == "dash":
+            self._ability_dash(attacker, pending, ability)
+
+    def _ability_strike(self, attacker, pending, ability, dice, mod) -> None:
+        target = pending.target
+        aim = pending.aim or (attacker.x, attacker.y)
+        if target is None or not target.alive:
+            target = self.nearest_enemy(aim[0], aim[1], ability.reach * TILE + 20)
+        if target is not None and not self.level.is_visible_px(target.x, target.y):
+            target = None
+        if target is None:
+            self.log.add(f"{ability.name}: nincs célpont a hatótávon belül.", "combat")
+            return
+        if not self.in_reach(attacker, target, pending.style):
+            self.log.add(f"{ability.name}: a célpont kikerült a hatótávból.", "combat")
+            return
+        self._melee_attack(attacker, target, pending.style, label=ability.name,
+                           bonus_damage=mod, force_crit=ability.crit,
+                           status_key=ability.status_key,
+                           status_duration=ability.status_duration, status_dc=14)
+        if ability.ac_bonus and ability.duration > 0:
+            attacker.statuses.add(make_effect("shield", duration=ability.duration,
+                                              ac_bonus=ability.ac_bonus))
+            self.log.add(f"{ability.name}: -{ability.ac_bonus} AC "
+                         f"{ability.duration:.0f} mp-re.", "magic")
+            self.add_floating(attacker.x, attacker.y - 30, "PAJZS", (120, 200, 230))
+
+    def _ability_nova(self, attacker, ability, dice, mod) -> None:
+        radius = ability.radius * TILE
+        hits = 0
+        for enemy in list(self.all_entities()):
+            if enemy.team == attacker.team or not enemy.alive:
+                continue
+            if math.hypot(enemy.x - attacker.x, enemy.y - attacker.y) > radius + enemy.radius:
+                continue
+            hits += 1
+            self._ability_damage(attacker, enemy, dice, mod, ability)
+            if ability.status_key and enemy.alive:
+                self.try_status(enemy, ability.status_key, dc=14, stat="CON",
+                                duration=ability.status_duration)
+            if ability.secondary_status and enemy.alive:
+                self.try_status(enemy, ability.secondary_status, dc=14, stat="CON",
+                                duration=ability.secondary_duration)
+        if hits:
+            self.log.add(f"{ability.name}: {hits} célpont a körben.", "magic")
+        else:
+            self.log.add(f"{ability.name}: nem ért el senkit.", "magic")
+        self.add_floating(attacker.x, attacker.y - 34, ability.name.upper(), ability.color)
+
+    def _ability_chain(self, attacker, pending, ability, dice, mod) -> None:
+        aim = pending.aim or (attacker.x, attacker.y)
+        candidates = [e for e in self.all_entities()
+                      if e.team != attacker.team and e.alive]
+        candidates.sort(key=lambda e: math.hypot(e.x - aim[0], e.y - aim[1]))
+        hits = 0
+        for target in candidates:
+            if hits >= ability.max_targets:
+                break
+            if target.distance_to((aim[0], aim[1])) > ability.reach * TILE:
+                continue
+            if not self.level.has_los((attacker.x, attacker.y), (target.x, target.y)):
+                continue
+            self._ability_damage(attacker, target, dice, mod, ability, save_dc=14)
+            hits += 1
+        if hits:
+            self.log.add(f"{ability.name}: {hits} célpontot ért el.", "magic")
+        else:
+            self.log.add(f"{ability.name}: nincs célpont a hatótávon.", "magic")
+
+    def _ability_trap(self, attacker, pending, ability, dice) -> None:
+        spot = self.level.snap_to_floor(pending.aim[0], pending.aim[1], 8)
+        if spot is None:
+            spot = (attacker.x, attacker.y)
+        self.spawn_circle(spot[0], spot[1], radius_tiles=ability.radius,
+                          delay=ability.duration or 1.0, dice=dice, source=attacker,
+                          label=ability.name, color=ability.color,
+                          damage_type=ability.damage_type,
+                          status_key=ability.status_key, save_dc=14, save_stat="DEX")
+        self.log.add(f"{ability.name} felállítva - 1 mp múlva lecsap.", "combat")
+        self.add_floating(spot[0], spot[1] - 18, "CSAPDA", ability.color)
+
+    def _ability_mark(self, attacker, pending, ability) -> None:
+        target = pending.target
+        aim = pending.aim or (attacker.x, attacker.y)
+        if target is None or not target.alive:
+            target = self.nearest_enemy(aim[0], aim[1], ability.reach * TILE + 16)
+        if target is None or not target.alive:
+            self.log.add(f"{ability.name}: nincs megjelölhető célpont.", "combat")
+            return
+        if not self.level.has_los((attacker.x, attacker.y), (target.x, target.y)):
+            self.log.add(f"{ability.name}: a célpont fedezékben van.", "combat")
+            return
+        effect = make_effect("marked", duration=ability.status_duration)
+        target.statuses.add(effect)
+        self.log.add(f"{ability.name}: {target.name} megjelölve "
+                     f"{ability.status_duration:.0f} mp-re (+3 AC, +4 sebzés).", "combat")
+        self.add_floating(target.x, target.y - 34, effect.name.upper(), effect.color)
+
+    def _ability_smoke(self, attacker, ability) -> None:
+        radius = ability.radius * TILE
+        blinded = 0
+        for enemy in list(self.all_entities()):
+            if enemy.team == attacker.team or not enemy.alive:
+                continue
+            if math.hypot(enemy.x - attacker.x, enemy.y - attacker.y) > radius + enemy.radius:
+                continue
+            if enemy.pending is not None:
+                self._interrupt(enemy, "füstbomba")
+            enemy.statuses.add(make_effect("blind", duration=ability.status_duration))
+            self.add_floating(enemy.x, enemy.y - 30, "VAK", (120, 120, 140))
+            blinded += 1
+        attacker.statuses.add(make_effect("shield", duration=ability.duration,
+                                          ac_bonus=ability.ac_bonus))
+        self.log.add(f"{ability.name}: {blinded} ellenfél megvakítva, "
+                     f"{ability.duration:.0f} mp-re -{ability.ac_bonus} AC.", "magic")
+        self.add_floating(attacker.x, attacker.y - 34, "FÜST", ability.color)
+
+    def _ability_dash(self, attacker, pending, ability) -> None:
+        aim = pending.aim or (attacker.x + 32, attacker.y)
+        dx, dy = aim[0] - attacker.x, aim[1] - attacker.y
+        length = math.hypot(dx, dy)
+        if length < 1e-3:
+            return
+        ux, uy = dx / length, dy / length
+        reach = ability.reach * TILE
+        end_x, end_y, hit_dist = self.level.raycast(attacker.x, attacker.y,
+                                                    math.atan2(uy, ux), reach)
+        limit = min(reach, max(0.0, hit_dist - attacker.radius - 2))
+        best = None
+        travel = limit
+        while travel > 12:
+            nx, ny = attacker.x + ux * travel, attacker.y + uy * travel
+            if self.level.can_stand(nx, ny, attacker.radius):
+                best = (nx, ny)
+                break
+            travel -= 12
+        if best is None:
+            self.log.add(f"{ability.name}: nincs szabad hely abban az irányban.", "combat")
+            return
+        attacker.x, attacker.y = best
+        attacker.z = 0.0
+        attacker.facing = (ux, uy)
+        self.level.update_fov(attacker.x, attacker.y, force=True)
+        self.log.add(f"{ability.name}: a zsivány eltűnik és {travel / TILE:.1f} csempével "
+                     f"odébb bukkan fel.", "combat")
+        self.add_floating(attacker.x, attacker.y - 30, "ÁRNYÉK", ability.color)
+
+    def _ability_damage(self, attacker, target, dice, mod, ability, *,
+                        save_dc: int | None = None, save_stat: str = "DEX") -> int:
+        bonus = mod + (4 if target.statuses.has("marked") else 0)
+        damage = roll_damage(self.roller, dice, buff_mod=bonus,
+                             flat_dr=target.flat_dr, resist_pct=target.resist_pct)
+        amount = damage.final
+        if save_dc is not None:
+            save = saving_throw(self.roller, dc=save_dc,
+                                stat_mod=target.stat_mod(save_stat))
+            self.log.add(save.describe(
+                f"{target.name} mentése {ability.name} ellen"), "magic")
+            if save.success:
+                amount = max(0, amount // 2)
+        self.log.add(f"{ability.name}: {damage.describe()} ({target.name}).", "damage")
+        self.apply_damage(target, amount, ability.damage_type, attacker)
+        self.add_floating(target.x, target.y - 26, f"-{amount}", ability.color)
+        return amount
+
+    def _play_windup_effect(self, attacker: Entity, style: AttackStyle) -> None:
+        if style.ranged:
+            self.add_floating(attacker.x, attacker.y - 26, style.name, style.color)
+
+    def _resolve_cleave(self, attacker: Entity, pending: PendingAttack) -> None:
+        radius = pending.style.reach * TILE
+        aim = pending.aim or (attacker.x, attacker.y)
+        hits = 0
+        for enemy in list(self.level.entities):
+            if not enemy.alive or enemy.team == attacker.team:
+                continue
+            if math.hypot(enemy.x - aim[0], enemy.y - aim[1]) <= radius + enemy.radius:
+                hits += 1
+                self._melee_attack(attacker, enemy, pending.style, label="Hasítás")
+        if hits:
+            self.log.add(f"Hasítás: {hits} célpont a körben.", "combat")
+        else:
+            self.log.add("Hasítás: nem ért el senkit.", "combat")
+
+    def _melee_attack(self, attacker: Entity, target: Entity, style: AttackStyle,
+                      label: str = "", bonus_damage: int = 0,
+                      force_crit: bool = False, status_key: str | None = None,
+                      status_duration: float = 0.0, status_dc: int = 13) -> None:
+        str_mod, prof, misc = attacker.hit_mods()
+        result = attack_roll(
+            self.roller,
+            thac0=attacker.thac0,
+            ac=target.ac_eff,
+            str_hit_mod=str_mod,
+            prof_bonus=prof,
+            misc_bonus=misc + style.hit_bonus + (0 if attacker.is_player else 0),
+            mode=self.rules["attack_mode"],
+            nat20_auto_hit=self.rules["nat20_auto_hit"],
+            nat1_auto_miss=self.rules["nat1_auto_miss"],
+        )
+        prefix = f"{label}: " if label else ""
+        self.log.add(prefix + result.describe(attacker.name, target.name), "combat")
+        if not result.hit:
+            self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
+            return
+
+        marked_bonus = 4 if target.statuses.has("marked") else 0
+        crit = result.crit or force_crit
+        damage = roll_damage(
+            self.roller,
+            style.dice,
+            str_mod=attacker.damage_bonus(),
+            buff_mod=bonus_damage + marked_bonus,
+            crit=crit,
+            crit_multiplier=self._crit_multiplier(attacker),
+            flat_dr=target.flat_dr,
+            resist_pct=target.resist_pct,
+        )
+        self.log.add(damage.describe() + ".", "damage")
+        self.apply_damage(target, damage.final, style.damage_type, attacker,
+                          crit=crit, show=True)
+        self.add_floating(target.x, target.y - 26, f"-{damage.final}", (230, 90, 80))
+        effect_key = status_key or style.status_key
+        if effect_key and target.alive:
+            self._apply_weapon_status(target, effect_key, status_dc, status_duration)
+        if getattr(attacker, "is_player", False):
+            self._proc_enchantment(attacker, target, damage.final)
+
+    def _proc_enchantment(self, attacker, target, dealt: int) -> None:
+        """Trigger the hero's weapon enchantment after a landed hit."""
+        enchant = enchantment_of(getattr(attacker, "weapon_key", None))
+        if enchant is None or target is None:
+            return
+        effect = enchant.effect
+        if effect == "tempered":
+            return
+        roll = self.rng.random()
+        if effect == "lucky":
+            if roll < enchant.proc:
+                gold = self.rng.randint(1, 4)
+                self.player.gold += gold
+                self.add_floating(target.x, target.y - 42, f"+{gold} arany",
+                                  enchant.color)
+            return
+        if roll >= enchant.proc:
+            return
+        if effect == "grim" and target.alive:
+            extra = max(1, int(dealt * 0.6))
+            self.apply_damage(target, extra, "necrotic", attacker)
+            self.add_floating(target.x, target.y - 40, "KASZÁS", enchant.color)
+        elif effect == "vampiric":
+            healed = self.player.heal(max(1, dealt // 4))
+            if healed:
+                self.add_floating(self.player.x, self.player.y - 36,
+                                  f"+{healed}", (210, 96, 120))
+        elif effect == "eldritch" and target.alive:
+            extra = max(2, int(dealt * 0.5))
+            self.apply_damage(target, extra, "necrotic", attacker)
+            self.add_floating(target.x, target.y - 40, "ŐSI", enchant.color)
+        elif effect == "shock" and target.alive:
+            extra = self.rng.randint(2, 5)
+            self.apply_damage(target, extra, "lightning", attacker)
+            self._apply_weapon_status(target, "slow", 12, 2.0)
+            self.add_floating(target.x, target.y - 40, "VILLÁM", enchant.color)
+        elif effect == "stun" and target.alive:
+            self._apply_weapon_status(target, "stun", 15, 1.5)
+        elif effect == "burn" and target.alive:
+            self._apply_weapon_status(target, "burn", 13, 4.0)
+        elif effect == "poison" and target.alive:
+            self._apply_weapon_status(target, "poison", 13, 8.0)
+        elif effect == "chill" and target.alive:
+            self._apply_weapon_status(target, "slow", 12, 3.5)
+        elif effect == "unstable" and target.alive:
+            pick = self.rng.choice(("burn", "poison", "stun", "slow"))
+            self._apply_weapon_status(target, pick, 13, 3.0)
+        self.add_floating(target.x, target.y - 40, enchant.name.upper(),
+                          enchant.color)
+
+    def _apply_weapon_status(self, target: Entity, key: str, dc: int,
+                             duration: float = 0.0) -> bool:
+        """Apply a weapon/ability status with a save; poison ward helps."""
+        if key == "burn" and getattr(target, "fire_immune", False):
+            self.log.add(f"{target.name} tűzből született - nem ég.", "magic")
+            return False
+        if "undead" in getattr(target, "traits", set()) and key in ("poison", "bleed"):
+            self.log.add(f"{target.name} élőholt - a {key} nem hat rá.", "magic")
+            return False
+        bonus = 5 if key == "poison" and target.statuses.has_tag("poison_ward") else 0
+        save = saving_throw(self.roller, dc=dc, save_bonus=bonus,
+                            stat_mod=target.stat_mod("CON"))
+        self.log.add(save.describe(f"{target.name} mentése {save_danger(key)} ellen"),
+                     "magic")
+        if save.success:
+            return False
+        effect = make_effect(key, duration=duration) if duration > 0 else make_effect(key)
+        target.statuses.add(effect)
+        self.add_floating(target.x, target.y - 32, effect.name, effect.color)
+        return True
+
+    def fire_projectile(self, attacker: Entity, style: AttackStyle, aim: tuple[float, float],
+                        dice: Dice | None = None, damage_type: str | None = None,
+                        status_key: str | None = None, color=None, label: str = "",
+                        flat_bonus: int = 0, model_key: str | None = None,
+                        limit: float = 0.0) -> None:
+        angle = math.atan2(aim[1] - attacker.y, aim[0] - attacker.x)
+        speed = style.projectile_speed or 420.0
+        projectile = Projectile(
+            x=attacker.x, y=attacker.y,
+            vx=math.cos(angle) * speed,
+            vy=math.sin(angle) * speed,
+            team=attacker.team,
+            source=attacker,
+            dice=dice or style.dice,
+            color=color or style.color,
+            damage_type=damage_type or style.damage_type,
+            status_key=status_key if status_key is not None else style.status_key,
+            flat_bonus=int(flat_bonus),
+            label=label or style.name,
+            model_key=model_key,
+            limit=float(limit),
+        )
+        self.projectiles.append(projectile)
+
+    # --- projectiles ---------------------------------------------------------
+    def _update_projectiles(self, dt: float) -> None:
+        for projectile in list(self.projectiles):
+            speed = math.hypot(projectile.vx, projectile.vy)
+            step = speed * dt
+            projectile.x += projectile.vx * dt
+            projectile.y += projectile.vy * dt
+            projectile.travel += step
+            projectile.ttl -= dt
+            hit_entity = None
+            for entity in self.all_entities():
+                if entity.team == projectile.team or not entity.alive:
+                    continue
+                if math.hypot(entity.x - projectile.x, entity.y - projectile.y) <= entity.radius + projectile.radius:
+                    hit_entity = entity
+                    break
+            if hit_entity is not None:
+                self._hit_with_projectile(projectile, hit_entity)
+                if projectile.model_key:
+                    projectile.thrown_hit = True
+                    self._land_thrown_weapon(projectile, hit_entity.x, hit_entity.y)
+                self.projectiles.remove(projectile)
+                continue
+            if self.level.is_solid_px(projectile.x, projectile.y):
+                self._impact(projectile.x, projectile.y, projectile.color)
+                if projectile.model_key:
+                    self._land_thrown_weapon(projectile, projectile.x, projectile.y)
+                self.projectiles.remove(projectile)
+                continue
+            landed = False
+            if projectile.limit > 0.0 and projectile.travel >= projectile.limit:
+                overshoot = projectile.travel - projectile.limit
+                if speed > 0.0:
+                    projectile.x -= projectile.vx / speed * overshoot
+                    projectile.y -= projectile.vy / speed * overshoot
+                landed = True
+            elif projectile.ttl <= 0:
+                landed = True
+            if landed:
+                if projectile.model_key:
+                    self._land_thrown_weapon(projectile, projectile.x, projectile.y)
+                self.projectiles.remove(projectile)
+
+    def _hit_with_projectile(self, projectile: Projectile, target: Entity) -> None:
+        marked_bonus = 4 if target.statuses.has("marked") else 0
+        damage = roll_damage(
+            self.roller, projectile.dice,
+            buff_mod=projectile.flat_bonus + marked_bonus,
+            flat_dr=target.flat_dr,
+            resist_pct=target.resist_pct,
+        )
+        self.log.add(f"{projectile.label}: {damage.describe()} ({target.name}).", "damage")
+        self.apply_damage(target, damage.final, projectile.damage_type, projectile.source, show=True)
+        self.add_floating(target.x, target.y - 26, f"-{damage.final}", (240, 140, 70))
+        if projectile.status_key:
+            self._apply_weapon_status(target, projectile.status_key, 13)
+        if getattr(projectile.source, "is_player", False):
+            self._proc_enchantment(projectile.source, target, damage.final)
+
+    def _impact(self, x: float, y: float, color: tuple[int, int, int]) -> None:
+        self.floating.append(FloatingText(x, y, "✶", color, life=0.4))
+
+    # --- telegraphs ----------------------------------------------------------
+    def spawn_circle(self, x: float, y: float, radius_tiles: float, delay: float, dice: Dice,
+                     source: Entity | None, *, label: str, color=(210, 90, 60),
+                     damage_type: str = "physical", status_key: str | None = None,
+                     status_duration: float = 0.0,
+                     status_guaranteed: bool = False,
+                     save_dc: int | None = None, save_stat: str = "DEX") -> CircleTelegraph:
+        circle = CircleTelegraph(
+            x=x, y=y, radius=radius_tiles * TILE, delay=delay, dice=dice,
+            source=source, color=color, label=label, damage_type=damage_type,
+            status_key=status_key, status_duration=status_duration,
+            status_guaranteed=status_guaranteed,
+            save_dc=save_dc, save_stat=save_stat,
+        )
+        self.circles.append(circle)
+        return circle
+
+    def spawn_beam(self, source: Entity, angle: float, length: float, delay: float, dice: Dice,
+                   *, label: str, color=(210, 70, 200), width: int = 26,
+                   damage_type: str = "fire", status_key: str | None = None,
+                   save_dc: int | None = 15, save_stat: str = "DEX") -> BeamTelegraph:
+        end_x, end_y, hit_dist = self.level.raycast(source.x, source.y, angle, length)
+        beam = BeamTelegraph(
+            x=source.x, y=source.y, angle=angle, length=length, width=width,
+            delay=delay, dice=dice, source=source, color=color, label=label,
+            damage_type=damage_type, status_key=status_key, save_dc=save_dc,
+            save_stat=save_stat, end=(end_x, end_y),
+        )
+        self.beams.append(beam)
+        return beam
+
+    def _update_circles(self, dt: float) -> None:
+        for circle in list(self.circles):
+            circle.timer += dt
+            if not circle.fired and circle.timer >= circle.delay:
+                circle.fired = True
+                self._resolve_circle(circle)
+            if circle.fired and circle.timer >= circle.delay + circle.linger:
+                self.circles.remove(circle)
+
+    def _resolve_circle(self, circle: CircleTelegraph) -> None:
+        self.log.add(f"{circle.label} becsapódik!", "combat")
+        for entity in self.all_entities():
+            if circle.source is not None and entity.team == circle.source.team:
+                continue
+            if math.hypot(entity.x - circle.x, entity.y - circle.y) <= circle.radius + entity.radius:
+                damage = roll_damage(self.roller, circle.dice, flat_dr=entity.flat_dr,
+                                     resist_pct=entity.resist_pct)
+                amount = damage.final
+                if circle.save_dc is not None:
+                    stat = "DEX" if circle.save_stat == "DEX" else circle.save_stat
+                    save = saving_throw(self.roller, dc=circle.save_dc,
+                                        stat_mod=entity.stat_mod(stat))
+                    self.log.add(save.describe(
+                        f"{entity.name} mentése {circle.label} ellen"), "magic")
+                    if save.success:
+                        amount = max(0, amount // 2)
+                self.apply_damage(entity, amount, circle.damage_type, circle.source)
+                self.add_floating(entity.x, entity.y - 26, f"-{amount}", circle.color)
+                if circle.status_key and entity.alive:
+                    if circle.status_guaranteed:
+                        effect = make_effect(circle.status_key,
+                                             duration=max(0.1, circle.status_duration))
+                        entity.statuses.add(effect)
+                        self.add_floating(entity.x, entity.y - 34, effect.name,
+                                          effect.color)
+                        if entity.is_player:
+                            self.log.add(f"{effect.name}: {effect.remaining:.1f} mp "
+                                         f"(Space: szünet).", "damage")
+                    else:
+                        self.try_status(entity, circle.status_key,
+                                        dc=circle.save_dc or 13, stat="CON",
+                                        duration=circle.status_duration)
+
+    def _update_beams(self, dt: float) -> None:
+        for beam in list(self.beams):
+            beam.timer += dt
+            if beam.phase == "telegraph" and beam.timer >= beam.delay:
+                beam.phase = "fire"
+                beam.timer = 0.0
+                self._resolve_beam(beam)
+            elif beam.phase == "fire":
+                if beam.timer >= beam.fire_time:
+                    beam.phase = "done"
+                    self.beams.remove(beam)
+
+    def _resolve_beam(self, beam: BeamTelegraph) -> None:
+        # Recompute the endpoint so cover blocks the laser.
+        end_x, end_y, _ = self.level.raycast(beam.x, beam.y, beam.angle, beam.length)
+        beam.end = (end_x, end_y)
+        self.log.add(f"{beam.label} kilövés!", "boss")
+        for entity in self.all_entities():
+            if beam.source is not None and entity.team == beam.source.team:
+                continue
+            if self._point_segment_distance(entity.x, entity.y, beam.x, beam.y, end_x, end_y) <= beam.width + entity.radius:
+                if not self.level.has_los((beam.x, beam.y), (entity.x, entity.y)):
+                    continue  # hiding behind a pillar works
+                damage = roll_damage(self.roller, beam.dice, flat_dr=entity.flat_dr,
+                                     resist_pct=entity.resist_pct)
+                amount = damage.final
+                if beam.save_dc is not None:
+                    save = saving_throw(self.roller, dc=beam.save_dc,
+                                        stat_mod=entity.stat_mod(beam.save_stat))
+                    self.log.add(save.describe(
+                        f"{entity.name} mentése lézer és égés ellen"), "magic")
+                    if save.success:
+                        amount = max(0, amount // 2)
+                self.apply_damage(entity, amount, beam.damage_type, beam.source)
+                self.add_floating(entity.x, entity.y - 30, f"-{amount}", beam.color)
+                if beam.status_key and entity.alive:
+                    self.try_status(entity, beam.status_key, dc=beam.save_dc or 13, stat="CON")
+
+    @staticmethod
+    def _point_segment_distance(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
+        dx, dy = x2 - x1, y2 - y1
+        length_sq = dx * dx + dy * dy
+        if length_sq == 0:
+            return math.hypot(px - x1, py - y1)
+        t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / length_sq))
+        cx, cy = x1 + t * dx, y1 + t * dy
+        return math.hypot(px - cx, py - cy)
+
+    # --- hazards -------------------------------------------------------------
+    def add_hazard(self, x: float, y: float, radius_tiles: float, duration: float, dps: float,
+                   damage_type: str, team: str, color, status_key: str | None = None) -> HazardField:
+        hazard = HazardField(x=x, y=y, radius=radius_tiles * TILE, duration=duration, dps=dps,
+                             damage_type=damage_type, team=team, color=color,
+                             status_key=status_key)
+        self.level.hazards.append(hazard)
+        return hazard
+
+    # --- damage / death ------------------------------------------------------
+    def apply_damage(self, target: Entity, amount: float, damage_type: str,
+                     source: Entity | None, *, crit: bool = False, show: bool = True,
+                     category: str = "damage") -> int:
+        if target is None or not target.alive:
+            return 0
+        if target.is_player and getattr(target, "godmode", False):
+            # God Mode: the hero simply cannot be hurt (poison, hunger,
+            # hazards and every monster blow are swallowed here).
+            return 0
+        if target.is_player and getattr(target, "invulnerable_timer", 0.0) > 0:
+            # Ankh revival grace: nothing can touch the hero for 3-5 seconds.
+            if show:
+                self.add_floating(target.x, target.y - 38, "HALHATATLAN",
+                                  (244, 214, 120))
+            return 0
+        if (source is not None and getattr(source, "godmode", False)
+                and not target.is_player):
+            # God Mode: a landed hero blow always deals exactly 999, ignoring
+            # boss damage reduction.
+            target.take_damage(999)
+            self.damage_dealt += 999
+            if show:
+                self.add_floating(target.x, target.y - 40, "999", (255, 236, 150))
+            if not target.alive:
+                self._on_death(target, source)
+            return 999
+        if getattr(target, "fire_immune", False) and damage_type in ("fire", "burn"):
+            # Demons are born of the halls' fire: it cannot even scorch them.
+            if show:
+                self.add_floating(target.x, target.y - 34, "TŰZ-IMMUN", (250, 180, 90))
+            return 0
+        if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
+            amount = amount * 0.5     # antidote protection halves poison damage
+        # Every entity may shield itself (DM-300's crystals, the boss core).
+        multiplier = target.damage_multiplier()
+        final = max(0, int(round(amount * multiplier)))
+        dealt = target.take_damage(final)
+        if target.is_player:
+            self.damage_taken += dealt
+        else:
+            self.damage_dealt += dealt
+        if show and dealt < amount and multiplier < 1.0 and target.alive:
+            self.add_floating(target.x, target.y - 40, "PAJZS", (150, 220, 240))
+        if dealt == 0 and show:
+            self.log.add(f"{target.name} ellenállt a sebzésnek.", "damage")
+        if not target.alive:
+            self._on_death(target, source)
+        return dealt
+
+    def _on_death(self, target: Entity, source: Entity | None) -> None:
+        if getattr(target, "death_handled", False):
+            return
+        target.death_handled = True
+        if target.is_player:
+            self.player_dead = True
+            self.log.add("MEGHALTÁL. A mélység elnyelte a vándort...", "system")
+            return
+
+        self.kills += 1
+        if getattr(target, "uid", None) is not None:
+            # Cleanup removes the entity; the level keeps the uid so a
+            # revisited floor (or a loaded save) never respawns it.
+            self.level.dead_uids.add(int(target.uid))
+        self.log.add(f"{target.name} elesett (+{target.xp} XP).", "combat")
+        if target.is_player is False and target is not self.player:
+            self.player.gain_xp(target.xp, self.roller, self.log)
+
+        if target.is_boss:
+            self.level.unlock_exit()
+            self.log.add(f"{target.name} legyőzve! A lépcső megnyílt.", "boss")
+            handler = getattr(target, "on_death", None)
+            if callable(handler):
+                handler(self)
+            if getattr(target, "final_boss", False):
+                self.victory = True
+                self.log.add("Yog-Dzewa szeme kialszik. A mélység megmenekült!", "boss")
+            return
+
+        # Ghouls rise exactly once.  A ghoul that already revived and dies
+        # again is permanently dead: no corpse, no second resurrection.
+        if "revive" in getattr(target, "traits", set()) and getattr(target, "revive_delay", 0) > 0:
+            revives = int(getattr(target, "revive_count", 0))
+            if revives < 1:
+                corpse = self.level.add_corpse(
+                    target.x, target.y, getattr(target, "template_key", "ghoul_warden"),
+                    target.revive_delay, target.name, uid=getattr(target, "uid", None))
+                corpse.revive_count = revives
+                self.log.add(f"{target.name} teteme remeg - egyszer még felkel. "
+                             f"A második halál végleges lesz.", "combat")
+            else:
+                target.is_permanently_dead = True
+                self.log.add(f"{target.name} végleg elpusztult - soha többé nem kel fel.",
+                             "combat")
+                self.add_floating(target.x, target.y - 30, "VÉGLEGES", (210, 190, 140))
+
+        # Loot
+        if target.gold:
+            self.player.gold += target.gold
+            self.log.add(f"+{target.gold} arany.", "loot")
+        drop = self.level.snap_to_floor(target.x, target.y, 8) or (target.x, target.y)
+        # A Mimic pays better than the chest it pretended to be, and always
+        # leaves a Scroll of Upgrade among the loot.
+        mimic_loot = getattr(target, "mimic_loot", None)
+        if mimic_loot is not None:
+            for key in mimic_loot:
+                self.level.drop_item(key, item_category(key), drop[0], drop[1])
+                self.log.add(f"A Mimic gyomrából: {item_display_name(key, self.player)}.", "loot")
+            self.level.drop_item("upgrade_scroll", "consumable", drop[0], drop[1])
+            self.log.add("A Mimic zsákmánya jobb a ládáénál: Fejlesztési tekercs is "
+                         "kihullik belőle.", "loot")
+            self.add_floating(target.x, target.y - 30, "FEJLESZTÉSI TEKERCS",
+                              (132, 214, 132))
+            return
+        for key in target.loot:
+            self.level.drop_item(key, item_category(key), drop[0], drop[1])
+            self.log.add(f"{target.name} elejtette: {item_display_name(key, self.player)}.", "loot")
+        if self.roller.chance(0.16):
+            key = self.rng.choice(ZONE_LOOT[zone_for(self.level.floor).key])
+            self.level.drop_item(key, item_category(key), drop[0], drop[1])
+            self.log.add(f"Zsákmány: {item_display_name(key, self.player)}.", "loot")
+
+    def _cleanup(self) -> None:
+        dead = [e for e in self.level.entities if not e.alive and e is not self.player]
+        for entity in dead:
+            if entity in self.level.entities:
+                self.level.entities.remove(entity)
+
+    # --- statuses ------------------------------------------------------------
+    def try_status(self, target: Entity, key: str, *, dc: int = 13, stat: str = "CON",
+                   quiet: bool = False, duration: float = 0.0) -> bool:
+        if not target.alive:
+            return False
+        if key == "burn" and getattr(target, "fire_immune", False):
+            if not quiet:
+                self.log.add(f"{target.name} tűzből született - nem ég.", "magic")
+            return False
+        if "undead" in getattr(target, "traits", set()) and key in ("poison", "bleed"):
+            if not quiet:
+                self.log.add(f"{target.name} élőholt - a {key} nem hat rá.", "magic")
+            return False
+        bonus = 5 if key == "poison" and target.statuses.has_tag("poison_ward") else 0
+        save = saving_throw(self.roller, dc=dc, save_bonus=bonus,
+                            stat_mod=target.stat_mod(stat))
+        if not quiet:
+            self.log.add(save.describe(
+                f"{target.name} mentése {save_danger(key)} ellen"), "magic")
+        if save.success:
+            return False
+        effect = make_effect(key, duration=duration) if duration > 0 else make_effect(key)
+        target.statuses.add(effect)
+        self.add_floating(target.x, target.y - 32, effect.name, effect.color)
+        return True
+
+    # --- monsters ------------------------------------------------------------
+    def begin_attack(self, attacker: Entity, target: Entity, style: AttackStyle) -> None:
+        attacker.pending = PendingAttack(
+            style=style, timer=style.windup, duration=style.windup,
+            target=target, aim=(target.x, target.y), kind="weapon",
+        )
+        attacker.attack_cooldown = style.cooldown
+
+    # --- refuge / steering helpers -----------------------------------------
+    def _player_in_refuge(self) -> bool:
+        """True while the hero rests in the up-stairs room of a normal floor.
+
+        That chamber is a deliberate safe pocket: ordinary monsters neither
+        walk into it nor attack into it, so a short break next to the stairs
+        never turns into an unfair death.  Boss floors have no refuge.
+        """
+        level = self.level
+        if getattr(level, "boss_floor", False):
+            return False
+        room = getattr(level, "stairs_room", None)
+        player = self.player
+        if room is None or player is None:
+            return False
+        return room.contains(int(player.x // TILE), int(player.y // TILE))
+
+    def _in_refuge_tile(self, x: float, y: float) -> bool:
+        level = self.level
+        if getattr(level, "boss_floor", False):
+            return False
+        room = getattr(level, "stairs_room", None)
+        if room is None:
+            return False
+        return room.contains(int(x // TILE), int(y // TILE))
+
+    def _safe_direction(self, monster: Entity, dx: float, dy: float) -> tuple[float, float] | None:
+        """Pick a steering vector whose first step is actually walkable.
+
+        Ranged creatures used to back straight into a corner and grind there;
+        rotating the desired direction (90, then 45, then the opposite way)
+        lets a mage slide along a wall instead of sticking to it.
+        """
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            return None
+        ux, uy = dx / length, dy / length
+        step = max(10.0, monster.speed * TILE * 0.12)
+        # Sixteen headings, ordered from "straight at the target" around to
+        # "retreat": a ranged caster in a corner always finds a free lane
+        # instead of grinding against the masonry (the old six-way fan could
+        # leave a mage wedged in a doorway).
+        base = math.atan2(uy, ux)
+        candidates = []
+        for degrees in (0, 22.5, -22.5, 45, -45, 67.5, -67.5, 90, -90,
+                        112.5, -112.5, 135, -135, 157.5, -157.5, 180):
+            angle = base + math.radians(degrees)
+            candidates.append((math.cos(angle), math.sin(angle)))
+        for cx, cy in candidates:
+            if self._in_refuge_tile(monster.x + cx * step,
+                                    monster.y + cy * step):
+                continue
+            if not self.level.can_stand(monster.x + cx * step,
+                                        monster.y + cy * step, monster.radius):
+                continue
+            if self._in_refuge_tile(monster.x + cx * step,
+                                    monster.y + cy * step):
+                continue
+            return cx, cy
+        return None
+
+    def _player_hidden_in_mushrooms(self) -> bool:
+        """True while the hero stands on a dense (8+) cave mushroom tile."""
+        player = self.player
+        tile = (int(player.x // TILE), int(player.y // TILE))
+        for bx, by, count in getattr(self.level, "mushroom_blocks", ()):
+            if count > 8 and (bx, by) == tile:
+                return True
+        return False
+
+    def _player_in_tall_grass(self) -> bool:
+        """True while the hero stands in living, character-high vegetation."""
+        tile = (int(self.player.x // TILE), int(self.player.y // TILE))
+        return tile in getattr(self.level, "vegetation_blocks", set())
+
+    def _vegetation_hides_player(self, monster: Entity) -> bool:
+        """30% concealment, unless the creature shares the exact grass tile.
+
+        Walking into the hero's own grass block is a direct contact, so it
+        always notices him; that is the counter-play to camping in the reeds.
+        """
+        if not self._player_in_tall_grass():
+            return False
+        monster_tile = (int(monster.x // TILE), int(monster.y // TILE))
+        player_tile = (int(self.player.x // TILE), int(self.player.y // TILE))
+        if monster_tile == player_tile:
+            return False
+        return self.rng.random() < 0.30
+
+    def _monster_doors(self, monster: Entity) -> None:
+        """Let ordinary monsters open (and occasionally close) nearby doors."""
+        if getattr(monster, "is_boss", False):
+            return
+        level = self.level
+        tx, ty = int(monster.x // TILE), int(monster.y // TILE)
+        for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = tx + ox, ty + oy
+            if level.tile(nx, ny) != DOOR:
+                continue
+            opened = (nx, ny) in level.opened_doors
+            if opened:
+                # Do not slam a door on the hero's face: keep it open while he
+                # is within two tiles of it.
+                if math.hypot(self.player.x - nx * TILE,
+                              self.player.y - ny * TILE) < 2.0 * TILE:
+                    continue
+                if self.rng.random() < 0.03:
+                    level.opened_doors.discard((nx, ny))
+                    level.update_fov(self.player.x, self.player.y, force=True)
+            elif self.rng.random() < 0.35:
+                level.open_door(nx, ny)
+                level.update_fov(self.player.x, self.player.y, force=True)
+
+    def _wander_step(self, monster: Entity, dt: float) -> None:
+        """Idle drift: living dungeon inhabitants roam their own area.
+
+        Cheap by design: a target tile is chosen every few seconds and the
+        creature walks there at a relaxed pace; no pathfinding is involved.
+        """
+        if monster.ai_kind == "stationary" or self._in_refuge_tile(monster.x, monster.y):
+            return
+        monster.wander_timer = float(getattr(monster, "wander_timer", 0.0)) - dt
+        target = getattr(monster, "wander_target", None)
+        if target is not None:
+            dx = target[0] - monster.x
+            dy = target[1] - monster.y
+            if math.hypot(dx, dy) < 10:
+                monster.wander_target = None
+            elif not monster.move(self.level, dx, dy, dt * 0.55):
+                monster.wander_target = None
+            return
+        if monster.wander_timer > 0:
+            return
+        monster.wander_timer = self.rng.uniform(2.4, 5.6)
+        # Roaming dungeon dwellers work the doors as they go: they push a
+        # closed leaf open, and now and then pull one shut behind them.  Bosses
+        # never touch a door.  This runs on the wander clock, not every frame.
+        self._monster_doors(monster)
+        if self.rng.random() < 0.42:
+            return  # stand and listen
+        home = getattr(monster, "home", None) or (monster.x, monster.y)
+        for _ in range(10):
+            angle = self.rng.uniform(0, math.tau)
+            distance = self.rng.uniform(1.5, 5.5) * TILE
+            nx = home[0] + math.cos(angle) * distance
+            ny = home[1] + math.sin(angle) * distance
+            if self._in_refuge_tile(nx, ny):
+                continue
+            if not self.level.can_stand(nx, ny, monster.radius):
+                continue
+            monster.wander_target = (nx, ny)
+            return
+
+    def _update_monster_ai(self, dt: float) -> None:
+        """Throttled monster AI with roaming and a safe up-stairs chamber.
+
+        Expensive decisions (line of sight, kiting distance, attack timing)
+        run on a per-monster timer instead of every frame; cheap steering is
+        applied every frame from the cached direction so movement stays smooth.
+        This keeps 40+ FPS with dozens of monsters on screen.
+        """
+        player = self.player
+        if not player.alive:
+            return
+        refuge = self._refuge
+        for monster in list(self.level.entities):
+            if not monster.alive or monster is player or monster.is_player:
+                continue
+            style = monster.attack
+            if style is None or getattr(monster, "no_ai", False):
+                continue
+            if monster.statuses.stunned:
+                monster.ai_dir = None
+                continue
+            if refuge and not getattr(monster, "is_boss", False):
+                # The hero is resting: nothing follows, nothing shoots.
+                monster.ai_dir = None
+                monster.pending = None
+                monster.wander_target = None
+                continue
+            monster.ai_timer = float(getattr(monster, "ai_timer", 0.0)) - dt
+            if monster.ai_timer <= 0:
+                dist = monster.distance_tiles(player)
+                interval = 0.12 if dist <= 9.0 else 0.26
+                monster.ai_timer = interval * self.rng.uniform(0.85, 1.18)
+                self._monster_decide(monster, style, dist)
+            # Steering is applied every frame so nobody moves in bursts.
+            direction = getattr(monster, "ai_dir", None)
+            if direction is not None and monster.pending is None:
+                if self._in_refuge_tile(
+                        monster.x + direction[0] * 0.6 * TILE,
+                        monster.y + direction[1] * 0.6 * TILE):
+                    # Ordinary monsters never step into the up-stairs refuge.
+                    monster.ai_dir = None
+                    continue
+                if not monster.move(self.level, direction[0], direction[1], dt):
+                    # Blocked mid-step (a corner, a door): re-decide at once
+                    # instead of grinding against the masonry.
+                    monster.ai_dir = None
+                    monster.ai_timer = min(monster.ai_timer,
+                                           self.rng.uniform(0.05, 0.18))
+            elif direction is None and monster.pending is None:
+                self._wander_step(monster, dt)
+
+            # Generic summoners (ghoul kings etc.)
+            if getattr(monster, "summon_key", None) and getattr(monster, "summon_interval", 0) > 0:
+                monster.summon_timer += dt
+                if monster.summon_timer >= monster.summon_interval:
+                    monster.summon_timer = 0.0
+                    self.spawn_near(monster.summon_key, monster.x, monster.y, 2.5)
+
+    def _monster_decide(self, monster: Entity, style: AttackStyle, dist: float) -> None:
+        """One throttled AI decision (movement intent + attack)."""
+        player = self.player
+        monster.ai_dir = None
+        if monster.pending is not None:
+            return
+        # Invisibility: nothing can track the hero beyond arm's reach.
+        if player.statuses.has("invisible") and dist > 1.6 and not getattr(
+                monster, "is_boss", False):
+            monster.ai_dir = None
+            return
+        if monster.ai_kind == "stationary":
+            if monster.attack_cooldown <= 0 and dist <= style.reach and \
+                    self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+                self.begin_attack(monster, player, style)
+            return
+        if dist > monster.aggro_range:
+            return
+        # Tall grass is its own concealment rule: 30%, separate from the cave
+        # mushrooms' 20%, and beaten by sharing the hero's exact tile.
+        if not getattr(monster, "is_boss", False) and \
+                self._vegetation_hides_player(monster):
+            monster.ai_dir = None
+            return
+        # Dense cave mushroom clusters hide the hero: standing in one has a
+        # 20% chance that a monster simply fails to notice him.
+        if not getattr(monster, "is_boss", False) and \
+                self._player_hidden_in_mushrooms() and self.rng.random() < 0.20:
+            monster.ai_dir = None
+            return
+        # A creature cannot target what it cannot see: bosses and ranged
+        # attackers stay passive behind closed doors and solid walls.
+        if not self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+            monster.ai_dir = None
+            return
+        if style.ranged:
+            ideal = max(2.0, min(monster.preferred_range, style.reach * 0.8))
+            if dist > ideal * 1.15:
+                monster.ai_dir = self._safe_direction(monster, player.x - monster.x,
+                                                      player.y - monster.y)
+            elif dist < ideal * 0.55:
+                monster.ai_dir = self._safe_direction(monster, monster.x - player.x,
+                                                      monster.y - player.y)
+            if dist <= style.reach and monster.attack_cooldown <= 0:
+                # A ghost never shoots through a wall: line of sight is part of
+                # the decision, and projectiles still collide with masonry.
+                if self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+                    self.begin_attack(monster, player, style)
+        else:
+            if dist > style.reach * 0.82:
+                monster.ai_dir = self._safe_direction(monster, player.x - monster.x,
+                                                      player.y - monster.y)
+            elif monster.attack_cooldown <= 0 and \
+                    self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+                self.begin_attack(monster, player, style)
+
+    def _update_specials(self, dt: float) -> None:
+        for entity in list(self.level.entities):
+            if not entity.alive:
+                continue
+            updater = getattr(entity, "update_boss", None)
+            if callable(updater):
+                updater(dt, self)
+
+    def _update_demon_spawner(self, dt: float) -> None:
+        """Demon halls: the red portal births one blood demon every 30-45 s.
+
+        The room is a fixed landmark, the timer is generous and the living
+        count is capped, so clearing the halls stays about pressure rather
+        than an endless spawn treadmill.
+        """
+        level = self.level
+        room = getattr(level, "demon_spawn_room", None)
+        if room is None or getattr(level.zone, "key", "") != "hell":
+            return
+        level.demon_spawn_timer = float(getattr(level, "demon_spawn_timer", 0.0)) - dt
+        if level.demon_spawn_timer > 0:
+            return
+        level.demon_spawn_timer = self.rng.uniform(30.0, 45.0)
+        limit = int(getattr(level, "demon_spawn_limit", 3))
+        living = sum(1 for entity in level.entities
+                     if entity.alive and
+                     getattr(entity, "template_key", "") == "blood_demon")
+        if living >= limit:
+            return
+        portal = getattr(level, "demon_portal", None)
+        if portal is None:
+            cx, cy = room.center
+            portal = ((cx + 0.5) * TILE, (cy + 0.5) * TILE)
+        demon = self.spawn_near("blood_demon", portal[0], portal[1], 2.2)
+        if demon is None:
+            return
+        demon.home = (portal[0], portal[1])
+        self.add_burst(portal[0], portal[1], (214, 58, 46), life=0.9, radius=2.2)
+        self.log.add("A vörös kapu lüktet: új démoni harcos lép ki a csarnokba.",
+                     "boss")
+
+    # --- spawning helpers ----------------------------------------------------
+    def spawn_monster(self, key: str, x: float, y: float, *, elite: bool = False):
+        monster = make_monster(key, x, y, self.level.floor, elite=elite)
+        monster.summoned = True
+        self.level.ensure_on_floor(monster)
+        self.level.entities.append(monster)
+        return monster
+
+    def spawn_near(self, key: str, x: float, y: float, radius_tiles: float = 2.0, *, elite: bool = False):
+        for _ in range(30):
+            angle = self.rng.uniform(0, math.tau)
+            distance = self.rng.uniform(1.0, radius_tiles) * TILE
+            nx, ny = x + math.cos(angle) * distance, y + math.sin(angle) * distance
+            if self.level.can_stand(nx, ny, 11):
+                return self.spawn_monster(key, nx, ny, elite=elite)
+        monster = make_monster(key, x, y, self.level.floor, elite=elite)
+        monster.summoned = True
+        self.level.ensure_on_floor(monster)
+        self.level.entities.append(monster)
+        return monster
+
+    def spawn_entity(self, entity: Entity) -> Entity:
+        self.level.entities.append(entity)
+        return entity
+
+    def teleport_random(self, entity: Entity, min_dist_tiles: float = 3.0,
+                        max_dist_tiles: float = 8.0) -> tuple[float, float]:
+        for _ in range(80):
+            angle = self.rng.uniform(0, math.tau)
+            distance = self.rng.uniform(min_dist_tiles, max_dist_tiles) * TILE
+            nx = self.player.x + math.cos(angle) * distance
+            ny = self.player.y + math.sin(angle) * distance
+            if self.level.can_stand(nx, ny, entity.radius):
+                entity.x, entity.y = nx, ny
+                return nx, ny
+        return entity.x, entity.y
+
+    def trigger_trap(self, trap) -> None:
+        if not trap.armed:
+            return
+        trap.armed = False
+        trap.revealed = True
+        trap.trigger_anim = 0.75
+        self.log.add(f"Csapda! {trap.name} aktiválódott.", "combat")
+        player = self.player
+        color = trap_color(trap.key)
+        self.add_burst(trap.x, trap.y, color, life=0.9, radius=2.2)
+        save = saving_throw(self.roller, dc=trap.save_dc,
+                            stat_mod=player.stat_mod("DEX"))
+        self.log.add(save.describe(
+            f"Mentés a(z) {trap.name if hasattr(trap, 'name') else 'csapda'} ellen"),
+                     "magic")
+        effect = str(getattr(trap, "effect", "damage") or "damage")
+        # The Grim Trap is the one trap that can simply end a run: a failed
+        # save has a small chance to reap the hero outright, even in God Mode
+        # (traps remain lethal there by design).
+        if effect == "grim" and not save.success and self.rng.random() < 0.12:
+            self.log.add("A kaszapenge elvágja az élet fonalát \u2013 nincs "
+                         "mentődobás a halál ellen.", "damage")
+            self.add_floating(player.x, player.y - 34, "KASZA", (240, 72, 84))
+            player.take_damage(player.hp)
+            if not player.alive:
+                self._on_death(player, None)
+            return
+        damage = roll_damage(self.roller, trap.dice, flat_dr=player.flat_dr,
+                            resist_pct=player.resist_pct)
+        amount = damage.final if not save.success else max(1, damage.final // 2)
+        self.log.add(f"Csapdasebzés: {amount} ({'fél, sikeres mentés' if save.success else 'teljes'}).", "damage")
+        player.take_damage(amount)
+        self.damage_taken += amount
+        self.add_floating(player.x, player.y - 26, f"-{amount}", (230, 100, 80))
+        if trap.status_key and not save.success:
+            self.try_status(player, trap.status_key, dc=trap.save_dc, stat="CON")
+        if not player.alive:
+            self._on_death(player, None)
+            return
+        self._apply_trap_effect(trap, save.success, color)
+
+    # --- individual trap behaviours -----------------------------------------
+    def _apply_trap_effect(self, trap, saved: bool, color) -> None:
+        """Run a trap's special effect after its ordinary damage and save.
+
+        Utility traps (alarm, summoning, teleport) always fire; debuffs and
+        secondary bursts only land when the saving throw failed, matching the
+        damage the hero just took.
+        """
+        player = self.player
+        level = self.level
+        effect = str(getattr(trap, "effect", "damage") or "damage")
+        radius = 2.4
+        if effect == "fire_small":
+            self.add_hazard(trap.x, trap.y, 1.8, 3.0, 3.0, "fire", "monsters",
+                            color, "burn")
+        elif effect == "fire_big":
+            self.add_hazard(trap.x, trap.y, radius, 4.5, 4.0, "fire", "monsters",
+                            color, "burn")
+            if not saved:
+                player.statuses.add(make_effect("burn", duration=10.0))
+        elif effect == "explosive":
+            self.add_hazard(trap.x, trap.y, radius, 3.0, 4.0, "fire", "monsters",
+                            color, "burn")
+            self._trap_knockback(player, trap.x, trap.y, 2.0)
+            if not saved:
+                player.statuses.add(make_effect("burn", duration=8.0))
+        elif effect == "chill":
+            if not saved:
+                player.statuses.add(make_effect("slow", duration=6.0))
+        elif effect == "freeze":
+            if not saved:
+                player.statuses.add(make_effect("root", duration=3.5))
+                player.statuses.add(make_effect("slow", duration=5.0))
+        elif effect == "shock":
+            if not saved:
+                player.statuses.add(make_effect("stun", duration=1.2))
+        elif effect == "storm":
+            # The bolt arcs to every hostile near the trap as well.
+            for entity in list(self.all_entities()):
+                if entity is player or not entity.alive:
+                    continue
+                if entity.distance_to((trap.x, trap.y)) > 4.0 * TILE:
+                    continue
+                arc = roll_damage(self.roller, Dice(1, 8))
+                self.apply_damage(entity, arc.final, "lightning", None)
+                self.add_floating(entity.x, entity.y - 28, f"-{arc.final}",
+                                  (180, 220, 255))
+            if not saved:
+                player.statuses.add(make_effect("stun", duration=2.0))
+        elif effect == "confusion":
+            if not saved:
+                player.statuses.add(make_effect("confusion", duration=7.0))
+        elif effect == "toxic_cloud":
+            self.add_hazard(trap.x, trap.y, radius, 10.0, 3.0, "poison",
+                            "monsters", color, "poison")
+        elif effect == "acid_cloud":
+            self.add_hazard(trap.x, trap.y, radius, 10.0, 3.0, "acid",
+                            "monsters", color, "corrosion")
+        elif effect == "flock":
+            for _ in range(3):
+                self.spawn_near("bat", trap.x, trap.y, 1.8)
+            self.log.add("Denevérek röppennek elő a repedésekből!", "combat")
+        elif effect == "alarm":
+            player.statuses.add(make_effect("marked", duration=15.0))
+            self.log.add("A riasztás végigvisszhangzik: minden szörny a "
+                         "nyomodba szegődik.", "combat")
+        elif effect == "guardian":
+            guardian = self.spawn_near("golem", trap.x, trap.y, 1.4)
+            if guardian is not None:
+                guardian.name = "Kő őrszem"
+            self.log.add("A kőpadló megreped: őrszem lép elő.", "combat")
+        elif effect == "summon":
+            options = list(getattr(level.zone, "monsters", ()) or (("rat", 1),))
+            keys = [entry[0] for entry in options]
+            weights = [max(1, int(entry[1])) for entry in options]
+            for _ in range(2):
+                key = self.rng.choices(keys, weights=weights, k=1)[0]
+                self.spawn_near(key, trap.x, trap.y, 1.8)
+            self.log.add("Az idézőkörből két lény lép elő.", "combat")
+        elif effect == "distort":
+            self.teleport_random(player, 3.0, 7.0)
+            player.statuses.add(make_effect("confusion", duration=6.0))
+            self.log.add("A tér összecsavarodik körülötted.", "magic")
+        elif effect == "disarm":
+            key = player.weapon_key
+            if key and player.item_count(key) > 0 \
+                    and player.consume_thrown_weapon(key):
+                level.drop_item(key, "weapon", player.x, player.y)
+                self.log.add("A csapda kicsavarja a fegyvert a kezedből \u2013 "
+                             "a földön hever.", "combat")
+                self.add_floating(player.x, player.y - 30, "LEFEGYVERZVE",
+                                  (220, 204, 160))
+        elif effect == "teleport":
+            self.teleport_random(player, 3.0, 7.0)
+            self.log.add("Egy rúna villan, és máshol állsz.", "magic")
+        elif effect == "warp":
+            self.teleport_random(player, 8.0, 14.0)
+            if not saved:
+                player.statuses.add(make_effect("confusion", duration=6.0))
+            self.log.add("A szint elsodródik alattad.", "magic")
+        elif effect == "grip":
+            if not saved:
+                player.statuses.add(make_effect("root", duration=3.5))
+        elif effect == "flash":
+            if not saved:
+                player.statuses.add(make_effect("blind", duration=5.0))
+        elif effect == "gateway":
+            rooms = [room for room in level.rooms if room is not level.start_room]
+            if rooms:
+                room = self.rng.choice(rooms)
+                spot = level.snap_to_floor((room.center[0] + 0.5) * TILE,
+                                           (room.center[1] + 0.5) * TILE,
+                                           player.radius)
+                if spot is not None:
+                    player.x, player.y = spot
+                    level.update_fov(player.x, player.y, force=True)
+            self.log.add("A kőkapu átlép: a szint másik felén tűnsz fel.", "magic")
+        elif effect == "poison_dart":
+            if not saved:
+                player.statuses.add(make_effect("poison", duration=8.0))
+        elif effect == "disintegrate":
+            extra = roll_damage(self.roller, Dice(1, 6))
+            player.take_damage(extra.final)
+            self.damage_taken += extra.final
+            self.add_floating(player.x, player.y - 34, f"-{extra.final}",
+                              (246, 180, 255))
+        elif effect == "geyser":
+            self._trap_knockback(player, trap.x, trap.y, 2.2)
+            player.statuses.add(make_effect("stun", duration=0.6))
+        elif effect == "ooze":
+            player.statuses.add(make_effect("corrosion", duration=8.0))
+            player.statuses.add(make_effect("slow", duration=4.0))
+        elif effect == "pitfall":
+            extra = roll_damage(self.roller, Dice(1, 6))
+            player.take_damage(extra.final)
+            self.damage_taken += extra.final
+            player.statuses.add(make_effect("cripple", duration=12.0))
+            self.log.add("A padló beszakad: zuhansz és megsántulsz.", "damage")
+        elif effect == "rockfall":
+            if not saved:
+                player.statuses.add(make_effect("stun", duration=2.0))
+        elif effect == "curse":
+            cursed = player.curse_worn_piece(1)
+            if cursed:
+                self.spawn_curse_smoke(player, "in", life=1.6)
+                self.log.add("=== ÁTKOZOTT FELSZERELÉS === A csapda átka a "
+                             "felszerelésedre tapad.", "damage")
+            else:
+                player.statuses.add(make_effect("weaken", duration=8.0))
+        elif effect == "weaken":
+            if not saved:
+                player.statuses.add(make_effect("weaken", duration=8.0))
+
+    def _trap_knockback(self, entity, origin_x: float, origin_y: float,
+                        distance_tiles: float) -> None:
+        dx, dy = entity.x - origin_x, entity.y - origin_y
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            dx, dy, length = 1.0, 0.0, 1.0
+        nx = entity.x + dx / length * distance_tiles * TILE
+        ny = entity.y + dy / length * distance_tiles * TILE
+        if self.level.can_stand(nx, ny, entity.radius):
+            entity.x, entity.y = nx, ny
+
+    def add_floating(self, x: float, y: float, text: str, color) -> None:
+        self.floating.append(FloatingText(x, y, text, color))

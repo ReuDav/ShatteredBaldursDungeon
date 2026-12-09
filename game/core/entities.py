@@ -1,0 +1,241 @@
+"""Entities: the shared base for the player, monsters and bosses."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from game.config import TILE
+from game.core.dice_and_rules import DEFAULT_STATS, Dice, ability_mod, effective_ac
+from game.core.status import StatusSet
+
+
+@dataclass(frozen=True)
+class AttackStyle:
+    name: str
+    dice: Dice
+    windup: float
+    cooldown: float
+    reach: float
+    ranged: bool = False
+    projectile_speed: float = 0.0
+    hit_bonus: int = 0
+    damage_type: str = "physical"
+    status_key: str | None = None
+    color: tuple[int, int, int] = (230, 210, 160)
+
+
+@dataclass
+class PendingAttack:
+    style: AttackStyle
+    timer: float
+    duration: float
+    target: "Entity | None" = None
+    aim: tuple[float, float] | None = None
+    kind: str = "weapon"          # weapon | cleave | bolt | buff
+    ability: str = ""
+    radius: float = 0.0
+
+    @property
+    def progress(self) -> float:
+        if self.duration <= 0:
+            return 1.0
+        return max(0.0, min(1.0, 1.0 - self.timer / self.duration))
+
+
+class Entity:
+    """Anything that occupies the dungeon floor.
+
+    Coordinates are world pixels (``x``, ``y``); ``reach`` and ``speed`` are in
+    tiles / tiles per second so combat tuning stays resolution independent.
+    """
+
+    is_player = False
+    is_boss = False
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        *,
+        name: str,
+        team: str,
+        max_hp: int,
+        ac: int = 10,
+        thac0: int = 20,
+        stats: dict[str, int] | None = None,
+        speed: float = 2.6,
+        radius: int = 11,
+        color: tuple[int, int, int] = (170, 70, 70),
+        sprite: str = "humanoid",
+        xp: int = 0,
+        level: int = 1,
+        attack: AttackStyle | None = None,
+        scale: float = 1.0,
+    ) -> None:
+        self.x = float(x)
+        self.y = float(y)
+        # Ground height.  The dungeon is a flat floor at z=0, but every entity
+        # carries its vertical position so a bad spawn (or a teleport) can be
+        # snapped back onto the walkable surface instead of ending up below it.
+        self.z = 0.0
+        # Deterministic identity assigned by the dungeon generator; the save
+        # format uses it to remember which monsters on a revisited floor died.
+        self.uid: int | None = None
+        self.name = name
+        self.team = team
+        self.max_hp = int(max_hp)
+        self.hp = int(max_hp)
+        self.ac = int(ac)
+        self.thac0 = int(thac0)
+        self.stats = dict(stats or DEFAULT_STATS)
+        self.speed = float(speed)
+        self.radius = int(radius)
+        self.color = color
+        self.sprite = sprite
+        self.xp = int(xp)
+        self.level = int(level)
+        self.attack = attack
+        self.scale = float(scale)
+
+        self.statuses = StatusSet()
+        self.cooldowns: dict[str, float] = {}
+        self.attack_cooldown = 0.0
+        self.pending: PendingAttack | None = None
+        self.facing = (1.0, 0.0)
+        self.moving = False
+        self.alive = True
+        self.last_hit_time = -99.0
+        self.flat_dr = 0
+        self.resist_pct = 0.0
+        # Demons (and anything else the bestiary flags) take no fire damage and
+        # can never catch fire.
+        self.fire_immune = False
+        self.boss = None
+        self.summoned = False
+        # Wandering: monsters without a target drift around their home area.
+        self.home = None
+        self.wander_target: tuple[float, float] | None = None
+        self.wander_timer = 0.0
+
+    # --- geometry ------------------------------------------------------------
+    def distance_to(self, other: "Entity | tuple[float, float]") -> float:
+        if isinstance(other, Entity):
+            ox, oy = other.x, other.y
+        else:
+            ox, oy = other
+        return math.hypot(ox - self.x, oy - self.y)
+
+    def distance_tiles(self, other) -> float:
+        return self.distance_to(other) / TILE
+
+    def on_floor(self, level) -> bool:
+        """True when the entity stands on walkable ground at floor height."""
+        return self.z >= -0.05 and level.can_stand(self.x, self.y, self.radius)
+
+    def angle_to(self, target) -> float:
+        ox = target.x if isinstance(target, Entity) else target[0]
+        oy = target.y if isinstance(target, Entity) else target[1]
+        return math.atan2(oy - self.y, ox - self.x)
+
+    def on_screen(self) -> bool:
+        return self.alive
+
+    # --- stats ---------------------------------------------------------------
+    @property
+    def ac_eff(self) -> int:
+        return effective_ac(self.ac, dex_bonus=0, misc=self.statuses.ac_mod)
+
+    @property
+    def speed_multiplier(self) -> float:
+        return self.statuses.speed_multiplier
+
+    @property
+    def is_stunned(self) -> bool:
+        return self.statuses.stunned
+
+    def stat_mod(self, key: str) -> int:
+        return ability_mod(self.stats.get(key, 10))
+
+    def hit_mods(self) -> tuple[int, int, int]:
+        """(STR/attack, proficiency, misc) for the THAC0 roll."""
+        return 0, 0, self.statuses.hit_bonus
+
+    def damage_bonus(self) -> int:
+        return self.statuses.damage_bonus
+
+    def damage_multiplier(self) -> float:
+        """Boss shields override this; 1.0 means no reduction."""
+        return 1.0
+
+    # --- movement ------------------------------------------------------------
+    def move(self, level, dx: float, dy: float, dt: float) -> bool:
+        if dx == 0 and dy == 0:
+            self.moving = False
+            return False
+        length = math.hypot(dx, dy) or 1.0
+        dx, dy = dx / length, dy / length
+        self.facing = (dx, dy)
+        speed = self.speed * self.speed_multiplier
+        if level.is_water(self.x, self.y):
+            speed *= 0.78          # wading through the sewers costs time
+        step = speed * TILE * dt
+        moved = False
+        # A levitating hero may glide over a chasm instead of falling in.
+        allow_chasm = self.statuses.has("levitate")
+        nx = self.x + dx * step
+        if level.can_stand(nx, self.y, self.radius, allow_chasm=allow_chasm):
+            self.x = nx
+            moved = True
+        ny = self.y + dy * step
+        if level.can_stand(self.x, ny, self.radius, allow_chasm=allow_chasm):
+            self.y = ny
+            moved = True
+        self.moving = moved
+        return moved
+
+    def can_act(self) -> bool:
+        return self.alive and not self.statuses.stunned and self.pending is None
+
+    # --- damage --------------------------------------------------------------
+    def take_damage(self, amount: int) -> int:
+        if not self.alive:
+            return 0
+        dealt = max(0, int(amount))
+        self.hp = max(0, self.hp - dealt)
+        if self.hp <= 0:
+            self.alive = False
+        return dealt
+
+    @property
+    def hp_ratio(self) -> float:
+        return 0.0 if self.max_hp <= 0 else max(0.0, min(1.0, self.hp / self.max_hp))
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<{self.__class__.__name__} {self.name} hp={self.hp}/{self.max_hp}>"
+
+
+class Monster(Entity):
+    """A monster with simple, data-driven AI parameters."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        self.aggro_range = kwargs.pop("aggro_range", 7.0)
+        self.preferred_range = kwargs.pop("preferred_range", 1.2)
+        self.ai_kind = kwargs.pop("ai_kind", "melee")   # melee | ranged | stationary
+        self.traits = set(kwargs.pop("traits", ()))
+        self.revive_delay = kwargs.pop("revive_delay", 0.0)
+        # Ghouls rise at most once; after the second death this flag is final.
+        self.revive_count = int(kwargs.pop("revive_count", 0))
+        self.is_permanently_dead = False
+        self.loot = list(kwargs.pop("loot", ()))
+        self.gold = kwargs.pop("gold", 0)
+        self.elite = bool(kwargs.pop("elite", False))
+        self.summon_key = kwargs.pop("summon_key", None)
+        self.summon_interval = kwargs.pop("summon_interval", 0.0)
+        self.summon_timer = kwargs.pop("summon_timer", 0.0)
+        self.home = None
+        super().__init__(*args, **kwargs)
+
+    @property
+    def is_undead(self) -> bool:
+        return "undead" in self.traits
