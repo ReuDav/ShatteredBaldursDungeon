@@ -328,6 +328,15 @@ class Level:
         self.exit_locked = False
         self.boss = None
         self.boss_defeated = False
+        # Boss-arena dressing: deterministic, seed-driven decorations the
+        # renderer draws on top of the tiles (they never block a route).
+        self.arena_room: Room | None = None
+        self.pylons: list[tuple[int, int]] = []
+        self.throne: tuple[int, int] | None = None
+        self.skull_pillars: list[tuple[int, int]] = []
+        self.dais: list[tuple[int, int, int]] = []
+        # Biome key of the merchant chamber's own floor style.
+        self.shop_style: str | None = None
         self._last_fov_pos: tuple[float, float] | None = None
         self.lava_timer = 0.0
         self.discovered_corpses: set[int] = set()

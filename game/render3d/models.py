@@ -723,12 +723,15 @@ def _build_yog(color: Color, accent: Color | None = None) -> Mesh:
         mesh.add(sphere(0.09, 0.08, 0.08, shade(color, 1.1 + 0.05 * (index % 3)),
                         segments=6, rings=3, z0=0.05 + 0.10 * (index % 2)),
                  offset=(math.cos(angle) * radius, math.sin(angle) * radius, 0.0))
-    # Eye socket, sclera, iris, pupil and highlights.
-    mesh.add(cylinder(0.56, 0.12, dark, segments=14, z0=0.74))
-    mesh.add(sphere(0.47, 0.40, 0.40, (236, 208, 232), segments=14, rings=7,
+    # Blood-red eye core inside a dark flesh rim: the shrine's centre reads as
+    # a wound that stares, not as a pale human eye.
+    mesh.add(cylinder(0.64, 0.10, (58, 14, 20), segments=16, z0=0.70))
+    mesh.add(sphere(0.50, 0.42, 0.42, (206, 52, 62), segments=14, rings=7,
                     z0=0.78))
-    mesh.add(sphere(0.33, 0.28, 0.30, (176, 92, 196), segments=12, rings=6,
-                    z0=0.86), offset=(0.0, -0.22, 0.0))
+    mesh.add(sphere(0.36, 0.30, 0.32, (238, 96, 88), segments=12, rings=6,
+                    z0=0.85), offset=(0.0, -0.20, 0.0))
+    mesh.add(sphere(0.26, 0.21, 0.24, (132, 16, 28), segments=11, rings=6,
+                    z0=0.90), offset=(0.0, -0.30, 0.0))
     mesh.add(sphere(0.22, 0.18, 0.22, shade(color, 0.66), segments=10, rings=5,
                     z0=0.92), offset=(0.0, -0.32, 0.0))
     mesh.add(sphere(0.10, 0.08, 0.10, (18, 8, 24), segments=8, rings=4,
@@ -1169,7 +1172,7 @@ def _build_crystal(color: Color, accent: Color | None = None) -> Mesh:
     mesh.add(octahedron(0.20, spark, z0=0.32))
     mesh.add(octahedron(0.11, (250, 254, 255), z0=0.52))
     for sign in (-1, 1):
-        mesh.add(wedge(0.10, 0.26, gem, z0=0.08),
+        mesh.add(wedge(0.10, 0.26, 0.10, gem, z0=0.08),
                  offset=(sign * 0.20, 0.0, 0.0))
     return mesh
 
@@ -3289,6 +3292,50 @@ def _build_shopkeeper(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
+def _build_throne(color: Color, accent: Color | None = None) -> Mesh:
+    """A dwarven throne: stepped dais, carved seat, gold trim and crest."""
+    stone = (96, 84, 76)
+    gold = (196, 158, 74)
+    mesh = Mesh()
+    mesh.add(box(0.96, 0.96, 0.10, shade(stone, 0.86), z0=0.0))
+    mesh.add(box(0.74, 0.74, 0.12, stone, z0=0.10))
+    mesh.add(box(0.48, 0.44, 0.34, shade(stone, 1.12), z0=0.22))
+    mesh.add(box(0.52, 0.12, 0.64, shade(stone, 0.96), z0=0.56),
+             offset=(0.0, 0.20, 0.0))
+    for sign in (-1, 1):
+        mesh.add(box(0.09, 0.09, 0.36, gold, z0=0.22),
+                 offset=(sign * 0.27, -0.16, 0.0))
+        mesh.add(cone(0.055, 0.20, gold, segments=4, z0=0.92),
+                 offset=(sign * 0.21, 0.22, 0.0))
+    mesh.add(box(0.56, 0.10, 0.08, gold, z0=0.62), offset=(0.0, 0.10, 0.0))
+    mesh.add(box(0.36, 0.06, 0.24, shade(gold, 0.9), z0=0.30),
+             offset=(0.0, -0.26, 0.0))
+    return mesh
+
+
+def _build_skull_pillar(color: Color, accent: Color | None = None) -> Mesh:
+    """A tower-high column of stacked skulls with a bone crown."""
+    bone = (224, 216, 198)
+    shadow = (118, 106, 94)
+    mesh = Mesh()
+    mesh.add(box(0.48, 0.48, 0.14, shade(shadow, 0.9), z0=0.0))
+    z = 0.14
+    for index in range(5):
+        width = 0.30 - 0.018 * index
+        mesh.add(sphere(width, width * 0.92, width * 0.82,
+                        shade(bone, 0.92 + 0.05 * (index % 3)),
+                        segments=7, rings=3, z0=z))
+        for sign in (-1, 1):
+            mesh.add(box(0.055, 0.04, 0.045, (28, 22, 20), z0=z + width * 0.55),
+                     offset=(sign * width * 0.30, -width * 0.66, 0.0))
+        mesh.add(box(width * 1.1, width * 0.26, width * 0.18,
+                     shade(bone, 0.84), z0=z + width * 0.10),
+                 offset=(0.0, -width * 0.30, 0.0))
+        z += width * 1.08
+    mesh.add(cone(0.11, 0.52, shade(bone, 1.06), segments=6, z0=z))
+    return mesh
+
+
 def _build_torch_small(color: Color, accent: Color | None = None) -> Mesh:
     """Prison torch: a short bracket and a small flame (7 faces)."""
     mesh = Mesh()
@@ -3559,6 +3606,8 @@ _BUILDERS = {
     "mimic": _build_mimic,
     "well": _build_well,
     "shopkeeper": _build_shopkeeper,
+    "throne": _build_throne,
+    "skull_pillar": _build_skull_pillar,
     "pedestal": _build_pedestal,
     "hanging_skeleton": _build_hanging_skeleton,
     "torch_small": _build_torch_small,

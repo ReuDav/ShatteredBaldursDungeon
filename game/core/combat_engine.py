@@ -1814,6 +1814,11 @@ class CombatEngine:
         if target.is_boss:
             self.level.unlock_exit()
             self.log.add(f"{target.name} legyőzve! A lépcső megnyílt.", "boss")
+            # Both staircases appear at once: a light burst and a floating
+            # label at each marker make the change obvious.
+            for sx, sy in (self.level.stairs_up, self.level.stairs):
+                self.add_burst(sx, sy, (255, 226, 150), life=1.4, radius=2.6)
+                self.add_floating(sx, sy - 30, "LÉPCSŐ", (240, 212, 150))
             handler = getattr(target, "on_death", None)
             if callable(handler):
                 handler(self)

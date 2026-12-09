@@ -77,15 +77,17 @@ python helper/build_exe.py --check   # eszközök ellenőrzése
 python helper/build_exe.py --build   # ugyanaz headless módban
 python helper/build_exe.py --build --target floor   # ShatteredFloorViewer
 python helper/build_exe.py --build --target item    # ShatteredItemViewer
-python helper/build_exe.py --build --target all     # mindhárom exe
+python helper/build_exe.py --build --target entity  # ShatteredEntityViewer
+python helper/build_exe.py --build --target all     # mind a négy exe
 python main.py --build-exe           # a játék belépési pontjáról
-python main.py --build-viewers       # a két külön viewer exe-je
+python main.py --build-viewers       # mind a négy exe (target all)
 ```
 
-A három futtatható fájl mindig a **projekt gyökerébe** kerül:
-`ShatteredBaldursDungeon(.exe)`, `ShatteredFloorViewer(.exe)` és
-`ShatteredItemViewer(.exe)`. A játék és a szintnéző `build.log`/`error.log`,
-a két helper a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
+A négy futtatható fájl mindig a **projekt gyökerébe** kerül:
+`ShatteredBaldursDungeon(.exe)`, `ShatteredFloorViewer(.exe)`,
+`ShatteredItemViewer(.exe)` és `ShatteredEntityViewer(.exe)`. A játék és a
+szintnéző `build.log`/`error.log`,
+a három helper a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
 
 A builder **egyfájlos** futtathatót ír a **projekt gyökerébe**
 (`ShatteredBaldursDungeon.exe`, Linuxon `ShatteredBaldursDungeon`), a teljes
@@ -134,7 +136,7 @@ zene és a portrék Windows és Linux exportban is elérhetők legyenek; a ját�
 futásidőben a `sys._MEIPASS` alatt keresi őket. Portré vagy MP3 nélkül is
 elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
 
-### Külön 26 szintes néző és tárgynéző (`helper/`)
+### Külön 26 szintes néző, tárgynéző és ellenségnéző (`helper/`)
 
 - **`ShatteredFloorViewer`** (`helper/seed_map_viewer.py`,
   `helper/floor_viewer_main.py`): a meglévő valódi 3D spectator külön
@@ -149,6 +151,17 @@ elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
   `Esc`: kilépés. Indítás: `python main.py --item-viewer` vagy
   `python helper/item_viewer.py`; headless audit:
   `python helper/item_viewer.py --check`.
+- **`ShatteredEntityViewer`** (`helper/entity_viewer.py`): **minden ellenség
+  és NPC** valódi 3D mesh-e: az 5 boss (Goo, Tengu, DM-300, Törp Király,
+  Yog-Dzewa), a boss-részek (négy ököl, kristály), a bestiárium összes
+  szörnye és a boltos. Kategória- és entitásválasztó; bal egérgomb + húzás:
+  forgatás bármely szögből; görgő: nagyítás; `←`/`→`: entitás; `↑`/`↓`:
+  kategória; `1`–`5`: nézetek (elöl, oldal, hátul, 3/4, felül); `P`: talapzat;
+  `B`: árnyék; `H`: hitbox; `G`: rács; `T`: automatikus forgatás; `R`:
+  alaphelyzet; `Esc`: kilépés. Build:
+  `python helper/build_exe.py --build --target entity`; headless audit:
+  `python helper/entity_viewer.py --check` vagy
+  `ShatteredEntityViewer.exe --check`.
 
 ### Valódi 3D seed-nézegető (`helper/seed_map_viewer.py`)
 
@@ -1173,8 +1186,9 @@ python -m unittest discover -s tests -t .
 * **levendula színű varázsital**: ismeretlen nevű ital, de a 3D modellje
   kardos emberre hasonlító figura (nem üveg); a többi ital klasszikus
   nyakas-dugós fiola, a folyadék színére színezve.
-* **viewerek**: a 26 szintes `ShatteredFloorViewer` és a minden tárgyat mutató
-  `ShatteredItemViewer` külön exe-ként is fordítható (`--target all`).
+* **viewerek**: a 26 szintes `ShatteredFloorViewer`, a minden tárgyat mutató
+  `ShatteredItemViewer` és a minden ellenséget, bosst és NPC-t mutató
+  `ShatteredEntityViewer` külön exe-ként is fordítható (`--target all`).
 * **seed viewer**: mind a 26 szint legenerálható, a galéria lapozható, a
   szabad kamera falakon át lát, a `find_anomalies` elkapja a lépcsőre tett
   díszt, a rossz ajtótájolást, a keret nélküli ajtót, az elérhetetlen

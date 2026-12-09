@@ -204,7 +204,8 @@ class YogDzewa(Boss):
             dice=None,
             speed=0.0,
             radius=36,
-            color=(170, 90, 190),
+            # Dark flesh with a red cast: the shrine's body, not a purple ball.
+            color=(150, 64, 68),
             scale=2.8,
             xp=4000,
             ai_kind="stationary",

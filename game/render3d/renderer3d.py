@@ -397,6 +397,9 @@ class Renderer3D:
         self.time = 0.0
         self._static: list[StaticFace] = []
         self._static_level = None
+        # Boss state changes hide or reveal the staircases, so a change has to
+        # rebuild the cached static geometry of the same level.
+        self._static_boss_alive = None
         self._last_clock = time.perf_counter()
         # Per-face shading cache: the light rig only changes meaningfully a few
         # times per second, so static masonry colours are recomputed at
@@ -439,6 +442,7 @@ class Renderer3D:
         self._detail_scale = 1.0
         self._static = []
         self._static_level = None
+        self._static_boss_alive = None
         self._shade_cache.clear()
         self._dyn_shade.clear()
         self._fog_level = None
@@ -467,7 +471,8 @@ class Renderer3D:
         # The game updates the camera once per tick (follow, free pan or
         # spectator); the renderer only refreshes the cached basis.
         self.camera._ensure()
-        if self._static_level is not level:
+        boss_alive = level.boss_alive()
+        if self._static_level is not level or self._static_boss_alive != boss_alive:
             self._static = self._build_static(level)
             # Pack every face into a draw record once per floor: the hot loop
             # then unpacks a tuple and tests integer flags instead of reading
@@ -490,6 +495,7 @@ class Renderer3D:
                     flags, face.glow, face.color, [-1, None, face.color]))
             self._static_grid = grid
             self._static_level = level
+            self._static_boss_alive = boss_alive
             self._shade_cache.clear()
 
         surface = self._begin_3d_frame(surface)
@@ -518,7 +524,7 @@ class Renderer3D:
         opened_doors = getattr(level, "opened_doors", ())
         # A boss floor hides the descent until its boss falls: the stair model
         # is skipped entirely, not merely dimmed.
-        boss_stairs_hidden = level.boss_alive()
+        boss_stairs_hidden = boss_alive
         # Per-kind draw radius, resolved once per frame instead of for every
         # one of the ~1500 faces that reach the projection step.
         zoom = self.camera.zoom_ratio
@@ -695,6 +701,9 @@ class Renderer3D:
                     base = zone.floor if (tx + ty) % 2 else zone.floor_alt
                     color = shade(base, 0.94 + 0.08 * ((tx * 13 + ty * 7) % 3))
                     kind = "floor"
+                    shop_room = getattr(level, "shop_room", None)
+                    if shop_room is not None and shop_room.contains(tx, ty):
+                        color = self._shop_floor_color(level, zone, tx, ty, color)
                     # Wet stone: floor next to water gets a cool, slick sheen.
                     if (level.tile(tx + 1, ty) == WATER or level.tile(tx - 1, ty) == WATER
                             or level.tile(tx, ty + 1) == WATER
@@ -899,19 +908,63 @@ class Renderer3D:
                               (well[0] / TILE, well[1] / TILE, 0.0), "well",
                               glow=0.25 if not level.well_used else 0.0)
 
-        # The up-stairs model is placed separately because the spawn tile is
-        # walkable floor, not a STAIRS tile.
-        up_x, up_y = level.stairs_up
-        up_key = (int(up_x // TILE), int(up_y // TILE))
-        self._append_mesh(faces, build_model("stairs_up", (150, 128, 86)), up_key,
-                          (up_x / TILE, up_y / TILE, 0.0), "stairs_up", glow=0.2)
-        down_x, down_y = level.stairs
-        down_key = (int(down_x // TILE), int(down_y // TILE))
-        if down_key != up_key:
-            self._append_mesh(faces, build_model("stairs_down", (150, 128, 86)),
-                              down_key, (down_x / TILE, down_y / TILE, 0.0),
-                              "stairs_down", glow=0.15)
+        # While the boss lives neither staircase exists on a boss floor: the
+        # way up vanishes when the fight starts and both reappear, with a burst
+        # from the engine, the moment the boss dies.
+        if not level.boss_alive():
+            # The up-stairs model is placed separately because the spawn tile
+            # is walkable floor, not a STAIRS tile.
+            up_x, up_y = level.stairs_up
+            up_key = (int(up_x // TILE), int(up_y // TILE))
+            self._append_mesh(faces, build_model("stairs_up", (150, 128, 86)), up_key,
+                              (up_x / TILE, up_y / TILE, 0.0), "stairs_up", glow=0.2)
+            down_x, down_y = level.stairs
+            down_key = (int(down_x // TILE), int(down_y // TILE))
+            if down_key != up_key:
+                self._append_mesh(faces, build_model("stairs_down", (150, 128, 86)),
+                                  down_key, (down_x / TILE, down_y / TILE, 0.0),
+                                  "stairs_down", glow=0.15)
+        self._append_arena_decor(faces, level)
         return faces
+
+    @staticmethod
+    def _shop_floor_color(level, zone, tx: int, ty: int, color) -> tuple[int, int, int]:
+        """A shop floor always wears its own biome's stone."""
+        style = level.shop_style or zone.key
+        if style == "dwarven":
+            # Gold-inlaid checkerboard of the dwarven city.
+            if (tx + ty) % 2:
+                return mix(shade(color, 1.18), (198, 160, 82), 0.28)
+            return shade(color, 1.10)
+        if style == "caves":
+            # Rough mine slabs of uneven tone.
+            return shade(color, 1.10 if (tx * 3 + ty) % 4 else 0.88)
+        if style == "prison":
+            # Cold, dressed catacomb flagstones.
+            return mix(color, (58, 60, 72), 0.24) if (tx + ty) % 2 else shade(color, 1.06)
+        if style == "hell":
+            return mix(color, (188, 74, 34), 0.16)
+        return color
+
+    def _append_arena_decor(self, faces, level) -> None:
+        """Draw the boss-hall props: pylons, throne, skull columns, dais steps."""
+        from game.render3d.geometry import box
+        for tx, ty in level.pylons:
+            self._append_mesh(faces, build_model("pylon"), (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.0), "pylon", glow=0.45)
+        if level.throne is not None:
+            tx, ty = level.throne
+            self._append_mesh(faces, build_model("throne"), (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.0), "throne", glow=0.28)
+        for tx, ty in level.skull_pillars:
+            self._append_mesh(faces, build_model("skull_pillar"), (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.0), "skull_pillar", glow=0.12)
+        for tx, ty, step in level.dais:
+            mesh = Mesh()
+            mesh.add(box(1.0, 1.0, 0.05 + 0.07 * step,
+                         shade(level.zone.wall, 1.10)))
+            self._append_mesh(faces, mesh, (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.0), "dais")
 
     def _append_chasm_tile(self, faces, level, tx: int, ty: int, zone, tile_key) -> None:
         """A real hole in the floor: dark mouth, sloped rock rim, no surface."""
@@ -1789,10 +1842,13 @@ class Renderer3D:
             kx, ky = shop["keeper"]
             append(shop, build_model("shopkeeper"), kx / TILE, ky / TILE, 1.0,
                    (int(kx // TILE), int(ky // TILE)), glow=0.35, lod="pile")
+            from game.data.items import item_visual
             for entry in shop.get("stock", ()):
-                px, py = entry["x"] / TILE, entry["y"] / TILE
-                tile = (int(px), int(py))
-                append(entry, build_model("pedestal"), px, py, 1.0, tile,
+                # Local names must not reuse the caller's ``px``/``py``: the
+                # ``append`` closure reads the hero's position from them.
+                sx, sy = entry["x"] / TILE, entry["y"] / TILE
+                tile = (int(sx), int(sy))
+                append(entry, build_model("pedestal"), sx, sy, 1.0, tile,
                        glow=0.12, lod="pile")
                 if entry.get("sold"):
                     # A sold ware is put out on a pedestal emptied by a
@@ -1800,14 +1856,12 @@ class Renderer3D:
                     display = entry.get("display_key")
                     if not display:
                         continue
-                    from game.data.items import item_visual
                     mesh = build_model(item_visual(display))
-                    append(entry, mesh, px, py, 0.85, tile, glow=0.18,
+                    append(entry, mesh, sx, sy, 0.85, tile, glow=0.18,
                            lod="pile", z_offset=0.70)
                     continue
-                from game.data.items import item_visual
                 mesh = build_model(item_visual(entry["key"]))
-                append(entry, mesh, px, py, 0.85, tile, glow=0.22, lod="pile",
+                append(entry, mesh, sx, sy, 0.85, tile, glow=0.22, lod="pile",
                        z_offset=0.70)
 
     def _draw_move_marker(self, surface, marker) -> None:

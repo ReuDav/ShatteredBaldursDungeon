@@ -38,6 +38,12 @@ class DungeonGenerator:
     def generate(self, floor: int) -> Level:
         zone = zone_for(floor)
         rng = random.Random(self.seed * 1000 + floor)
+        # The final chamber is hand-built: a room roll must never produce a
+        # cramped hall with no space for Yog-Dzewa.
+        if boss_for(floor) == "yog_dzewa":
+            level = self._generate_final(floor, zone)
+            if level is not None:
+                return level
         for _attempt in range(6):
             level = self._generate_once(floor, zone, rng)
             if level is not None:
@@ -77,6 +83,9 @@ class DungeonGenerator:
             # placed: open ground, room for pillars and a real fight instead
             # of a crowded normal chamber.
             self._expand_arena(tiles, rooms, stairs_room)
+            # A boss hall has a hard minimum size: expand it further (only
+            # masonry becomes floor) so two staircases and the boss always fit.
+            self._enforce_room_min(tiles, stairs_room, 15, 11)
 
         # corridors connect each room to the previous one
         for index in range(1, len(rooms)):
@@ -129,6 +138,8 @@ class DungeonGenerator:
         self._place_torches(rng, level, rooms)
         self._populate(level, rng, floor, zone, start_room, stairs_room, arena_room)
         self._place_traps(level, rng, floor, start_room)
+        if boss_key:
+            self._place_boss_arena(rng, level, boss_key, stairs_room)
         self._place_loot(level, rng, zone, start_room)
         self._place_props(rng, level, zone, start_room, stairs_room)
         self._place_barricades(rng, level, start_room, stairs_room)
@@ -567,6 +578,138 @@ class DungeonGenerator:
                 continue
             tiles[ty][tx] = PILLAR
 
+    @staticmethod
+    def _carve_rect(tiles, room: Room) -> None:
+        """Turn a room rectangle into plain floor."""
+        for ty in range(room.y, room.y + room.h):
+            for tx in range(room.x, room.x + room.w):
+                tiles[ty][tx] = FLOOR
+
+    @staticmethod
+    def _enforce_room_min(tiles, room: Room, min_w: int, min_h: int) -> None:
+        """Grow a room to at least ``min_w`` x ``min_h`` tiles.
+
+        Only masonry (or a stray chasm) becomes floor, so no corridor is cut
+        and no prop is removed.  The rectangle is updated in place, so every
+        later spawn uses the enlarged room.
+        """
+        if room.w >= min_w and room.h >= min_h:
+            return
+        cx, cy = room.center
+        width = max(room.w, min_w)
+        height = max(room.h, min_h)
+        x = max(2, min(cx - width // 2, WIDTH - width - 2))
+        y = max(2, min(cy - height // 2, HEIGHT - height - 2))
+        for ty in range(y, y + height):
+            for tx in range(x, x + width):
+                if tiles[ty][tx] in (WALL, CHASM):
+                    tiles[ty][tx] = FLOOR
+        room.x, room.y, room.w, room.h = x, y, width, height
+
+    @staticmethod
+    def _paint_blob(rng: random.Random, level: Level, room: Room, tile: int,
+                    start: tuple[int, int], steps: int,
+                    keep_clear_dx: int = 0) -> None:
+        """Random-walk a tile blob inside ``room``.
+
+        Tiles too close to the room centre (``keep_clear_dx``) are skipped, so
+        a water or lava pool never covers the boss spawn or the dais.
+        """
+        px, py = start
+        for _ in range(steps):
+            if (room.contains(px, py) and level.tile(px, py) == FLOOR
+                    and abs(px - room.center[0]) >= keep_clear_dx):
+                level.tiles[py][px] = tile
+            px = max(room.x + 1, min(room.x + room.w - 2,
+                                    px + rng.choice((-1, 0, 1))))
+            py = max(room.y + 1, min(room.y + room.h - 2,
+                                    py + rng.choice((-1, 0, 1))))
+
+    def _place_boss_arena(self, rng: random.Random, level: Level, boss_key: str,
+                          arena: Room) -> None:
+        """Seed-driven dressing for each boss hall.
+
+        Every decoration is either a tile change (water, lava, rubble) or a
+        renderer-only prop.  None of them may seal a route: the arena floor
+        stays connected, the boss keeps its spawn tile and both staircases
+        keep their clear approach.
+        """
+        level.arena_room = arena
+        cx, cy = arena.center
+
+        if boss_key == "goo":
+            # Irregular water patches for the regeneration / ooze-wash rule.
+            for _ in range(rng.randint(3, 5)):
+                self._paint_blob(
+                    rng, level, arena, WATER,
+                    (rng.randint(arena.x + 2, arena.x + arena.w - 3),
+                     rng.randint(arena.y + 2, arena.y + arena.h - 3)),
+                    rng.randint(14, 32))
+            # Uneven grass clumps: cover and the sewers' overgrown mood.
+            for _ in range(rng.randint(50, 80)):
+                tx = rng.randint(arena.x + 1, arena.x + arena.w - 2)
+                ty = rng.randint(arena.y + 1, arena.y + arena.h - 2)
+                if level.tile(tx, ty) != FLOOR:
+                    continue
+                if abs(tx - cx) <= 1 and abs(ty - cy) <= 1:
+                    continue
+                if (tx, ty) in level.vegetation_blocks:
+                    continue
+                level.vegetation.append(Vegetation(
+                    tx=tx, ty=ty, height=rng.uniform(0.94, 1.20)))
+                level.vegetation_blocks.add((tx, ty))
+        elif boss_key == "tengu":
+            # The middle of the prison arena is a hazard zone.  The traps are
+            # placed around the central ring so the movement lanes stay clear.
+            for ox, oy in ((0, 0), (2, 0), (-2, 0), (0, 2), (0, -2),
+                           (2, 2), (-2, -2)):
+                tx, ty = cx + ox, cy + oy
+                if level.tile(tx, ty) != FLOOR:
+                    continue
+                key = rng.choice(("toxic_gas", "confusion_gas", "alarm"))
+                data = TRAP_TYPES[key]
+                level.traps.append(Trap(
+                    (tx + 0.5) * TILE, (ty + 0.5) * TILE, key, data.name,
+                    data.dice, data.save_dc, data.damage_type, data.status_key,
+                    effect=data.effect))
+        elif boss_key == "dm300":
+            # Four corner pylons around the hall.
+            for tx, ty in ((arena.x + 3, arena.y + 3),
+                           (arena.x + arena.w - 4, arena.y + 3),
+                           (arena.x + 3, arena.y + arena.h - 4),
+                           (arena.x + arena.w - 4, arena.y + arena.h - 4)):
+                if arena.contains(tx, ty) and level.tile(tx, ty) == FLOOR:
+                    level.pylons.append((tx, ty))
+            # Blocked machine core: rubble in the four quadrants around the
+            # spawn, with a cross-shaped open lane on each axis so the hero
+            # can always reach the centre and both staircases stay reachable.
+            for ox in range(-2, 3):
+                for oy in range(-2, 3):
+                    if ox == 0 or oy == 0:
+                        continue
+                    tx, ty = cx + ox, cy + oy
+                    if arena.contains(tx, ty) and level.tile(tx, ty) == FLOOR:
+                        level.tiles[ty][tx] = RUBBLE
+        elif boss_key == "dwarf_king":
+            # The throne stands at the head of the hall, on the same axis as
+            # the entrance; a carpet runner leads the eye from the doorway.
+            throne_x, throne_y = cx, arena.y + 2
+            if level.tile(throne_x, throne_y) == FLOOR:
+                level.throne = (throne_x, throne_y)
+            for ty in range(arena.y + 3, arena.y + arena.h - 1):
+                for tx in (cx - 1, cx, cx + 1):
+                    if level.tile(tx, ty) != FLOOR:
+                        continue
+                    if self._near_stairs(level, (tx + 0.5) * TILE,
+                                         (ty + 0.5) * TILE, 1.4 * TILE):
+                        continue
+                    level.carpets[(tx, ty)] = "hall"
+            for ox in (-6, 6):
+                for oy in (-8, -4, 4, 8):
+                    tx, ty = cx + ox, cy + oy
+                    if arena.contains(tx, ty) and level.tile(tx, ty) == FLOOR:
+                        level.tiles[ty][tx] = PILLAR
+
     # ------------------------------------------------------------------
     # Chasms
     # ------------------------------------------------------------------
@@ -890,9 +1033,17 @@ class DungeonGenerator:
         # A boss arena is often the only room on the floor (DM-300's hall).
         # It still gets a small trap spread instead of silently ending up with
         # no mechanisms at all; ordinary floors grow from 3 towards 9 traps.
+        boss_floor = bool(getattr(level, "boss_floor", False))
+        arena = getattr(level, "stairs_room", None)
         candidates = [room for room in level.rooms
                       if room is not level.shop_room
-                      and (room is not start_room or len(level.rooms) == 1)]
+                      and (room is not start_room or len(level.rooms) == 1)
+                      and (not boss_floor or room is not arena)]
+        if boss_floor and not candidates:
+            # A boss hall is fought on ground the generator keeps clear; its
+            # own traps come from ``_place_boss_arena`` when the design asks
+            # for them (Tengu's centre zone).
+            return
         if not candidates:
             candidates = list(level.rooms)
         count = 2 if len(candidates) == 1 else 3 + floor // 4
@@ -1580,6 +1731,9 @@ class DungeonGenerator:
                 level.tiles[dy][dx] = DOOR
                 level.rooms.append(room)
                 level.shop_room = room
+                # A merchant chamber under 9x7 cannot keep the 3-5 tile ware
+                # ring, so it is widened into the surrounding masonry.
+                self._enforce_room_min(level.tiles, room, 9, 7)
                 for tx, ty in ((room.x, room.y + 1),
                                (room.x + room.w - 1, room.y + 1)):
                     level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
@@ -1609,6 +1763,7 @@ class DungeonGenerator:
                                      room.center)
                 level.rooms.append(room)
                 level.shop_room = room
+                self._enforce_room_min(level.tiles, room, 9, 7)
                 for tx, ty in ((room.x, room.y + 1), (room.x + room.w - 1, room.y + 1)):
                     level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
                 return room
@@ -1626,6 +1781,8 @@ class DungeonGenerator:
         level.tiles[dy][dx] = DOOR if doors < 4 else FLOOR
         level.rooms.append(room)
         level.shop_room = room
+        # A cramped pocket gets widened to the 9x7 minimum as well.
+        self._enforce_room_min(level.tiles, room, 9, 7)
         # Two wall torches light the counter.
         for tx, ty in ((room.x, room.y + 1), (room.x + room.w - 1, room.y + 1)):
             level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
@@ -1678,11 +1835,10 @@ class DungeonGenerator:
 
         # A wide spiral of pedestals around the keeper, always inside the
         # merchant room and never on top of another pedestal.
-        offsets = [(2, 0), (-2, 0), (0, 2), (0, -2), (2, 2), (-2, 2), (2, -2),
-                   (-2, -2), (3, 0), (-3, 0), (0, 3), (0, -3), (3, 2), (-3, 2),
-                   (3, -2), (-3, -2), (3, 3), (-3, 3), (3, -3), (-3, -3),
-                   (1, 2), (-1, 2), (1, -2), (-1, -2), (2, 1), (-2, 1), (2, -1),
-                   (-2, -1), (4, 0), (-4, 0), (0, 4), (0, -4)]
+        # Every pedestal stands 3-5 tiles from the keeper: close enough to read
+        # as one stall, far enough that the stock never crowds his tile.
+        offsets = [(ox, oy) for ox in range(-5, 6) for oy in range(-5, 6)
+                   if 3.0 <= math.hypot(ox, oy) <= 5.0]
         rng.shuffle(offsets)
         used: set[tuple[int, int]] = {(int(keeper[0] // TILE),
                                       int(keeper[1] // TILE))}
@@ -1701,7 +1857,15 @@ class DungeonGenerator:
                                               (ty + 0.5) * TILE, 8)
                 if snapped is None:
                     continue
-                used.add((tx, ty))
+                # Snapping may move the ware a tile; the measured distance in
+                # tiles must stay inside the 3-5 band.
+                sx = int(snapped[0] // TILE)
+                sy = int(snapped[1] // TILE)
+                kx = int(keeper[0] // TILE)
+                ky = int(keeper[1] // TILE)
+                if not 3.0 <= math.hypot(sx - kx, sy - ky) <= 5.0:
+                    continue
+                used.add((sx, sy))
                 spot = snapped
                 break
             if spot is None:
@@ -1716,6 +1880,38 @@ class DungeonGenerator:
         if not stock:
             return
         level.shop = {"keeper": (keeper[0], keeper[1]), "stock": stock}
+        self._place_shop_decor(rng, level, zone, room)
+
+    @staticmethod
+    def _place_shop_decor(rng: random.Random, level: Level, zone, room: Room) -> None:
+        """Biome-matched floor style and wall dressing for the shop chamber.
+
+        The renderer keys the shop floor pattern on ``level.shop_style``, and
+        the two corner props match the region: crates in the catacombs and the
+        mines, carved columns in the dwarven city.
+        """
+        level.shop_style = zone.key
+        corners = [(room.x + 1, room.y + 1),
+                   (room.x + room.w - 2, room.y + 1),
+                   (room.x + 1, room.y + room.h - 2),
+                   (room.x + room.w - 2, room.y + room.h - 2)]
+        rng.shuffle(corners)
+        kind = "barricade" if zone.key in ("prison", "caves") else "stone_column"
+        keeper = level.shop["keeper"]
+        keeper_tile = (int(keeper[0] // TILE), int(keeper[1] // TILE))
+        placed = 0
+        for tx, ty in corners:
+            if placed >= 2:
+                break
+            if level.tile(tx, ty) != FLOOR or (tx, ty) == keeper_tile:
+                continue
+            level.barricades.append((tx, ty, kind, 0.95))
+            placed += 1
+        # Wall lamps: two extra torches just inside the counter room.
+        for tx in (room.x + 2, room.x + room.w - 3):
+            ty = room.y + 1
+            if level.tile(tx, ty) == FLOOR:
+                level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
 
     @staticmethod
     def _shop_price(key: str, floor: int = 1) -> int:
@@ -1741,6 +1937,108 @@ class DungeonGenerator:
                 seen.add((nx, ny))
                 queue.append((nx, ny))
         return False
+
+    # ------------------------------------------------------------------
+    # Final chamber (floor 26)
+    # ------------------------------------------------------------------
+    # A hand-built, fixed-size hall.  This is the only floor whose arena may
+    # not be left to a random roll: the two staircases must stay far apart and
+    # Yog-Dzewa always needs a free centre tile.
+    FINAL_ARENA = (8, 6, 44, 30)
+
+    def _generate_final(self, floor: int, zone) -> Level | None:
+        tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
+        arena = Room(*self.FINAL_ARENA)
+        start_room = Room(24, 1, 12, 4)
+        stair_room = Room(24, 36, 12, 5)
+        # Two side shrines open off the hall, giving the chamber its full room
+        # count and extra space around the arena.
+        side_left = Room(2, 12, 5, 7)
+        side_right = Room(53, 12, 5, 7)
+        rng = random.Random(self.seed * 1000 + floor)
+        for room in (arena, start_room, stair_room, side_left, side_right):
+            self._carve_rect(tiles, room)
+        # One-tile masonry gap between the entrance chamber and the hall, so
+        # the doorway is flanked by real jambs on both sides.
+        tiles[5][30] = DOOR
+        for tx in (7, 52):
+            for ty in (14, 15):
+                tiles[ty][tx] = FLOOR
+        # The exit chamber touches the hall directly: an open archway.
+        up_stairs = ((start_room.center[0] + 0.5) * TILE,
+                     (start_room.center[1] + 0.5) * TILE)
+        down_stairs = ((stair_room.center[0] + 0.5) * TILE,
+                       (stair_room.center[1] + 0.5) * TILE)
+        start = ((start_room.center[0] + 1.5) * TILE,
+                 (start_room.center[1] + 0.5) * TILE)
+        level = Level(floor, zone, tiles,
+                      [start_room, arena, stair_room, side_left, side_right],
+                      start, down_stairs, self.seed * 1000 + floor)
+        level.stairs_up = up_stairs
+        level.start_room = start_room
+        level.stairs_room = arena
+        level.arena_room = arena
+        level.small_torches = False
+        level.boss_floor = True
+        level.lush = False
+        level.room_scale = 1.0
+        cx, cy = arena.center
+
+        # Large, connected lava pools on the flanks.  The walk is kept at least
+        # eight tiles from the centre so the approach to Yog-Dzewa stays open.
+        for sx, sy in ((arena.x + 4, arena.y + 5),
+                       (arena.x + 4, arena.y + arena.h - 8),
+                       (arena.x + arena.w - 6, arena.y + 5),
+                       (arena.x + arena.w - 6, arena.y + arena.h - 8)):
+            self._paint_blob(rng, level, arena, LAVA, (sx, sy),
+                             rng.randint(45, 70), keep_clear_dx=8)
+
+        # Tower-high skull columns around the shrine.
+        for ox, oy in ((0, -12), (0, 12), (-16, -10), (16, -10),
+                       (-16, 10), (16, 10), (-16, 0), (16, 0),
+                       (-10, -12), (10, -12), (-10, 12), (10, 12)):
+            tx, ty = cx + ox, cy + oy
+            if arena.contains(tx, ty) and level.tile(tx, ty) == FLOOR:
+                level.skull_pillars.append((tx, ty))
+
+        # The stepped shrine around the eye: two raised rings of dais tiles.
+        for ox in range(-4, 5):
+            for oy in range(-4, 5):
+                ring = max(abs(ox), abs(oy))
+                if ring not in (3, 4):
+                    continue
+                tx, ty = cx + ox, cy + oy
+                if arena.contains(tx, ty) and level.tile(tx, ty) == FLOOR:
+                    level.dais.append((tx, ty, 1 if ring == 3 else 2))
+
+        for tx, ty in ((arena.x + 1, arena.y + 1),
+                       (arena.x + arena.w - 2, arena.y + 1),
+                       (arena.x + 1, arena.y + arena.h - 2),
+                       (arena.x + arena.w - 2, arena.y + arena.h - 2)):
+            level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+
+        # Throne-guard demons on the edge of the dais.
+        for ox, oy in ((-6, -6), (6, -6), (-6, 6), (6, 6)):
+            px, py = (cx + ox + 0.5) * TILE, (cy + oy + 0.5) * TILE
+            spot = level.snap_to_floor(px, py, 11)
+            if spot is None:
+                continue
+            guard = make_monster("demon_guard", spot[0], spot[1], floor)
+            guard.home = spot
+            guard.z = 0.0
+            guard.uid = level.next_uid
+            level.next_uid += 1
+            level.entities.append(guard)
+
+        # Every floor keeps its one locked vault chest (with its key on the
+        # far side) and its depth-weighted trap spread.
+        self._place_vault(rng, level, start_room, stair_room)
+        self._place_traps(level, rng, floor, start_room)
+        self._place_boss(level, "yog_dzewa", arena, floor)
+        if not self._connected(level, level.start, level.stairs):
+            return None
+        level.update_fov(level.start[0], level.start[1], radius=12, force=True)
+        return level
 
     def _fallback(self, floor: int, zone) -> Level:
         tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
