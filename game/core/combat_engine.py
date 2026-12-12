@@ -279,6 +279,7 @@ class CombatEngine:
         self._maintain_floor_contact()
         self._update_projectiles(dt)
         self._refuge = self._player_in_refuge()
+        self._expel_refuge_intruders()
         self._update_monster_ai(dt)
         self._update_specials(dt)
         self._update_demon_spawner(dt)
@@ -1926,6 +1927,48 @@ class CombatEngine:
         if room is None or player is None:
             return False
         return room.contains(int(player.x // TILE), int(player.y // TILE))
+
+    def _expel_refuge_intruders(self) -> None:
+        """Put any ordinary monster that ended up in the refuge back outside.
+
+        Spawns and knock-backs can drop a creature on the stairs' chamber.  A
+        non-boss monster may never rest there, so it is moved to the nearest
+        walkable tile outside the room.
+        """
+        if getattr(self.level, "boss_floor", False):
+            return
+        room = getattr(self.level, "stairs_room", None)
+        if room is None:
+            return
+        for monster in self.level.entities:
+            if monster is self.player or getattr(monster, "is_boss", False):
+                continue
+            if not room.contains(int(monster.x // TILE),
+                                 int(monster.y // TILE)):
+                continue
+            spot = self._outside_refuge_spot(monster, room)
+            if spot is not None:
+                monster.x, monster.y = spot
+                monster.home = spot
+                monster.pending = None
+
+    def _outside_refuge_spot(self, monster, room) -> tuple[float, float] | None:
+        """The walkable tile outside ``room`` nearest to ``monster``."""
+        level = self.level
+        best: tuple[float, float, float] | None = None
+        for ty in range(1, level.h - 1):
+            for tx in range(1, level.w - 1):
+                if room.contains(tx, ty):
+                    continue
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if not level.can_stand(px, py, monster.radius):
+                    continue
+                dist = (px - monster.x) ** 2 + (py - monster.y) ** 2
+                if best is None or dist < best[0]:
+                    best = (dist, px, py)
+        if best is None:
+            return None
+        return best[1], best[2]
 
     def _in_refuge_tile(self, x: float, y: float) -> bool:
         level = self.level

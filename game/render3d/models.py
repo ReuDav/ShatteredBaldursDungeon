@@ -420,16 +420,115 @@ def _build_slime(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_goo(color: Color, accent: Color | None = None) -> Mesh:
+    """Black, faintly translucent ooze: uneven lobes, silver rim, pale eyes.
+
+    The boss passes its own near-black colour; the renderer draws the faces
+    with alpha (``body_alpha``) so the mass stays slightly see-through.
+    """
+    body = color
     mesh = Mesh()
-    mesh.add(sphere(0.85, 0.85, 0.44, color, segments=14, rings=6, z0=0.02))
-    mesh.add(sphere(0.30, 0.24, 0.18, shade(color, 1.25), segments=8, rings=4,
-                    z0=0.34), offset=(-0.20, 0.40, 0.0))
-    for ox, oy, r in ((-0.35, 0.55, 0.06), (0.05, 0.60, 0.08), (0.42, 0.48, 0.05)):
-        mesh.add(sphere(r, r, r * 0.8, (170, 220, 110), segments=6, rings=4,
-                        z0=0.42), offset=(ox, oy, 0.0))
+    mesh.add(sphere(0.86, 0.86, 0.40, body, segments=14, rings=6, z0=0.02))
+    mesh.add(sphere(0.50, 0.44, 0.27, shade(body, 1.30), segments=10, rings=5,
+                    z0=0.18), offset=(-0.30, 0.20, 0.0))
+    mesh.add(sphere(0.42, 0.38, 0.23, shade(body, 1.42), segments=10, rings=5,
+                    z0=0.15), offset=(0.34, -0.18, 0.0))
+    # Dark smoke curls rising off the surface.
+    for ox, oy, radius, z in ((-0.52, 0.16, 0.10, 0.40),
+                              (-0.06, 0.34, 0.12, 0.50),
+                              (0.46, 0.10, 0.09, 0.44),
+                              (0.24, -0.36, 0.10, 0.42)):
+        mesh.add(sphere(radius, radius * 0.80, radius * 1.20, (46, 42, 50),
+                        segments=6, rings=4, z0=z), offset=(ox, oy, 0.0))
+    # Faint silver-violet highlights along the rim (no green anywhere).
+    for ox, oy, radius in ((-0.44, 0.48, 0.08), (0.10, 0.58, 0.10),
+                           (0.50, 0.34, 0.07), (-0.10, -0.52, 0.07)):
+        mesh.add(sphere(radius, radius, radius * 0.70, (150, 138, 164),
+                        segments=6, rings=4, z0=0.38), offset=(ox, oy, 0.0))
     for ox in (-0.24, 0.24):
-        mesh.add(sphere(0.075, 0.075, 0.075, (28, 44, 20), segments=6, rings=4,
+        mesh.add(sphere(0.090, 0.090, 0.090, (238, 234, 240), segments=6, rings=4,
                         z0=0.40), offset=(ox, 0.58, 0.0))
+        mesh.add(sphere(0.034, 0.034, 0.030, (18, 16, 22), segments=5, rings=3,
+                        z0=0.43), offset=(ox, 0.65, 0.0))
+    # A dark mist skirt grounds the blob on its tile.
+    mesh.add(cone(0.92, 0.12, (18, 17, 22), segments=14, z0=0.0))
+    return mesh
+
+
+def _build_crawler(color: Color, accent: Color | None = None) -> Mesh:
+    """Segmented sewer snake: coiling tail, flat head and forked tongue."""
+    mesh = Mesh()
+    for index in range(6):
+        radius = 0.16 - index * 0.018
+        mesh.add(sphere(radius, radius * 0.80, radius * 0.70,
+                        shade(color, 1.0 - 0.05 * index), segments=6, rings=3,
+                        z0=0.05),
+                 offset=(-0.30 - index * 0.16, math.sin(index) * 0.05, 0.0))
+    mesh.add(sphere(0.23, 0.17, 0.15, color, segments=8, rings=4, z0=0.11))
+    mesh.add(box(0.30, 0.22, 0.10, shade(color, 1.14), z0=0.15),
+             offset=(0.28, 0.0, 0.0))
+    mesh.add(box(0.16, 0.16, 0.03, shade(color, 0.70), z0=0.12),
+             offset=(0.34, 0.0, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.035, 0.030, 0.030, (238, 208, 84), segments=5,
+                        rings=3, z0=0.20), offset=(0.32, sign * 0.07, 0.0))
+        mesh.add(box(0.015, 0.015, 0.05, (232, 226, 206), z0=0.09),
+                 offset=(0.44, sign * 0.06, 0.0))
+    mesh.add(box(0.12, 0.014, 0.014, (190, 62, 72), z0=0.12),
+             offset=(0.52, 0.0, 0.0))
+    mesh.add(box(0.05, 0.014, 0.014, (190, 62, 72), z0=0.12),
+             offset=(0.58, 0.03, 0.0))
+    return mesh
+
+
+def _build_cultist(color: Color, accent: Color | None = None) -> Mesh:
+    """Blood cultist: hooded robe, shadowed face, ritual knife, skull charm."""
+    accent = accent or shade(color, 0.55)
+    mesh = Mesh()
+    mesh.add(cone(0.33, 1.02, color, segments=12, z0=0.0))
+    mesh.add(sphere(0.15, 0.14, 0.14, (206, 186, 160), segments=8, rings=4,
+                    z0=0.86))
+    mesh.add(cone(0.27, 0.32, accent, segments=10, z0=1.04))
+    mesh.add(box(0.30, 0.10, 0.05, (24, 20, 26), z0=0.93),
+             offset=(0.0, -0.12, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.028, 0.024, 0.024, (214, 62, 62), segments=5,
+                        rings=3, z0=0.95), offset=(sign * 0.06, -0.13, 0.0))
+    # Ritual knife held out to the side.
+    mesh.add(box(0.36, 0.05, 0.06, (150, 146, 158), z0=0.56),
+             offset=(0.34, 0.04, 0.0))
+    mesh.add(box(0.06, 0.05, 0.14, (120, 96, 64), z0=0.48),
+             offset=(0.34, 0.04, 0.0))
+    # Skull charm on the belt.
+    mesh.add(sphere(0.075, 0.065, 0.085, (220, 214, 196), segments=6, rings=3,
+                    z0=0.42), offset=(0.0, -0.17, 0.0))
+    mesh.add(box(0.09, 0.02, 0.02, (168, 54, 74), z0=0.38),
+             offset=(0.0, -0.18, 0.0))
+    return mesh
+
+
+def _build_evoker(color: Color, accent: Color | None = None) -> Mesh:
+    """Dwarf evoker: short robed frame, braided beard, staff with fire orb."""
+    accent = accent or (170, 130, 190)
+    mesh = Mesh()
+    mesh.add(cone(0.36, 0.86, (88, 66, 110), segments=11, z0=0.0))
+    mesh.add(box(0.42, 0.28, 0.18, (120, 90, 60), z0=0.60))
+    mesh.add(box(0.44, 0.30, 0.05, accent, z0=0.58))
+    mesh.add(sphere(0.145, 0.135, 0.135, (214, 184, 148), segments=8, rings=4,
+                    z0=0.78))
+    for sign in (-1, 1):
+        mesh.add(box(0.035, 0.02, 0.025, (250, 214, 130), z0=0.81),
+                 offset=(sign * 0.06, -0.135, 0.0))
+    mesh.add(box(0.26, 0.16, 0.06, (196, 154, 102), z0=0.70),
+             offset=(0.0, -0.10, 0.0))
+    for ox in (-0.10, 0.0, 0.10):
+        mesh.add(box(0.07, 0.04, 0.24, (150, 108, 66), z0=0.48),
+                 offset=(ox, -0.15, 0.0))
+    mesh.add(box(0.04, 0.04, 1.25, (92, 68, 42), z0=0.0),
+             offset=(0.38, -0.02, 0.0))
+    mesh.add(sphere(0.13, 0.13, 0.15, (244, 150, 70), segments=7, rings=4,
+                    z0=1.14), offset=(0.38, -0.02, 0.0))
+    mesh.add(sphere(0.06, 0.06, 0.07, (255, 224, 150), segments=6, rings=3,
+                    z0=1.22), offset=(0.38, -0.02, 0.0))
     return mesh
 
 
@@ -3531,13 +3630,13 @@ _BUILDERS = {
     "ghoul_dwarf": _build_ghoul_dwarf,
     "goblin": _build_goblin,
     "zombie": _build_zombie,
-    "cultist": _build_robed,
-    "evoker": _build_robed,
+    "cultist": _build_cultist,
+    "evoker": _build_evoker,
     "abyss_mage": _build_abyss_mage,
     "bat": _build_bat,
     "golem": _build_golem,
     "spider": _build_spider,
-    "crawler": _build_spider,
+    "crawler": _build_crawler,
     "wraith": _build_wraith,
     "demon": _build_demon,
     "blood_demon": lambda c, a=None: _build_demon((214, 52, 46), (92, 16, 22)),
@@ -3780,7 +3879,10 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
         mesh = build_model(sprite, color, accent)
     scale = max(0.55, min(4.5, getattr(entity, "radius", 11) / 11.0))
     if sprite == "goo":
-        scale *= 1.10
+        # A fixed, modest size: the wide hitbox (radius 30 px) and the visible
+        # body have to agree, so the blob is ~2 tiles across, not four.  The
+        # pump-up charge swells it by up to a third on top of that.
+        scale = 1.60 * (1.0 + 0.35 * float(getattr(entity, "pump_charge", 0.0) or 0.0))
     elif sprite == "yog":
         scale *= 1.05
     elif sprite in ("fist_earth", "fist_fire", "fist_dark", "fist_hunger"):

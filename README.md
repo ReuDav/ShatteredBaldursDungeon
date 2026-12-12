@@ -459,13 +459,14 @@ tölthető be.
 
 ### Szintkulcs, Mimic, gyógyító kút és pályadíszítés
 
-- **Ajtók:** szintenként legfeljebb **két doorway** épül (a kétsávos folyosó
-  egyik sávját fal zárja el, a másik lesz az ajtó), és a széles átjárókban a
-  két sáv **dupla szárnyú ajtóvá** alakulhat. Ehhez jön a gyémántkamra külön,
-  zsanéros ajtaja, illetve a boltoszoba bejárata. Minden ajtó a falnyílásban
-  ül, 90°-kal fordul a sarokpánt körül, és nyitva/csukva is a helyén marad; a
-  becsukott ajtó azonnal újraszámolja a FOV/LOS-t, így mögötte minden rejtve
-  marad.
+- **Ajtók:** szintenként legfeljebb **két doorway** épül. Minden ajtó
+  **pontosan egy csempe széles**: a kétsávos folyosó egyik sávját fal zárja
+  el, a másik lesz az ajtó. Széles (két- vagy többsávos) átjáróba nem kerül
+  ajtó, és két ajtószárny soha nem áll egymás mellett. Ehhez jön a
+  gyémántkamra külön, zsanéros ajtaja, illetve a boltoszoba **egyetlen**
+  bejárata. Minden ajtó a falnyílásban ül, 90°-kal fordul a sarokpánt körül,
+  és nyitva/csukva is a helyén marad; a becsukott ajtó azonnal újraszámolja a
+  FOV/LOS-t, így mögötte minden rejtve marad.
 - **Szintkulcs / zárt láda:** minden szinten pontosan egy **zárt láda** van,
   a kulcsa a pálya **túloldalán**, a legtávolabbi teremben. A `floor_key` csak
   **azon a szinten** nyitja a ládát (a szintszám a kulcson és a zárban is
@@ -488,6 +489,31 @@ tölthető be.
   falakon lelógó indák, a nedves (csatorna / börtön / barlang) zónákban apró
   falivízesések. A dekoráció 10 csempén belül rajzolódik, így a 40+ FPS
   megmarad.
+
+### Pályagenerátor: seed, szobaszám, foglaltság
+
+- **Mélység-specifikus seed:** minden `(seed, szint)` pár saját, kevert
+  véletlen szekvenciát kap (`derive_seed`), így a 4242-es és a 4243-as futás
+  minden szinten más elrendezést ad, ugyanaz a pár viszont mindig ugyanazt.
+- **Szobaszám:** a régió alap-szobaszáma **1,25–1,50×** szorzót kap (seed
+  szerint). Ha a normál szobaméret mellett nem fér be a cél, a generátor
+  kisebb, sűrűbb szobákkal (6×5 a dolgozó minimum) pakolja tele a szintet,
+  amíg a szobaszám meg nem lesz; így a csatorna 8–14, a börtön 10–18, a
+  barlang 11–21, a törp város 14–24, a démoni csarnok 16–27 szobás.
+- **Közös foglaltsági nyilvántartás:** a `Level.prop_grid` csempénként
+  megmondja, mi áll ott (`TORCH`, `STATUE`, `PYLON`, `BOOKSHELF`, …). A fáklya
+  mindig utolsóként íródik a nyilvántartásba, és minden későbbi dekorációs
+  lépés kihagyja a fáklyás csempét, és fordítva.
+- **Ajtó-ellenőrzés:** a generálás végén egy ellenőrző lépés minden ajtót
+  megvizsgál. Csak az marad `DOOR`, amely pontosan 1 csempe széles
+  falnyílásban ül, mindkét oldalán szemközti fallal, és nincs szomszédos
+  ajtószárnya; a többi sima padlóvá válik.
+- **Elszigetelt zugok:** ha a boltos kamra lezárása elvágna egy folyosót, a
+  generátor a legolcsóbb 1 csempés útvonalat vágja vissza a feljárathoz, így
+  egyetlen ajtó és egyetlen terem sem marad elérhetetlenül.
+- **Boss-spawn:** a boss a díszítés **után** jelenik meg, és a legközelebbi
+  szabad 5×5 zónát kapja; ha nincs ilyen, a központ körüli omladékot és
+  oszlopot padlóvá alakítja, így helyhiány miatt soha nem marad el.
 
 ### Törp Város (16–20. szint): szőnyegek, szobrok, könyvtár és tűz
 
@@ -831,7 +857,9 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   piros karika sem látszik mögötte); rálépéssel vagy `E`-vel kinyílik, és
   `E`-vel ismét be lehet csukni (a mögötte lévő terem újra rejtve). Az ajtó
   szárnya pontosan 90 fokkal fordul el a sarokpánt körül, és nyitva is a helyén
-  marad. A Goo csak akkor észlel és támad, ha rálát a hősre (legfeljebb 11
+  marad. A Goo mintája **fekete, enyhén áttetsző** (alpha 208), nem zöld; a
+  teste 2 csempe körüli, a széles (30 px sugarú) hitboxához igazítva. A Goo
+  csak akkor észlel és támad, ha rálát a hősre (legfeljebb 11
   csempe); a szellemek falon át sem lőnek.
 * **STR-követelmény:** a fegyvereknél (pl. lándzsa 11, hosszúkard 13, pallos
   15, nagykard 16, nagy csatabárd 17) minden hiányzó STR pont **−3 találat**
@@ -854,8 +882,11 @@ támadásbónusz; páncélnál `-1` AC, két szintenként `-1` STR-igény, és a
 fejlesztés helyreállítja az állapotot. A fejlesztett tárgy saját `+N` kulccsal
 kerül a hátizsákba és a boltba, így soha nem olvad össze a `+0` példánnyal.
 * **Gyorshelyek (1–6):** rövid nyomásra a slot tárgya/képessége aktiválódik;
-  **2,5 mp nyomvatartásra** megnyílik a gyorshely-csere, ahol bármely
-  hátizsák-tárgy vagy kasztképesség a slotra tehető. Az inventory alatt külön
+  **2,5 mp nyomvatartásra** (a sloton körkörös töltésjelző mutatja a hátralévő
+  időt) megnyílik a gyorshely-csere, ahol bármely hátizsák-tárgy vagy
+  kasztképesség a slotra tehető. A csere-panel tárgylistája **1/2, 1/3 …**
+  oldalakra tördelődik (görgő vagy nyilak), és minden sor a tárgy saját 3D
+  ikonját mutatja; az utolsó oldalon nincs jobbra nyíl. Az inventory alatt külön
   **szuperképesség-panel** mutatja a kaszt különleges képességeit; két slot
   kattintással felcserélhető, és a gyorshelyek ezzel szinkronban maradnak.
   Dobófegyvert (dárda, shuriken, hajítólándzsa, hajítóbalta, bumeráng) a
@@ -889,9 +920,11 @@ kerül a hátizsákba és a boltba, így soha nem olvad össze a `+0` példánny
   1–2 tömör sorban a hatást, fejlesztett fegyvernél pedig **zöld `+N` jelzést**
   és `Fejlesztve: +N szint` feliratot. A sebzés mindenhol emberi sávként
   (`Sebzés: 9–13`), a páncél/pajzs pedig `Védelem: 2 pont (AC −2)` formában
-  jelenik meg, egyezve a karakterlap AC-értékével. A tooltip a képernyőn és a
-  harci napló felett marad; az **inventory, a bolt vétel/eladás és a
-  Fejlesztési Tekercs célpont-választója egérgörgővel görgethető**.
+  jelenik meg, egyezve a karakterlap AC-értékével. A tooltip mindig a legfelső
+  rétegen van: a boltos ablaka fölött is látszik, a saját és a boltos tárgyainál
+  egyaránt. Az **inventory, a bolt vétel/eladás oldala és a Fejlesztési
+  Tekercs célpont-választója bal/jobb nyilas lapozóval (pl. `1/2`) lapozható**;
+  a jobbra nyíl csak akkor jelenik meg, ha van még következő oldal.
 
 ### Italok, ismeretlen felismerés és területi hatások
 
@@ -1008,7 +1041,7 @@ XP-küszöbök: 0 / 150 / 400 / 900 / 1800 / 3200 / 5200 / 8000 / 12000 / 17000 
 
 | Szintek | Zóna | Főellenség | Kulcsmechanika |
 |---|---|---|---|
-| 1–5 | Csatornarendszer | **Goo** (5., **100 HP**) | maró csapás, telegraphos robbanó csapás, vízben lassan (2 HP/mp) regenerálódik; a víz lemossa a maró nyálkát |
+| 1–5 | Csatornarendszer | **Goo** (5., **100 HP**) | maró csapás; **Pump up**: felfújódó fekete test, `!!!`, 2 csempés veszélyzóna, ami kilépéssel vagy rálátás megszakításával megszakítható; vízben **pontosan 1,25 mp-enként** regenerál (2 HP/lépés), a víz lemossa a maró nyálkát |
 | 6–10 | Börtön Katakombák | **Tengu** (10., **200 HP**) | csak rálátással, látótávolságon belül ébred (falon át nem támad); teleport, suriken, 2. fázisban füstbombák + csontváz-idézés |
 | 11–15 | Barlangok / Bányák | **DM-300** (15.) | 4 sorrendben törhető kristály (a minimap az aktívat jelöli), a többi kristály és a mag 0 sebzést kap; sok kis, jól olvasható omláskör földrengés-porttal, találatnál 2–5 mp kábultság (Space: szünet) |
 | 16–20 | Törp Metropolisz | **Törp Király** (20., **400 HP**) | ghoul-idézés, a tetemek 8–9 mp után egyszer felkelnek (E / szentelt víz véglegesít), **4 fázis** (75/50/25% HP-nál), arénamozgás és gyorsuló csapások |

@@ -79,7 +79,7 @@ ZONES: tuple[ZoneConfig, ...] = (
         key="hell", name="Démoni Csarnokok", start_floor=21, end_floor=25,
         wall=(48, 30, 29), floor=(64, 38, 33), floor_alt=(54, 32, 29),
         accent=(210, 90, 44), water=(90, 30, 24), ambient=(255, 120, 70),
-        fog=(14, 5, 5), room_count=12,
+        fog=(14, 5, 5), room_count=13,
         monsters=(("demon", 3), ("hellhound", 3), ("abyss_mage", 3), ("pit_fiend", 2)),
         traps=("blazing", "storm", "grim", "explosive", "ooze",
                "corrosive_gas", "warping", "gateway", "summoning", "cursing",

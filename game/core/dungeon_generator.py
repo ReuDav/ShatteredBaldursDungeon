@@ -7,6 +7,7 @@ data; the renderer and engine do not influence it.
 
 from __future__ import annotations
 
+import heapq
 import math
 import random
 from collections import deque
@@ -30,6 +31,56 @@ from game.data.zones import BOSS_FLOORS, boss_for, zone_for
 WIDTH = 60
 HEIGHT = 44
 
+#: Room-count window of each region, already scaled by the 1.25-1.50 factor.
+ROOM_COUNT_RANGES: dict[str, tuple[int, int]] = {
+    "sewers": (8, 14),
+    "prison": (10, 18),
+    "caves": (11, 21),
+    "dwarven": (14, 24),
+    "hell": (16, 27),
+    "final": (1, 6),
+}
+
+#: Room target inside the window: base count * factor, factor derived per seed.
+ROOM_COUNT_FACTOR = (1.25, 1.50)
+
+# Hard minimum interior size for each boss hall (SPD arena scale).  Only
+# masonry turns into floor, and the hall never eats the entrance chamber.
+BOSS_ARENA_MIN = {
+    "goo": (13, 13),
+    "tengu": (15, 15),
+    "dm300": (19, 19),
+    "dwarf_king": (17, 17),
+}
+
+
+def derive_seed(base_seed: int, depth: int) -> int:
+    """One stable 64-bit RNG seed for each (run seed, depth) pair.
+
+    The mix spreads nearby runs apart, so seed 4242 and seed 4243 never share
+    a floor layout, while the same pair always rebuilds the same floor.
+    """
+    value = (int(base_seed) * 0x9E3779B1) ^ (int(depth) * 0x85EBCA77)
+    value &= 0xFFFFFFFFFFFFFFFF
+    value ^= value >> 33
+    value = (value * 0xFF51AFD7ED558CCD) & 0xFFFFFFFFFFFFFFFF
+    value ^= value >> 33
+    value = (value * 0xC4CEB9FE1A85EC53) & 0xFFFFFFFFFFFFFFFF
+    value ^= value >> 33
+    return value
+
+
+def room_count_target(zone, base_seed: int, depth: int) -> int:
+    """Scaled room count of one floor: ``round(base * 1.25..1.50)``."""
+    low, high = ROOM_COUNT_FACTOR
+    roll = random.Random(derive_seed(base_seed, depth) ^ 0x5EED).random()
+    factor = low + (high - low) * roll
+    target = round(zone.room_count * factor)
+    window = ROOM_COUNT_RANGES.get(zone.key)
+    if window is not None:
+        target = max(window[0], min(window[1], target))
+    return target
+
 
 class DungeonGenerator:
     def __init__(self, seed: int = 1234) -> None:
@@ -37,38 +88,136 @@ class DungeonGenerator:
 
     def generate(self, floor: int) -> Level:
         zone = zone_for(floor)
-        rng = random.Random(self.seed * 1000 + floor)
+        rng = random.Random(derive_seed(self.seed, floor))
         # The final chamber is hand-built: a room roll must never produce a
         # cramped hall with no space for Yog-Dzewa.
+        level: Level | None = None
         if boss_for(floor) == "yog_dzewa":
             level = self._generate_final(floor, zone)
-            if level is not None:
-                return level
-        for _attempt in range(6):
-            level = self._generate_once(floor, zone, rng)
-            if level is not None:
-                return level
-        # Extremely unlikely fallback: a single big room.
-        return self._fallback(floor, zone)
+        if level is None:
+            target = room_count_target(zone, self.seed, floor)
+            # Room count is a hard promise: if the normal room size cannot fit
+            # the target, the carver packs smaller rooms (tighter margin) until
+            # the floor holds the whole scaled count.
+            for compact in (1.0, 0.85, 0.72, 0.62, 0.55, 0.48):
+                candidate = self._generate_once(floor, zone, rng, compact)
+                if candidate is None:
+                    continue
+                level = candidate
+                if len(candidate.rooms) >= target:
+                    break
+        if level is None:
+            # Extremely unlikely fallback: a single big room.
+            level = self._fallback(floor, zone)
+        self._validate_doors(level)
+        self._connect_orphans(level)
+        self._clear_torch_overlaps(level)
+        self._fill_prop_grid(level)
+        return level
+
+    @staticmethod
+    def _clear_torch_overlaps(level: Level) -> None:
+        """Keep a torch tile exclusive after every other layer has run.
+
+        Carpet runners, loose loot and a late doorway can land on a torch
+        after the light itself was placed.  A torch on a non-floor tile is
+        dropped, a carpet under it is removed, and floor loot steps aside.
+        """
+        for tile in list(level.torch_tiles):
+            if not level.in_bounds(*tile) or level.tile(*tile) != FLOOR:
+                level.torch_tiles.discard(tile)
+                level.torches = [
+                    spot for spot in level.torches
+                    if (int(spot[0] // TILE), int(spot[1] // TILE)) != tile]
+                continue
+            level.carpets.pop(tile, None)
+        for item in list(level.items):
+            tile = (int(item.x // TILE), int(item.y // TILE))
+            if tile not in level.torch_tiles:
+                continue
+            for radius in range(1, 7):
+                target = next(
+                    ((tile[0] + ox, tile[1] + oy)
+                     for ox in range(-radius, radius + 1)
+                     for oy in range(-radius, radius + 1)
+                     if level.in_bounds(tile[0] + ox, tile[1] + oy)
+                     and (tile[0] + ox, tile[1] + oy) not in level.torch_tiles
+                     and level.tile(tile[0] + ox, tile[1] + oy) == FLOOR),
+                    None)
+                if target is not None:
+                    item.x = (target[0] + 0.5) * TILE
+                    item.y = (target[1] + 0.5) * TILE
+                    break
+            else:
+                level.items.remove(item)
+
+    @staticmethod
+    def _walkable_region(level: Level, start: tuple[float, float],
+                         blocked: set[tuple[int, int]]) -> set[tuple[int, int]]:
+        """Every walkable tile reachable from the entrance stair."""
+        sx = (int(start[0] // TILE), int(start[1] // TILE))
+        seen = {sx}
+        queue = deque([sx])
+        while queue:
+            x, y = queue.popleft()
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + ox, y + oy
+                if (nx, ny) in seen or (nx, ny) in blocked:
+                    continue
+                if not level.in_bounds(nx, ny):
+                    continue
+                if level.tile(nx, ny) in SOLID:
+                    continue
+                seen.add((nx, ny))
+                queue.append((nx, ny))
+        return seen
+
+    def _connect_orphans(self, level: Level) -> None:
+        """Open a route to every walkable pocket the dressing cut off.
+
+        Sealing the merchant chamber can wall off a corridor that other rooms
+        used.  Each leftover pocket gets the cheapest one-tile route back to
+        the entrance region, so no door and no room is ever stranded.
+        """
+        room = getattr(level, "shop_room", None)
+        blocked = self._shop_blocked(room) if room is not None else set()
+        for _ in range(20):
+            reached = self._walkable_region(level, level.start, blocked)
+            orphan = None
+            for ty in range(1, level.h - 1):
+                if orphan is not None:
+                    break
+                for tx in range(1, level.w - 1):
+                    if level.tile(tx, ty) in SOLID or (tx, ty) in reached \
+                            or (tx, ty) in blocked:
+                        continue
+                    orphan = (tx, ty)
+                    break
+            if orphan is None:
+                return
+            if not self._carve_route(level, orphan, blocked):
+                return
 
     # ------------------------------------------------------------------
-    def _generate_once(self, floor: int, zone, rng: random.Random) -> Level | None:
+    def _generate_once(self, floor: int, zone, rng: random.Random,
+                       compact: float = 1.0) -> Level | None:
         tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
         # Special floor modifiers, rolled once per floor on their own stream so
         # the base layout of a seed never shifts because of them:
         #   * 10% lush: far more water, algae, vines and waterfalls
         #   * 5% oversized: rooms 1.5-2x larger
         # The healing well (2%) is rolled separately in ``_place_well``.
-        mod_rng = random.Random(self.seed * 7919 + floor * 131)
+        mod_rng = random.Random(derive_seed(self.seed, floor) ^ 0x9E3779B9)
         lush = mod_rng.random() < 0.10
         room_scale = mod_rng.uniform(1.5, 2.0) if mod_rng.random() < 0.05 else 1.0
         prison = zone.key == "prison"
         boss_key = boss_for(floor)
-        # Boss-free floors are deliberately larger and richer in rooms; a boss
-        # floor trades room count for one big, colonnaded arena instead.
-        target_rooms = zone.room_count + (0 if boss_key else 4)
+        # Boss-free floors carry the scaled room count (1.25-1.50x the zone
+        # base); a boss floor trades rooms for one big, colonnaded arena.
+        target_rooms = round(zone.room_count * 0.75) if boss_key else \
+            room_count_target(zone, self.seed, floor)
         rooms = self._carve_rooms(rng, tiles, target_rooms, room_scale, prison,
-                                  boss=boss_key is not None)
+                                  boss=boss_key is not None, compact=compact)
         if len(rooms) < 4:
             return None
 
@@ -85,7 +234,9 @@ class DungeonGenerator:
             self._expand_arena(tiles, rooms, stairs_room)
             # A boss hall has a hard minimum size: expand it further (only
             # masonry becomes floor) so two staircases and the boss always fit.
-            self._enforce_room_min(tiles, stairs_room, 15, 11)
+            min_w, min_h = BOSS_ARENA_MIN.get(boss_key, (15, 11))
+            self._enforce_room_min(tiles, stairs_room, min_w, min_h,
+                                   avoid=start_room)
 
         # corridors connect each room to the previous one
         for index in range(1, len(rooms)):
@@ -95,7 +246,9 @@ class DungeonGenerator:
         if len(rooms) > 5 and not prison:
             self._carve_corridor(rng, tiles, rooms[1].center, rooms[-2].center)
 
-        self._place_doors(rng, tiles, rooms, double_chance=0.45)
+        # One leaf per doorway: a wide passage never gets a door, and two
+        # leaves never stand side by side.
+        self._place_doors(rng, tiles, rooms)
         self._place_pillars(rng, tiles, rooms, start_room, stairs_room)
         if boss_key:
             self._place_arena_cover(rng, tiles, stairs_room)
@@ -140,6 +293,9 @@ class DungeonGenerator:
         self._place_traps(level, rng, floor, start_room)
         if boss_key:
             self._place_boss_arena(rng, level, boss_key, stairs_room)
+            # The boss comes last: the arena's rubble, pylons and lava are all
+            # placed first, so the spawn search can pick a truly free patch.
+            self._place_boss(level, boss_key, stairs_room, floor)
         self._place_loot(level, rng, zone, start_room)
         self._place_props(rng, level, zone, start_room, stairs_room)
         self._place_barricades(rng, level, start_room, stairs_room)
@@ -159,6 +315,7 @@ class DungeonGenerator:
         self._place_hanging_skeletons(rng, level)
         self._carve_diamond_vault(rng, level)
         self._place_shop(rng, level, zone, start_room, level.shop_room)
+        self._seal_shop_entrance(level)
         self._place_demon_spawner(rng, level, zone)
         # Doorways come from several systems (corridor pinches, the merchant
         # room, the diamond vault).  Any leaf that ended up without masonry
@@ -171,7 +328,8 @@ class DungeonGenerator:
     # ------------------------------------------------------------------
     def _carve_rooms(self, rng: random.Random, tiles, target: int,
                      scale: float = 1.0, open_halls: bool = False,
-                     boss: bool = False) -> list[Room]:
+                     boss: bool = False, compact: float = 1.0) -> list[Room]:
+        """Carve ``target`` rooms; ``compact`` shrinks them to fit the count."""
         rooms: list[Room] = []
         attempts = target * 40
         while attempts > 0 and len(rooms) < target:
@@ -187,12 +345,18 @@ class DungeonGenerator:
                 # Prison halls are wider and less cramped than sewer tunnels.
                 w = max(w, 8)
                 h = max(h, 7)
+            if not boss:
+                # Packed floors keep every room at the 6x5 working minimum:
+                # water, lava, traps and props all need the inner ring.
+                w = max(6, int(round(w * compact)))
+                h = max(5, int(round(h * compact)))
             w = max(4, min(w, WIDTH - 6))
             h = max(4, min(h, HEIGHT - 6))
             x = rng.randint(2, WIDTH - w - 3)
             y = rng.randint(2, HEIGHT - h - 3)
             candidate = Room(x, y, w, h)
-            if any(self._overlaps(candidate, other, margin=2) for other in rooms):
+            margin = 2 if compact >= 0.99 else 1
+            if any(self._overlaps(candidate, other, margin=margin) for other in rooms):
                 continue
             for ty in range(y, y + h):
                 for tx in range(x, x + w):
@@ -228,16 +392,13 @@ class DungeonGenerator:
                 if 1 <= x + ox < WIDTH - 1:
                     tiles[y][x + ox] = FLOOR
 
-    def _place_doors(self, rng: random.Random, tiles, rooms: list[Room],
-                     double_chance: float = 0.0) -> None:
-        """At most one or two doorways, only at corridor pinches.
+    def _place_doors(self, rng: random.Random, tiles, rooms: list[Room]) -> None:
+        """At most one or two doorways, only at one-tile corridor pinches.
 
-        Rooms keep their open arches.  A doorway is placed in a two-lane
-        corridor: either the second lane is filled with masonry (a one-tile
-        door) or - about half of the time - both lanes become door leaves, so
-        a two-tile-wide passage gets a proper double door.  Doors are
-        walkable (they open when the hero steps on them), so the route to the
-        stairs never changes.
+        Rooms keep their open arches.  A doorway always fills the second lane
+        with masonry, so every door is exactly one tile wide and no two
+        leaves ever stand side by side.  Doors are walkable (they open when
+        the hero steps on them), so the route to the stairs never changes.
         """
         candidates: list[tuple[int, int, tuple[int, int]]] = []
         for ty in range(1, HEIGHT - 1):
@@ -276,13 +437,6 @@ class DungeonGenerator:
                 break
             # Keep the two doorways apart so they read as landmarks.
             if any(abs(tx - ox) + abs(ty - oy) < 6 for ox, oy in placed):
-                continue
-            if rng.random() < double_chance:
-                # A genuine two-leaf doorway: both lanes stay open, each with
-                # its own hinged leaf.  No masonry is added here.
-                tiles[ty][tx] = DOOR
-                tiles[fy][fx] = DOOR
-                placed.extend(((tx, ty), (fx, fy)))
                 continue
             # Closing the second lane must never cut a passage: at a junction
             # that lane may be a branch's only way through.  Prove the floor
@@ -586,12 +740,14 @@ class DungeonGenerator:
                 tiles[ty][tx] = FLOOR
 
     @staticmethod
-    def _enforce_room_min(tiles, room: Room, min_w: int, min_h: int) -> None:
+    def _enforce_room_min(tiles, room: Room, min_w: int, min_h: int,
+                          avoid: Room | None = None) -> None:
         """Grow a room to at least ``min_w`` x ``min_h`` tiles.
 
         Only masonry (or a stray chasm) becomes floor, so no corridor is cut
         and no prop is removed.  The rectangle is updated in place, so every
-        later spawn uses the enlarged room.
+        later spawn uses the enlarged room.  When ``avoid`` is given, the grown
+        rectangle slides away from it instead of eating into it.
         """
         if room.w >= min_w and room.h >= min_h:
             return
@@ -600,6 +756,22 @@ class DungeonGenerator:
         height = max(room.h, min_h)
         x = max(2, min(cx - width // 2, WIDTH - width - 2))
         y = max(2, min(cy - height // 2, HEIGHT - height - 2))
+        if avoid is not None:
+            best: tuple[int, int, int] | None = None
+            for dy in range(-8, 9):
+                for dx in range(-8, 9):
+                    nx, ny = x + dx, y + dy
+                    if nx < 2 or ny < 2 or nx + width > WIDTH - 2 \
+                            or ny + height > HEIGHT - 2:
+                        continue
+                    if DungeonGenerator._overlaps(
+                            Room(nx, ny, width, height), avoid, margin=0):
+                        continue
+                    span = abs(dx) + abs(dy)
+                    if best is None or span < best[0]:
+                        best = (span, nx, ny)
+            if best is not None:
+                x, y = best[1], best[2]
         for ty in range(y, y + height):
             for tx in range(x, x + width):
                 if tiles[ty][tx] in (WALL, CHASM):
@@ -916,6 +1088,7 @@ class DungeonGenerator:
                                           special_key="diamond_key"))
         for tx, ty in ((room.x, room.y + 1), (room.x + room.w - 1, room.y + room.h - 2)):
             level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+            level.torch_tiles.add((tx, ty))
 
     # ------------------------------------------------------------------
     # Demon halls spawner
@@ -956,8 +1129,26 @@ class DungeonGenerator:
                 else:
                     tx, ty = room.x + room.w - 1, rng.randint(room.y, room.y + room.h - 1)
                 if level.tile(tx, ty) == FLOOR and not DungeonGenerator._near_stairs(
-                        level, (tx + 0.5) * TILE, (ty + 0.5) * TILE):
+                        level, (tx + 0.5) * TILE, (ty + 0.5) * TILE) \
+                        and not DungeonGenerator._decorated_tile(level, tx, ty):
                     level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+                    level.torch_tiles.add((tx, ty))
+
+    @staticmethod
+    def _decorated_tile(level: Level, tx: int, ty: int) -> bool:
+        """True when a torch, prop or decoration already owns this tile."""
+        if (tx, ty) in level.torch_tiles:
+            return True
+        if any(int(t.x // TILE) == tx and int(t.y // TILE) == ty for t in level.traps):
+            return True
+        if any(bx == tx and by == ty for bx, by, *_rest in level.barricades):
+            return True
+        if any(bx == tx and by == ty for bx, by, _count in level.mushroom_blocks):
+            return True
+        if (tx, ty) in level.statues or (tx, ty) in level.carpets:
+            return True
+        return any(int(o.x // TILE) == tx and int(o.y // TILE) == ty
+                   for o in level.chests + level.bone_piles)
 
     # ------------------------------------------------------------------
     def _populate(self, level: Level, rng: random.Random, floor: int, zone,
@@ -998,17 +1189,26 @@ class DungeonGenerator:
                 level.entities.append(monster)
                 break
 
-        if boss_key:
-            self._place_boss(level, boss_key, stairs_room, floor)
-
     def _place_boss(self, level: Level, boss_key: str, room: Room, floor: int) -> None:
         """Spawn the floor's boss in ``room`` and lock the descent behind it."""
         cx, cy = room.center
         bx, by = (cx + 0.5) * TILE, (cy + 0.5) * TILE
         boss = spawn_boss(boss_key, bx, by, floor)
-        # Bosses are big: snap them onto a tile the arena can hold so a pillar
-        # or wall in the room centre never swallows them.
-        spot = level.snap_to_floor(bx, by, boss.radius)
+        # Bosses are big: prefer the free 5x5 patch nearest the room centre,
+        # then a plain snap, and only then keep the centre as a last resort, so
+        # a pillar or wall can never swallow the boss and lock the descent.
+        spot = self._free_boss_spot(level, room, boss.radius)
+        if spot is None:
+            # No clean 5x5 patch: clear the rubble and columns around the
+            # room centre so the boss always has solid footing.
+            cx, cy = room.center
+            for ox in range(-2, 3):
+                for oy in range(-2, 3):
+                    tx, ty = cx + ox, cy + oy
+                    if level.in_bounds(tx, ty) and \
+                            level.tile(tx, ty) in (RUBBLE, PILLAR, STATUE):
+                        level.tiles[ty][tx] = FLOOR
+            spot = ((cx + 0.5) * TILE, (cy + 0.5) * TILE)
         if spot is not None:
             boss.x, boss.y = spot
         boss.z = 0.0
@@ -1017,6 +1217,33 @@ class DungeonGenerator:
         level.entities.append(boss)
         level.boss = boss
         level.exit_locked = True
+
+    @staticmethod
+    def _free_boss_spot(level: Level, room: Room,
+                        radius: float) -> tuple[float, float] | None:
+        """The free 5x5 patch nearest the room centre (spiral order)."""
+        cx, cy = room.center
+        solid = (WALL, PILLAR, RUBBLE, STATUE)
+        candidates: list[tuple[int, int, int]] = []
+        for ty in range(room.y + 2, room.y + room.h - 2):
+            for tx in range(room.x + 2, room.x + room.w - 2):
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if not level.can_stand(px, py, radius):
+                    continue
+                free = True
+                for ox in range(-2, 3):
+                    for oy in range(-2, 3):
+                        if level.tile(tx + ox, ty + oy) in solid:
+                            free = False
+                            break
+                    if not free:
+                        break
+                if free:
+                    candidates.append((abs(tx - cx) + abs(ty - cy), tx, ty))
+        if not candidates:
+            return None
+        _dist, tx, ty = min(candidates)
+        return (tx + 0.5) * TILE, (ty + 0.5) * TILE
 
     @staticmethod
     def _weighted_choice(rng: random.Random, table) -> str:
@@ -1053,6 +1280,8 @@ class DungeonGenerator:
                 tx = rng.randint(room.x + 1, room.x + room.w - 2)
                 ty = rng.randint(room.y + 1, room.y + room.h - 2)
                 if level.tile(tx, ty) not in (FLOOR, WATER):
+                    continue
+                if (tx, ty) in level.torch_tiles:
                     continue
                 px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
                 if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 < (4 * TILE) ** 2:
@@ -1194,6 +1423,8 @@ class DungeonGenerator:
                     spot = level.snap_to_floor((tx + 0.5) * TILE, (ty + 0.5) * TILE, 12)
                     if spot is None or self._near_stairs(level, *spot):
                         continue
+                    if (int(spot[0] // TILE), int(spot[1] // TILE)) in level.torch_tiles:
+                        continue
                     px, py = spot
                     if any(abs(o.x - px) < TILE * 1.2 and abs(o.y - py) < TILE * 1.2
                            for o in level.chests + level.bone_piles):
@@ -1222,6 +1453,8 @@ class DungeonGenerator:
                     ty = rng.randint(room.y + 1, room.y + max(1, room.h - 2))
                     spot = level.snap_to_floor((tx + 0.5) * TILE, (ty + 0.5) * TILE, 10)
                     if spot is None or self._near_stairs(level, *spot):
+                        continue
+                    if (int(spot[0] // TILE), int(spot[1] // TILE)) in level.torch_tiles:
                         continue
                     px, py = spot
                     if any(abs(o.x - px) < TILE * 1.2 and abs(o.y - py) < TILE * 1.2
@@ -1265,6 +1498,8 @@ class DungeonGenerator:
                 tiles = [(tx, ty0 + i) for i in range(3)]
             if any(level.tile(tx, ty) != FLOOR for tx, ty in tiles):
                 continue
+            if any((tx, ty) in level.torch_tiles for tx, ty in tiles):
+                continue
             if any(self._near_stairs(level, (tx + 0.5) * TILE,
                                      (ty + 0.5) * TILE) for tx, ty in tiles):
                 continue
@@ -1296,6 +1531,8 @@ class DungeonGenerator:
                 if level.tile(tx, ty) != FLOOR:
                     continue
                 if (tx, ty) in {(bx, by) for bx, by, _count in level.mushroom_blocks}:
+                    continue
+                if (tx, ty) in level.torch_tiles:
                     continue
                 if self._near_stairs(level, (tx + 0.5) * TILE, (ty + 0.5) * TILE):
                     continue
@@ -1367,6 +1604,8 @@ class DungeonGenerator:
                 if self._near_stairs(level, (tx + 0.5) * TILE,
                                      (ty + 0.5) * TILE, 1.1 * TILE):
                     continue
+                if (tx, ty) in level.torch_tiles:
+                    continue
                 if index % 2:
                     level.carpets[(tx, ty)] = "runner"
 
@@ -1387,6 +1626,8 @@ class DungeonGenerator:
             for ty in range(room.y + 1, room.y + room.h - 1):
                 for tx in range(room.x + 1, room.x + room.w - 1):
                     if level.tile(tx, ty) != FLOOR:
+                        continue
+                    if (tx, ty) in level.torch_tiles:
                         continue
                     if self._near_stairs(level, (tx + 0.5) * TILE,
                                          (ty + 0.5) * TILE, 1.1 * TILE):
@@ -1416,7 +1657,7 @@ class DungeonGenerator:
             for tx, ty in candidates[:rng.randint(1, 2)]:
                 if level.tile(tx, ty) != FLOOR:
                     continue
-                if (tx, ty) in level.carpets:
+                if (tx, ty) in level.carpets or (tx, ty) in level.torch_tiles:
                     continue
                 if self._near_stairs(level, (tx + 0.5) * TILE,
                                      (ty + 0.5) * TILE, 1.6 * TILE):
@@ -1517,7 +1758,7 @@ class DungeonGenerator:
                         continue
                     if level.tile(tx, ty) != FLOOR:
                         continue
-                    if (tx, ty) in level.carpets:
+                    if (tx, ty) in level.carpets or (tx, ty) in level.torch_tiles:
                         continue
                     if (tx, ty) in level.vegetation_blocks:
                         continue
@@ -1551,8 +1792,167 @@ class DungeonGenerator:
                 continue
             if self._near_stairs(level, px, py):
                 continue
+            if (int(px // TILE), int(py // TILE)) in level.torch_tiles:
+                continue
             return spot
         return None
+
+    @staticmethod
+    def _ring_tiles(room: Room) -> list[tuple[int, int]]:
+        """The tiles just outside a room: the wall ring around it."""
+        ring: list[tuple[int, int]] = []
+        for tx in range(room.x - 1, room.x + room.w + 1):
+            ring.append((tx, room.y - 1))
+            ring.append((tx, room.y + room.h))
+        for ty in range(room.y, room.y + room.h):
+            ring.append((room.x - 1, ty))
+            ring.append((room.x + room.w, ty))
+        return ring
+
+    def _seal_shop_entrance(self, level: Level) -> None:
+        """Leave the merchant chamber exactly one one-tile doorway.
+
+        The chamber may end up sharing several tiles with the room beside it.
+        Wall every opening cluster except the one nearest the entrance, reduce
+        that cluster to a single leaf with masonry jambs, and never cut the
+        route to the stairs: if the sealing would do that, the old tiles come
+        back and the chamber keeps its archway.
+        """
+        room = getattr(level, "shop_room", None)
+        if room is None:
+            return
+        # Only ring tiles that open straight into the chamber count as mouths;
+        # a corridor turning a corner behind the wall is not an opening.
+        ring = []
+        for tx, ty in self._ring_tiles(room):
+            # Water is walkable too: a flooded ring tile is an opening.
+            if not level.in_bounds(tx, ty) or \
+                    level.tile(tx, ty) not in (FLOOR, DOOR, WATER):
+                continue
+            if any(room.contains(tx + ox, ty + oy)
+                   for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                ring.append((tx, ty))
+        if not ring:
+            return
+        start_tile = (level.start[0] / TILE, level.start[1] / TILE)
+        clusters: list[list[tuple[int, int]]] = []
+        left = set(ring)
+        while left:
+            seed = left.pop()
+            cluster = [seed]
+            stack = [seed]
+            while stack:
+                tx, ty = stack.pop()
+                for neighbour in ((tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)):
+                    if neighbour in left:
+                        left.remove(neighbour)
+                        cluster.append(neighbour)
+                        stack.append(neighbour)
+            clusters.append(cluster)
+
+        def distance(tile: tuple[int, int]) -> float:
+            return math.hypot(tile[0] - start_tile[0], tile[1] - start_tile[1])
+
+        clusters.sort(key=lambda cluster: min(distance(tile) for tile in cluster))
+        entrance = clusters[0]
+        doorway = min(entrance, key=distance)
+
+        def wall(tx: int, ty: int) -> None:
+            if level.in_bounds(tx, ty) and level.tile(tx, ty) != WALL:
+                level.tiles[ty][tx] = WALL
+
+        for cluster in clusters[1:]:
+            for tx, ty in cluster:
+                wall(tx, ty)
+        for tx, ty in entrance:
+            if (tx, ty) != doorway:
+                wall(tx, ty)
+        on_vertical_wall = doorway[0] in (room.x - 1, room.x + room.w)
+        for ox, oy in (((0, -1), (0, 1)) if on_vertical_wall else ((-1, 0), (1, 0))):
+            wall(doorway[0] + ox, doorway[1] + oy)
+        level.tiles[doorway[1]][doorway[0]] = DOOR
+
+        if not self._connected(level, level.start, level.stairs):
+            # The chamber was sitting on the only route: cut a fresh bypass
+            # around it instead of reopening the chamber on two sides.
+            self._carve_route(level,
+                              (int(level.stairs[0] // TILE),
+                               int(level.stairs[1] // TILE)),
+                              self._shop_blocked(room))
+        # Masonry on every side: a statue, pillar or rubble squatting in the
+        # ring becomes wall, so the chamber never shows an open arch beside
+        # its single door.
+        for tx, ty in self._ring_tiles(room):
+            if (tx, ty) == doorway or not level.in_bounds(tx, ty):
+                continue
+            if not any(room.contains(tx + ox, ty + oy)
+                       for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                continue
+            if level.tile(tx, ty) != WALL:
+                level.tiles[ty][tx] = WALL
+            level.statues = [spot for spot in level.statues if spot != (tx, ty)]
+        self._clear_shop_floor(level, room)
+
+    @staticmethod
+    def _clear_shop_floor(level: Level, room: Room) -> None:
+        """The counter holds wares only: no loose loot, trap or prop inside."""
+        def inside(obj) -> bool:
+            return room.contains(int(obj.x // TILE), int(obj.y // TILE))
+
+        level.items = [item for item in level.items if not inside(item)]
+        level.chests = [chest for chest in level.chests if not inside(chest)]
+        level.bone_piles = [pile for pile in level.bone_piles if not inside(pile)]
+        level.traps = [trap for trap in level.traps if not inside(trap)]
+        level.mushroom_blocks = [block for block in level.mushroom_blocks
+                                 if not room.contains(block[0], block[1])]
+        level.vegetation = [plant for plant in level.vegetation
+                            if not room.contains(plant.tx, plant.ty)]
+        level.barricades = [piece for piece in level.barricades
+                            if not room.contains(piece[0], piece[1])]
+
+    @staticmethod
+    def _shop_blocked(room: Room) -> set[tuple[int, int]]:
+        """The merchant chamber plus its wall ring: no route may cross it."""
+        return {(tx, ty)
+                for tx in range(room.x - 1, room.x + room.w + 1)
+                for ty in range(room.y - 1, room.y + room.h + 1)}
+
+    def _carve_route(self, level: Level, goal: tuple[int, int],
+                     blocked: set[tuple[int, int]]) -> bool:
+        """Carve the cheapest one-tile route from the entrance to ``goal``.
+
+        Existing floor costs nothing, masonry one step, and every tile in
+        ``blocked`` is off limits.  Returns False when no route exists.
+        """
+        start = (int(level.start[0] // TILE), int(level.start[1] // TILE))
+        queue = [(0, start)]
+        cost = {start: 0}
+        previous: dict[tuple[int, int], tuple[int, int]] = {}
+        while queue:
+            spent, (x, y) = heapq.heappop(queue)
+            if (x, y) == goal:
+                break
+            if spent > cost.get((x, y), 1 << 30):
+                continue
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + ox, y + oy
+                if not level.in_bounds(nx, ny) or (nx, ny) in blocked:
+                    continue
+                tile = level.tile(nx, ny)
+                step = 0 if tile in (FLOOR, DOOR, WATER) else 1
+                reached = spent + step
+                if reached < cost.get((nx, ny), 1 << 30):
+                    cost[(nx, ny)] = reached
+                    previous[(nx, ny)] = (x, y)
+                    heapq.heappush(queue, (reached, (nx, ny)))
+        if goal not in cost:
+            return False
+        node = goal
+        while node != start:
+            if level.tiles[node[1]][node[0]] not in (STAIRS, DOOR):
+                level.tiles[node[1]][node[0]] = FLOOR
+            node = previous[node]
+        return True
 
     def _place_vault(self, rng: random.Random, level: Level, start_room: Room,
                      stairs_room: Room) -> None:
@@ -1713,6 +2113,10 @@ class DungeonGenerator:
                             candidate.x + candidate.w > WIDTH - 2 or \
                             candidate.y + candidate.h > HEIGHT - 2:
                         continue
+                    # Never swallow the entrance room: the hero must not be
+                    # forced through the merchant's chamber to move on.
+                    if self._overlaps(candidate, start, margin=0):
+                        continue
                     overlap = sum(1 for other in rooms
                                   if self._overlaps(candidate, other, margin=0))
                     if best is None or overlap < best[0]:
@@ -1733,10 +2137,11 @@ class DungeonGenerator:
                 level.shop_room = room
                 # A merchant chamber under 9x7 cannot keep the 3-5 tile ware
                 # ring, so it is widened into the surrounding masonry.
-                self._enforce_room_min(level.tiles, room, 9, 7)
+                self._enforce_room_min(level.tiles, room, 9, 7, avoid=start)
                 for tx, ty in ((room.x, room.y + 1),
                                (room.x + room.w - 1, room.y + 1)):
                     level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+                    level.torch_tiles.add((tx, ty))
                 return room
         if not options:
             # Cramped layout: find any free patch of the map and link it with a
@@ -1763,9 +2168,10 @@ class DungeonGenerator:
                                      room.center)
                 level.rooms.append(room)
                 level.shop_room = room
-                self._enforce_room_min(level.tiles, room, 9, 7)
+                self._enforce_room_min(level.tiles, room, 9, 7, avoid=start)
                 for tx, ty in ((room.x, room.y + 1), (room.x + room.w - 1, room.y + 1)):
                     level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+                    level.torch_tiles.add((tx, ty))
                 return room
             return None
 
@@ -1782,10 +2188,11 @@ class DungeonGenerator:
         level.rooms.append(room)
         level.shop_room = room
         # A cramped pocket gets widened to the 9x7 minimum as well.
-        self._enforce_room_min(level.tiles, room, 9, 7)
+        self._enforce_room_min(level.tiles, room, 9, 7, avoid=start)
         # Two wall torches light the counter.
         for tx, ty in ((room.x, room.y + 1), (room.x + room.w - 1, room.y + 1)):
             level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+            level.torch_tiles.add((tx, ty))
         return room
 
     # ------------------------------------------------------------------
@@ -1912,6 +2319,7 @@ class DungeonGenerator:
             ty = room.y + 1
             if level.tile(tx, ty) == FLOOR:
                 level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+                level.torch_tiles.add((tx, ty))
 
     @staticmethod
     def _shop_price(key: str, floor: int = 1) -> int:
@@ -1946,6 +2354,60 @@ class DungeonGenerator:
     # Yog-Dzewa always needs a free centre tile.
     FINAL_ARENA = (8, 6, 44, 30)
 
+    @staticmethod
+    def _fill_prop_grid(level: Level) -> None:
+        """Build the shared tile -> prop view of the dressing layer.
+
+        Torches are written last, so a torch tile can never also claim to hold
+        a barricade, statue, shelf, pylon or skull column.
+        """
+        grid: dict[tuple[int, int], str] = {}
+        for tx, ty, kind, _scale in level.barricades:
+            grid.setdefault((tx, ty), str(kind).upper())
+        for tx, ty in level.statues:
+            grid.setdefault((tx, ty), "STATUE")
+        for shelf in level.bookshelves:
+            grid.setdefault((shelf.tx, shelf.ty), "BOOKSHELF")
+        for tx, ty in level.pylons:
+            grid.setdefault((tx, ty), "PYLON")
+        for tx, ty in level.skull_pillars:
+            grid.setdefault((tx, ty), "SKULL_PILLAR")
+        for tx, ty, _step in level.dais:
+            grid.setdefault((tx, ty),
+                            "THRONE" if (tx, ty) == level.throne else "DAIS")
+        if level.throne is not None:
+            grid[level.throne] = "THRONE"
+        for tx, ty in level.torch_tiles:
+            grid[(tx, ty)] = "TORCH"
+        level.prop_grid = grid
+
+    @staticmethod
+    def _validate_doors(level: Level) -> None:
+        """Demote every door that is not a clean one-tile doorway.
+
+        A valid leaf sits in a one-tile gap between two opposite walls and has
+        no second leaf beside it.  Anything else becomes plain floor, so a
+        wide passage or a double doorway can never carry a door.
+        """
+        for ty in range(1, level.h - 1):
+            for tx in range(1, level.w - 1):
+                if level.tile(tx, ty) != DOOR:
+                    continue
+                # A leaf needs open ground on one axis and masonry jambs on
+                # the other: a one-tile pinch in a wall.
+                horizontal = (level.tile(tx - 1, ty) not in SOLID
+                              and level.tile(tx + 1, ty) not in SOLID
+                              and level.tile(tx, ty - 1) in SOLID
+                              and level.tile(tx, ty + 1) in SOLID)
+                vertical = (level.tile(tx, ty - 1) not in SOLID
+                            and level.tile(tx, ty + 1) not in SOLID
+                            and level.tile(tx - 1, ty) in SOLID
+                            and level.tile(tx + 1, ty) in SOLID)
+                neighbour = any(level.tile(tx + ox, ty + oy) == DOOR
+                                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                if neighbour or not (horizontal or vertical):
+                    level.tiles[ty][tx] = FLOOR
+
     def _generate_final(self, floor: int, zone) -> Level | None:
         tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
         arena = Room(*self.FINAL_ARENA)
@@ -1955,7 +2417,7 @@ class DungeonGenerator:
         # count and extra space around the arena.
         side_left = Room(2, 12, 5, 7)
         side_right = Room(53, 12, 5, 7)
-        rng = random.Random(self.seed * 1000 + floor)
+        rng = random.Random(derive_seed(self.seed, floor))
         for room in (arena, start_room, stair_room, side_left, side_right):
             self._carve_rect(tiles, room)
         # One-tile masonry gap between the entrance chamber and the hall, so
@@ -2016,6 +2478,7 @@ class DungeonGenerator:
                        (arena.x + 1, arena.y + arena.h - 2),
                        (arena.x + arena.w - 2, arena.y + arena.h - 2)):
             level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+            level.torch_tiles.add((tx, ty))
 
         # Throne-guard demons on the edge of the dais.
         for ox, oy in ((-6, -6), (6, -6), (-6, 6), (6, 6)):
@@ -2054,7 +2517,7 @@ class DungeonGenerator:
         level.start_room = room
         # Even the emergency single-room floor keeps the 2-7 potion/scroll
         # promise (and a little food) so no seed can starve a run of cures.
-        rng = random.Random(self.seed * 1000 + floor + 991)
+        rng = random.Random(derive_seed(self.seed, floor) ^ 0x991)
         for key in [weighted_potion_key(rng)
                     for _ in range(weighted_spawn_count(rng))]:
             self._scatter_consumable(level, [room], rng, key)

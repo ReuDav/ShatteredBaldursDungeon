@@ -1341,6 +1341,19 @@ _GENERIC_ITEM_MODELS = {
 }
 
 
+def resolve_shortcut_icon(key: str) -> tuple[str, tuple[int, int, int]]:
+    """Sprite and tint for a quick-slot icon.  Never returns an empty icon.
+
+    Known items get their own mesh colour; anything unrecognised still gets
+    the generic item mesh in the parchment tint, so a slot is never blank.
+    """
+    base, _upgrade = split_upgrade(key)
+    entry = (WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
+             or CONSUMABLES.get(base) or KEYS.get(base))
+    color = getattr(entry, "color", (200, 180, 120))
+    return item_visual(key), tuple(color)
+
+
 def item_visual(key: str) -> str:
     """Which low-poly 3D item model represents this item.
 

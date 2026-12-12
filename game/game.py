@@ -398,16 +398,19 @@ class Game:
         if direction == 0:
             return
         step = -1 if direction > 0 else 1
+        if self.quick_swap_slot is not None:
+            self.hud.turn_swap_page(step)
+            return
         if self.show_inventory:
             # The backpack pages instead of scrolling: the wheel turns a page.
             self.hud.turn_inventory_page(step)
             return
         if self.shop_open:
             side = "sell" if self.mouse_pos[0] > self.hud.shop_panel.centerx else "buy"
-            self.hud.scroll_shop(step, side)
+            self.hud.turn_shop_page(step, side)
             return
         if self.upgrade_menu:
-            self.hud.scroll_upgrades(step)
+            self.hud.turn_upgrade_page(step)
             return
         if self.curse_menu:
             self.hud.scroll_curses(step)
@@ -633,7 +636,9 @@ class Game:
         # slot-swap selector instead.
         if pygame.K_1 <= key <= pygame.K_6:
             index = key - pygame.K_1
-            self._quick_hold[index] = (time.perf_counter(), False)
+            # A repeated key-down must not restart the clock, or a held key
+            # would never reach the hold duration.
+            self._quick_hold.setdefault(index, (time.perf_counter(), False))
             return
 
         if self._bound("inventory", key):
@@ -718,7 +723,7 @@ class Game:
     # ------------------------------------------------------------------
     # Quick bar: 1-6 tap uses, a 2.5 second hold opens the slot swapper
     # ------------------------------------------------------------------
-    QUICK_HOLD_SECONDS = 2.5
+    HOLD_DURATION_SEC = 2.5
 
     def _on_key_up(self, key: int) -> None:
         if not (pygame.K_1 <= key <= pygame.K_6):
@@ -729,7 +734,7 @@ class Game:
             return
         started, opened = press
         elapsed = time.perf_counter() - started
-        if opened or elapsed >= self.QUICK_HOLD_SECONDS:
+        if opened or elapsed >= self.HOLD_DURATION_SEC:
             if not self._modal_blocks_gameplay():
                 self._begin_quick_swap(index)
             return
@@ -756,10 +761,17 @@ class Game:
                 self._quick_hold[index] = (now, False)
                 continue
             started, opened = entry
-            if not opened and now - started >= self.QUICK_HOLD_SECONDS:
+            if not opened and now - started >= self.HOLD_DURATION_SEC:
                 self._quick_hold[index] = (started, True)
                 self._begin_quick_swap(index)
                 return
+
+    def quick_hold_ratio(self, index: int) -> float:
+        """How far a held 1-6 key is towards opening its slot (0.0-1.0)."""
+        press = self._quick_hold.get(index)
+        if press is None or press[1]:
+            return 0.0
+        return min(1.0, (time.perf_counter() - press[0]) / self.HOLD_DURATION_SEC)
 
     def _modal_blocks_gameplay(self) -> bool:
         return bool(self.show_inventory or self.show_help or self.show_menu
@@ -779,6 +791,7 @@ class Game:
             return
         self._quick_swap_previous_pause = self.paused
         self.quick_swap_slot = max(0, min(5, int(index)))
+        self.hud.swap_page = 0
         self.show_inventory = True
         self.paused = True
         self.log.add(f"{self.quick_swap_slot + 1}. gyorshely cseréje: válassz tárgyat.",
@@ -854,7 +867,9 @@ class Game:
             action = self.hud.quick_swap_at(pos)
             if action:
                 kind, payload = action
-                if kind == "slot":
+                if kind == "page":
+                    self.hud.turn_swap_page(int(payload))
+                elif kind == "slot":
                     self.quick_swap_slot = int(payload)
                 elif kind == "item":
                     self._assign_quick_slot(self.quick_swap_slot, str(payload))
@@ -890,6 +905,10 @@ class Game:
                 self._menu_action(action[0], action[1])
             return
         if self.upgrade_menu:
+            pager = self.hud.upgrade_nav_at(pos)
+            if pager:
+                self.hud.turn_upgrade_page(pager)
+                return
             row = self.hud.upgrade_row_at(pos)
             if row:
                 self._apply_upgrade(row)
@@ -962,6 +981,10 @@ class Game:
         if self.shop_open:
             if self.hud.shop_close_at(pos):
                 self._close_shop()
+                return
+            pager = self.hud.shop_nav_at(pos)
+            if pager:
+                self.hud.turn_shop_page(pager[1], pager[0])
                 return
             action = self.hud.shop_row_at(pos)
             if action:
@@ -1435,6 +1458,8 @@ class Game:
             return
         self.shop_open = True
         self.paused = True
+        self.hud.shop_page = 0
+        self.hud.shop_sell_page = 0
         self.log.add("A boltos felemeli a lámpását: „Nézz körül, vándor! ”",
                      "system")
         self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
@@ -2355,6 +2380,7 @@ class Game:
         self._upgrade_previous_pause = self.paused
         self.upgrade_menu = True
         self.paused = True
+        self.hud.upgrade_page = 0
 
     def _close_upgrade_menu(self) -> None:
         self.upgrade_menu = False

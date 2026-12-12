@@ -114,7 +114,17 @@ class TestGoo(unittest.TestCase):
         goo = Goo(100, 100)
         goo.hp = 50
         engine.level.water = True
-        goo.update_boss(1.05, engine)
+        goo.update_boss(1.30, engine)
+        self.assertGreater(goo.hp, 50)
+
+    def test_regeneration_waits_the_full_1_25_seconds(self):
+        engine = FakeEngine()
+        goo = Goo(100, 100)
+        goo.hp = 50
+        engine.level.water = True
+        goo.update_boss(1.20, engine)
+        self.assertEqual(goo.hp, 50)
+        goo.update_boss(0.10, engine)
         self.assertGreater(goo.hp, 50)
 
     def test_no_regeneration_on_dry_floor(self):

@@ -293,6 +293,13 @@ class Level:
         self.hazards: list[HazardField] = []
         self.corpses: list[Corpse] = []
         self.torches: list[tuple[float, float]] = []
+        # Tiles that carry a torch.  Every later dressing pass skips these, so
+        # a fence, barricade, statue, mushroom or trap never shares the tile.
+        self.torch_tiles: set[tuple[int, int]] = set()
+        # Shared occupancy view of the dressing layer: tile -> prop name
+        # ("TORCH", "STATUE", "PYLON", ...).  Built once per level so the
+        # renderer, the tools and the tests can read the same truth.
+        self.prop_grid: dict[tuple[int, int], str] = {}
         self.explored: set[tuple[int, int]] = set()
         self.visible: set[tuple[int, int]] = set()
         # Doors start closed: they block line of sight (and the room behind

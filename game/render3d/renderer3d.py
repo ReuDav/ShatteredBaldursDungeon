@@ -621,11 +621,30 @@ class Renderer3D:
         self._add_traps(faces, level, player, lights, fog)
 
         faces.sort(key=operator.itemgetter(0), reverse=True)
-        for _depth, points, color in faces:
+        # Faintly translucent creatures (the black Goo) carry RGBA faces.
+        # Their faces blend on one overlay that is inserted at the creature's
+        # own depth, so nearer geometry still draws over the ooze.
+        clear = [face for face in faces if len(face[2]) == 4]
+        opaque = [face for face in faces if len(face[2]) != 4]
+        overlay = None
+        inserted = False
+        if clear:
+            overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+            for _depth, points, color in clear:
+                pygame.draw.polygon(overlay, color, points)
+            cut = max(face[0] for face in clear)
+        else:
+            cut = 0.0
+        for _depth, points, color in opaque:
+            if overlay is not None and not inserted and _depth < cut:
+                surface.blit(overlay, (0, 0))
+                inserted = True
             try:
                 pygame.draw.polygon(surface, color, points)
             except (TypeError, ValueError):  # pragma: no cover - degenerate face
                 continue
+        if overlay is not None and not inserted:
+            surface.blit(overlay, (0, 0))
 
         self._draw_effects(surface, level, engine)
         self._draw_ground_effects(surface, level, engine)
@@ -784,9 +803,10 @@ class Renderer3D:
         # A lush floor (10%) is overgrown; the prison keeps its halls bare.
         lush = bool(getattr(level, "lush", False))
         prison = zone.key == "prison"
-        plant_cap = 36 if prison else (132 if lush else 76)
-        vine_cap = 8 if prison else (36 if lush else 24)
-        fall_cap = 4 if prison else (10 if lush else 6)
+        # A lush floor is overgrown in every region, the bare prison included.
+        plant_cap = 132 if lush else (36 if prison else 76)
+        vine_cap = 36 if lush else (8 if prison else 24)
+        fall_cap = 10 if lush else (4 if prison else 6)
         placed = 0
         for ty in range(level.h):
             if placed >= plant_cap:
@@ -801,7 +821,7 @@ class Renderer3D:
                 wet = any(level.tile(tx + ox, ty + oy) == WATER
                           for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 cave = (zone.key in ("caves", "prison", "sewers") or lush) \
-                    and not prison
+                    and (not prison or lush)
                 if not wet and not (cave and (tx * 11 + ty * 3) % 5 == 0):
                     continue
                 color = (62, 104, 58) if wet else (84, 92, 56)
@@ -1563,6 +1583,9 @@ class Renderer3D:
             points, depth = projected
             color = shade_dynamic(entity, face_index, face_color, normal, center,
                                   lights, fog, visible, face_glow, depth)
+            alpha = getattr(entity, "body_alpha", None)
+            if alpha:
+                color = (*color[:3], int(alpha))
             faces.append((depth, points, color))
 
     def _append_player(self, faces, player, level, lights, fog) -> None:
@@ -2697,6 +2720,19 @@ class Renderer3D:
         for entity in level.entities:
             if not entity.alive or entity is player:
                 continue
+            if getattr(entity, "pumping", False):
+                # The Goo's danger mark: "!!!" above the swelling body.
+                tile = (int(entity.x // TILE), int(entity.y // TILE))
+                if tile in level.visible:
+                    spot = self.camera.project(
+                        (entity.x / TILE, entity.y / TILE,
+                         1.15 + 0.22 * max(0.8, entity.radius / 11.0)))
+                    if spot is not None:
+                        font = T.get_font(22, True) if T else pygame.font.Font(None, 26)
+                        image = font.render("!!!", True, (236, 76, 62))
+                        image.set_alpha(255)
+                        surface.blit(image, (int(spot[0] - image.get_width() / 2),
+                                             int(spot[1] - image.get_height())))
             if entity.hp >= entity.max_hp and not entity.statuses.effects:
                 continue
             tile = (int(entity.x // TILE), int(entity.y // TILE))
