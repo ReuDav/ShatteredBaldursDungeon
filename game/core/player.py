@@ -1016,6 +1016,15 @@ class Player(Entity):
             if self.cooldowns[key] == 0.0:
                 del self.cooldowns[key]
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
+        self.tick_use_cooldown(dt)
+
+    def tick_use_cooldown(self, dt: float) -> None:
+        """Count down the shared consumable wait.
+
+        The wait is an anti-spam rule, not game time: it must keep running
+        while a panel holds the world paused, otherwise using two scrolls
+        would require closing and reopening the backpack.
+        """
         self.use_cooldown = max(0.0, self.use_cooldown - dt)
 
     def ability_remaining(self, key: str) -> float:

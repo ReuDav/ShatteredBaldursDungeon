@@ -2771,6 +2771,9 @@ class Game:
             if self.player is not None:
                 self.player.moving = False
                 self.player.sprinting = False
+                # The consumable wait is a UI rule, so it keeps ticking behind
+                # a panel: two scrolls need no close-and-reopen of the bag.
+                self.player.tick_use_cooldown(dt)
             return
         self.elapsed += dt
         self._move_player(dt)

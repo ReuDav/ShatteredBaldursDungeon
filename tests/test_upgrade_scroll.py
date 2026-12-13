@@ -56,6 +56,17 @@ class TestUpgradeScrollMenu(unittest.TestCase):
             self.assertEqual(self.player.use_cooldown, 2.0)
         self.assertEqual(self.player.item_count("upgrade_scroll"), 0)
 
+    def test_the_consumable_wait_runs_while_the_backpack_is_open(self):
+        # The 2 second wait is a UI rule: an open backpack freezes the world but
+        # must not stop the clock, or a second scroll needs a close and reopen.
+        self.game.show_inventory = True
+        self.use_scroll()
+        self.assertGreater(self.player.use_cooldown, 0.0)
+        for _ in range(50):          # 50 * 0.05 s = 2.5 s of panel time
+            self.game.update(0.05)
+        self.assertEqual(self.player.use_cooldown, 0.0)
+        self.assertEqual(self.player.consume_guard("upgrade_scroll"), "")
+
     def test_picking_armour_raises_its_level_and_spends_a_scroll(self):
         before = self.player.item_count("upgrade_scroll")
         self.game._open_upgrade_menu()

@@ -144,6 +144,16 @@ class TestSaveTxt(unittest.TestCase):
         load_game_file(other, path)
         self.assertIn(door, other.level.opened_doors)
 
+    def test_clean_save_roundtrip_has_no_warnings(self):
+        game = self.game
+        game.start_new_game("harcos", seed=4242)
+        game.player.add_item("upgrade_scroll", 2)
+        path = save_game(game, slot=2, directory=self.tmp)
+        data = read_save(path)
+        # The writer's own fields must never be reported as unknown on load.
+        self.assertEqual(data.warnings, [])
+        self.assertEqual(dict(data.items).get("upgrade_scroll"), 2)
+
     def test_comments_blank_lines_and_unknown_fields(self):
         game = self.game
         game.start_new_game("varazslo", seed=11)

@@ -802,14 +802,17 @@ def parse_save(text: str, source: str = "") -> SaveData:
         raise SaveError(
             prefix + "a mentés 0 HP-n (vagy az alatt) álló hőst tartalmaz, "
             "ezért nem tölthető be élő karakterként.")
-    known = set(raw) | {"ITEM"}
+    # Every field the writer emits.  ``ITEM`` and ``FLOOR_STATE`` repeat, so
+    # they never land in ``raw``: listing them here keeps a clean round trip
+    # warning-free instead of calling the writer's own fields unknown.
+    known = set(raw)
     expected = {
         "VERSION", "SAVED_AT", "SEED", "DUNGEON_LEVEL", "ZONE_NAME", "CLASS",
         "CLASS_NAME", "NAME", "LEVEL", "XP", "HP", "MAX_HP", "THAC0", "BASE_AC",
         "MISC_AC", "GOLD", "ELAPSED", "HUNGER", "STAMINA", "MAX_STAMINA", "KEYS",
         "FINAL_BOSS_DEFEATED", "POS_X", "POS_Y",
                         "POS_Z", "ACTIVE_EFFECTS", "WEAPONS", "WEAPON_UPGRADES", "EQUIPPED_WEAPON",
-                "EQUIPPED_ARMOR", "EQUIPPED_SHIELD", "FLOOR_STATE",
+                "EQUIPPED_ARMOR", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
