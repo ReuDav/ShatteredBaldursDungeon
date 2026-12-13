@@ -335,6 +335,10 @@ class Level:
         self.exit_locked = False
         self.boss = None
         self.boss_defeated = False
+        # Special and hidden rooms: room type -> the room it decorates.
+        self.special_rooms: dict[str, Room] = {}
+        # Standing stone altars (the centre of an altar room).
+        self.altars: list[tuple[int, int]] = []
         # Boss-arena dressing: deterministic, seed-driven decorations the
         # renderer draws on top of the tiles (they never block a route).
         self.arena_room: Room | None = None

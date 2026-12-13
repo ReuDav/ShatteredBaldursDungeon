@@ -517,7 +517,6 @@ class WorldRenderer:
         pygame.draw.circle(surface, (240, 190, 80), (x + 3, y - r * 0.85), 2)
         pygame.draw.line(surface, (60, 25, 25), (x, y - r * 0.6), (x, y + r * 0.4), 2)
 
-    _sprite_pit_fiend = _sprite_demon
 
     def _sprite_pylon(self, surface, entity, x, y, r) -> None:
         glow = 0.5 + 0.5 * math.sin(self.time * 4 + x)
@@ -606,6 +605,23 @@ class WorldRenderer:
         for projectile in engine.projectiles:
             x = int(projectile.x - cam_x)
             y = int(projectile.y - cam_y)
+            if projectile.model_key:
+                # A hurled weapon keeps its own long, pointed shape instead of
+                # flying as a glowing round pellet.
+                angle = math.atan2(projectile.vy, projectile.vx)
+                ca, sa = math.cos(angle), math.sin(angle)
+                long_axis = max(8, projectile.radius + 4)
+                short_axis = 3
+                points = [
+                    (int(x + ca * long_axis), int(y + sa * long_axis)),
+                    (int(x - sa * short_axis), int(y + ca * short_axis)),
+                    (int(x - ca * long_axis), int(y - sa * long_axis)),
+                    (int(x + sa * short_axis), int(y - ca * short_axis)),
+                ]
+                shadow = [(px + 2, py + 2) for px, py in points]
+                pygame.draw.polygon(surface, (20, 16, 12), shadow)
+                pygame.draw.polygon(surface, projectile.color, points)
+                continue
             pygame.draw.circle(surface, (0, 0, 0), (x + 2, y + 2), projectile.radius + 1)
             pygame.draw.circle(surface, projectile.color, (x, y), projectile.radius)
             pygame.draw.circle(surface, (255, 255, 240), (x, y), max(2, projectile.radius // 2))

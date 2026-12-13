@@ -141,7 +141,10 @@ class TestThrownWeaponFlight(unittest.TestCase):
         self.assertTrue(game.engine.throw_weapon("dart", (dummy.x, dummy.y)))
         self.assertTrue(advance_until_landed(game.engine))
         self.assertIsNone(player.thrown_uses.get("dart"))
-        self.assertEqual([item for item in game.level.items if item.key == "dart"], [])
+        # Only the thrown copy matters here: the floor may already hold a
+        # generated dart that was never in the air.
+        self.assertEqual([item for item in game.level.items
+                          if item.key == "dart" and item.dropped], [])
         self.assertIn("eltört", " ".join(entry.text.lower()
                                          for entry in game.engine.log.entries))
 
@@ -210,7 +213,10 @@ class TestConsumableCooldown(unittest.TestCase):
         player.tick_cooldowns(1.99)
         self.assertFalse(engine.use_item("bread"))
         player.tick_cooldowns(0.02)
-        self.assertTrue(engine.use_item("bread"))
+        # The same food twice in a row is refused even after the cooldown.
+        self.assertFalse(engine.use_item("bread"))
+        player.add_item("meat", 1)
+        self.assertTrue(engine.use_item("meat"))
 
     def test_food_and_potion_share_the_same_cooldown(self):
         _level, player, engine = fresh_engine(seed=19)

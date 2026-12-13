@@ -56,6 +56,15 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                               18, (140, 150, 90)),
     "crawler": MonsterTemplate("crawler", "Kígyóféreg", "crawler", 22, 7, 19, 2.2, Dice(1, 6), 0.35, 1.3, 1.4,
                                24, (160, 140, 110), status_key="poison", traits=("beast",)),
+    "gnoll": MonsterTemplate("gnoll", "Gnoll portyázó", "gnoll", 26, 8, 19, 2.8, Dice(1, 6, 2), 0.3, 1.1, 1.4,
+                             20, (152, 124, 84), traits=("beast", "gnoll"), scale=1.02),
+    "crab": MonsterTemplate("crab", "Óriás rák", "crab", 24, 4, 20, 1.9, Dice(1, 6, 1), 0.4, 1.4, 1.2,
+                            16, (176, 88, 64), flat_dr=2, traits=("beast", "shell")),
+    "ripper": MonsterTemplate("ripper", "Hasító démon", "ripper", 30, 8, 19, 3.3, Dice(1, 8), 0.25, 0.9, 1.2,
+                              26, (156, 72, 140), traits=("demon",), fire_immune=True, scale=0.95),
+    "piranha": MonsterTemplate("piranha", "Vérszomjas pirája", "piranha", 18, 9, 20, 3.1, Dice(1, 4, 1), 0.18, 0.8, 1.0,
+                               14, (104, 150, 176), status_key="bleed",
+                               traits=("beast", "aquatic"), scale=0.85),
     # --- prison -----------------------------------------------------------
     "skeleton": MonsterTemplate("skeleton", "Csontváz őrjárőr", "skeleton", 28, 7, 19, 2.4, Dice(1, 8, 1), 0.35, 1.2, 1.4,
                                 28, (200, 195, 175), traits=("undead", "skeleton")),
@@ -67,6 +76,12 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                ai_kind="ranged", preferred_range=4.5),
     "zombie": MonsterTemplate("zombie", "Rothadó fogoly", "zombie", 40, 8, 20, 1.3, Dice(1, 8), 0.5, 1.5, 1.3,
                               26, (110, 130, 90), traits=("undead",)),
+    "necromancer": MonsterTemplate("necromancer", "Nekromanta", "necromancer", 36, 7, 18, 1.9, Dice(2, 6),
+                                   0.7, 2.0, 7.0, 52, (124, 96, 168),
+                                   damage_type="necrotic", ranged=True, projectile_speed=320.0,
+                                   ai_kind="ranged", preferred_range=5.5),
+    "scorpio": MonsterTemplate("scorpio", "Óriás skorpió", "scorpio", 38, 5, 18, 3.0, Dice(1, 6, 2), 0.25, 1.0, 1.4,
+                               42, (160, 116, 62), status_key="poison", traits=("beast", "shell")),
     # --- caves ------------------------------------------------------------
     "bat": MonsterTemplate("bat", "Barlangi denevér", "bat", 16, 9, 20, 4.0, Dice(1, 4, 1), 0.15, 0.8, 1.0,
                            22, (120, 100, 140), traits=("beast", "flying")),
@@ -77,6 +92,10 @@ TEMPLATES: dict[str, MonsterTemplate] = {
     "wraith": MonsterTemplate("wraith", "Bányaszellem", "wraith", 30, 6, 18, 2.0, Dice(2, 6), 0.6, 2.0, 7.0,
                               58, (120, 170, 200), damage_type="necrotic", ranged=True, projectile_speed=300.0,
                               ai_kind="ranged", preferred_range=5.0, traits=("undead",)),
+    "evil_eye": MonsterTemplate("evil_eye", "Gonosz szem", "evil_eye", 40, 6, 17, 2.1, Dice(2, 6), 0.65, 1.9, 7.5,
+                                56, (150, 118, 186), damage_type="necrotic", ranged=True,
+                                projectile_speed=330.0, ai_kind="ranged", preferred_range=5.5,
+                                traits=("aberration",), scale=1.1),
     # --- dwarven ----------------------------------------------------------
     "dwarf_guard": MonsterTemplate("dwarf_guard", "Törp őr", "dwarf", 52, 4, 16, 2.6, Dice(1, 10, 2), 0.35, 1.2, 1.4,
                                    65, (180, 140, 90), flat_dr=1),
@@ -86,6 +105,24 @@ TEMPLATES: dict[str, MonsterTemplate] = {
     "dwarf_evoker": MonsterTemplate("dwarf_evoker", "Törp idéző", "evoker", 38, 7, 18, 2.0, Dice(2, 6, 1), 0.6, 2.1, 8.0,
                                     75, (170, 130, 190), damage_type="fire", ranged=True, projectile_speed=380.0,
                                     ai_kind="ranged", preferred_range=5.5),
+    # The four elementals of the dwarven city: same body, different element.
+    "elemental_fire": MonsterTemplate("elemental_fire", "Tűzelementál", "elemental_fire",
+                                      42, 6, 17, 2.4, Dice(1, 8, 2), 0.3, 1.1, 1.4,
+                                      62, (222, 108, 44), damage_type="fire",
+                                      status_key="burn", traits=("elemental",),
+                                      fire_immune=True),
+    "elemental_frost": MonsterTemplate("elemental_frost", "Fagyelementál", "elemental_frost",
+                                       44, 5, 17, 2.2, Dice(1, 8, 2), 0.32, 1.15, 1.4,
+                                       64, (128, 190, 220), status_key="slow",
+                                       traits=("elemental",)),
+    "elemental_shock": MonsterTemplate("elemental_shock", "Szikelementál", "elemental_shock",
+                                       40, 5, 17, 2.8, Dice(1, 8, 1), 0.26, 1.0, 1.4,
+                                       64, (226, 214, 120), status_key="stun",
+                                       traits=("elemental",)),
+    "elemental_chaos": MonsterTemplate("elemental_chaos", "Káoszelementál", "elemental_chaos",
+                                       46, 4, 17, 2.5, Dice(2, 6, 1), 0.35, 1.2, 1.4,
+                                       70, (172, 96, 196), damage_type="necrotic",
+                                       status_key="confusion", traits=("elemental",)),
     # --- hell -------------------------------------------------------------
     "demon": MonsterTemplate("demon", "Démon harcos", "demon", 66, 3, 15, 2.9, Dice(2, 6, 2), 0.3, 1.1, 1.4,
                              90, (190, 70, 60), damage_type="fire", traits=("demon",),
@@ -97,11 +134,10 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                   90, (160, 90, 200), damage_type="fire", ranged=True, projectile_speed=340.0,
                                   ai_kind="ranged", preferred_range=5.5, traits=("demon",),
                                   fire_immune=True),
-    "pit_fiend": MonsterTemplate("pit_fiend", "Vermes úr", "pit_fiend", 100, 1, 14, 2.4, Dice(2, 8, 4), 0.45, 1.4, 1.7,
-                                 130, (150, 40, 50), flat_dr=2, resist=0.15, traits=("demon",),
-                                 fire_immune=True),
     # The red warrior of the halls: born from the spawner room's portal, a
     # brighter, more muscular demon than the rank-and-file.
+    "succubus": MonsterTemplate("succubus", "Succubus", "succubus", 56, 3, 16, 3.1, Dice(2, 6, 2), 0.28, 1.05, 1.45,
+                                86, (202, 86, 132), traits=("demon",), fire_immune=True, scale=1.05),
     "blood_demon": MonsterTemplate("blood_demon", "Vörös démoni harcos", "blood_demon",
                                    74, 3, 15, 3.0, Dice(2, 6, 3), 0.28, 1.05, 1.45,
                                    110, (206, 48, 44), damage_type="fire",
@@ -117,6 +153,11 @@ TEMPLATES: dict[str, MonsterTemplate] = {
     "royal_ghoul": MonsterTemplate("royal_ghoul", "Királyi ghoul", "ghoul_dwarf", 50, 4, 15, 3.0, Dice(1, 10, 2), 0.25, 1.0, 1.3,
                                    60, (140, 180, 120), status_key="bleed",
                                    traits=("undead", "ghoul", "revive"), revive_delay=7.0),
+    # The necromancer's summoned servant: a grey copy of the skeleton guard.
+    "bone_skeleton": MonsterTemplate("bone_skeleton", "Idézett csontváz", "skeleton",
+                                     28, 8, 19, 2.4, Dice(1, 8, 1), 0.35, 1.2, 1.4,
+                                     10, (156, 156, 168),
+                                     traits=("undead", "skeleton", "summoned")),
 }
 
 # Mimic: a chest that bites.  Its chest-shaped body carries a very faint
@@ -126,11 +167,72 @@ TEMPLATES["mimic"] = MonsterTemplate(
     45, (118, 84, 70), traits=("construct", "mimic"), aggro_range=8.0,
 )
 
-# SMALL extra template for DM-300's summoned miners
-TEMPLATES["mine_spawn"] = MonsterTemplate(
-    "mine_spawn", "Bánya-őrjárat", "dwarf", 30, 6, 18, 2.7, Dice(1, 8), 0.3, 1.2, 1.3,
-    25, (160, 140, 90), traits=("construct",),
-)
+@dataclass(frozen=True)
+class RareVariant:
+    """A very rare, named version of a common creature.
+
+    It hits harder, has more hit points and always leaves its fixed reward.
+    """
+    name: str
+    color: tuple[int, int, int]
+    hp_mult: float
+    dice: Dice
+    drop: str
+
+
+# One rare variant per common family.  The chance is very low (2%); the drop
+# is fixed at 100% so meeting one always pays for the fight.
+RARE_VARIANTS: dict[str, RareVariant] = {
+    "rat": RareVariant("Vérszemű patkánypatriárka", (196, 66, 74), 2.4,
+                       Dice(1, 6, 2), "heal_potion"),
+    "goblin": RareVariant("Goblin vészhozó", (188, 168, 74), 2.2,
+                          Dice(1, 8, 2), "upgrade_scroll"),
+    "gnoll": RareVariant("Gnoll kopóvezér", (188, 144, 92), 2.2,
+                         Dice(2, 6, 1), "haste"),
+    "crab": RareVariant("Páncélozott rákmatriarcha", (198, 96, 62), 2.3,
+                        Dice(1, 10, 2), "greater_heal"),
+    "piranha": RareVariant("Vérszomjas fogkirály", (118, 172, 200), 2.2,
+                           Dice(1, 8, 2), "purity"),
+    "skeleton": RareVariant("Csontkapitány", (222, 214, 190), 2.0,
+                            Dice(1, 10, 3), "ward_draught"),
+    "ghoul_warden": RareVariant("Börtönök falója", (152, 190, 124), 2.0,
+                                Dice(2, 6, 2), "recharging"),
+    "cultist": RareVariant("Vérfőpap", (198, 62, 84), 2.0,
+                           Dice(2, 6, 2), "terror"),
+    "bat": RareVariant("Vérszívó denevérherceg", (150, 116, 176), 2.2,
+                       Dice(1, 6, 2), "mind_vision"),
+    "golem": RareVariant("Ércszívű gólem", (168, 150, 118), 1.8,
+                         Dice(2, 8, 1), "strength_potion"),
+    "spider": RareVariant("Kristálypók anyakirálynő", (132, 168, 194), 2.2,
+                          Dice(1, 8, 2), "antidote"),
+    "dwarf_guard": RareVariant("Kőpajzsú törp kapitány", (198, 158, 96), 2.0,
+                               Dice(2, 6, 2), "upgrade_scroll"),
+    "ghoul_dwarf": RareVariant("Törp ghoul söpredék", (140, 180, 128), 2.0,
+                               Dice(1, 10, 3), "heal_potion"),
+    "demon": RareVariant("Lángkoronás démonúr", (210, 82, 62), 2.0,
+                         Dice(2, 8, 3), "liquid_flame"),
+    "hellhound": RareVariant("Pokolkutya falkavezér", (214, 112, 54), 2.0,
+                             Dice(1, 12, 2), "frost"),
+}
+
+
+def maybe_rare_variant(monster: Monster, rng, chance: float = 0.02) -> Monster:
+    """Promote ``monster`` to its family's rare variant with a small chance."""
+    variant = RARE_VARIANTS.get(getattr(monster, "template_key", ""))
+    if variant is None or rng.random() >= chance:
+        return monster
+    monster.name = variant.name
+    monster.color = variant.color
+    monster.max_hp = max(1, int(monster.max_hp * variant.hp_mult))
+    monster.hp = monster.max_hp
+    if monster.attack is not None:
+        monster.attack = replace(monster.attack, dice=variant.dice,
+                                 hit_bonus=monster.attack.hit_bonus + 1)
+    monster.xp = int(monster.xp * 2.5)
+    monster.loot = [variant.drop]
+    monster.scale *= 1.08
+    monster.rare_variant = True
+    return monster
 
 
 def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = False) -> Monster:

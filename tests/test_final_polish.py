@@ -100,12 +100,14 @@ class TestGearSynergies(unittest.TestCase):
 
     def test_two_handed_bonus_reaches_damage_bonus(self):
         before = self.player.damage_bonus()
+        self.player.stow_shield()
         self.player.add_item("greatsword", 1)
         self.player.equip("greatsword")
         self.assertIn("Kétkezes súly", [rule.name for rule in self.player.gear_synergies()])
         self.assertEqual(self.player.damage_bonus(), before + 2)
 
     def test_ranged_bonus_reaches_hit_mods(self):
+        self.player.stow_shield()
         self.player.add_item("bow", 1)
         self.player.add_item("leather", 1)
         self.player.equip("bow")
@@ -118,9 +120,23 @@ class TestGearSynergies(unittest.TestCase):
                     + 2)
         self.assertEqual(self.player.hit_mods()[2], expected)
 
+    def test_two_handed_and_shield_are_mutually_exclusive(self):
+        self.player.add_item("greatsword", 1)
+        # The worn shield blocks the two-handed grip with a clear reason.
+        self.assertEqual(self.player.equip("greatsword"), "")
+        self.assertIn("pajzs", self.player.last_equip_error.lower())
+        self.player.stow_shield()
+        self.assertTrue(self.player.equip("greatsword"))
+        self.assertTrue(self.player.two_handed)
+        # And a shield cannot be taken up while the greatsword is held.
+        self.player.add_item("buckler", 1)
+        self.assertEqual(self.player.equip("buckler"), "")
+        self.assertIn("kétkezes", self.player.last_equip_error.lower())
+
     def test_two_handed_weapon_stows_the_shield(self):
         # The starting sword and buckler do count, so the stow is a real change.
         self.assertEqual(self.player.ac_parts()["shield"], -1)
+        self.player.stow_shield()
         self.player.add_item("greatsword", 1)
         self.player.equip("greatsword")
         self.assertTrue(self.player.two_handed)
@@ -136,6 +152,7 @@ class TestGearSynergies(unittest.TestCase):
         # The shield stays equipped: swapping back brings its AC and rule back.
         self.player.equip("sword")
         self.assertFalse(self.player.two_handed)
+        self.player.equip("buckler")
         self.assertEqual(self.player.ac_parts()["shield"], -1)
         self.assertEqual(self.player.ac_parts()["gear"], -1)
 
@@ -146,6 +163,7 @@ class TestGearSynergies(unittest.TestCase):
         shielded = build_player_parts(self.player.sprite, self.player.color,
                                       self.player.accent_color,
                                       self.player.armor_key, "buckler")
+        self.player.stow_shield()
         self.player.add_item("greatsword", 1)
         self.player.equip("greatsword")
         stowed = build_player_parts(self.player.sprite, self.player.color,

@@ -234,6 +234,9 @@ class Game:
                 level.apply_state(state)
             self.levels[self.floor] = level
         self.level = level
+        # The region track loops forever; a new floor of the same region keeps
+        # playing, a new region cross-fades to its own track.
+        self.audio.play_zone(self.level.zone.key)
         self.player.x, self.player.y = self.level.start
         self.player.z = 0.0
         self.player.pending = None
@@ -2094,6 +2097,14 @@ class Game:
             elif base in WEAPONS or base in ARMORS or base in SHIELDS:
                 if self.paused:
                     self.queued_orders.append(("equip", slot))
+                elif base in SHIELDS and slot == self.player.shield_key:
+                    # A second click on the worn shield puts it on the back, so
+                    # a two-handed weapon can follow.
+                    stowed = self.player.stow_shield()
+                    if stowed:
+                        self.log.add(f"Pajzs levenve: {item_display_name(stowed, self.player)}.",
+                                     "system")
+                        self.notify("Pajzs a hátadon - most már foghatsz kétkezes fegyvert")
                 elif self.player.equip(slot):
                     self.log.add(f"Felszerelve: {item_display_name(slot, self.player)}.",
                                  "system")
@@ -2124,6 +2135,14 @@ class Game:
         return False
 
     def _use_item(self, key: str) -> None:
+        if key in ("identify", "upgrade_scroll", "remove_curse"):
+            # The three scrolls open their own menu, so the 2 second rule and
+            # the no-repeat rule are checked here, before any menu opens.
+            reason = self.player.consume_guard(key)
+            if reason:
+                self.notify(reason)
+                self.log.add(reason, "system")
+                return
         if is_throwable_potion(key) and key in self.player.identified_potions:
             # A known harmful draught is only ever thrown.  Activating it from
             # a quick slot or the backpack starts the same floor-targeting
@@ -2214,6 +2233,7 @@ class Game:
             self._close_curse_menu()
             self.log.add("Nincs nálad átoktörő tekercs.", "system")
             return
+        self.player.note_consumed("remove_curse")
         result = self.player.break_curse(key)
         if result is None:
             self._close_curse_menu()
@@ -2292,6 +2312,7 @@ class Game:
             self._close_identify_menu()
             self.log.add("Nincs nálad azonosítás tekercs.", "system")
             return
+        player.note_consumed("identify")
         base = split_upgrade(key)[0]
         if base in POTION_KEYS:
             player.identify_potion(base)
@@ -2408,6 +2429,7 @@ class Game:
                     self._close_upgrade_menu()
                     self.log.add("Nincs nálad fejlesztési tekercs.", "system")
                     return
+                self.player.note_consumed("upgrade_scroll")
                 result = self.player.break_curse(key)
                 if result is not None:
                     new_key, curse, level = result
@@ -2435,6 +2457,7 @@ class Game:
             self._close_upgrade_menu()
             self.log.add("Nincs nálad fejlesztési tekercs.", "system")
             return
+        self.player.note_consumed("upgrade_scroll")
         if kind == "weapon":
             level = self.player.upgrade_weapon(key)
             name = WEAPONS[self.player.gear_base(key)].name

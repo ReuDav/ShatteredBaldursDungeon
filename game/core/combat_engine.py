@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from game.config import TILE
 from game.core.dice_and_rules import (
@@ -34,7 +34,8 @@ from game.data.bestiary import make_monster
 from game.data.items import (
     ARMORS, CONSUMABLES, POTION_KEYS, SCROLL_KEYS, SHIELDS, WEAPONS, ZONE_LOOT,
     enchantment_of, find_item, is_cursed, is_throwable_potion,
-    is_thrown_weapon, item_category, item_display_name, item_name, split_upgrade,
+    is_thrown_weapon, item_category, item_display_name, item_name,
+    ranged_ammo_model, split_upgrade,
 )
 from game.data.traps import trap_color
 from game.data.zones import zone_for
@@ -86,6 +87,9 @@ class Projectile:
     # the ground distance where it falls, ``thrown_hit`` marks a landed hit
     # (which is what wears the weapon down).
     model_key: str | None = None
+    # The visible ammunition of a bow, crossbow or sling.  It flies as a real
+    # mesh but is never dropped, picked up or worn down.
+    ammo_key: str | None = None
     travel: float = 0.0
     limit: float = 0.0
     thrown_hit: bool = False
@@ -210,6 +214,10 @@ class CombatEngine:
         self.floating: list[FloatingText] = []
         self.visuals: list[AbilityBurst] = []
         self.heal_bursts: list[HealBurst] = []
+        # The necromancer's purple healing ray and the bone circle of a
+        # pending summon.  Both are visuals only; the log carries the numbers.
+        self.heal_beams: list[dict] = []
+        self.bone_rituals: list[dict] = []
         # Curse smoke: black puffs drawn into the hero, white puffs rising
         # after the curse is broken.  Purely visual, ticked with the engine.
         self.curse_fx: list[dict] = []
@@ -282,6 +290,8 @@ class CombatEngine:
         self._expel_refuge_intruders()
         self._update_monster_ai(dt)
         self._update_specials(dt)
+        self._update_necromancers(dt)
+        self._update_necro_visuals(dt)
         self._update_demon_spawner(dt)
         self._update_floating(dt)
         self._update_visuals(dt)
@@ -290,7 +300,16 @@ class CombatEngine:
         self._update_curse_fx(dt)
         self.ankh_rain_timer = max(0.0, self.ankh_rain_timer - dt)
         self._cleanup()
-        self.level.update_fov(self.player.x, self.player.y)
+        # A blinding flash narrows the hero's view to a fifth of its reach and
+        # hides items, monsters and torch light outside that small circle.
+        blind = self.player.statuses.has("blind")
+        fov_radius = 2 if blind else 10
+        if blind != getattr(self, "_blind_fov", False):
+            self._blind_fov = blind
+            self.level.update_fov(self.player.x, self.player.y, radius=fov_radius,
+                                  force=True)
+        else:
+            self.level.update_fov(self.player.x, self.player.y, radius=fov_radius)
 
     def _maintain_floor_contact(self) -> None:
         """Never let a creature fight from inside a wall or below the floor.
@@ -461,11 +480,16 @@ class CombatEngine:
             if remaining <= 0:
                 player.thrown_uses.pop(key, None)
                 self.add_burst(x, y, (210, 190, 160), life=0.55, radius=0.9)
-                self.add_floating(x, y - 26, "ELTÖRT", (226, 120, 96))
+                self.add_floating(x, y - 26, "ELTÖRT", (150, 36, 44))
                 self.log.add(f"{name} eltört a találatban - a fegyver "
                              "megsemmisült, nem maradt a földön.", "damage")
                 return
             player.thrown_uses[key] = remaining
+            if remaining == 1:
+                # One hit left: the next landed hit breaks it, warn in orange.
+                self.add_floating(x, y - 22, "HAMAROSAN ELTÖRIK", (236, 150, 62))
+                self.log.add(f"az {name} dobófegyver hamarosan el fog törni.",
+                             "warning")
             self.log.add(f"{name}: {remaining} találat van még benne.", "system")
         spot = self.level.snap_to_floor(x, y, 8) or (x, y)
         self.level.drop_item(key, "weapon", spot[0], spot[1], dropped=True)
@@ -848,16 +872,19 @@ class CombatEngine:
             self.add_floating(player.x, player.y - 30, "CSAK DOBHATÓ",
                               (240, 176, 96))
             return False
-        uses_cooldown = key in POTION_KEYS or item.kind == "food"
-        if uses_cooldown and player.use_cooldown > 0.0:
-            self.log.add(f"Még {player.use_cooldown:.1f} mp, mire a gyomrod "
-                         "újra kész egy újabb italra vagy falatra.", "system")
-            return False
+        uses_cooldown = key in POTION_KEYS or key in SCROLL_KEYS \
+            or item.kind == "food"
+        if uses_cooldown:
+            reason = player.consume_guard(key)
+            if reason:
+                self.log.add(reason, "system")
+                self.add_floating(player.x, player.y - 30, "VÁRJ", (236, 196, 112))
+                return False
         if not player.consume(key):
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
         if uses_cooldown:
-            player.use_cooldown = 2.0
+            player.note_consumed(key)
         # The first use reveals the type for the rest of the run.  Until then
         # the inventory only shows the potion's colour or the scroll's rune.
         revealed = False
@@ -1183,7 +1210,11 @@ class CombatEngine:
             if pending.style.ranged:
                 target = pending.target if pending.target and pending.target.alive else None
                 aim = (target.x, target.y) if target else pending.aim
-                self.fire_projectile(attacker, pending.style, aim, label=pending.style.name)
+                ammo = None
+                if getattr(attacker, "is_player", False):
+                    ammo = ranged_ammo_model(getattr(attacker, "weapon_key", None))
+                self.fire_projectile(attacker, pending.style, aim,
+                                     label=pending.style.name, ammo_key=ammo)
                 self._play_windup_effect(attacker, pending.style)
             else:
                 target = pending.target
@@ -1431,7 +1462,13 @@ class CombatEngine:
         prefix = f"{label}: " if label else ""
         self.log.add(prefix + result.describe(attacker.name, target.name), "combat")
         if not result.hit:
-            self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
+            if target.is_player and getattr(target, "active_shield_key", None):
+                # A raised shield turns the blow: name the save the player sees.
+                self.add_floating(target.x, target.y - 20, "KIVÉDVE",
+                                  (206, 220, 238))
+                self.log.add("A pajzsod kivédte a csapást.", "combat")
+            else:
+                self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
             return
 
         marked_bonus = 4 if target.statuses.has("marked") else 0
@@ -1531,7 +1568,7 @@ class CombatEngine:
                         dice: Dice | None = None, damage_type: str | None = None,
                         status_key: str | None = None, color=None, label: str = "",
                         flat_bonus: int = 0, model_key: str | None = None,
-                        limit: float = 0.0) -> None:
+                        limit: float = 0.0, ammo_key: str | None = None) -> None:
         angle = math.atan2(aim[1] - attacker.y, aim[0] - attacker.x)
         speed = style.projectile_speed or 420.0
         projectile = Projectile(
@@ -1548,6 +1585,7 @@ class CombatEngine:
             label=label or style.name,
             model_key=model_key,
             limit=float(limit),
+            ammo_key=ammo_key,
         )
         self.projectiles.append(projectile)
 
@@ -1607,8 +1645,36 @@ class CombatEngine:
         self.add_floating(target.x, target.y - 26, f"-{damage.final}", (240, 140, 70))
         if projectile.status_key:
             self._apply_weapon_status(target, projectile.status_key, 13)
+        self._elemental_hit(projectile, target)
         if getattr(projectile.source, "is_player", False):
             self._proc_enchantment(projectile.source, target, damage.final)
+
+    def _elemental_hit(self, projectile: Projectile, target: Entity) -> None:
+        """The four elementals carry their own on-hit magic."""
+        if not target.alive:
+            return
+        key = getattr(projectile.source, "template_key", "")
+        if key == "elemental_fire":
+            if self.rng.random() < 0.67:
+                target.statuses.add(make_effect("burn", duration=5.0))
+                self.add_floating(target.x, target.y - 32, "ÉGÉS", (240, 140, 60))
+        elif key == "elemental_frost":
+            if target.is_player and not target.statuses.has("freeze"):
+                target.statuses.add(make_effect("freeze"))
+                self.add_floating(target.x, target.y - 32, "FAGYÁS",
+                                  (160, 214, 244))
+        elif key == "elemental_shock":
+            # Blindness never stacks: a second hit does not restart the timer.
+            if not target.statuses.has("blind"):
+                target.statuses.add(make_effect("blind", duration=6.0))
+                self.add_floating(target.x, target.y - 32, "VAKSÁG",
+                                  (226, 214, 130))
+        elif key == "elemental_chaos":
+            pick = self.rng.choice(("slow", "weaken"))
+            target.statuses.add(make_effect(pick, duration=30.0))
+            self.add_floating(target.x, target.y - 32,
+                              "KÁOSZ" if pick == "slow" else "GYENGÜLÉS",
+                              (180, 110, 210))
 
     def _impact(self, x: float, y: float, color: tuple[int, int, int]) -> None:
         self.floating.append(FloatingText(x, y, "✶", color, life=0.4))
@@ -1776,6 +1842,11 @@ class CombatEngine:
             if show:
                 self.add_floating(target.x, target.y - 34, "TŰZ-IMMUN", (250, 180, 90))
             return 0
+        if target.is_player and target.statuses.has("freeze"):
+            # Any new blow shatters the ice and the hero's own colours return.
+            target.statuses.remove("freeze")
+            self.add_floating(target.x, target.y - 34, "JÉG TÖRIK",
+                              (176, 224, 246))
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         # Every entity may shield itself (DM-300's crystals, the boss core).
@@ -1850,6 +1921,20 @@ class CombatEngine:
             self.player.gold += target.gold
             self.log.add(f"+{target.gold} arany.", "loot")
         drop = self.level.snap_to_floor(target.x, target.y, 8) or (target.x, target.y)
+        # Elementals leave a draught of their own element half the time.
+        elemental = getattr(target, "template_key", "")
+        elemental_drop = None
+        if elemental == "elemental_fire" and self.rng.random() < 0.5:
+            elemental_drop = "liquid_flame"
+        elif elemental == "elemental_frost" and self.rng.random() < 0.5:
+            elemental_drop = "frost"
+        if elemental_drop is not None:
+            self.level.drop_item(elemental_drop, item_category(elemental_drop),
+                                 drop[0], drop[1])
+            self.log.add(f"{target.name} elejtette: "
+                         f"{item_display_name(elemental_drop, self.player)}.", "loot")
+            self.add_floating(target.x, target.y - 34, "ITAL",
+                              CONSUMABLES[elemental_drop].color)
         # A Mimic pays better than the chest it pretended to be, and always
         # leaves a Scroll of Upgrade among the loot.
         mimic_loot = getattr(target, "mimic_loot", None)
@@ -2199,6 +2284,25 @@ class CombatEngine:
         if not self.level.has_los((monster.x, monster.y), (player.x, player.y)):
             monster.ai_dir = None
             return
+        if getattr(monster, "template_key", "") == "necromancer":
+            if monster.attack_cooldown > 0:
+                return
+            if dist > 6.0:
+                monster.ai_dir = self._safe_direction(
+                    monster, player.x - monster.x, player.y - monster.y)
+            return
+        if getattr(monster, "template_key", "") == "evil_eye":
+            # A slow eye: a 1.5 second charging lane warns the hero before the
+            # ray fires, so the shot is always dodgeable behind cover.
+            monster.ai_dir = None
+            if monster.attack_cooldown <= 0 and dist <= style.reach:
+                angle = math.atan2(player.y - monster.y, player.x - monster.x)
+                self.spawn_beam(monster, angle, 12.0 * TILE, 1.5, style.dice,
+                                label="Gonosz szem sugara",
+                                color=(178, 128, 232), width=20,
+                                damage_type="necrotic", save_dc=None)
+                monster.attack_cooldown = 2.6
+            return
         if style.ranged:
             ideal = max(2.0, min(monster.preferred_range, style.reach * 0.8))
             if dist > ideal * 1.15:
@@ -2227,6 +2331,104 @@ class CombatEngine:
             updater = getattr(entity, "update_boss", None)
             if callable(updater):
                 updater(dt, self)
+
+    # --- necromancer ---------------------------------------------------------
+    def _update_necromancers(self, dt: float) -> None:
+        """Raise one grey skeleton, then heal it with a purple ray.
+
+        The necromancer never strikes the hero.  It spends 3.5 seconds
+        preparing a summon on a nearby tile (bone sparks mark the spot), and
+        only starts a new one after its previous skeleton has died.  While the
+        skeleton lives, a purple ray restores 5-10 HP every 1.5 seconds.
+        """
+        for monster in list(self.level.entities):
+            if not monster.alive or getattr(monster, "template_key", "") != "necromancer":
+                continue
+            skeleton = getattr(monster, "summoned_skeleton", None)
+            if skeleton is not None and (not skeleton.alive or skeleton not in self.level.entities):
+                skeleton = None
+                monster.summoned_skeleton = None
+            if skeleton is None:
+                cast = getattr(monster, "summon_cast", None)
+                if cast is None:
+                    spot = self._summon_spot(monster)
+                    if spot is None:
+                        continue
+                    cast = {"x": spot[0], "y": spot[1], "timer": 0.0}
+                    monster.summon_cast = cast
+                    self.log.add(f"{monster.name} csontkört rajzol a földre - "
+                                 "idézés készül.", "magic")
+                cast["timer"] = float(cast.get("timer", 0.0)) + dt
+                if cast["timer"] >= 3.5:
+                    monster.summon_cast = None
+                    if monster.alive:
+                        skeleton = self.spawn_monster("bone_skeleton",
+                                                      cast["x"], cast["y"])
+                        # 1.25x stronger than an ordinary skeleton.
+                        skeleton.max_hp = max(1, int(skeleton.max_hp * 1.25))
+                        skeleton.hp = skeleton.max_hp
+                        skeleton.attack = replace(
+                            skeleton.attack, dice=Dice(2, 6, 1))
+                        skeleton.xp = 0
+                        monster.summoned_skeleton = skeleton
+                        self.add_burst(cast["x"], cast["y"], (196, 178, 236),
+                                       life=0.9, radius=1.8)
+                        self.log.add("A csontváz kilép a körből.", "magic")
+                continue
+            monster.summon_cast = None
+            monster.heal_timer = float(getattr(monster, "heal_timer", 0.0)) + dt
+            if monster.heal_timer < 1.5:
+                continue
+            monster.heal_timer = 0.0
+            if not skeleton.alive:
+                continue
+            amount = self.rng.randint(5, 10)
+            healed = min(skeleton.max_hp, skeleton.hp + amount) - skeleton.hp
+            skeleton.hp += max(0, healed)
+            self.heal_beams.append({
+                "x": monster.x, "y": monster.y,
+                "tx": skeleton.x, "ty": skeleton.y,
+                "age": 0.0, "life": 0.35,
+            })
+            if len(self.heal_beams) > 8:
+                del self.heal_beams[:-8]
+            if healed > 0:
+                self.spawn_heal_effect(skeleton, healed)
+                self.add_floating(skeleton.x, skeleton.y - 30, f"+{healed}",
+                                  (206, 168, 246))
+
+    def _summon_spot(self, monster: Entity) -> tuple[float, float] | None:
+        """A walkable tile 1-4 tiles from the necromancer, nearest first."""
+        for _ in range(24):
+            angle = self.rng.uniform(0, math.tau)
+            distance = self.rng.uniform(1.0, 4.0) * TILE
+            nx = monster.x + math.cos(angle) * distance
+            ny = monster.y + math.sin(angle) * distance
+            if self.level.can_stand(nx, ny, 11):
+                return nx, ny
+        return None
+
+    def _update_necro_visuals(self, dt: float) -> None:
+        for beam in list(self.heal_beams):
+            beam["age"] = float(beam.get("age", 0.0)) + dt
+            if beam["age"] >= float(beam.get("life", 0.35)):
+                self.heal_beams.remove(beam)
+        for ritual in list(self.bone_rituals):
+            ritual["age"] = float(ritual.get("age", 0.0)) + dt
+            if ritual["age"] >= float(ritual.get("life", 0.5)):
+                self.bone_rituals.remove(ritual)
+        # A few bone sparks rise from every pending summoning circle.
+        for monster in self.level.entities:
+            cast = getattr(monster, "summon_cast", None)
+            if not monster.alive or cast is None:
+                continue
+            if self.rng.random() < 0.25:
+                self.bone_rituals.append({
+                    "x": cast["x"], "y": cast["y"],
+                    "age": 0.0, "life": 0.6,
+                })
+                if len(self.bone_rituals) > 16:
+                    del self.bone_rituals[:-16]
 
     def _update_demon_spawner(self, dt: float) -> None:
         """Demon halls: the red portal births one blood demon every 30-45 s.

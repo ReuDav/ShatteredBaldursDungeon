@@ -114,6 +114,11 @@ WEAPONS: dict[str, Weapon] = {
         hit_bonus=0, str_req=9, color=(138, 104, 62), tier=1,
         description="Vaskos fatuskó. Sebzés: 3–8, lassú, de megbízható.",
     ),
+    "club": Weapon(
+        "club", "Dorong", Dice(1, 6, 1), windup=0.36, cooldown=1.05, reach=1.7,
+        hit_bonus=0, str_req=9, color=(146, 112, 68), tier=1,
+        description="Egyszerű zúzófa, vasalt véggel. Sebzés: 2–7, olcsó és strapabíró.",
+    ),
     "mage_staff": Weapon(
         "mage_staff", "Máguspálca", Dice(1, 6, 2), windup=0.34, cooldown=0.95,
         reach=2.0, hit_bonus=1, damage_type="fire", color=(168, 132, 210), tier=1,
@@ -157,10 +162,21 @@ WEAPONS: dict[str, Weapon] = {
         hit_bonus=1, color=(210, 205, 185), tier=3,
         description="Kiegyensúlyozott kard. Sebzés: 2–9, 1,85 csempényi hatótáv.",
     ),
+    "bastard_sword": Weapon(
+        "bastard_sword", "Fattyúkard", Dice(1, 10, 1), windup=0.34, cooldown=0.95,
+        reach=2.0, hit_bonus=1, str_req=12, color=(204, 206, 214), tier=3,
+        description="Hosszú markolatú, robusztus penge – sebzés: 2–11, egy vagy két "
+                    "kézzel is forgatható.",
+    ),
     "mace": Weapon(
         "mace", "Buzogány", Dice(2, 4, 1), windup=0.40, cooldown=1.20, reach=1.85,
         hit_bonus=0, str_req=11, color=(158, 158, 166), tier=3,
         description="Lassú, de nagyot üt. Sebzés: 3–9.",
+    ),
+    "morning_star": Weapon(
+        "morning_star", "Hajnalcsillag", Dice(2, 4, 2), windup=0.44, cooldown=1.22,
+        reach=1.9, hit_bonus=0, str_req=12, color=(164, 162, 168), tier=3,
+        description="Tüskés vaskosár a nyélen – sebzés: 4–10, nehéz, de mélyre hatol.",
     ),
     "pickaxe": Weapon(
         "pickaxe", "Csákány", Dice(1, 6, 3), windup=0.38, cooldown=1.02, reach=1.7,
@@ -220,6 +236,20 @@ WEAPONS: dict[str, Weapon] = {
         ranged=True, projectile_speed=720.0, hit_bonus=2, str_req=12,
         color=(166, 128, 74), tier=3,
         description="Távoli, páncéltörő vessző – sebzés: 2–13, 10 csempe, lassú újratöltés.",
+    ),
+    "light_crossbow": Weapon(
+        "light_crossbow", "Kis számszeríj", Dice(1, 8, 1), windup=0.38, cooldown=1.50,
+        reach=8.5, ranged=True, projectile_speed=700.0, hit_bonus=1, str_req=9,
+        color=(178, 146, 92), tier=2,
+        description="Fürge, könnyű számszeríj – sebzés: 2–9, 8,5 csempe, "
+                    "1,5 mp újratöltés, dárdát lő.",
+    ),
+    "heavy_crossbow": Weapon(
+        "heavy_crossbow", "Nagy számszeríj", Dice(2, 6, 1), windup=0.60, cooldown=2.75,
+        reach=11.0, ranged=True, projectile_speed=760.0, hit_bonus=1, str_req=13,
+        color=(138, 108, 66), tier=4,
+        description="Vaskos, nehéz számszeríj – sebzés: 3–13, 11 csempe, "
+                    "2,75 mp újratöltés, nagy dárdát lő.",
     ),
     "katana": Weapon(
         "katana", "Katana", Dice(2, 6, 1), windup=0.22, cooldown=0.68, reach=2.0,
@@ -399,12 +429,53 @@ WEAPONS: dict[str, Weapon] = {
         description="Távoli nyílvessző – sebzés: 2–9, 9,5 csempe. "
                     "STR 12 alatt -3 találat / hiányzó erőpont.",
     ),
+    "shortbow": Weapon(
+        "shortbow", "Rövidíj", Dice(1, 6, 1), windup=0.28, cooldown=0.90, reach=8.5,
+        ranged=True, projectile_speed=660.0, hit_bonus=1, str_req=10,
+        color=(158, 118, 66), tier=2,
+        description="Rövid, fürge íj – sebzés: 2–7, 8,5 csempe, gyors lövés.",
+    ),
+    "longbow": Weapon(
+        "longbow", "Hosszúíj", Dice(1, 8, 1), windup=0.36, cooldown=1.10, reach=10.0,
+        ranged=True, projectile_speed=680.0, hit_bonus=1, str_req=12,
+        color=(140, 100, 58), tier=3,
+        description="Magas, messzehordó íj – sebzés: 2–9, 10 csempe.",
+    ),
+    "composite_longbow": Weapon(
+        "composite_longbow", "Összetett hosszúíj", Dice(1, 10, 1), windup=0.34,
+        cooldown=1.02, reach=10.5, ranged=True, projectile_speed=720.0, hit_bonus=2,
+        str_req=13, color=(176, 146, 96), tier=4,
+        description="Szaruval és inakkal erősített összetett íj – sebzés: 2–11, "
+                    "10,5 csempe, +2 találat.",
+    ),
+    "sling": Weapon(
+        "sling", "Parittya", Dice(1, 6), windup=0.26, cooldown=0.80, reach=7.5,
+        ranged=True, projectile_speed=560.0, hit_bonus=0,
+        color=(154, 126, 86), tier=1,
+        description="Bőr parittya és kő – sebzés: 1–6, 7,5 csempe, könnyű és csendes.",
+    ),
     "wand": Weapon(
         "wand", "Szikra-pálca", Dice(2, 6, 1), windup=0.45, cooldown=1.60, reach=8.0,
         ranged=True, projectile_speed=520.0, hit_bonus=2, damage_type="fire",
         color=(240, 150, 70), tier=2, description="Távoli mágikus lövedék. Sebzés: 3–13 tűz.",
     ),
 }
+
+# The visible ammunition of the ranged weapons.  A crossbow fires a dart and
+# the sling fires a small white stone; both fly as their own low-poly mesh but
+# are never picked up and have no durability of their own.
+RANGED_AMMO_MODELS: dict[str, str] = {
+    "crossbow": "item_dart",
+    "light_crossbow": "item_dart",
+    "heavy_crossbow": "item_dart",
+    "sling": "item_sling_stone",
+}
+
+
+def ranged_ammo_model(key: str | None) -> str | None:
+    """Mesh name of the projectile a ranged weapon fires, or ``None``."""
+    return RANGED_AMMO_MODELS.get(split_upgrade(str(key or ""))[0])
+
 
 # Weapons meant to leave the hand.  The quick bar and the throw key hurl these
 # as their own 3D model; each landed hit wears the weapon down (see the
@@ -432,18 +503,64 @@ def is_thrown_weapon(key: str | None) -> bool:
     return bool(key) and split_upgrade(str(key))[0] in THROWN_WEAPONS
 
 
+# Attack-animation families.  Every weapon key belongs to exactly one family,
+# so the hero's swing reads as a slash, a chop, a heavy hit or a thrust instead
+# of the same arc for every piece of steel.
+_WEAPON_CATEGORIES: dict[str, str] = {}
+for _category, _keys in (
+    ("axe", ("hand_axe", "battle_axe", "greataxe", "pickaxe", "tomahawk")),
+    ("blunt", ("cudgel", "club", "mace", "morning_star", "flail", "war_hammer",
+               "knuckleduster", "stone_gauntlet", "throwing_club", "throwing_hammer",
+               "throwing_stone", "force_cube")),
+    ("polearm", ("spear", "quarterstaff", "mage_staff", "wand", "glaive",
+                 "fishing_spear", "throwing_spear", "javelin", "trident",
+                 "dart", "incendiary_dart", "curare_dart", "tipped_dart")),
+    ("whip", ("whip",)),
+    ("ranged", ("bow", "shortbow", "longbow", "composite_longbow", "crossbow",
+                "light_crossbow", "heavy_crossbow")),
+    ("thrown", ("shuriken", "boomerang", "heavy_boomerang", "bolas", "sling")),
+    ("blade", ("worn_shortsword", "dagger", "poisoned_dagger", "rapier",
+               "shortsword", "dirk", "sword", "scimitar", "sickle", "sai",
+               "longsword", "bastard_sword", "runic_blade", "assassins_blade",
+               "katana", "broadsword", "greatsword", "war_scythe",
+               "throwing_knife", "kunai")),
+):
+    for _key in _keys:
+        _WEAPON_CATEGORIES[_key] = _category
+
+
+def weapon_category(key: str | None) -> str:
+    """Attack-animation family of a weapon key ("blade", "axe", "blunt"...).
+
+    Unknown melee keys and bare fists fall back to a plain swinging hit, so a
+    future weapon still animates instead of freezing the arm.
+    """
+    base = split_upgrade(str(key or ""))[0]
+    return _WEAPON_CATEGORIES.get(base, "blade")
+
+
 # Shields are wielded in the off hand; they live in their own table so the
 # inventory can list them apart from body armour.
 SHIELDS: dict[str, Armor] = {
-    "buckler": Armor("buckler", "Kis pajzs", "shield", -1,
-                     description="Karvédő pajzs, Védelem: 1.", color=(140, 110, 70), tier=1),
+    "buckler": Armor("buckler", "Öklös pajzs", "shield", -1,
+                     description="Kis, öklön hordott kerek pajzs, Védelem: 1.",
+                     color=(140, 110, 70), tier=1),
+    "small_shield": Armor("small_shield", "Kispajzs", "shield", -1, str_req=9,
+                          description="Könnyű fapajzs bőrborítással, Védelem: 1.",
+                          color=(136, 104, 64), tier=1),
+    "medium_shield": Armor("medium_shield", "Közepes pajzs", "shield", -2, str_req=11,
+                           description="Alkart és vállat fedő pajzs, Védelem: 2.",
+                           color=(124, 100, 72), tier=2),
     "round_shield": Armor("round_shield", "Kerek pajzs", "shield", -2, str_req=10,
                           description="Fa és vas kerek pajzs, Védelem: 2.",
                           color=(132, 104, 64), tier=2),
     "kite": Armor("kite", "Sárkánypajzs", "shield", -2, str_req=12,
                   description="Hegyes sárkánypajzs, Védelem: 2.", color=(120, 100, 150),
                   tier=3),
-    "greatshield": Armor("greatshield", "Nagy pajzs", "shield", -4, str_req=15,
+    "large_shield": Armor("large_shield", "Nagypajzs", "shield", -3, str_req=13,
+                          description="Derékig érő, vasalt nagypajzs, Védelem: 3, STR 13.",
+                          color=(148, 144, 150), tier=3),
+    "greatshield": Armor("greatshield", "Csatapajzs", "shield", -4, str_req=15,
                          description="Testet borító nagy pajzs, Védelem: 4, STR 15 kell hozzá.",
                          color=(150, 146, 152), tier=4),
     "epic_shield": Armor("epic_shield", "Epikus pajzs", "shield", -5, str_req=16,
@@ -466,15 +583,25 @@ ARMORS: dict[str, Armor] = {
     "studded": Armor("studded", "Szegecselt bőrvért", "armor", -3, str_req=11,
                      description="Vasszegecsekkel megerősített bőr, Védelem: 3, STR 11.",
                      color=(132, 96, 58), tier=2),
+    "hide": Armor("hide", "Állatbőr vért", "armor", -3, str_req=11,
+                  description="Vastag, rétegzett állatbőr, Védelem: 3, STR 11.",
+                  color=(118, 86, 52), tier=2),
     "chain": Armor("chain", "Láncing", "armor", -4, str_req=12,
                    description="Láncszemekből font védelem, Védelem: 4, STR 12.",
                    color=(150, 150, 160), tier=3),
     "scale": Armor("scale", "Pikkelypáncél", "armor", -5, str_req=13,
                    description="Egymásra csúsztatott fém pikkelyek, Védelem: 5, STR 13.",
                    color=(158, 140, 112), tier=3),
+    "splint": Armor("splint", "Sínes páncél", "armor", -5, str_req=13,
+                    description="Függőleges acélsínekkel erősített bőrvért, Védelem: 5, STR 13.",
+                    color=(156, 152, 146), tier=3),
     "plate": Armor("plate", "Lemezvért", "armor", -6, str_req=15,
                    description="Nehéz, de kiváló védelem, Védelem: 6, STR 15.",
                    color=(180, 175, 165), tier=4),
+    "full_plate": Armor("full_plate", "Teljes lemezvért", "armor", -7, str_req=16,
+                        description="Fejtől térdig érő, domborított lemezvért, "
+                                    "Védelem: 7, STR 16.",
+                        color=(192, 188, 178), tier=5),
     "epic_armor": Armor("epic_armor", "Epikus páncél", "armor", -8, str_req=16,
                         description="Ősi rúnákkal erősített epikus vért, Védelem: 8, STR 16.",
                         color=(168, 150, 206), tier=5),
@@ -988,54 +1115,67 @@ ZONE_LOOT = {
     "sewers": ["small_heal", "small_heal", "heal_potion", "heal_potion", "antidote",
                "ration", "ration", "bread", "bread", "bread", "fruit", "fruit",
                "meat", "dagger", "poisoned_dagger", "worn_shortsword", "cudgel",
-               "shortsword", "knuckleduster", "dart", "throwing_stone",
-               "cloth", "buckler"],
+               "club", "shortsword", "knuckleduster", "dart", "throwing_stone",
+               "cloth", "buckler", "small_shield"],
     "prison": ["small_heal", "heal_potion", "heal_potion", "antidote", "antidote",
                "healing_scroll", "bread", "meat", "fruit", "ration", "ration",
                "poisoned_dagger", "dirk", "quarterstaff", "shortsword", "rapier",
-               "spear", "pickaxe", "sickle", "sword", "throwing_knife", "shuriken",
-               "fishing_spear", "tipped_dart",
-               "leather", "studded", "round_shield"],
+               "spear", "pickaxe", "sickle", "sword", "morning_star",
+               "light_crossbow",
+               "throwing_knife", "shuriken", "fishing_spear", "tipped_dart",
+               "leather", "studded", "hide", "round_shield", "medium_shield"],
     "caves": ["small_heal", "heal_potion", "heal_potion", "greater_heal", "antidote",
               "antidote", "meat", "meat", "fruit", "bread", "ration", "rapier",
-              "scimitar", "whip", "mace", "sword", "sai", "javelin",
-              "throwing_spear", "kunai", "bolas", "bow", "studded", "chain", "kite"],
+              "scimitar", "whip", "mace", "sword", "sai", "shortbow", "sling",
+              "light_crossbow", "heavy_crossbow",
+              "javelin", "throwing_spear", "kunai", "bolas", "bow", "studded",
+              "chain", "kite", "large_shield"],
     "dwarven": ["heal_potion", "greater_heal", "greater_heal", "antidote", "holy_water",
                 "ward_draught", "meat", "bread", "ration", "fruit", "battle_axe",
-                "flail", "runic_blade", "crossbow", "katana", "broadsword", "longsword",
-                "assassins_blade", "boomerang", "heavy_boomerang", "throwing_club",
-                "curare_dart", "tomahawk", "scale", "chain", "kite", "greatshield"],
+                "flail", "runic_blade", "crossbow", "heavy_crossbow", "katana",
+                "broadsword", "longsword",
+                "bastard_sword", "longbow", "assassins_blade", "boomerang",
+                "heavy_boomerang", "throwing_club", "curare_dart", "tomahawk",
+                "scale", "splint", "chain", "kite", "large_shield", "greatshield"],
     "hell": ["heal_potion", "greater_heal", "greater_heal", "greater_heal", "antidote",
              "holy_water", "healing_scroll", "meat", "fruit", "ration", "bread",
              "greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
-             "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart", "plate",
-             "epic_armor", "scale", "greatshield", "epic_shield"],
+             "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart",
+             "composite_longbow", "plate", "full_plate", "epic_armor", "scale",
+             "greatshield", "epic_shield"],
     "final": ["greater_heal", "greater_heal", "greater_heal", "antidote", "ward_draught",
               "holy_water", "ring_ward", "meat", "bread", "fruit", "greatsword",
-              "greataxe", "war_scythe", "force_cube", "plate", "epic_armor",
-              "epic_shield"],
+              "greataxe", "war_scythe", "composite_longbow", "force_cube", "plate",
+              "full_plate", "epic_armor", "epic_shield"],
 }
 
 # One guaranteed weapon/armour drop per floor, filtered by zone.
 GEAR_POOLS = {
-    "sewers": ["worn_shortsword", "dagger", "poisoned_dagger", "cudgel", "knuckleduster",
-               "shortsword", "dart", "throwing_stone", "cloth",
-               "leather", "buckler"],
+    "sewers": ["worn_shortsword", "dagger", "poisoned_dagger", "cudgel", "club",
+               "knuckleduster", "shortsword", "dart", "throwing_stone", "cloth",
+               "leather", "buckler", "small_shield"],
     "prison": ["dirk", "quarterstaff", "shortsword", "spear", "sword", "rapier",
-               "pickaxe", "sickle", "throwing_knife", "shuriken",
+               "morning_star", "pickaxe", "sickle", "light_crossbow",
+               "throwing_knife", "shuriken",
                "fishing_spear", "tipped_dart",
-               "leather", "studded", "round_shield"],
-    "caves": ["sword", "mace", "scimitar", "whip", "sai", "javelin",
-              "throwing_spear", "kunai", "bolas", "bow", "chain", "studded", "kite"],
-    "dwarven": ["longsword", "battle_axe", "flail", "runic_blade", "crossbow", "katana",
-                "broadsword", "assassins_blade", "boomerang", "heavy_boomerang",
-                "throwing_club", "curare_dart", "tomahawk",
-                "scale", "chain", "kite", "greatshield"],
+               "leather", "studded", "hide", "round_shield", "medium_shield"],
+    "caves": ["sword", "mace", "scimitar", "whip", "sai", "shortbow", "sling",
+              "light_crossbow", "heavy_crossbow",
+              "javelin", "throwing_spear", "kunai", "bolas", "bow", "chain",
+              "studded", "kite", "large_shield"],
+    "dwarven": ["longsword", "battle_axe", "flail", "runic_blade", "crossbow",
+                "heavy_crossbow", "katana",
+                "broadsword", "bastard_sword", "longbow", "assassins_blade",
+                "boomerang", "heavy_boomerang", "throwing_club", "curare_dart",
+                "tomahawk", "scale", "splint", "chain", "kite", "large_shield",
+                "greatshield"],
     "hell": ["greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
              "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart",
-             "plate", "epic_armor", "scale", "greatshield", "epic_shield"],
-    "final": ["greatsword", "greataxe", "war_scythe", "force_cube", "plate",
-              "epic_armor", "epic_shield", "greatshield"],
+             "composite_longbow", "plate", "full_plate", "epic_armor", "scale",
+             "greatshield", "epic_shield"],
+    "final": ["greatsword", "greataxe", "war_scythe", "composite_longbow",
+              "force_cube", "plate", "full_plate", "epic_armor", "epic_shield",
+              "greatshield"],
 }
 
 # Food keys used by the dungeon generator for its guaranteed hunger-supply
@@ -1239,29 +1379,41 @@ _ONE_HANDED_BLADES = frozenset({
     "worn_shortsword", "dagger", "poisoned_dagger", "rapier", "shortsword",
     "dirk", "sword", "scimitar", "longsword", "katana", "runic_blade",
 })
+# Heavy melee weapons whose two-handed weight adds raw damage (the gear
+# synergy below).  Bows and polearms also fill both hands, but their bonus is
+# the hunter/rune synergy, not a second "heavy weight" bonus.
 _TWO_HANDED = frozenset({
     "battle_axe", "broadsword", "greatsword", "war_hammer", "glaive",
     "greataxe", "war_scythe",
 })
-_RANGED = frozenset({"bow", "crossbow"})
+# Every weapon that needs both hands, from the BG1 rule: a shield is never
+# usable next to a bow, a crossbow or the quarterstaff.  The sling stays
+# one-handed, as in BG1, so it can be used with a shield.
+_TWO_HANDED_GRIP = _TWO_HANDED | frozenset({
+    "bow", "shortbow", "longbow", "composite_longbow",
+    "crossbow", "light_crossbow", "heavy_crossbow", "quarterstaff",
+})
+_RANGED = frozenset({"bow", "shortbow", "longbow", "composite_longbow",
+                     "crossbow", "light_crossbow", "heavy_crossbow", "sling"})
 _ARCANE = frozenset({"mage_staff", "wand"})
-_LIGHT_ARMOR = frozenset({"robes", "cloth", "leather", "studded"})
+_LIGHT_ARMOR = frozenset({"robes", "cloth", "leather", "studded", "hide"})
 _ROBES = frozenset({"robes", "cloth"})
-_HEAVY_ARMOR = frozenset({"plate", "epic_armor"})
-_ONE_HAND_SHIELDS = frozenset({"buckler", "round_shield", "kite"})
-_HEAVY_SHIELDS = frozenset({"greatshield", "epic_shield"})
+_HEAVY_ARMOR = frozenset({"plate", "full_plate", "splint", "epic_armor"})
+_ONE_HAND_SHIELDS = frozenset({"buckler", "small_shield", "medium_shield",
+                               "round_shield", "kite"})
+_HEAVY_SHIELDS = frozenset({"large_shield", "greatshield", "epic_shield"})
 _ASSASSIN_BLADES = frozenset({"dagger", "poisoned_dagger", "dirk"})
 
 
 def weapon_is_two_handed(key: str | None) -> bool:
-    """True for weapons that fill both hands (the ``_TWO_HANDED`` grip).
+    """True for weapons that fill both hands (the ``_TWO_HANDED_GRIP`` set).
 
-    A two-handed grip leaves no off hand, so a worn shield is stowed: it adds
-    no AC, activates no shield synergy and is not drawn on the hero.  The
-    shield stays equipped and comes back the moment a one-handed weapon is
-    taken up again.
+    A two-handed grip leaves no off hand, so a worn shield gives no AC, no
+    shield synergy and is not drawn on the hero.  Equipping a two-handed
+    weapon while a shield is worn is refused; the hero stows the shield first
+    (a click on the worn shield) and can take it up again afterwards.
     """
-    return split_upgrade(key or "")[0] in _TWO_HANDED
+    return split_upgrade(key or "")[0] in _TWO_HANDED_GRIP
 
 
 @dataclass(frozen=True)

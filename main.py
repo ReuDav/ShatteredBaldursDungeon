@@ -28,6 +28,8 @@ def parse_args(argv=None):
                         help="open the 26-floor 3D seed viewer helper")
     parser.add_argument("--item-viewer", action="store_true",
                         help="open the standalone every-item 3D viewer")
+    parser.add_argument("--icon-viewer", action="store_true",
+                        help="open the shortcut-icon viewer")
     parser.add_argument("--build-viewers", action="store_true",
                         help="build the floor and item viewer executables too")
     return parser.parse_args(argv)
@@ -44,6 +46,9 @@ def main(argv=None) -> int:
     if args.item_viewer:
         from helper.item_viewer import main as item_main
         return item_main([])
+    if args.icon_viewer:
+        from helper.icon_viewer import main as icon_main
+        return icon_main([])
     if args.seed_viewer:
         from helper.seed_map_viewer import main as viewer_main
         viewer_args = ["--seed", str(args.seed)] if args.seed is not None else []

@@ -12,7 +12,7 @@ import math
 
 import pygame
 
-from game.render3d.geometry import Color, shade
+from game.render3d.geometry import Color, mix, shade
 from game.render3d.models import build_model
 
 YAW = math.radians(38.0)
@@ -26,7 +26,8 @@ PREVIEW_SPAN = 1.05
 def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
                       color: Color = (200, 180, 120), angle: float = 0.0,
                       accent: Color | None = None,
-                      relative: bool = False) -> pygame.Rect:
+                      relative: bool = False,
+                      enchant: Color | None = None) -> pygame.Rect:
     """Draw ``sprite``'s 3D mesh inside ``rect``; returns the used rect.
 
     By default the mesh is stretched to fill the box, which is what small icons
@@ -102,6 +103,13 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
     outline = (12, 10, 9)
     for _depth, base_color, factor, points in faces:
         rendered = shade(base_color, min(1.65, factor))
+        if enchant is not None:
+            # A faint moving coat instead of a glowing sphere: one diagonal
+            # shimmer band travels across the faces of the model.
+            cx = sum(p[0] for p in points) / len(points)
+            cy = sum(p[1] for p in points) / len(points)
+            wave = 0.5 + 0.5 * math.sin((cx + cy) * 0.09 - angle * 3.0)
+            rendered = mix(rendered, tuple(enchant), 0.14 + 0.20 * wave)
         pygame.draw.polygon(surface, outline, points)
         pygame.draw.polygon(surface, rendered, points)
     return rect

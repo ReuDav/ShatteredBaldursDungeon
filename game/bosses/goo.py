@@ -50,6 +50,11 @@ class Goo(Boss):
             traits=("ooze",),
         )
         self.body_alpha = 208
+        # Half the blob sits under the floor: the renderer lowers the whole
+        # mass and clips the part below ground, so the ooze seems to well up
+        # out of the soil instead of balancing on top of it.  The hitbox is
+        # untouched (radius 30 around the tile centre).
+        self.body_sink = 0.20
         self.slam_timer = 4.5
         self.regen_timer = 0.0
         self.alerted = False

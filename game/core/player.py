@@ -19,6 +19,7 @@ from game.data.abilities import abilities_for_class
 from game.data.classes import DEFAULT_CLASS, hero_class
 from game.data.items import (
     ARMORS,
+    CONSUMABLES,
     MAX_UPGRADE,
     POTION_KEYS,
     SCROLL_KEYS,
@@ -115,9 +116,12 @@ class Player(Entity):
         self.sprinting = False
         self.stamina_exhausted = False
         self.stamina_delay = 0.0
-        # Food and potions share one 2 second cooldown, whether they are used
-        # from a quick slot or from the backpack.
+        # Food, potions and scrolls share one 2 second cooldown, whether they
+        # are used from a quick slot or from the backpack.
         self.use_cooldown = 0.0
+        # The exact consumable used last: the same food, potion or scroll
+        # cannot be used twice in a row, the hero has to vary the meal.
+        self.last_consumed_key = ""
         # Hits left before a hurled weapon breaks, keyed by its exact item
         # key.  Missing entries start at the weapon's own durability.
         self.thrown_uses: dict[str, int] = {}
@@ -782,8 +786,21 @@ class Player(Entity):
         return True
 
     def equip_block_reason(self, key: str) -> str:
-        """Cursed gear cannot be swapped out until its curse is broken."""
+        """Cursed gear cannot be swapped out until its curse is broken.
+
+        A two-handed weapon fills both hands, so it can never share the hero
+        with a shield: the shield must be put away first, and a shield cannot
+        be taken up while a two-handed weapon is held.
+        """
         base, _level = split_upgrade(key)
+        if base in SHIELDS and weapon_is_two_handed(self.weapon_key) \
+                and key != self.shield_key:
+            return ("Kétkezes fegyver van a kezedben - a pajzs nem fér el "
+                    "mellette. Előbb válts egykezes fegyverre.")
+        if base in WEAPONS and weapon_is_two_handed(key) and self.shield_key:
+            return (f"{SHIELDS[self.gear_base(self.shield_key)].name} van a "
+                    "kezedben - a kétkezes fegyverhez előbb tedd le a pajzsot "
+                    "(kattints a viselt pajzsra).")
         if base in WEAPONS and key != self.weapon_key \
                 and is_cursed(self.weapon_key):
             return (f"{WEAPONS[self.gear_base(self.weapon_key)].name} peng\u00e9j\u00e9re "
@@ -797,6 +814,31 @@ class Player(Entity):
             return (f"{SHIELDS[self.gear_base(self.shield_key)].name} a kezedhez "
                     "n\u0151tt \u2013 el\u0151bb t\u00f6rd meg az \u00e1tkot.")
         return ""
+
+    def stow_shield(self) -> str | None:
+        """Put the worn shield on the back; returns the stowed key."""
+        key = self.shield_key
+        if key:
+            self.shield_key = None
+        return key
+
+    def consume_guard(self, key: str) -> str:
+        """Reason the hero cannot use this consumable right now (or "")."""
+        item = CONSUMABLES.get(split_upgrade(key)[0])
+        if item is None:
+            return ""
+        if self.use_cooldown > 0.0:
+            return (f"Még {self.use_cooldown:.1f} mp, mire újra "
+                    "fogyaszthatsz valamit.")
+        if key == self.last_consumed_key:
+            return ("Ugyanazt nem fogyaszthatod kétszer egymás után - "
+                    "válassz másikat.")
+        return ""
+
+    def note_consumed(self, key: str) -> None:
+        """Start the 2 second cooldown and remember the item that was used."""
+        self.use_cooldown = 2.0
+        self.last_consumed_key = key
 
     def equip(self, key: str) -> str:
         """Equip a piece; returns the equipped key or ``""`` when blocked."""

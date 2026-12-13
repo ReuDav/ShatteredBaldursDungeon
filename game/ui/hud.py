@@ -40,6 +40,7 @@ LOG_COLORS = {
     "magic": (154, 196, 234),
     "boss": (224, 138, 222),
     "loot": (226, 198, 110),
+    "warning": (238, 168, 74),
     "system": (164, 196, 156),
 }
 
@@ -1500,6 +1501,61 @@ class HUD:
                                footer=self.shop_hover[2])
 
 
+    @staticmethod
+    def _enchant_badge(surface, rect: pygame.Rect, enchant, cursed: bool) -> None:
+        """Tiny effect icon on the model: shape and colour name the magic."""
+        effect = getattr(enchant, "effect", "tempered") if enchant else "curse"
+        tint = (196, 62, 56) if cursed else tuple(getattr(enchant, "color",
+                                                         (232, 220, 150)))
+        pygame.draw.rect(surface, (18, 16, 14), rect, border_radius=4)
+        pygame.draw.rect(surface, tint, rect, 2, border_radius=4)
+        cx, cy = rect.centerx, rect.centery
+        if cursed:
+            # Skull: a pale head with two dark eye sockets and a jaw.
+            pygame.draw.circle(surface, (238, 232, 220), (cx, cy - 2), 6)
+            pygame.draw.circle(surface, (30, 24, 22), (cx - 2, cy - 3), 2)
+            pygame.draw.circle(surface, (30, 24, 22), (cx + 2, cy - 3), 2)
+            pygame.draw.line(surface, (30, 24, 22), (cx, cy + 2),
+                             (cx, cy + 5), 1)
+        elif effect == "burn":
+            pygame.draw.polygon(surface, tint, [(cx, cy - 7), (cx + 5, cy + 5),
+                                                (cx - 5, cy + 5)])
+            pygame.draw.polygon(surface, (250, 238, 190),
+                                [(cx, cy - 1), (cx + 2, cy + 5),
+                                 (cx - 2, cy + 5)])
+        elif effect in ("poison", "vampiric"):
+            pygame.draw.polygon(surface, tint, [(cx, cy - 7), (cx + 5, cy + 1),
+                                                (cx, cy + 6), (cx - 5, cy + 1)])
+        elif effect == "chill":
+            for dx, dy in ((0, -7), (0, 7), (-6, -3), (6, 3), (-6, 3), (6, -3)):
+                pygame.draw.line(surface, tint, (cx, cy), (cx + dx, cy + dy), 1)
+        elif effect == "shock":
+            pygame.draw.lines(surface, tint, False,
+                              [(cx + 3, cy - 7), (cx - 3, cy), (cx + 2, cy),
+                               (cx - 3, cy + 7)], 2)
+        elif effect in ("stun", "lucky"):
+            for index in range(4):
+                angle = math.tau * index / 4.0
+                pygame.draw.line(surface, tint,
+                                 (cx + math.cos(angle) * 7,
+                                  cy + math.sin(angle) * 7),
+                                 (cx - math.cos(angle) * 7,
+                                  cy - math.sin(angle) * 7), 2)
+        elif effect == "eldritch":
+            pygame.draw.ellipse(surface, tint, (cx - 7, cy - 4, 14, 8), 2)
+            pygame.draw.circle(surface, tint, (cx, cy), 2)
+        elif effect == "grim":
+            pygame.draw.arc(surface, tint, (cx - 7, cy - 7, 14, 14),
+                            math.radians(200), math.radians(340), 2)
+            pygame.draw.line(surface, (238, 232, 220), (cx + 4, cy - 4),
+                             (cx + 8, cy - 1), 2)
+        elif effect == "unstable":
+            pygame.draw.circle(surface, tint, (cx, cy), 6, 1)
+            pygame.draw.circle(surface, tint, (cx, cy), 2)
+        else:
+            pygame.draw.polygon(surface, tint, [(cx, cy - 7), (cx + 6, cy),
+                                                (cx, cy + 7), (cx - 6, cy)])
+
     def _item_tooltip(self, surface, game, mouse_pos, kind: str, key: str,
                       footer: str = "Kattints: felszerelés / használat") -> None:
         """Hover tooltip with the live 3D model; never overflows the screen."""
@@ -1587,9 +1643,9 @@ class HUD:
         width = 404
         font = T.get_font(11)
         stat_lines = T.wrap_text(stat_line, font, width - 150)[:2]
-        desc_lines = T.wrap_text(description, font, width - 150)[:5]
+        desc_lines = T.wrap_text(description, font, width - 150)[:6]
         height = 46 + len(stat_lines) * 14 + len(desc_lines) * 14 + 20
-        height = min(190, max(120, height))
+        height = min(210, max(120, height))
         x = mouse_pos[0] + 18
         if x + width > LOGICAL_W - 8:
             x = mouse_pos[0] - width - 18
@@ -1602,22 +1658,38 @@ class HUD:
 
         preview = pygame.Rect(rect.x + 10, rect.y + 10, 112, height - 20)
         T.panel(surface, preview, (11, 10, 9), T.GOLD_DIM, 1, inner=False)
+        enchant = enchantment_of(key)
+        curse = curse_level(key)
         draw_item_preview(surface, preview.inflate(-8, -8), item_visual(key), color,
                           pygame.time.get_ticks() / 900.0,
-                          relative=split_upgrade(key)[0] in WEAPONS)
+                          relative=split_upgrade(key)[0] in WEAPONS,
+                          enchant=enchant.color if enchant is not None else None)
+        if enchant is not None or curse:
+            # A small badge in the model's bottom-right corner: green/coloured
+            # for a blessing, blood red for a curse.
+            badge = pygame.Rect(preview.right - 24, preview.bottom - 24, 22, 22)
+            self._enchant_badge(surface, badge, enchant, bool(curse))
 
         tx = preview.right + 14
         max_text_w = rect.right - tx - 10
-        T.text(surface, title[:26], (tx, rect.y + 8), 15,
+        # Shorten the title with an ellipsis instead of cutting a letter.
+        shown_title = title
+        while shown_title and T.text_width(shown_title, 15) > max_text_w:
+            shown_title = shown_title[:-1]
+        if shown_title != title:
+            shown_title = shown_title[:-1] + "…"
+        T.text(surface, shown_title, (tx, rect.y + 8), 15,
                UPGRADE_GREEN if upgrade else T.GOLD_BRIGHT, bold=True)
         line_y = rect.y + 32
         for line in stat_lines:
-            T.text(surface, line[:46], (tx, line_y), 11, T.PARCHMENT)
+            # The wrapper already fits the width; a hard slice cut words.
+            T.text(surface, line, (tx, line_y), 11, T.PARCHMENT)
             line_y += 14
         for line in desc_lines:
-            if line_y > rect.bottom - 20:
+            # Keep the footer line clear: stop one text line above it.
+            if line_y > rect.bottom - 34:
                 break
-            T.text(surface, line[:46], (tx, line_y), 11, T.PARCHMENT_DIM, shadow=False)
+            T.text(surface, line, (tx, line_y), 11, T.PARCHMENT_DIM, shadow=False)
             line_y += 14
         T.text(surface, footer, (tx, rect.bottom - 16), 10, (128, 118, 98),
                shadow=False)
@@ -1648,8 +1720,9 @@ class HUD:
         self.upgrade_pages = max(1, (rows_total + per_page - 1) // per_page)
         self.upgrade_page = min(self.upgrade_page, self.upgrade_pages - 1)
         start = self.upgrade_page * per_page
-        surface.set_clip(pygame.Rect(panel.x + 18, panel.y + 92, panel.width - 36,
-                                     panel.height - 172))
+        # The clip starts above the column headers so they are never cut.
+        surface.set_clip(pygame.Rect(panel.x + 18, panel.y + 72, panel.width - 36,
+                                     panel.height - 152))
         for col, (title, entries) in enumerate(columns):
             x = panel.x + 26 + col * (col_w + 26)
             T.text(surface, title, (x, panel.y + 76), 14, T.GOLD, bold=True)
@@ -1678,6 +1751,11 @@ class HUD:
                     detail += " · MAX"
                 T.text(surface, detail, (rect.x + 10, rect.y + 22), 10,
                        T.PARCHMENT_DIM)
+                enchant = enchantment_of(key)
+                if enchant is not None or curse:
+                    self._enchant_badge(
+                        surface, pygame.Rect(rect.right - 24, rect.y + 10, 18, 18),
+                        enchant, bool(curse))
                 self.upgrade_rows.append((rect, (kind, key)))
                 y += 42
             if not entries:
@@ -1745,6 +1823,9 @@ class HUD:
                 detail = protection_text(entry.ac_mod, upgrade, curse)
             T.text(surface, f"Átok -{curse} → +{level} fejlesztés · {detail}",
                    (rect.x + 12, rect.y + 23), 10, T.PARCHMENT_DIM)
+            self._enchant_badge(surface, pygame.Rect(rect.right - 26, rect.y + 11,
+                                                    20, 20),
+                                enchantment_of(key), True)
             self.curse_rows.append((rect, (kind, key)))
             y += 48
         surface.set_clip(None)

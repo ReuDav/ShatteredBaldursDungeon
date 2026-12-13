@@ -282,10 +282,103 @@ def _armor_scale() -> Mesh:
     return _pauldrons(mesh, scale, 1.0, shade(scale, 0.72))
 
 
+def _armor_hide() -> Mesh:
+    """Thick, layered animal hide with a shaggy fur mantle."""
+    hide = (118, 86, 52)
+    fur = (152, 116, 74)
+    dark = (82, 56, 34)
+    mesh = Mesh()
+    mesh.add(box(0.48, 0.31, 0.44, hide, z0=0.42))
+    for row in range(3):
+        mesh.add(box(0.50, 0.33, 0.055, shade(hide, 0.84 + row * 0.06),
+                     z0=0.45 + row * 0.12))
+    # Ragged fur collar and shoulder mantle.
+    mesh.add(sphere(0.31, 0.25, 0.10, fur, segments=10, rings=4, z0=0.77))
+    for index in range(7):
+        angle = math.tau * index / 7.0
+        mesh.add(box(0.075, 0.045, 0.085, shade(fur, 0.86 + 0.05 * (index % 3)),
+                     z0=0.74),
+                 offset=(math.cos(angle) * 0.28, math.sin(angle) * 0.22, 0.0))
+    mesh.add(box(0.34, 0.22, 0.09, shade(fur, 1.04), z0=0.85))
+    for sign in (-1, 1):
+        mesh.add(box(0.11, 0.30, 0.12, shade(hide, 0.92), z0=0.47),
+                 offset=(sign * 0.20, 0.0, 0.0))
+        mesh.add(box(0.06, 0.04, 0.30, dark, z0=0.48),
+                 offset=(sign * 0.20, -0.17, 0.0))
+    mesh.add(box(0.06, 0.04, 0.38, dark, z0=0.44), offset=(0.0, -0.17, 0.0))
+    return _pauldrons(mesh, hide, 0.94, fur)
+
+
+def _armor_splint() -> Mesh:
+    """Vertical steel splints riveted onto a leather backing."""
+    hide = (98, 72, 46)
+    steel = (172, 174, 182)
+    light = (214, 216, 222)
+    gold = (188, 158, 84)
+    mesh = Mesh()
+    mesh.add(box(0.46, 0.30, 0.44, hide, z0=0.42))
+    # Five splints on the chest, each with its own highlight edge.
+    for col in range(5):
+        x = -0.18 + col * 0.09
+        splint = steel if col % 2 == 0 else shade(steel, 0.90)
+        mesh.add(box(0.062, 0.035, 0.40, splint, z0=0.44),
+                 offset=(x, -0.16, 0.0))
+        mesh.add(box(0.014, 0.040, 0.38, light, z0=0.45),
+                 offset=(x, -0.175, 0.0))
+        for z in (0.50, 0.78):
+            mesh.add(sphere(0.015, 0.010, 0.015, gold, segments=5, rings=3,
+                            z0=z), offset=(x, -0.182, 0.0))
+    mesh.add(box(0.48, 0.31, 0.07, shade(hide, 0.76), z0=0.61))
+    mesh.add(box(0.34, 0.22, 0.08, shade(steel, 1.02), z0=0.85))
+    for sign in (-1, 1):
+        mesh.add(box(0.10, 0.29, 0.11, shade(hide, 0.92), z0=0.47),
+                 offset=(sign * 0.20, 0.0, 0.0))
+        mesh.add(box(0.072, 0.03, 0.30, shade(steel, 1.06), z0=0.46),
+                 offset=(sign * 0.20, -0.15, 0.0))
+        mesh.add(sphere(0.10, 0.08, 0.07, shade(steel, 1.10), segments=6, rings=3,
+                        z0=0.79), offset=(sign * 0.25, 0.0, 0.0))
+    return _pauldrons(mesh, steel, 0.98, gold)
+
+
+def _armor_full_plate() -> Mesh:
+    """Full plate: domed breastplate, layered faulds and gold-trimmed lames."""
+    steel = (198, 194, 184)
+    light = (228, 226, 218)
+    dark = (138, 134, 128)
+    gold = (196, 162, 84)
+    mesh = Mesh()
+    mesh.add(box(0.48, 0.32, 0.40, shade(steel, 0.94), z0=0.44))
+    # Domed breastplate over the torso.
+    mesh.add(sphere(0.25, 0.17, 0.19, steel, segments=10, rings=4, z0=0.50))
+    mesh.add(box(0.035, 0.34, 0.28, light, z0=0.50), offset=(0.0, -0.17, 0.0))
+    # Layered faulds and tassets over the hips.
+    for row in range(3):
+        mesh.add(box(0.46 - row * 0.03, 0.31, 0.075,
+                     shade(steel, 0.92 + row * 0.04), z0=0.30 + row * 0.05))
+        mesh.add(box(0.47 - row * 0.03, 0.32, 0.012, gold, z0=0.30 + row * 0.05))
+    # Gorget, belt and a ruby clasp.
+    mesh.add(box(0.32, 0.22, 0.10, shade(steel, 1.10), z0=0.84))
+    mesh.add(box(0.50, 0.34, 0.06, dark, z0=0.40))
+    mesh.add(sphere(0.030, 0.018, 0.040, (156, 52, 58), segments=5, rings=3,
+                    z0=0.50), offset=(0.0, -0.185, 0.0))
+    for sign in (-1, 1):
+        # Layered arm lames and spherical pauldrons.
+        mesh.add(box(0.12, 0.30, 0.13, shade(steel, 0.96), z0=0.46),
+                 offset=(sign * 0.21, 0.0, 0.0))
+        mesh.add(box(0.16, 0.18, 0.055, light, z0=0.60),
+                 offset=(sign * 0.22, 0.0, 0.0))
+        mesh.add(box(0.14, 0.16, 0.055, dark, z0=0.38),
+                 offset=(sign * 0.21, 0.0, 0.0))
+    return _pauldrons(mesh, steel, 1.04, gold)
+
+
 _ARMOR_BUILDERS.update({
     "cloth": _armor_cloth,
     "studded": _armor_studded,
     "scale": _armor_scale,
+    "hide": _armor_hide,
+    "splint": _armor_splint,
+    "full_plate": _armor_full_plate,
 })
 
 
@@ -343,16 +436,103 @@ def _shield_overlay(key: str | None) -> Mesh | None:
             mesh.add(box(0.020, 0.30, 0.035, (92, 66, 40), z0=oz - 0.0175),
                      offset=(0.042, 0.0, 0.0))
         return mesh.translated((-0.33, 0.0, 0.52))
+    if key == "small_shield":
+        wood = (130, 98, 60)
+        rim = (168, 156, 120)
+        iron = (150, 146, 140)
+        mesh = Mesh()
+        mesh.add(box(0.055, 0.28, 0.30, wood, z0=-0.15))
+        mesh.add(box(0.070, 0.30, 0.030, rim, z0=0.135))
+        mesh.add(box(0.070, 0.30, 0.030, shade(rim, 0.82), z0=-0.165))
+        mesh.add(box(0.070, 0.028, 0.30, rim, z0=-0.15),
+                 offset=(0.0, 0.136, 0.0))
+        mesh.add(box(0.070, 0.028, 0.30, rim, z0=-0.15),
+                 offset=(0.0, -0.136, 0.0))
+        mesh.add(sphere(0.055, 0.035, 0.055, iron, segments=8, rings=4,
+                        z0=-0.055), offset=(-0.030, 0.0, 0.0))
+        mesh.add(box(0.022, 0.26, 0.035, (92, 66, 40), z0=-0.12),
+                 offset=(0.040, 0.0, 0.0))
+        return mesh.translated((-0.33, 0.0, 0.55))
+    if key == "medium_shield":
+        wood = (122, 98, 70)
+        rim = (158, 148, 122)
+        iron = (150, 146, 140)
+        gold = (188, 158, 84)
+        mesh = Mesh()
+        mesh.add(box(0.060, 0.34, 0.38, wood, z0=-0.19))
+        mesh.add(box(0.075, 0.36, 0.032, rim, z0=0.175))
+        for sign in (-1, 1):
+            mesh.add(box(0.075, 0.028, 0.38, rim, z0=-0.19),
+                     offset=(0.0, sign * 0.166, 0.0))
+            # A short taper closes the shield to a point.
+            mesh.add(box(0.075, 0.20, 0.045, shade(wood, 0.90))
+                     .rotated_y(sign * 0.62),
+                     offset=(0.0, sign * 0.085, -0.245))
+        mesh.add(box(0.030, 0.045, 0.36, gold, z0=-0.18),
+                 offset=(-0.040, 0.0, 0.0))
+        mesh.add(sphere(0.062, 0.038, 0.062, iron, segments=8, rings=4,
+                        z0=-0.062), offset=(-0.045, 0.0, 0.0))
+        for z in (-0.12, 0.10):
+            mesh.add(box(0.024, 0.30, 0.030, (92, 66, 40), z0=z),
+                     offset=(0.042, 0.0, 0.0))
+        return mesh.translated((-0.33, 0.0, 0.58))
+    if key == "large_shield":
+        steel = (148, 144, 150)
+        light = (188, 186, 178)
+        gold = (188, 158, 84)
+        leather = (92, 66, 40)
+        mesh = Mesh()
+        mesh.add(box(0.065, 0.40, 0.50, steel, z0=-0.25))
+        mesh.add(box(0.082, 0.42, 0.040, light, z0=0.225))
+        mesh.add(box(0.082, 0.42, 0.040, shade(steel, 0.82), z0=-0.265))
+        mesh.add(box(0.082, 0.040, 0.50, light, z0=-0.25),
+                 offset=(0.0, 0.19, 0.0))
+        mesh.add(box(0.082, 0.040, 0.50, light, z0=-0.25),
+                 offset=(0.0, -0.19, 0.0))
+        for sign in (-1, 1):
+            mesh.add(box(0.082, 0.24, 0.045, shade(steel, 0.94))
+                     .rotated_y(sign * 0.58),
+                     offset=(0.0, sign * 0.10, -0.315))
+        mesh.add(box(0.032, 0.060, 0.46, gold, z0=-0.23),
+                 offset=(-0.045, 0.0, 0.0))
+        mesh.add(sphere(0.072, 0.042, 0.072, shade(gold, 1.12), segments=8,
+                        rings=4, z0=-0.072), offset=(-0.050, 0.0, 0.0))
+        for z in (-0.16, 0.0, 0.16):
+            mesh.add(sphere(0.018, 0.012, 0.018, light, segments=5, rings=3,
+                            z0=z), offset=(-0.045, 0.0, 0.0))
+        for z in (-0.12, 0.12):
+            mesh.add(box(0.024, 0.34, 0.042, leather, z0=z),
+                     offset=(0.048, 0.0, 0.0))
+        return mesh.translated((-0.33, 0.0, 0.56))
     if key == "greatshield":
         steel = (150, 146, 152)
+        light = (196, 192, 184)
+        gold = (188, 158, 84)
+        leather = (94, 68, 42)
         mesh = Mesh()
-        mesh.add(box(0.07, 0.46, 0.54, steel, z0=0.34), offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.08, 0.50, 0.06, shade(steel, 1.14), z0=0.36),
-                 offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.08, 0.30, 0.10, shade(steel, 0.84), z0=0.20),
-                 offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.03, 0.05, 0.58, GOLD, z0=0.34), offset=(-0.37, 0.0, 0.0))
-        return mesh
+        # The body is assembled around its own centre (z = 0), then moved to
+        # the left arm: face, four rim strips, spine, boss, rivets and straps
+        # all line up instead of floating apart.
+        mesh.add(box(0.070, 0.48, 0.62, steel, z0=-0.31))
+        mesh.add(box(0.086, 0.52, 0.050, light, z0=0.285))
+        mesh.add(box(0.086, 0.52, 0.050, shade(steel, 0.80), z0=-0.335))
+        mesh.add(box(0.086, 0.050, 0.62, light, z0=-0.31),
+                 offset=(0.0, 0.235, 0.0))
+        mesh.add(box(0.086, 0.050, 0.62, light, z0=-0.31),
+                 offset=(0.0, -0.235, 0.0))
+        mesh.add(box(0.030, 0.090, 0.58, gold, z0=-0.29),
+                 offset=(-0.042, 0.0, 0.0))
+        mesh.add(sphere(0.075, 0.050, 0.075, shade(gold, 1.15), segments=8,
+                        rings=4, z0=-0.075), offset=(-0.052, 0.0, 0.0))
+        for z in (-0.22, 0.0, 0.22):
+            for y in (-0.21, 0.21):
+                mesh.add(sphere(0.018, 0.012, 0.018, light, segments=5,
+                                rings=3, z0=z - 0.018),
+                         offset=(-0.045, y, 0.0))
+        for z in (-0.14, 0.10):
+            mesh.add(box(0.024, 0.34, 0.045, leather, z0=z - 0.0225),
+                     offset=(0.050, 0.0, 0.0))
+        return mesh.translated((-0.33, 0.0, 0.52))
     return None
 
 
@@ -986,33 +1166,6 @@ def _build_hellhound(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
-def _build_pit_fiend(color: Color, accent: Color | None = None) -> Mesh:
-    """A segmented vermin lord: a coiled body ending in a fanged maw."""
-    accent = accent or shade(color, 0.7)
-    mesh = Mesh()
-    for index in range(6):
-        radius = 0.42 - index * 0.045
-        mesh.add(sphere(radius, radius * 0.9, radius * 0.8,
-                        shade(color, 0.78 + index * 0.05), segments=9, rings=4,
-                        z0=0.06 + index * 0.10),
-                 offset=(-0.24 + index * 0.10, 0.0, 0.0))
-        mesh.add(cone(0.05, 0.16, (212, 198, 180), segments=4, z0=0.16 + index * 0.10),
-                 offset=(-0.24 + index * 0.10, 0.0, 0.0))
-    mesh.add(sphere(0.34, 0.28, 0.26, shade(accent, 1.1), segments=10, rings=5,
-                    z0=0.44), offset=(0.46, 0.0, 0.0))
-    mesh.add(sphere(0.20, 0.16, 0.14, (30, 10, 14), segments=8, rings=4,
-                    z0=0.42), offset=(0.66, 0.0, 0.0))
-    for index in range(8):
-        angle = math.tau * index / 8
-        mesh.add(cone(0.028, 0.12, (228, 214, 190), segments=4, z0=0.44),
-                 offset=(0.66 + math.cos(angle) * 0.13, math.sin(angle) * 0.13,
-                         0.0))
-    for sign in (-1, 1):
-        mesh.add(sphere(0.045, 0.04, 0.04, (250, 190, 90), segments=5, rings=3,
-                        z0=0.60), offset=(0.50, sign * 0.12, 0.0))
-    return mesh
-
-
 def _build_yog_spawn(color: Color, accent: Color | None = None) -> Mesh:
     """A small eye-sprout of Yog-Dzewa."""
     mesh = Mesh()
@@ -1573,58 +1726,17 @@ def _build_item_potion(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_levitation(color: Color, accent: Color | None = None) -> Mesh:
-    """The lavender draught: a swordsman statuette, never a bottle.
+    """The lavender draught in the same flask as every other potion.
 
-    Every other potion is a classic flask; this one is deliberately shaped
-    like a small knight standing guard with a drawn blade, exactly as the
-    unknown "Levendula színű varázsital" promises without naming its effect.
+    The lavender liquid fills a bulging glass bottle with a narrow neck and a
+    wooden stopper.  A soft glow bead floats above the cork to hint at the
+    magic, but the silhouette stays a potion bottle.
     """
-    lavender = (176, 146, 226)
-    light = (214, 194, 248)
-    deep = (112, 84, 160)
-    steel = (206, 212, 224)
-    mesh = Mesh()
-    # Round base and a faint arcane ring keep the statuette standing.
-    mesh.add(cylinder(0.145, 0.022, deep, segments=12, z0=0.010))
-    mesh.add(ring(0.150, 0.010, light, segments=14, z0=0.032))
-    # Boots and legs.
-    for sign in (-1, 1):
-        mesh.add(box(0.075, 0.090, 0.055, deep, z0=0.034),
-                 offset=(sign * 0.055, 0.0, 0.0))
-        mesh.add(box(0.060, 0.060, 0.155, lavender, z0=0.085),
-                 offset=(sign * 0.055, 0.0, 0.0))
-    # Torso, belt and a swept cloak.
-    mesh.add(box(0.185, 0.105, 0.190, lavender, z0=0.230, top=light))
-    mesh.add(box(0.190, 0.115, 0.030, deep, z0=0.245))
-    mesh.add(wedge(0.200, 0.060, 0.190, (146, 116, 202), z0=0.215)
-             .rotated_z(math.pi), offset=(0.0, 0.060, 0.0))
-    # Shoulders and arms; the right hand grips the sword.
-    mesh.add(box(0.235, 0.095, 0.055, light, z0=0.390))
-    mesh.add(box(0.050, 0.050, 0.175, lavender, z0=0.235),
-             offset=(-0.135, 0.0, 0.0))
-    mesh.add(box(0.050, 0.050, 0.150, lavender, z0=0.250),
-             offset=(0.135, -0.020, 0.0))
-    mesh.add(sphere(0.032, 0.032, 0.030, light, segments=6, rings=3, z0=0.205),
-             offset=(-0.135, 0.0, 0.0))
-    mesh.add(sphere(0.032, 0.032, 0.030, light, segments=6, rings=3, z0=0.215),
-             offset=(0.135, -0.020, 0.0))
-    # Head and plumed helm.
-    mesh.add(sphere(0.075, 0.070, 0.070, (222, 204, 242), segments=8, rings=5,
-                    z0=0.430))
-    mesh.add(cylinder(0.083, 0.050, deep, segments=9, z0=0.475))
-    mesh.add(cone(0.028, 0.075, light, segments=6, z0=0.515),
-             offset=(0.0, 0.020, 0.0))
-    # Drawn sword: blade, crossguard, grip and pommel in the right hand.
-    blade = box(0.030, 0.014, 0.250, steel, z0=0.0).rotated_x(math.radians(35.0))
-    mesh.add(blade, offset=(0.155, -0.040, 0.300))
-    mesh.add(box(0.095, 0.022, 0.020, (226, 196, 108), z0=0.0)
-             .rotated_x(math.radians(35.0)), offset=(0.155, -0.010, 0.300))
-    mesh.add(cylinder(0.018, 0.060, deep, segments=5, z0=0.0)
-             .rotated_x(math.radians(35.0)), offset=(0.155, 0.020, 0.280))
-    mesh.add(sphere(0.024, 0.024, 0.024, (226, 196, 108), segments=5, rings=3,
-                    z0=0.0), offset=(0.155, 0.040, 0.268))
-    # A lavender glow bead above the helm.
-    mesh.add(octahedron(0.030, (230, 214, 255), z0=0.555))
+    mesh = _build_item_potion((176, 146, 226))
+    # A tiny lavender sparkle floats inside the liquid; the bottle outline is
+    # exactly the flask every other potion uses.
+    mesh.add(sphere(0.030, 0.030, 0.030, (228, 212, 254), segments=6, rings=3,
+                    z0=0.075), offset=(0.015, 0.010, 0.0))
     return mesh
 
 
@@ -2051,58 +2163,104 @@ def _bar_between(p0, p1, width: float, depth: float, color: Color) -> Mesh:
                            (p0[2] + p1[2]) / 2.0))
 
 
-def _bow_mesh() -> Mesh:
-    """A proper recurve bow: two curved limbs, a wrapped grip and a string.
+_BOW_SPECS: dict[str, dict] = {
+    # span is the half length of the stave: the model stands 1.9 * span tall.
+    "shortbow": dict(span=0.42, depth=0.145, thickness=0.92,
+                     wood=(158, 120, 66), horn=(212, 192, 146), backed=False),
+    "longbow": dict(span=0.58, depth=0.195, thickness=0.96,
+                    wood=(136, 96, 54), horn=(216, 198, 152), backed=False),
+    "composite_longbow": dict(span=0.62, depth=0.235, thickness=1.0,
+                              wood=(120, 84, 46), horn=(226, 206, 150),
+                              backed=True),
+}
+
+
+def _bow_mesh(span: float = 0.60, depth: float = 0.165, thickness: float = 1.0,
+              wood: Color = (150, 108, 58), horn: Color = (206, 188, 140),
+              backed: bool = False) -> Mesh:
+    """A recurve bow: two curved limbs, a wrapped grip and a taut string.
 
     Built around the grip at the origin: the limbs arc away from the archer,
-    end in recurved tips, and a taut string joins the two nocks.  The same mesh
-    is used for the ground item and for the hand, so the bow never changes
-    shape between loot and combat.
+    end in recurved tips, and the string joins the two nocks.  The same mesh is
+    used for the ground item and for the hand, so the bow never changes shape
+    between loot and combat.  ``span`` sets the half length, ``depth`` how far
+    the limbs bend away from the string, and ``backed`` adds horn laminations
+    for the composite bow.
     """
-    wood = (150, 108, 58)
-    bark = (112, 78, 40)
+    bark = shade(wood, 0.72)
     mesh = Mesh()
+    grip_h = max(0.18, span * 0.40)
+    grip_r = 0.045 * thickness
     # Grip: leather-wrapped handle with two gold bands.
-    mesh.add(cylinder(0.045, 0.24, (86, 58, 32), segments=8, z0=-0.12))
-    mesh.add(ring(0.055, 0.018, GOLD, segments=10, z0=-0.10))
-    mesh.add(ring(0.055, 0.018, GOLD, segments=10, z0=0.07))
-    # Curved limbs: each is a chain of tapered segments following an arc.
+    mesh.add(cylinder(grip_r, grip_h, (86, 58, 32), segments=8,
+                      z0=-grip_h / 2.0))
+    for z in (-grip_h * 0.42, grip_h * 0.36):
+        mesh.add(ring(grip_r + 0.010, 0.016 * thickness, GOLD, segments=10,
+                      z0=z))
+    prof_x = (0.0, 0.212, 0.515, 0.818, 1.0, 0.818)
+    prof_z = (0.20, 0.416, 0.616, 0.783, 0.900, 1.0)
     for sign in (1, -1):
-        points = [(0.0, 0.0, sign * 0.12),
-                  (0.035, 0.0, sign * 0.25),
-                  (0.085, 0.0, sign * 0.37),
-                  (0.135, 0.0, sign * 0.47),
-                  (0.165, 0.0, sign * 0.54),
-                  (0.135, 0.0, sign * 0.60)]
+        points = [(depth * fx, 0.0, sign * span * fz)
+                  for fx, fz in zip(prof_x, prof_z)]
         for index in range(len(points) - 1):
             color = shade(wood, 1.0 - index * 0.05)
             mesh.add(_bar_between(points[index], points[index + 1],
-                                  0.042 - index * 0.005, 0.030, color))
+                                  (0.042 - index * 0.005) * thickness,
+                                  0.030 * thickness, color))
         # Recurved nock tip and a horn overlay on the belly.
         tip = points[-1]
-        mesh.add(_bar_between(points[-2], tip, 0.030, 0.026,
-                              shade(bark, 1.1)))
-        mesh.add(sphere(0.026, 0.020, 0.026, (206, 188, 140), segments=5,
-                        rings=3, z0=0.0),
+        mesh.add(_bar_between(points[-2], tip, 0.030 * thickness,
+                              0.026 * thickness, shade(bark, 1.10)))
+        mesh.add(sphere(0.026 * thickness, 0.020 * thickness,
+                        0.026 * thickness, horn, segments=5, rings=3, z0=0.0),
                  offset=(tip[0], tip[1], tip[2]))
-        belly = [(0.0, 0.0, sign * 0.14), (0.045, 0.0, sign * 0.30),
-                 (0.10, 0.0, sign * 0.44)]
-        for index in range(len(belly) - 1):
-            mesh.add(_bar_between(belly[index], belly[index + 1], 0.014,
-                                  0.038, shade(wood, 0.78)))
-    # String: a taut line from nock to nock, just behind the grip.
-    mesh.add(_bar_between((0.135, 0.0, -0.60), (0.135, 0.0, 0.60),
+        for fx, fz in ((0.23, 0.24), (0.50, 0.60), (0.73, 0.87)):
+            mesh.add(_bar_between((depth * fx, 0.0, sign * span * (fz - 0.10)),
+                                  (depth * (fx + 0.08), 0.0, sign * span * fz),
+                                  0.014 * thickness, 0.040 * thickness,
+                                  shade(wood, 0.78)))
+        if backed:
+            # Horn strips laminated to the limbs of a composite bow.
+            for index in range(len(points) - 1):
+                mesh.add(_bar_between(
+                    (points[index][0] + 0.008, 0.016,
+                     points[index][2]),
+                    (points[index + 1][0] + 0.008, 0.016,
+                     points[index + 1][2]),
+                    0.012, 0.020, shade(horn, 0.94 + 0.04 * (index % 2))))
+    # String: a taut line from nock to nock, with a served middle.
+    nock_x = depth * 0.818
+    mesh.add(_bar_between((nock_x, 0.0, -span), (nock_x, 0.0, span),
                           0.010, 0.010, (226, 218, 190)))
-    mesh.add(_bar_between((0.115, 0.0, -0.015), (0.135, 0.0, 0.0),
-                          0.010, 0.010, (196, 184, 150)))
-    mesh.add(_bar_between((0.115, 0.0, 0.015), (0.135, 0.0, 0.0),
-                          0.010, 0.010, (196, 184, 150)))
+    mesh.add(box(0.018, 0.016, span * 0.10, (196, 184, 150), z0=-span * 0.05),
+             offset=(nock_x, 0.0, 0.0))
     return mesh
+
+
+def _bow_item(mesh: Mesh, span: float) -> Mesh:
+    """Stand a grip-centred bow on the floor for the item and icon view."""
+    return mesh.translated((0.0, 0.0, span + 0.01))
 
 
 def _build_item_bow(color: Color, accent: Color | None = None) -> Mesh:
     # Ground loot stands on the floor; the hand version is grip-centred.
-    return _bow_mesh().translated((0.0, 0.0, 0.64))
+    return _bow_item(
+        _bow_mesh(wood=(150, 108, 58), horn=(206, 188, 140)), 0.60)
+
+
+def _build_item_shortbow(color: Color, accent: Color | None = None) -> Mesh:
+    return _bow_item(_bow_mesh(**_BOW_SPECS["shortbow"]),
+                     _BOW_SPECS["shortbow"]["span"])
+
+
+def _build_item_longbow(color: Color, accent: Color | None = None) -> Mesh:
+    return _bow_item(_bow_mesh(**_BOW_SPECS["longbow"]),
+                     _BOW_SPECS["longbow"]["span"])
+
+
+def _build_item_composite_longbow(color: Color, accent: Color | None = None) -> Mesh:
+    return _bow_item(_bow_mesh(**_BOW_SPECS["composite_longbow"]),
+                     _BOW_SPECS["composite_longbow"]["span"])
 
 
 
@@ -2171,14 +2329,54 @@ def _build_item_plate(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
-def _build_item_buckler(color: Color, accent: Color | None = None) -> Mesh:
-    wood = (128, 96, 60)
+def _round_shield_mesh(radius: float = 0.30, face: Color = (130, 100, 60),
+                       rim: Color = (162, 158, 150),
+                       iron: Color = (146, 142, 136),
+                       boss: Color = GOLD, studs: bool = True) -> Mesh:
+    """A round shield standing upright, sized by its own radius.
+
+    Every part is placed relative to ``radius``: the disc, its rim rings, the
+    iron cross, the boss and the stud ring all grow with the shield, so a
+    buckler, a round shield and the epic disc read as three clear sizes.
+    """
+    depth = 0.055 + radius * 0.06
     mesh = Mesh()
-    mesh.add(cylinder(0.21, 0.05, wood, segments=12, z0=0.16))
-    mesh.add(ring(0.21, 0.02, (150, 138, 100), segments=14, z0=0.22))
-    mesh.add(sphere(0.06, 0.06, 0.06, GOLD, segments=7, rings=4, z0=0.22))
-    mesh.add(box(0.04, 0.04, 0.16, (70, 48, 28), z0=0.0))
-    return mesh
+    mesh.add(cylinder(radius, depth, face, segments=16)
+             .rotated_y(math.pi / 2))
+    # Wooden planks across the front, spaced with the radius.
+    for step in (-0.55, 0.0, 0.55):
+        span = math.sqrt(max(0.04, 1.0 - step * step)) * radius * 1.7
+        mesh.add(box(depth * 0.94, span, 0.012, shade(face, 0.86),
+                     z0=step * radius * 0.72 - 0.006))
+    for side in (-0.5, 0.5):
+        mesh.add(ring(radius, depth * 0.55, rim if side > 0 else shade(rim, 0.82),
+                      segments=16, z0=side * depth * 0.70)
+                 .rotated_y(math.pi / 2))
+    mesh.add(sphere(radius * 0.30, depth * 0.52, radius * 0.30, iron,
+                    segments=9, rings=4, z0=-depth * 0.90))
+    mesh.add(box(depth * 0.5, radius * 1.6, depth * 0.20, iron, z0=-depth * 0.75),
+             offset=(-depth * 0.55, 0.0, 0.0))
+    mesh.add(box(depth * 0.5, depth * 0.20, radius * 1.6, iron, z0=-radius * 0.80),
+             offset=(-depth * 0.55, 0.0, 0.0))
+    if studs:
+        for index in range(8 if radius > 0.34 else 6):
+            angle = math.tau * index / (8 if radius > 0.34 else 6)
+            mesh.add(sphere(radius * 0.065, depth * 0.22, radius * 0.065, boss,
+                            segments=5, rings=3, z0=-depth * 0.80),
+                     offset=(-depth * 0.20,
+                             math.cos(angle) * radius * 0.70,
+                             math.sin(angle) * radius * 0.70))
+    for oy in (-radius * 0.55, radius * 0.55):
+        mesh.add(box(depth * 1.9, radius * 0.16, 0.10, shade(face, 0.70), z0=0.0),
+                 offset=(0.06, oy, 0.0))
+    # Centre height equals the radius, so the rim just touches the floor.
+    return mesh.translated((0.0, 0.0, radius + 0.012))
+
+
+def _build_item_buckler(color: Color, accent: Color | None = None) -> Mesh:
+    """A small fist shield: the smallest round disc, one iron boss."""
+    return _round_shield_mesh(0.20, (126, 94, 58), (156, 146, 118),
+                              (150, 146, 140), studs=False)
 
 
 def _build_item_kite(color: Color, accent: Color | None = None) -> Mesh:
@@ -2191,6 +2389,137 @@ def _build_item_kite(color: Color, accent: Color | None = None) -> Mesh:
     for sign in (-1, 1):
         mesh.add(box(0.04, 0.03, 0.44, shade(color, 0.7), z0=0.06),
                  offset=(sign * 0.17, 0.0, 0.0))
+    return mesh
+
+
+def _standing_shield(width: float, height: float, face: Color, trim: Color,
+                     boss: Color = GOLD) -> Mesh:
+    """A heater shield standing on the floor: stacked bands, rim, spine, boss.
+
+    The body is four horizontal bands that narrow towards the bottom, so the
+    silhouette is a heater shield rather than a flat door.  The bands share one
+    centre line, every rim strip follows the band it caps, and the finished
+    shield is set on z = 0 with its two leather straps on the back.
+    """
+    mesh = Mesh()
+    bands = ((0.30, 1.00), (0.22, 0.98), (0.18, 0.90),
+             (0.14, 0.76), (0.10, 0.56), (0.06, 0.32))
+    z = 0.0
+    for index, (fraction, width_factor) in enumerate(reversed(bands)):
+        band_h = height * fraction
+        color = shade(face, 0.92) if index == 0 else face
+        band_w = width * width_factor
+        mesh.add(box(band_w, 0.060, band_h, color, z0=z))
+        # A rim strip caps every band, following its own width.
+        mesh.add(box(band_w + 0.022, 0.066, 0.024, trim, z0=z + band_h - 0.024))
+        z += band_h
+    # Side rims on the tall upper half, central spine and boss.
+    upper_h = height * (bands[0][0] + bands[1][0] + bands[2][0])
+    lower_h = height * (bands[3][0] + bands[4][0] + bands[5][0])
+    for sign in (-1, 1):
+        mesh.add(box(0.028, 0.066, upper_h, trim, z0=lower_h),
+                 offset=(sign * width / 2.0, 0.0, 0.0))
+    mesh.add(box(width * 0.10, 0.075, height * 0.78, trim,
+                 z0=height * 0.10))
+    mesh.add(sphere(width * 0.15, 0.040, width * 0.15, boss, segments=8,
+                    rings=4, z0=height * 0.55))
+    for z in (height * 0.30, height * 0.66):
+        mesh.add(box(width * 0.60, 0.030, 0.040, (92, 66, 40), z0=z),
+                 offset=(0.0, 0.050, 0.0))
+    return mesh
+
+
+def _build_item_sling_stone(color: Color, accent: Color | None = None) -> Mesh:
+    """The sling's ammunition: a small, bright white-grey stone."""
+    stone = (238, 236, 228)
+    mesh = Mesh()
+    mesh.add(sphere(0.075, 0.070, 0.068, stone, segments=7, rings=4, z0=0.02))
+    mesh.add(sphere(0.045, 0.040, 0.038, shade(stone, 0.86), segments=6,
+                    rings=3, z0=0.03), offset=(0.030, 0.020, 0.0))
+    return mesh
+
+
+def _build_item_small_shield(color: Color, accent: Color | None = None) -> Mesh:
+    wood = (130, 98, 60)
+    return _standing_shield(0.30, 0.40, wood, (168, 156, 120),
+                            (150, 146, 140))
+
+
+def _build_item_medium_shield(color: Color, accent: Color | None = None) -> Mesh:
+    wood = (122, 98, 70)
+    return _standing_shield(0.36, 0.52, wood, (158, 148, 122),
+                            (150, 146, 140))
+
+
+def _build_item_large_shield(color: Color, accent: Color | None = None) -> Mesh:
+    return _standing_shield(0.42, 0.64, (148, 144, 150), (188, 186, 178),
+                            (188, 158, 84))
+
+
+def _build_item_hide(color: Color, accent: Color | None = None) -> Mesh:
+    """Layered animal hide: thick body, fur collar, laced seams."""
+    hide = (118, 86, 52)
+    fur = (152, 116, 74)
+    mesh = _build_item_leather((118, 86, 52))
+    for row in range(3):
+        mesh.add(box(0.40, 0.18, 0.055, shade(hide, 0.86 + row * 0.05),
+                     z0=0.10 + row * 0.11))
+    mesh.add(sphere(0.20, 0.15, 0.060, fur, segments=9, rings=4, z0=0.45))
+    for index in range(6):
+        angle = math.tau * index / 6.0
+        mesh.add(box(0.055, 0.035, 0.060, shade(fur, 0.9 + 0.04 * (index % 2)),
+                     z0=0.44),
+                 offset=(math.cos(angle) * 0.17, math.sin(angle) * 0.11, 0.0))
+    mesh.add(box(0.06, 0.03, 0.34, (82, 56, 34), z0=0.08),
+             offset=(-0.12, -0.10, 0.0))
+    return mesh
+
+
+def _build_item_splint(color: Color, accent: Color | None = None) -> Mesh:
+    """Leather body with five riveted vertical steel splints."""
+    hide = (98, 72, 46)
+    steel = (172, 174, 182)
+    light = (214, 216, 222)
+    gold = (188, 158, 84)
+    mesh = Mesh()
+    mesh.add(box(0.36, 0.18, 0.42, hide, z0=0.06))
+    for col in range(5):
+        x = -0.14 + col * 0.07
+        mesh.add(box(0.050, 0.035, 0.38, steel if col % 2 == 0 else shade(steel, 0.9),
+                     z0=0.08), offset=(x, -0.10, 0.0))
+        mesh.add(box(0.012, 0.040, 0.36, light, z0=0.09),
+                 offset=(x, -0.110, 0.0))
+        for z in (0.14, 0.40):
+            mesh.add(sphere(0.012, 0.008, 0.012, gold, segments=5, rings=3,
+                            z0=z), offset=(x, -0.118, 0.0))
+    mesh.add(box(0.38, 0.19, 0.07, shade(hide, 0.76), z0=0.30))
+    mesh.add(box(0.28, 0.14, 0.10, shade(steel, 1.04), z0=0.44))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.10, 0.09, 0.09, shade(steel, 1.10), segments=7, rings=4,
+                        z0=0.34), offset=(sign * 0.22, 0.0, 0.0))
+    return mesh
+
+
+def _build_item_full_plate(color: Color, accent: Color | None = None) -> Mesh:
+    """Domed breastplate, layered faulds and a gold belt: the full harness."""
+    steel = (198, 194, 184)
+    light = (228, 226, 218)
+    gold = (196, 162, 84)
+    mesh = Mesh()
+    mesh.add(box(0.36, 0.20, 0.36, shade(steel, 0.94), z0=0.10))
+    mesh.add(sphere(0.19, 0.12, 0.14, steel, segments=9, rings=4, z0=0.16))
+    mesh.add(box(0.030, 0.22, 0.18, light, z0=0.18), offset=(0.0, -0.115, 0.0))
+    for row in range(3):
+        mesh.add(box(0.36 - row * 0.02, 0.19, 0.060,
+                     shade(steel, 0.92 + row * 0.04), z0=0.06 + row * 0.035))
+        mesh.add(box(0.37 - row * 0.02, 0.20, 0.010, gold, z0=0.06 + row * 0.035))
+    mesh.add(box(0.38, 0.22, 0.05, gold, z0=0.09))
+    mesh.add(box(0.24, 0.15, 0.09, shade(steel, 1.12), z0=0.46))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.11, 0.10, 0.10, shade(steel, 1.08), segments=8, rings=4,
+                        z0=0.36), offset=(sign * 0.21, 0.0, 0.0))
+        mesh.add(box(0.07, 0.16, 0.10, light, z0=0.24),
+                 offset=(sign * 0.20, 0.0, 0.0))
     return mesh
 
 
@@ -2295,20 +2624,34 @@ def _build_item_ration(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_bread(color: Color, accent: Color | None = None) -> Mesh:
-    return _build_item_ration(color, accent)
+    """A plain loaf: bread only, with no cheese wedge beside it."""
+    bread = (198, 158, 92)
+    crust = (168, 124, 66)
+    mesh = Mesh()
+    mesh.add(sphere(0.21, 0.15, 0.12, bread, segments=9, rings=4, z0=0.05))
+    mesh.add(sphere(0.16, 0.12, 0.09, crust, segments=8, rings=3, z0=0.09),
+             offset=(-0.03, 0.03, 0.0))
+    for x in (-0.09, 0.0, 0.09):
+        mesh.add(box(0.030, 0.180, 0.022, shade(crust, 0.82), z0=0.155),
+                 offset=(x, 0.0, 0.0))
+    return mesh
 
 
 def _build_item_meat(color: Color, accent: Color | None = None) -> Mesh:
+    """Roast with the bone lying beside the meat, not stuck through it."""
     meat = (156, 78, 62)
     bone = (222, 210, 184)
     mesh = Mesh()
     mesh.add(sphere(0.22, 0.16, 0.13, meat, segments=9, rings=4, z0=0.06))
     mesh.add(sphere(0.17, 0.12, 0.10, shade(meat, 1.16), segments=8, rings=3,
                     z0=0.10), offset=(-0.04, 0.02, 0.0))
-    mesh.add(cylinder(0.035, 0.34, bone, segments=6, z0=0.06),
-             offset=(0.20, -0.02, 0.0))
-    mesh.add(sphere(0.045, 0.045, 0.045, bone, segments=6, rings=3, z0=0.0),
-             offset=(0.20, -0.02, 0.38))
+    # The bone stands on the floor next to the roast, clear of the meat sphere.
+    mesh.add(cylinder(0.032, 0.30, bone, segments=6, z0=0.0),
+             offset=(0.40, -0.06, 0.0))
+    mesh.add(sphere(0.044, 0.044, 0.044, bone, segments=6, rings=3, z0=0.0),
+             offset=(0.40, -0.06, 0.30))
+    mesh.add(sphere(0.040, 0.040, 0.040, bone, segments=6, rings=3, z0=0.0),
+             offset=(0.40, -0.06, -0.01))
     return mesh
 
 
@@ -2418,16 +2761,30 @@ def _build_item_crossbow(color: Color, accent: Color | None = None) -> Mesh:
     # Butt and the straight stock that carries the rail.
     mesh.add(box(0.120, 0.120, 0.090, dark_gold, z0=0.0))
     mesh.add(box(0.090, 0.090, 0.560, gold, z0=0.030))
-    # Prod: one straight spring across the top, tips capped in bright steel.
-    mesh.add(box(0.520, 0.055, 0.070, steel, z0=0.585))
+    # Curved steel prod: five segments sweep up from the tips to the centre,
+    # so the bow reads as a bent spring, not as a straight iron bar.
+    prod = [(-0.260, 0.0, 0.555), (-0.140, 0.0, 0.598),
+            (0.0, 0.0, 0.616), (0.140, 0.0, 0.598),
+            (0.260, 0.0, 0.555)]
+    for index in range(len(prod) - 1):
+        mesh.add(_bar_between(prod[index], prod[index + 1], 0.046, 0.050,
+                              steel if index % 2 == 0 else shade(steel, 1.12)))
+    for tip in (prod[0], prod[-1]):
+        mesh.add(sphere(0.026, 0.024, 0.026, shade(steel, 1.20),
+                        segments=5, rings=3, z0=0.0), offset=tip)
+    # Cocked string: drawn back from both nocks to the nut, so it forms the
+    # bent V of a loaded crossbow instead of one straight line.
+    nut = (0.0, -0.078, 0.470)
+    for nock in (prod[0], prod[-1]):
+        mesh.add(_bar_between((nock[0], 0.0, nock[2]), nut,
+                              0.011, 0.011, string))
+    # The loaded bolt lies on the rail, its head over the prod.
+    mesh.add(box(0.022, 0.022, 0.300, bright, z0=0.440),
+             offset=(0.0, -0.060, 0.0))
+    mesh.add(octahedron(0.032, steel, z0=0.0), offset=(0.0, -0.060, 0.700))
     for sign in (-1, 1):
-        mesh.add(box(0.060, 0.060, 0.075, shade(steel, 1.20), z0=0.585),
-                 offset=(sign * 0.245, 0.0, 0.0))
-    # String in front of the prod, and the bolt lying on the rail below it.
-    mesh.add(box(0.500, 0.014, 0.014, string, z0=0.600), offset=(0.0, -0.048, 0.0))
-    mesh.add(box(0.045, 0.030, 0.460, bright, z0=0.150), offset=(0.0, -0.058, 0.0))
-    mesh.add(box(0.018, 0.018, 0.330, dark_gold, z0=0.240), offset=(0.0, -0.080, 0.0))
-    mesh.add(octahedron(0.030, steel, z0=0.0), offset=(0.0, -0.080, 0.590))
+        mesh.add(box(0.050, 0.008, 0.070, (206, 198, 176), z0=0.450),
+                 offset=(sign * 0.026, -0.060, 0.0))
     # Trigger under the stock, stirrup at the butt.
     mesh.add(box(0.045, 0.060, 0.060, dark, z0=0.0), offset=(0.0, -0.080, 0.110))
     mesh.add(box(0.170, 0.030, 0.030, steel, z0=0.0), offset=(0.0, -0.020, 0.012))
@@ -2442,6 +2799,25 @@ def _build_item_crossbow(color: Color, accent: Color | None = None) -> Mesh:
 
 
 
+
+
+def _build_item_light_crossbow(color: Color, accent: Color | None = None) -> Mesh:
+    """The light crossbow: the same stock and prod, made visibly smaller."""
+    return _fit_height(_build_item_crossbow((198, 170, 88)), 0.56)
+
+
+def _build_item_heavy_crossbow(color: Color, accent: Color | None = None) -> Mesh:
+    """The heavy crossbow: long stock, thick steel prod and a windlass block."""
+    mesh = _build_item_crossbow((150, 122, 70))
+    # Heavier steel: two side plates and a crank block behind the stock.
+    for sign in (-1, 1):
+        mesh.add(box(0.030, 0.070, 0.300, (126, 126, 134), z0=0.120),
+                 offset=(sign * 0.070, 0.0, 0.0))
+    mesh.add(box(0.190, 0.110, 0.110, (104, 104, 112), z0=0.030),
+             offset=(0.0, 0.060, 0.0))
+    mesh.add(cylinder(0.026, 0.150, (86, 86, 94), segments=6, z0=0.060)
+             .rotated_y(math.pi / 2), offset=(0.0, 0.060, 0.030))
+    return _fit_height(mesh, 0.84)
 
 
 def _build_item_mace(color: Color, accent: Color | None = None) -> Mesh:
@@ -2695,14 +3071,93 @@ def _build_item_spear(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_quarterstaff(color: Color, accent: Color | None = None) -> Mesh:
-    """Plain wooden staff with iron ferrules and a leather middle grip."""
-    mesh = _shaft_mesh(0.980, 0.024, (120, 86, 52), (120, 114, 104))
-    for z in (0.0, 0.930):
-        mesh.add(box(0.064, 0.064, 0.050, (140, 140, 146), z0=z))
-    mesh.add(cylinder(0.028, 0.160, (74, 56, 42), segments=7, z0=0.410))
-    for z in (0.410, 0.560):
-        mesh.add(ring(0.031, 0.006, (150, 120, 60), segments=8, z0=z))
+    """One straight stave: iron ferrules flush on both ends, leather grip.
+
+    The old body was a square block at one end and rings floating off the
+    shaft.  Every part now shares the same axis and radius: the ferrules cap
+    the same cylinder the shaft is built from, and the grip sits exactly
+    between its two end rings.
+    """
+    wood = (120, 86, 52)
+    band = (150, 120, 60)
+    steel = (140, 140, 146)
+    radius = 0.022
+    mesh = _shaft_mesh(0.960, radius, wood, band, bands=(0.080, 0.880))
+    for z in (0.0, 0.915):
+        mesh.add(cylinder(radius + 0.006, 0.045, steel, segments=8, z0=z))
+    grip_z, grip_h = 0.380, 0.200
+    mesh.add(cylinder(radius + 0.005, grip_h, (74, 56, 42), segments=8,
+                      z0=grip_z))
+    for z in (grip_z, grip_z + grip_h):
+        mesh.add(ring(radius + 0.010, 0.007, band, segments=9, z0=z))
     return _fit_height(mesh, 0.98)
+
+
+def _build_item_club(color: Color, accent: Color | None = None) -> Mesh:
+    """A simple war club: tapered wooden haft and a knotted, iron-bound head."""
+    wood = (138, 102, 60)
+    dark = (96, 68, 40)
+    iron = (150, 146, 140)
+    light = (192, 188, 178)
+    mesh = _shaft_mesh(0.560, 0.024, wood, dark, bands=(0.090, 0.180))
+    # Head: a thicker wooden block with knots, its socket bound in iron.
+    mesh.add(cylinder(0.060, 0.150, shade(wood, 1.04), segments=9, z0=0.500))
+    mesh.add(ring(0.066, 0.014, iron, segments=9, z0=0.495))
+    mesh.add(ring(0.066, 0.014, iron, segments=9, z0=0.635))
+    for index in range(5):
+        angle = math.tau * index / 5.0
+        mesh.add(sphere(0.020, 0.016, 0.016, dark, segments=5, rings=3,
+                        z0=0.540 + 0.012 * (index % 2)),
+                 offset=(math.cos(angle) * 0.058, math.sin(angle) * 0.058, 0.0))
+    mesh.add(box(0.070, 0.070, 0.035, light, z0=0.620))
+    return _fit_height(mesh, 0.70)
+
+
+def _build_item_morning_star(color: Color, accent: Color | None = None) -> Mesh:
+    """Spiked iron ball on a wrapped haft, with a collar under the head."""
+    steel = (162, 162, 170)
+    light = (214, 214, 222)
+    dark_steel = (112, 112, 120)
+    grip = (74, 56, 42)
+    gold = (188, 158, 84)
+    mesh = _shaft_mesh(0.560, 0.020, (120, 86, 52), gold, bands=(0.110, 0.240))
+    mesh.add(cylinder(0.026, 0.190, grip, segments=8, z0=0.080))
+    mesh.add(sphere(0.100, 0.100, 0.092, steel, segments=9, rings=5, z0=0.545))
+    mesh.add(ring(0.085, 0.020, dark_steel, segments=9, z0=0.545))
+    # Eight spikes along the ball's equator.
+    for index in range(8):
+        angle = math.tau * index / 8.0
+        spike = cone(0.022, 0.085, light, segments=4).rotated_y(math.pi / 2)
+        mesh.add(spike.rotated_z(angle),
+                 offset=(math.cos(angle) * 0.088, math.sin(angle) * 0.088,
+                         0.592))
+    # Crown spike and its underside point.
+    mesh.add(cone(0.026, 0.085, light, segments=5, z0=0.630))
+    mesh.add(cone(0.022, 0.070, light, segments=4, z0=0.0)
+             .rotated_y(math.pi), offset=(0.0, 0.0, 0.545))
+    return _fit_height(mesh, 0.78)
+
+
+def _build_item_sling(color: Color, accent: Color | None = None) -> Mesh:
+    """Leather sling: a wrapped handle, two cords and the stone in its pouch."""
+    leather = (126, 92, 56)
+    dark = (86, 60, 36)
+    cord = (196, 178, 140)
+    stone = (140, 140, 136)
+    mesh = Mesh()
+    mesh.add(cylinder(0.020, 0.150, leather, segments=7, z0=0.0))
+    for z in (0.030, 0.110):
+        mesh.add(ring(0.025, 0.008, dark, segments=8, z0=z))
+    mesh.add(_bar_between((0.010, 0.0, 0.140), (0.090, 0.0, 0.330),
+                          0.009, 0.009, cord))
+    mesh.add(_bar_between((-0.010, 0.0, 0.140), (-0.090, 0.0, 0.330),
+                          0.009, 0.009, cord))
+    mesh.add(sphere(0.088, 0.034, 0.055, leather, segments=8, rings=4,
+                    z0=0.320))
+    mesh.add(box(0.110, 0.040, 0.030, dark, z0=0.360))
+    mesh.add(sphere(0.036, 0.026, 0.030, stone, segments=7, rings=3,
+                    z0=0.348))
+    return _fit_height(mesh, 0.44)
 
 
 def _build_item_sickle(color: Color, accent: Color | None = None) -> Mesh:
@@ -2824,6 +3279,12 @@ _BLADE_SPECS: dict[str, dict] = {
         pommel=0.036, tip=0.068,
         blade=(201, 201, 201), edge=(240, 240, 244),
         guard=(216, 163, 81), guard_dark=(176, 128, 57), grip=(74, 56, 42)),
+    "bastard_sword": dict(
+        # A long grip and a broad blade: between a sword and a longsword.
+        height=0.86, blade_width=0.100, guard_span=0.250, grip_length=0.200,
+        pommel=0.034, tip=0.072,
+        blade=(204, 206, 214), edge=(246, 246, 250),
+        guard=(196, 168, 92), guard_dark=(148, 120, 56), grip=(68, 52, 38)),
     "longsword": dict(
         height=0.88, blade_width=0.098, guard_span=0.260, grip_length=0.195,
         pommel=0.034, tip=0.078,
@@ -3246,51 +3707,15 @@ for _thrown_key, _thrown_builder in {
 
 
 def _build_item_round_shield(color: Color, accent: Color | None = None) -> Mesh:
-    """A round wooden shield lying upright on the floor.
-
-    Every part is built around the disc's own centre (x = 0, z = 0) and the
-    finished assembly is lifted onto a short stand.  Nothing sits below the
-    floor and the iron cross stays inside the rim.
-    """
-    wood = (130, 100, 60)
-    rim = (162, 158, 150)
-    iron = (146, 142, 136)
-    mesh = Mesh()
-    mesh.add(cylinder(0.34, 0.07, wood, segments=14, z0=-0.035)
-             .rotated_y(math.pi / 2))
-    for z in (-0.11, 0.0, 0.11):
-        mesh.add(box(0.076, 0.60, 0.014, shade(wood, 0.88), z0=z - 0.007))
-    mesh.add(ring(0.34, 0.028, rim, segments=14, z0=-0.048)
-             .rotated_y(math.pi / 2))
-    mesh.add(ring(0.34, 0.028, shade(rim, 0.80), segments=14, z0=0.048)
-             .rotated_y(math.pi / 2))
-    mesh.add(sphere(0.105, 0.045, 0.105, iron, segments=9, rings=4, z0=-0.105))
-    mesh.add(box(0.034, 0.56, 0.06, iron, z0=-0.030), offset=(-0.052, 0.0, 0.0))
-    mesh.add(box(0.034, 0.06, 0.56, iron, z0=-0.280), offset=(-0.052, 0.0, 0.0))
-    for oz in (-0.24, 0.0, 0.24):
-        for oy in (-0.24, 0.24):
-            mesh.add(sphere(0.026, 0.014, 0.026, GOLD, segments=5, rings=3,
-                            z0=oz - 0.026), offset=(-0.070, oy, 0.0))
-    # Two short wooden feet so the shield reads as standing, not floating.
-    for oy in (-0.18, 0.18):
-        mesh.add(box(0.16, 0.06, 0.10, shade(wood, 0.72), z0=0.0),
-                 offset=(0.06, oy, 0.0))
-    # Centre height equals the disc radius, so the rim touches the floor and
-    # no part of the shield sinks below it.
-    return mesh.translated((0.0, 0.0, 0.355))
+    """Mid-sized wooden round shield with an iron cross and boss."""
+    return _round_shield_mesh(0.28, (130, 100, 60), (162, 158, 150),
+                              (146, 142, 136))
 
 
 def _build_item_greatshield(color: Color, accent: Color | None = None) -> Mesh:
-    steel = (150, 146, 154)
-    gold = (188, 158, 84)
-    mesh = Mesh()
-    mesh.add(box(0.20, 0.62, 0.94, steel, z0=0.0))
-    mesh.add(box(0.23, 0.66, 0.10, shade(steel, 1.16), z0=0.0))
-    mesh.add(box(0.23, 0.66, 0.08, shade(steel, 0.82), z0=0.86))
-    mesh.add(box(0.06, 0.60, 0.92, gold, z0=0.0), offset=(0.0, 0.0, 0.0))
-    mesh.add(sphere(0.05, 0.10, 0.16, shade(gold, 1.2), segments=7, rings=4,
-                    z0=0.0), offset=(-0.10, 0.0, 0.44))
-    return mesh
+    """A tall battle shield, assembled face-first around its own centre."""
+    return _standing_shield(0.46, 0.86, (150, 146, 154), (196, 192, 184),
+                            (188, 158, 84))
 
 
 def _build_item_cloth(color: Color, accent: Color | None = None) -> Mesh:
@@ -3456,12 +3881,16 @@ def _build_pedestal(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_knuckleduster(color: Color, accent: Color | None = None) -> Mesh:
-    """Studded glove from the sprite: four fingers, white studs, wrist cuff."""
-    base = (174, 123, 73)
-    mid = (143, 99, 57)
-    dark = (97, 49, 11)
-    light = (196, 148, 100)
-    stud = (242, 240, 232)
+    """Iron fist: riveted steel knuckles, a grey cuff and bright studs.
+
+    The stone gauntlet keeps its grey stone plates and orange band; this glove
+    is bare forged iron, so the two fists no longer share a leather look.
+    """
+    base = (150, 154, 162)
+    mid = (112, 118, 128)
+    dark = (74, 78, 86)
+    light = (188, 194, 204)
+    stud = (232, 236, 244)
     mesh = Mesh()
     # Wrist cuff with a rolled leather rim.
     mesh.add(box(0.260, 0.170, 0.085, dark, z0=0.0))
@@ -3538,13 +3967,19 @@ def _build_item_epic_armor(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_epic_shield(color: Color, accent: Color | None = None) -> Mesh:
-    mesh = _build_item_round_shield((156, 138, 190))
-    mesh.add(ring(0.14, 0.014, (132, 206, 242), segments=12, z0=0.36))
+    """The largest round disc, ringed with cold blue runes."""
+    radius = 0.38
+    mesh = _round_shield_mesh(radius, (108, 96, 142), (176, 168, 200),
+                              (170, 166, 190), (188, 206, 238))
+    top = radius + 0.012
+    mesh.add(ring(radius * 0.42, 0.014, (132, 206, 242), segments=14,
+                  z0=top + radius * 0.02))
     for index in range(4):
         angle = math.tau * index / 4
-        mesh.add(sphere(0.020, 0.016, 0.020, (214, 236, 255), segments=5,
-                        rings=3, z0=0.36),
-                 offset=(math.cos(angle) * 0.20, 0.0, math.sin(angle) * 0.20))
+        mesh.add(sphere(0.024, 0.016, 0.024, (214, 236, 255), segments=5,
+                        rings=3, z0=top + radius * 0.02),
+                 offset=(math.cos(angle) * radius * 0.62, 0.0,
+                         math.sin(angle) * radius * 0.62))
     return mesh
 
 
@@ -3614,6 +4049,394 @@ def _build_item_stone_gauntlet(color: Color, accent: Color | None = None) -> Mes
 
 
 
+def _build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
+    """Gnoll raider: hunched frame, spotted hide, mane and a hyena head."""
+    accent = accent or shade(color, 0.66)
+    fur = color
+    mesh = Mesh()
+    # Legs and clawed feet.
+    for sign in (-1, 1):
+        mesh.add(box(0.13, 0.15, 0.40, shade(fur, 0.84), z0=0.0),
+                 offset=(sign * 0.14, 0.0, 0.0))
+        mesh.add(box(0.16, 0.20, 0.08, (70, 56, 42), z0=0.0),
+                 offset=(sign * 0.14, -0.05, 0.0))
+        for claw in (-1, 1):
+            mesh.add(cone(0.020, 0.06, (222, 208, 186), segments=4, z0=0.0),
+                     offset=(sign * 0.14 + claw * 0.04, -0.17, 0.0))
+    # Hunched torso and heavy shoulders.
+    mesh.add(box(0.42, 0.28, 0.40, fur, z0=0.36))
+    mesh.add(box(0.50, 0.32, 0.12, shade(fur, 0.92), z0=0.68))
+    mesh.add(box(0.38, 0.24, 0.05, shade(accent, 1.02), z0=0.40))
+    for sign in (-1, 1):
+        mesh.add(box(0.12, 0.14, 0.36, shade(fur, 0.90), z0=0.40),
+                 offset=(sign * 0.29, 0.0, 0.0))
+        mesh.add(sphere(0.07, 0.06, 0.06, shade(fur, 1.08), segments=5,
+                        rings=3, z0=0.30), offset=(sign * 0.30, -0.02, 0.0))
+    # Neck, hyena cranium, long muzzle, black nose, ears and amber eyes.
+    mesh.add(box(0.16, 0.16, 0.14, shade(fur, 0.96), z0=0.76),
+             offset=(0.06, 0.0, 0.0))
+    mesh.add(sphere(0.19, 0.17, 0.16, shade(fur, 1.12), segments=8, rings=4,
+                    z0=0.84), offset=(0.10, 0.0, 0.0))
+    mesh.add(box(0.26, 0.16, 0.12, shade(fur, 1.22), z0=0.84),
+             offset=(0.30, 0.0, 0.0))
+    mesh.add(sphere(0.038, 0.048, 0.038, (34, 30, 28), segments=5, rings=3,
+                    z0=0.88), offset=(0.43, 0.0, 0.0))
+    for sign in (-1, 1):
+        mesh.add(cone(0.060, 0.17, shade(fur, 0.88), segments=5, z0=0.98),
+                 offset=(0.07, sign * 0.12, 0.0))
+        mesh.add(sphere(0.032, 0.028, 0.028, (242, 206, 92), segments=5,
+                        rings=3, z0=0.93), offset=(0.24, sign * 0.075, 0.0))
+    # Spotted mane running down the spine.
+    for index in range(4):
+        mesh.add(cone(0.075, 0.15, shade(accent, 0.92), segments=5,
+                      z0=0.60 + index * 0.07),
+                 offset=(-0.21 - index * 0.02, 0.0, 0.0))
+    # Spear held upright in the right hand.
+    mesh.add(cylinder(0.022, 1.36, shade(WOOD, 1.05), segments=6, z0=0.0),
+             offset=(0.36, -0.04, 0.0))
+    mesh.add(cone(0.055, 0.22, METAL, segments=5, z0=1.36),
+             offset=(0.36, -0.04, 0.0))
+    mesh.add(box(0.10, 0.10, 0.05, accent, z0=0.46),
+             offset=(0.31, -0.04, 0.0))
+    return mesh
+
+
+def _build_crab(color: Color, accent: Color | None = None) -> Mesh:
+    """Armoured crab: tall domed shell, eight legs, two pincers, eyestalks."""
+    accent = accent or shade(color, 0.62)
+    mesh = Mesh()
+    # Body and a second, smaller dome for the shell ridge.
+    mesh.add(sphere(0.36, 0.33, 0.26, color, segments=11, rings=5, z0=0.12))
+    mesh.add(sphere(0.23, 0.20, 0.12, shade(color, 1.22), segments=9, rings=4,
+                    z0=0.28))
+    mesh.add(box(0.24, 0.34, 0.06, shade(accent, 1.06), z0=0.30),
+             offset=(-0.02, 0.0, 0.0))
+    # Eight legs: upper joint out, lower joint down to the floor.
+    for index in range(4):
+        sign = -1 if index % 2 else 1
+        angle = sign * (0.45 + 0.30 * (index // 2))
+        ox = 0.14 - (index // 2) * 0.24
+        mesh.add(box(0.30, 0.06, 0.06, shade(accent, 0.92), z0=0.18)
+                 .rotated_z(angle), offset=(ox, sign * 0.34, 0.0))
+        mesh.add(box(0.22, 0.05, 0.05, shade(accent, 0.78), z0=0.04)
+                 .rotated_z(angle * 1.5), offset=(ox - 0.02, sign * 0.52, 0.0))
+    # Pincers reaching past the shell: arm, palm and two closing fingers.
+    for sign in (-1, 1):
+        mesh.add(box(0.32, 0.15, 0.14, shade(color, 1.00), z0=0.14),
+                 offset=(0.34, sign * 0.26, 0.0))
+        mesh.add(sphere(0.16, 0.15, 0.13, shade(color, 1.16), segments=7,
+                        rings=4, z0=0.16), offset=(0.54, sign * 0.30, 0.0))
+        mesh.add(wedge(0.30, 0.12, 0.10, shade(accent, 1.30), z0=0.18)
+                 .rotated_z(sign * 0.30), offset=(0.70, sign * 0.38, 0.0))
+        mesh.add(wedge(0.26, 0.10, 0.09, shade(accent, 1.12), z0=0.18)
+                 .rotated_z(-sign * 0.30), offset=(0.70, sign * 0.21, 0.0))
+    # Stalked eyes rising above the shell.
+    for sign in (-1, 1):
+        mesh.add(box(0.05, 0.05, 0.28, shade(color, 0.84), z0=0.34),
+                 offset=(0.14, sign * 0.12, 0.0))
+        mesh.add(sphere(0.062, 0.062, 0.062, (238, 236, 226), segments=6,
+                        rings=3, z0=0.58), offset=(0.14, sign * 0.12, 0.0))
+        mesh.add(sphere(0.028, 0.028, 0.028, (24, 20, 20), segments=5, rings=3,
+                        z0=0.60), offset=(0.18, sign * 0.12, 0.0))
+    # Mouth plates under the front rim.
+    mesh.add(box(0.18, 0.14, 0.07, (52, 34, 30), z0=0.10),
+             offset=(0.42, 0.0, 0.0))
+    return mesh
+
+
+def _build_necromancer(color: Color, accent: Color | None = None) -> Mesh:
+    """Necromancer: tattered robe, skull face, bone staff and three soul lights."""
+    accent = accent or shade(color, 0.52)
+    mesh = _humanoid(color, accent, skin=(226, 218, 198), height=1.0)
+    mesh.add(cone(0.40, 1.16, color, segments=12, z0=0.0))
+    mesh.add(cone(0.30, 0.34, accent, segments=10, z0=0.92))
+    mesh.add(box(0.34, 0.12, 0.04, (26, 20, 32), z0=0.92),
+             offset=(0.0, -0.13, 0.0))
+    # Skull face inside the hood.
+    mesh.add(sphere(0.125, 0.115, 0.120, (222, 214, 192), segments=7, rings=4,
+                    z0=0.94), offset=(0.0, -0.09, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.030, 0.030, 0.030, (32, 28, 34), segments=5, rings=3,
+                        z0=0.98), offset=(0.055, -0.16 + sign * 0.055, 0.0))
+    # Bone staff crowned with a skull and a necrotic flame.
+    mesh.add(cylinder(0.026, 1.34, (206, 196, 168), segments=6, z0=0.0),
+             offset=(0.36, -0.04, 0.0))
+    mesh.add(sphere(0.10, 0.095, 0.095, (222, 214, 192), segments=7, rings=3,
+                    z0=1.30), offset=(0.36, -0.04, 0.0))
+    mesh.add(sphere(0.085, 0.075, 0.10, (146, 206, 168), segments=6, rings=3,
+                    z0=1.40), offset=(0.36, -0.04, 0.0))
+    mesh.add(box(0.34, 0.05, 0.06, shade(accent, 0.9), z0=0.56),
+             offset=(0.20, 0.02, 0.0))
+    # Soul lights circling the caster.
+    for index in range(3):
+        angle = math.tau * index / 3
+        mesh.add(sphere(0.045, 0.045, 0.050, (150, 224, 186), segments=5,
+                        rings=3, z0=1.00 + 0.08 * (index % 2)),
+                 offset=(math.cos(angle) * 0.38, math.sin(angle) * 0.30, 0.0))
+    return mesh
+
+
+def _build_elemental(color: Color, accent: Color | None = None,
+                     kind: str = "fire") -> Mesh:
+    """A living element: bright core, swirling skirt, shards and two wisps.
+
+    One body for all four variants; ``kind`` decides the debris that orbits
+    the core (flames, ice shards, sparks or chaos motes).
+    """
+    core = shade(color, 1.42)
+    dark = shade(color, 0.70)
+    mesh = Mesh()
+    mesh.add(cone(0.46, 0.30, dark, segments=12, z0=0.0))
+    mesh.add(sphere(0.36, 0.32, 0.34, color, segments=10, rings=5, z0=0.18))
+    mesh.add(sphere(0.20, 0.18, 0.22, core, segments=8, rings=4, z0=0.32))
+    mesh.add(sphere(0.11, 0.10, 0.12, shade(core, 1.20), segments=6, rings=3,
+                    z0=0.40))
+    # Two arm wisps curling up and out.
+    for sign in (-1, 1):
+        mesh.add(cone(0.14, 0.38, shade(color, 1.15), segments=7, z0=0.34)
+                 .rotated_z(sign * 0.55), offset=(0.10, sign * 0.34, 0.0))
+        mesh.add(sphere(0.08, 0.08, 0.08, core, segments=6, rings=3, z0=0.62),
+                 offset=(0.22, sign * 0.44, 0.0))
+    for index in range(5):
+        angle = math.tau * index / 5 + 0.3
+        ox = math.cos(angle) * 0.46
+        oy = math.sin(angle) * 0.42
+        z = 0.10 + 0.10 * (index % 3)
+        if kind == "frost":
+            mesh.add(octahedron(0.075, shade(core, 1.05), z0=z), offset=(ox, oy, 0.0))
+        elif kind == "shock":
+            mesh.add(cone(0.030, 0.22, shade(core, 1.15), segments=4, z0=z)
+                     .rotated_z(angle), offset=(ox, oy, 0.0))
+        elif kind == "chaos":
+            mesh.add(sphere(0.055, 0.055, 0.055,
+                            shade(core, 1.0 + 0.12 * (index % 2)), segments=5,
+                            rings=3, z0=z), offset=(ox, oy, 0.0))
+        else:  # fire
+            mesh.add(cone(0.070, 0.20, shade(core, 1.08), segments=5, z0=z),
+                     offset=(ox, oy, 0.0))
+    for ox, oy, z in ((-0.24, 0.10, 0.52), (0.18, -0.24, 0.48)):
+        mesh.add(sphere(0.030, 0.030, 0.030, core, segments=4, rings=2, z0=z),
+                 offset=(ox, oy, 0.0))
+    return mesh
+
+
+def _build_succubus(color: Color, accent: Color | None = None) -> Mesh:
+    """Succubus: horned demoness with bat wings, a whip tail and clawed hands."""
+    accent = accent or shade(color, 0.60)
+    skin = shade(color, 1.16)
+    mesh = Mesh()
+    # Legs with dark hooves.
+    for sign in (-1, 1):
+        mesh.add(box(0.12, 0.14, 0.42, shade(skin, 0.92), z0=0.0),
+                 offset=(sign * 0.13, 0.0, 0.0))
+        mesh.add(box(0.10, 0.18, 0.09, (54, 38, 46), z0=0.0),
+                 offset=(sign * 0.13, -0.06, 0.0))
+    # Hips, torso, collar.
+    mesh.add(sphere(0.24, 0.19, 0.14, shade(skin, 0.96), segments=8, rings=4,
+                    z0=0.38))
+    mesh.add(box(0.34, 0.22, 0.34, skin, z0=0.48))
+    mesh.add(box(0.36, 0.24, 0.06, accent, z0=0.72))
+    # Arms with clawed fingers.
+    for sign in (-1, 1):
+        mesh.add(box(0.10, 0.12, 0.36, shade(skin, 0.94), z0=0.44),
+                 offset=(sign * 0.26, 0.0, 0.0))
+        mesh.add(box(0.08, 0.11, 0.10, shade(skin, 1.10), z0=0.32),
+                 offset=(sign * 0.26, -0.03, 0.0))
+        for finger in range(3):
+            mesh.add(cone(0.018, 0.09, (234, 218, 210), segments=4, z0=0.22),
+                     offset=(sign * 0.26, -0.08 + finger * 0.05, 0.0))
+    # Head, long hair fall, horns and ember eyes.
+    mesh.add(sphere(0.16, 0.15, 0.16, skin, segments=8, rings=4, z0=0.80))
+    mesh.add(box(0.20, 0.24, 0.30, shade(accent, 0.80), z0=0.62),
+             offset=(-0.14, 0.0, 0.0))
+    for sign in (-1, 1):
+        mesh.add(cone(0.045, 0.20, (222, 208, 190), segments=5, z0=0.92)
+                 .rotated_z(sign * 0.42), offset=(sign * 0.09, 0.04, 0.0))
+        mesh.add(box(0.040, 0.020, 0.018, (250, 190, 120), z0=0.85),
+                 offset=(0.11, sign * 0.055, 0.0))
+    # Bat wings: two membranes per side on an upright bone spar.
+    for sign in (-1, 1):
+        mesh.add(box(0.40, 0.04, 0.30, shade(accent, 1.08), z0=0.66),
+                 offset=(sign * 0.30, 0.16, 0.0))
+        mesh.add(box(0.30, 0.035, 0.22, shade(accent, 0.82), z0=0.50),
+                 offset=(sign * 0.50, 0.18, 0.0))
+        mesh.add(box(0.035, 0.045, 0.44, shade(accent, 1.24), z0=0.62),
+                 offset=(sign * 0.36, 0.16, 0.0))
+        mesh.add(cone(0.030, 0.14, shade(accent, 1.15), segments=4, z0=0.92)
+                 .rotated_z(sign * 0.5), offset=(sign * 0.44, 0.16, 0.0))
+    # Whip tail with a spade tip.
+    for index in range(2):
+        mesh.add(box(0.06, 0.06, 0.22, shade(accent, 0.96), z0=0.40 + index * 0.10)
+                 .rotated_y(0.7), offset=(-0.04, 0.26 + index * 0.10, 0.0))
+    mesh.add(octahedron(0.065, shade(accent, 0.82), z0=0.58),
+             offset=(-0.06, 0.48, 0.0))
+    return mesh
+
+
+def _build_evil_eye(color: Color, accent: Color | None = None) -> Mesh:
+    """Evil eye: a big bloodshot eyeball on a tentacled, fleshy base."""
+    accent = accent or shade(color, 0.66)
+    mesh = Mesh()
+    # Tentacled base under the globe.
+    mesh.add(sphere(0.44, 0.44, 0.20, shade(color, 0.80), segments=11, rings=4,
+                    z0=0.02))
+    for index in range(5):
+        angle = math.tau * index / 5 + 0.4
+        ox = math.cos(angle) * 0.40
+        oy = math.sin(angle) * 0.40
+        mesh.add(box(0.12, 0.12, 0.26, shade(accent, 0.92 + 0.05 * index), z0=0.02)
+                 .rotated_z(angle), offset=(ox, oy, 0.0))
+        mesh.add(cone(0.045, 0.16, shade(accent, 1.20), segments=4, z0=0.0),
+                 offset=(ox * 1.18, oy * 1.18, 0.0))
+    # Flesh rim and the white of the eye, both high enough to be seen
+    # from the game camera.
+    mesh.add(ring(0.42, 0.12, shade(color, 1.04), segments=12, z0=0.24))
+    mesh.add(sphere(0.34, 0.34, 0.28, (240, 234, 222), segments=12, rings=5,
+                    z0=0.26))
+    # Dark veins crawling over the top of the white, laid flat on the dome.
+    for index in range(7):
+        angle = math.tau * index / 7
+        mesh.add(box(0.22, 0.022, 0.018, (198, 66, 66), z0=0.72)
+                 .rotated_z(angle), offset=(math.cos(angle) * 0.16,
+                                            math.sin(angle) * 0.16, 0.0))
+    # Iris and pupil as flat discs on the top-front of the globe, so the eye
+    # stares up at the hero from the game's high camera.
+    mesh.add(cylinder(0.150, 0.05, (178, 58, 150), segments=12, z0=0.75),
+             offset=(0.12, 0.0, 0.0))
+    mesh.add(cylinder(0.075, 0.04, (22, 8, 22), segments=9, z0=0.80),
+             offset=(0.12, 0.0, 0.0))
+    mesh.add(sphere(0.026, 0.026, 0.020, (250, 246, 250), segments=5, rings=3,
+                    z0=0.84), offset=(0.16, 0.05, 0.0))
+    # Fleshy lashes around the rim.
+    for index in range(6):
+        angle = math.tau * index / 6
+        mesh.add(cone(0.045, 0.18, shade(color, 1.14), segments=4, z0=0.44),
+                 offset=(math.cos(angle) * 0.40, math.sin(angle) * 0.40, 0.0))
+    return mesh
+
+
+def _build_scorpio(color: Color, accent: Color | None = None) -> Mesh:
+    """Giant scorpion: plated segments, eight legs, two claws and a raised stinger."""
+    accent = accent or shade(color, 0.66)
+    mesh = Mesh()
+    for index in range(3):
+        mesh.add(sphere(0.26 - index * 0.03, 0.22 - index * 0.02, 0.16,
+                        shade(color, 0.94 + index * 0.05), segments=8, rings=4,
+                        z0=0.10), offset=(-0.30 + index * 0.18, 0.0, 0.0))
+    mesh.add(box(0.26, 0.26, 0.14, shade(color, 1.16), z0=0.16),
+             offset=(0.24, 0.0, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.035, 0.030, 0.030, (30, 24, 20), segments=5, rings=3,
+                        z0=0.26), offset=(0.34, sign * 0.07, 0.0))
+    # Eight legs, two joints each, angled outward.
+    for index in range(4):
+        sign = -1 if index % 2 else 1
+        ox = -0.28 + (index // 2) * 0.30
+        angle = sign * (0.75 + 0.25 * (index // 2))
+        mesh.add(box(0.30, 0.055, 0.055, shade(accent, 0.92), z0=0.14)
+                 .rotated_z(angle), offset=(ox, sign * 0.26, 0.0))
+        mesh.add(box(0.22, 0.045, 0.045, shade(accent, 0.80), z0=0.02)
+                 .rotated_z(angle * 1.4), offset=(ox - 0.02, sign * 0.46, 0.0))
+    # Pincers at the front.
+    for sign in (-1, 1):
+        mesh.add(box(0.24, 0.10, 0.09, shade(color, 0.92), z0=0.16),
+                 offset=(0.38, sign * 0.22, 0.0))
+        mesh.add(sphere(0.12, 0.10, 0.08, shade(color, 1.10), segments=7,
+                        rings=3, z0=0.16), offset=(0.54, sign * 0.26, 0.0))
+        mesh.add(wedge(0.20, 0.08, 0.05, shade(accent, 1.14), z0=0.18)
+                 .rotated_z(sign * 0.35), offset=(0.64, sign * 0.31, 0.0))
+        mesh.add(wedge(0.18, 0.07, 0.04, shade(accent, 1.0), z0=0.18)
+                 .rotated_z(-sign * 0.35), offset=(0.64, sign * 0.20, 0.0))
+    # Tail: four segments arching up and over, tipped with a venom sting.
+    for index in range(4):
+        fraction = (index + 1) / 4
+        mesh.add(sphere(0.13 - index * 0.012, 0.12 - index * 0.010, 0.11,
+                        shade(accent, 0.92 + index * 0.05), segments=7, rings=3,
+                        z0=0.18), offset=(-0.34 - fraction * 0.34,
+                                          0.0, 0.0))
+        mesh.add(sphere(0.12 - index * 0.010, 0.11 - index * 0.010, 0.10,
+                        shade(accent, 0.96), segments=6, rings=3,
+                        z0=0.28 + fraction * 0.42),
+                 offset=(-0.64 - fraction * 0.10, 0.0, 0.0))
+    mesh.add(cone(0.075, 0.24, (214, 196, 150), segments=5, z0=0.66),
+             offset=(-0.68, 0.0, 0.0))
+    mesh.add(sphere(0.030, 0.030, 0.030, (140, 200, 120), segments=4, rings=2,
+                    z0=0.86), offset=(-0.68, 0.0, 0.0))
+    return mesh
+
+
+def _build_ripper(color: Color, accent: Color | None = None) -> Mesh:
+    """Ripper: a spiked demon lump with a tooth-ringed maw and stubby legs."""
+    accent = accent or shade(color, 0.62)
+    mesh = Mesh()
+    mesh.add(sphere(0.44, 0.42, 0.34, color, segments=11, rings=5, z0=0.16))
+    mesh.add(sphere(0.30, 0.26, 0.20, shade(color, 0.86), segments=9, rings=4,
+                    z0=0.04))
+    # Maw: dark pit ringed with fangs, facing forward.
+    mesh.add(sphere(0.20, 0.20, 0.12, (28, 12, 26), segments=9, rings=4,
+                    z0=0.24), offset=(0.36, 0.0, 0.0))
+    for index in range(8):
+        angle = math.tau * index / 8
+        mesh.add(cone(0.028, 0.11, (232, 220, 198), segments=4, z0=0.26)
+                 .rotated_y(-math.pi / 2), offset=(0.46,
+                                                   math.cos(angle) * 0.17,
+                                                   0.24 + math.sin(angle) * 0.15))
+    # Spikes over the back.
+    for index in range(6):
+        angle = math.pi * index / 5
+        mesh.add(cone(0.05, 0.24, shade(accent, 1.16), segments=4, z0=0.44),
+                 offset=(-0.16 + math.cos(angle) * 0.30,
+                         math.sin(angle) * 0.34, 0.0))
+    # Four short legs with claws.
+    for ox, oy in ((0.16, 0.26), (0.16, -0.26), (-0.16, 0.26), (-0.16, -0.26)):
+        mesh.add(box(0.09, 0.09, 0.20, shade(accent, 0.9), z0=0.0),
+                 offset=(ox, oy, 0.0))
+        for claw in (-1, 1):
+            mesh.add(cone(0.020, 0.07, (226, 212, 196), segments=4, z0=0.0),
+                     offset=(ox + 0.05, oy + claw * 0.03, 0.0))
+    # Two horns and a pair of small eyes.
+    for sign in (-1, 1):
+        mesh.add(cone(0.040, 0.18, shade(accent, 1.2), segments=4, z0=0.46)
+                 .rotated_z(sign * 0.4), offset=(0.08, sign * 0.14, 0.0))
+        mesh.add(sphere(0.030, 0.028, 0.028, (250, 200, 96), segments=5,
+                        rings=3, z0=0.34), offset=(0.30, sign * 0.16, 0.0))
+    return mesh
+
+
+def _build_piranha(color: Color, accent: Color | None = None) -> Mesh:
+    """Piranha: flat silver fish, high fins, red jaws and two rows of teeth."""
+    accent = accent or shade(color, 0.70)
+    mesh = Mesh()
+    mesh.add(sphere(0.34, 0.20, 0.26, color, segments=10, rings=5, z0=0.20))
+    mesh.add(sphere(0.20, 0.15, 0.17, shade(color, 1.14), segments=8, rings=4,
+                    z0=0.22), offset=(0.22, 0.0, 0.0))
+    # Forked tail fin.
+    mesh.add(wedge(0.24, 0.20, 0.03, shade(accent, 1.05), z0=0.24)
+             .rotated_y(-0.5), offset=(-0.46, 0.0, 0.0))
+    mesh.add(wedge(0.22, 0.18, 0.03, shade(accent, 0.90), z0=0.20)
+             .rotated_y(0.5), offset=(-0.46, 0.0, 0.0))
+    # Dorsal and belly fins.
+    mesh.add(wedge(0.30, 0.22, 0.03, shade(accent, 1.10), z0=0.44))
+    mesh.add(wedge(0.22, 0.16, 0.03, shade(accent, 0.92), z0=0.06))
+    for sign in (-1, 1):
+        mesh.add(wedge(0.16, 0.20, 0.02, shade(accent, 1.0), z0=0.22)
+                 .rotated_z(sign * 0.7), offset=(0.06, sign * 0.16, 0.0))
+    # Jaws: a dark mouth, red gums and a row of needle teeth.
+    mesh.add(box(0.20, 0.18, 0.10, (128, 34, 38), z0=0.20),
+             offset=(0.34, 0.0, 0.0))
+    for index in range(3):
+        mesh.add(cone(0.018, 0.07, (238, 234, 220), segments=4, z0=0.20),
+                 offset=(0.42, -0.06 + index * 0.06, 0.0))
+        mesh.add(cone(0.018, 0.06, (238, 234, 220), segments=4, z0=0.30),
+                 offset=(0.42, -0.06 + index * 0.06, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.042, 0.042, 0.042, (244, 226, 120), segments=5,
+                        rings=3, z0=0.30), offset=(0.22, sign * 0.11, 0.0))
+        mesh.add(sphere(0.020, 0.020, 0.020, (20, 18, 18), segments=4, rings=2,
+                        z0=0.32), offset=(0.24, sign * 0.11, 0.0))
+    return mesh
+
+
 _BUILDERS = {
     "player": _build_player,
     "player_harcos": lambda c, a=None: _build_player_class(c, a, "harcos"),
@@ -3637,11 +4460,22 @@ _BUILDERS = {
     "golem": _build_golem,
     "spider": _build_spider,
     "crawler": _build_crawler,
+    "gnoll": _build_gnoll,
+    "crab": _build_crab,
+    "necromancer": _build_necromancer,
+    "elemental_fire": lambda c, a=None: _build_elemental(c, a, "fire"),
+    "elemental_frost": lambda c, a=None: _build_elemental(c, a, "frost"),
+    "elemental_shock": lambda c, a=None: _build_elemental(c, a, "shock"),
+    "elemental_chaos": lambda c, a=None: _build_elemental(c, a, "chaos"),
+    "succubus": _build_succubus,
+    "evil_eye": _build_evil_eye,
+    "scorpio": _build_scorpio,
+    "ripper": _build_ripper,
+    "piranha": _build_piranha,
     "wraith": _build_wraith,
     "demon": _build_demon,
     "blood_demon": lambda c, a=None: _build_demon((214, 52, 46), (92, 16, 22)),
     "hellhound": _build_hellhound,
-    "pit_fiend": _build_pit_fiend,
     "spawn": _build_yog_spawn,
     "dwarf": _build_dwarf,
     "dwarf_guard": _build_dwarf,
@@ -3668,6 +4502,9 @@ _BUILDERS = {
     "item_bow": _build_item_bow,
     "item_cudgel": _build_item_cudgel,
     "item_crossbow": _build_item_crossbow,
+    "item_light_crossbow": _build_item_light_crossbow,
+    "item_heavy_crossbow": _build_item_heavy_crossbow,
+    "item_sling_stone": _build_item_sling_stone,
     "item_round_shield": _build_item_round_shield,
     "item_greatshield": _build_item_greatshield,
     "item_cloth": _build_item_cloth,
@@ -3685,6 +4522,12 @@ _BUILDERS = {
     "item_plate": _build_item_plate,
     "item_buckler": _build_item_buckler,
     "item_kite": _build_item_kite,
+    "item_small_shield": _build_item_small_shield,
+    "item_medium_shield": _build_item_medium_shield,
+    "item_large_shield": _build_item_large_shield,
+    "item_hide": _build_item_hide,
+    "item_splint": _build_item_splint,
+    "item_full_plate": _build_item_full_plate,
     "item_heal_potion": _build_item_heal_potion,
     "item_greater_heal": _build_item_greater_heal,
     "item_antidote": _build_item_antidote,
@@ -3785,14 +4628,16 @@ def generic_item_mesh(color: Color = (190, 186, 176)) -> Mesh:
 # its builder to the dict.
 BLADE_MODELS = (
     "dagger", "poisoned_dagger", "dirk", "sai", "assassins_blade",
-    "worn_shortsword", "shortsword", "sword", "longsword", "broadsword",
-    "greatsword", "scimitar", "rapier", "katana", "runic_blade",
+    "worn_shortsword", "shortsword", "sword", "bastard_sword", "longsword",
+    "broadsword", "greatsword", "scimitar", "rapier", "katana", "runic_blade",
     "hand_axe", "battle_axe", "greataxe",
 )
-HAFTED_MODELS = ("mace", "flail")
+HAFTED_MODELS = ("mace", "flail", "club", "morning_star")
+BOW_MODELS = ("shortbow", "longbow", "composite_longbow", "sling")
 POLE_MODELS = ("mage_staff", "spear", "quarterstaff", "sickle", "whip",
                "war_hammer", "glaive", "war_scythe")
-COMPACT_HAND_MODELS = ("knuckleduster", "stone_gauntlet", "crossbow", "pickaxe")
+COMPACT_HAND_MODELS = ("knuckleduster", "stone_gauntlet", "crossbow",
+                       "light_crossbow", "heavy_crossbow", "pickaxe")
 THROWN_MODELS = tuple(THROWN_WEAPONS)
 _CRAFTED_WEAPONS = {
     **_BLADE_BUILDERS,
@@ -3800,6 +4645,12 @@ _CRAFTED_WEAPONS = {
     **_THROWN_BUILDERS,
     "mace": _build_item_mace,
     "flail": _build_item_flail,
+    "club": _build_item_club,
+    "morning_star": _build_item_morning_star,
+    "shortbow": _build_item_shortbow,
+    "longbow": _build_item_longbow,
+    "composite_longbow": _build_item_composite_longbow,
+    "sling": _build_item_sling,
     "mage_staff": _build_item_mage_staff,
     "spear": _build_item_spear,
     "quarterstaff": _build_item_quarterstaff,
@@ -3811,6 +4662,8 @@ _CRAFTED_WEAPONS = {
     "knuckleduster": _build_item_knuckleduster,
     "stone_gauntlet": _build_item_stone_gauntlet,
     "crossbow": _build_item_crossbow,
+    "light_crossbow": _build_item_light_crossbow,
+    "heavy_crossbow": _build_item_heavy_crossbow,
     "pickaxe": _build_item_pickaxe,
 }
 
@@ -3846,6 +4699,11 @@ for _trap_key, _trap_builder in TRAP_BUILDERS.items():
     _BUILDERS[f"trap_{_trap_key}"] = _trap_builder
 
 _MODEL_CACHE: dict[tuple[str, Color, Color | None], Mesh] = {}
+
+
+def has_model(sprite: str) -> bool:
+    """True when ``sprite`` has its own builder instead of the fallback."""
+    return sprite in _BUILDERS
 
 
 def build_model(sprite: str, color: Color = (180, 160, 130),
@@ -3917,6 +4775,7 @@ _HAND_CACHE: dict[tuple[str, Color], Mesh] = {}
 _GRIP_HEIGHTS = {
     "cudgel": 0.110, "wand": 0.100,
     "mace": 0.080, "flail": 0.110,
+    "club": 0.075, "morning_star": 0.075, "sling": 0.055,
     "mage_staff": 0.200, "spear": 0.300, "quarterstaff": 0.320,
     "sickle": 0.090, "whip": 0.100, "war_hammer": 0.140,
     "glaive": 0.320, "war_scythe": 0.300,
@@ -4060,8 +4919,11 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
     if cached is not None:
         return cached
     stem, _upgrade = split_upgrade(str(weapon_key))
-    if weapon_key == "bow":
-        mesh = _bow_mesh().scaled(0.62).translated((0.0, 0.0, -0.05))
+    if stem in ("bow", "shortbow", "longbow", "composite_longbow"):
+        # Every bow is grip-centred, so it needs no pommel offset.
+        bow = (_bow_mesh() if stem == "bow"
+               else _bow_mesh(**_BOW_SPECS[stem]))
+        mesh = bow.scaled(0.62).translated((0.0, 0.0, -0.05))
     else:
         builder = _BUILDERS.get(item_visual(weapon_key))
         mesh = builder(tuple(color), None) if builder is not None else \
@@ -4085,20 +4947,21 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
             grip = sprite_grip if sprite_grip is not None else \
                 _GRIP_HEIGHTS.get(stem, 0.075)
             mesh = mesh.translated((0.0, 0.0, -grip * 0.62))
-            # The blade stands about 75 degrees above the floor (a 15 degree
-            # lean from vertical).  The rotation happens around the grip
+            # The blade stands a little over 70 degrees above the floor and
+            # leans forward (toward the rig's -Y) in a ready stance, not back
+            # across the shoulder.  The rotation happens around the grip
             # origin, so the haft stays exactly in the palm instead of
             # floating near the forearm.
-            mesh = mesh.rotated_x(math.radians(75.0) - math.pi / 2.0)
-            mesh = mesh.rotated_y(0.10)
+            mesh = mesh.rotated_x(math.radians(20.0))
+            mesh = mesh.rotated_y(0.12)
             mesh = mesh.translated((0.032, -0.018, 0.0))
     _HAND_CACHE[key] = mesh
     return mesh
 
 
-__all__ = ["build_model", "build_player_geared", "build_player_parts",
+__all__ = ["build_model", "has_model", "build_player_geared", "build_player_parts",
            "build_weapon_in_hand", "build_tall_grass", "model_for_entity",
-           "light_anchor", "BLADE_MODELS", "COMPACT_HAND_MODELS",
+           "light_anchor", "BLADE_MODELS", "BOW_MODELS", "COMPACT_HAND_MODELS",
            "HAFTED_MODELS", "POLE_MODELS", "RELIEF_WEAPONS", "THROWN_MODELS",
            "SKIN", "BONE",
            "METAL", "WOOD", "GOLD", "EYE"]

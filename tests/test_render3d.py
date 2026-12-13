@@ -12,7 +12,10 @@ from game.game import Game  # noqa: E402
 from game.render3d.camera import Camera3D  # noqa: E402
 from game.render3d.geometry import box, sphere  # noqa: E402
 from game.render3d.models import build_model, model_for_entity  # noqa: E402
-from game.render3d.renderer3d import hero_pose, hero_yaw  # noqa: E402
+from game.render3d.renderer3d import (  # noqa: E402
+    hero_pose, hero_yaw, play_weapon_attack_anim,
+)
+from game.data.items import weapon_category  # noqa: E402
 
 
 class TestMeshes(unittest.TestCase):
@@ -79,6 +82,26 @@ class TestHeroRig(unittest.TestCase):
         angles, _bob = hero_pose(False, 1.2, 0.5)
         self.assertEqual(angles["leg_l"], 0.0)
         self.assertEqual(angles["leg_r"], 0.0)
+
+    def test_every_weapon_has_an_attack_family(self):
+        from game.data.items import WEAPONS
+        families = {"blade", "axe", "blunt", "polearm", "whip", "ranged",
+                    "thrown"}
+        for key in WEAPONS:
+            with self.subTest(weapon=key):
+                self.assertIn(weapon_category(key), families)
+
+    def test_each_family_swings_differently(self):
+        # The same mid-swing instant must not look identical across families.
+        poses = {family: play_weapon_attack_anim(family, 0.62)
+                 for family in ("blade", "axe", "blunt", "polearm", "whip",
+                                "ranged", "thrown")}
+        signatures = {(round(p["arm"], 3), round(p["forward"], 3),
+                       round(p["roll"], 3)) for p in poses.values()}
+        self.assertEqual(len(signatures), len(poses))
+        # A thrust pushes the weapon forward; an axe raises it overhead first.
+        self.assertGreater(poses["polearm"]["forward"], 0.0)
+        self.assertLess(play_weapon_attack_anim("axe", 0.2)["arm"], -0.5)
 
 
 class TestCamera(unittest.TestCase):

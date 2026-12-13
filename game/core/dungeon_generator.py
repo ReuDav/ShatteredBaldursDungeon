@@ -18,7 +18,7 @@ from game.core.world import (
     WALL, FLOOR, DOOR, WATER, STAIRS, PILLAR, RUBBLE, LAVA, CHASM,
     STATUE, SOLID, Level, Room, Trap, Chest, BonePile, Bookshelf, Vegetation,
 )
-from game.data.bestiary import make_monster
+from game.data.bestiary import make_monster, maybe_rare_variant
 from game.data.items import (
     FOOD_KEYS, GEAR_POOLS, POTION_KEYS, SCROLL_KEYS, SHIELDS, WEAPONS, ARMORS,
     weighted_potion_key,
@@ -44,10 +44,19 @@ ROOM_COUNT_RANGES: dict[str, tuple[int, int]] = {
 #: Room target inside the window: base count * factor, factor derived per seed.
 ROOM_COUNT_FACTOR = (1.25, 1.50)
 
+#: Special and hidden room types.  Every ordinary floor decorates up to three
+#: of its rooms; the type window rotates with depth and the layout inside each
+#: room comes from the seed.  Keep this order stable: the window walks it.
+SPECIAL_ROOM_TYPES: tuple[str, ...] = (
+    "library", "storage", "crypt", "grave", "burned", "minefield",
+    "chest_room", "garden", "wells", "altar", "laboratory", "larder",
+    "summoning", "hoard", "honeypot", "aquarium", "plant", "platform",
+)
+
 # Hard minimum interior size for each boss hall (SPD arena scale).  Only
 # masonry turns into floor, and the hall never eats the entrance chamber.
 BOSS_ARENA_MIN = {
-    "goo": (13, 13),
+    "goo": (15, 13),
     "tengu": (15, 15),
     "dm300": (19, 19),
     "dwarf_king": (17, 17),
@@ -111,6 +120,11 @@ class DungeonGenerator:
             level = self._fallback(floor, zone)
         self._validate_doors(level)
         self._connect_orphans(level)
+        # Special and hidden rooms decorate the finished floor: their own seed
+        # stream keeps the base layout (and the merchant chamber) untouched.
+        decor_rng = random.Random(derive_seed(self.seed, floor) ^ 0x517EC1A1)
+        self._place_special_rooms(decor_rng, level, level.start_room,
+                                  level.stairs_room)
         self._clear_torch_overlaps(level)
         self._fill_prop_grid(level)
         return level
@@ -1167,6 +1181,7 @@ class DungeonGenerator:
             spawn_rooms = [r for r in level.rooms if r is not start_room
                            and r is not level.shop_room] or level.rooms
 
+        golems_per_room: dict[int, int] = {}
         for _ in range(count):
             room = rng.choice(spawn_rooms)
             for _try in range(30):
@@ -1181,7 +1196,17 @@ class DungeonGenerator:
                 if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
                     continue
                 key = self._weighted_choice(rng, zone.monsters)
+                if key == "golem" and golems_per_room.get(id(room), 0) >= 1:
+                    # At most one stone golem per room.
+                    continue
                 monster = make_monster(key, px, py, floor, elite=rng.random() < 0.12)
+                if key == "golem":
+                    golems_per_room[id(room)] = golems_per_room.get(id(room), 0) + 1
+                # Per-monster RNG keeps the shared generation stream unchanged,
+                # so seeds and layouts stay exactly as they were.
+                maybe_rare_variant(monster,
+                                   random.Random((level.seed or 0) * 1_000_003
+                                                 + level.next_uid))
                 monster.home = (px, py)
                 monster.z = 0.0
                 monster.uid = level.next_uid
@@ -1348,7 +1373,16 @@ class DungeonGenerator:
         # the high end: 2 is the common floor, 7 the rare jackpot.  A wounded
         # hero always has at least one healing draught in the potion batch.
         potion_count = weighted_spawn_count(rng)
-        potions = [weighted_potion_key(rng) for _ in range(potion_count)]
+        potions: list[str] = []
+        for _ in range(potion_count):
+            key = weighted_potion_key(rng)
+            if key == "strength_potion":
+                # The permanent +1 STR draught belongs to the exact cache on
+                # every fifth floor; a random batch must not add a second one
+                # to the same floor.
+                key = rng.choice(("heal_potion", "small_heal", "might",
+                                  "antidote"))
+            potions.append(key)
         if potion_count:
             heal_options = [key for key in ("heal_potion", "small_heal",
                                             "greater_heal")]
@@ -1690,16 +1724,9 @@ class DungeonGenerator:
         for tx, ty in exposed[:rng.randint(8, 16)]:
             level.broken_walls.append((tx, ty, rng.choice(variants)))
 
-    def _place_library(self, rng: random.Random, level: Level,
-                       start_room: Room, stairs_room: Room) -> None:
-        """One decorative library per dwarven floor, shelves on its walls."""
-        rooms = [room for room in level.rooms
-                 if room not in (start_room, stairs_room)
-                 and room is not level.shop_room and room.w >= 7 and room.h >= 6]
-        if not rooms:
-            return
-        room = max(rooms, key=lambda r: r.w * r.h)
-        level.library_room = room
+    def _hang_shelves(self, level: Level, room: Room, rng: random.Random,
+                      low: int = 4, high: int = 8) -> int:
+        """Mount bookshelves on the walls that face into ``room``."""
         shelf_spots: list[tuple[int, int, float, float]] = []
         for tx in range(room.x, room.x + room.w):
             for ty, oy in ((room.y - 1, 1.0), (room.y + room.h, -1.0)):
@@ -1712,16 +1739,36 @@ class DungeonGenerator:
         rng.shuffle(shelf_spots)
         placed = 0
         for tx, ty, ox, oy in shelf_spots:
-            if placed >= rng.randint(4, 8):
+            if placed >= rng.randint(low, high):
                 break
             if self._near_door(level, tx, ty, 1):
                 continue
             level.bookshelves.append(Bookshelf(tx=tx, ty=ty, ox=ox, oy=oy))
             placed += 1
+        return placed
+
+    @staticmethod
+    def _room_shelves(level: Level, room: Room) -> list[Bookshelf]:
+        """Shelves on the wall ring of ``room``."""
+        ring = set(DungeonGenerator._ring_tiles(room))
+        return [shelf for shelf in level.bookshelves
+                if (shelf.tx, shelf.ty) in ring]
+
+    def _place_library(self, rng: random.Random, level: Level,
+                       start_room: Room, stairs_room: Room) -> None:
+        """One decorative library per dwarven floor, shelves on its walls."""
+        rooms = [room for room in level.rooms
+                 if room not in (start_room, stairs_room)
+                 and room is not level.shop_room and room.w >= 7 and room.h >= 6]
+        if not rooms:
+            return
+        room = max(rooms, key=lambda r: r.w * r.h)
+        level.library_room = room
+        placed = self._hang_shelves(level, room, rng)
         if placed and rng.random() < 0.55:
             # One shelf is already alight: touching it sets a creature on fire
             # and the flames creep along the wall to its neighbours.
-            rng.choice(level.bookshelves).burning = rng.uniform(10.0, 16.0)
+            rng.choice(self._room_shelves(level, room)).burning = rng.uniform(10.0, 16.0)
 
     # ------------------------------------------------------------------
     # Tall vegetation
@@ -2038,6 +2085,538 @@ class DungeonGenerator:
                 spots.append((tx, ty))
         rng.shuffle(spots)
         level.hanging_skeletons = spots[:6]
+
+    # ------------------------------------------------------------------
+    # Special and hidden rooms
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _room_floor_tiles(level: Level, room: Room) -> list[tuple[int, int]]:
+        """Every plain floor tile inside ``room``."""
+        return [(tx, ty)
+                for ty in range(room.y, room.y + room.h)
+                for tx in range(room.x, room.x + room.w)
+                if level.tile(tx, ty) == FLOOR]
+
+    def _special_room_candidates(self, level: Level, start_room: Room,
+                                 stairs_room: Room) -> list[Room]:
+        """Ordinary rooms that may receive a special decoration."""
+        excluded = {id(room) for room in (
+            start_room, stairs_room, level.shop_room, level.diamond_room,
+            level.library_room, getattr(level, "demon_spawn_room", None))}
+        return [room for room in level.rooms
+                if id(room) not in excluded and room.w >= 5 and room.h >= 5
+                and len(self._room_floor_tiles(level, room)) >= 6]
+
+    def _place_special_rooms(self, rng: random.Random, level: Level,
+                             start_room: Room, stairs_room: Room) -> None:
+        """Decorate up to three ordinary rooms as special or hidden rooms.
+
+        The type window walks ``SPECIAL_ROOM_TYPES`` with depth, so a run sees
+        every type over its 26 floors.  The room choice and everything inside
+        the room come from the floor's seed, so the same seed rebuilds the
+        same rooms and two seeds never share a layout.
+        """
+        if level.zone.key == "final":
+            return
+        free = self._special_room_candidates(level, start_room, stairs_room)
+        if not free:
+            return
+        rng.shuffle(free)
+        # An existing healing well already makes its room the wells room.
+        if level.well is not None:
+            well_room = next((room for room in level.rooms if room.contains(
+                int(level.well[0] // TILE), int(level.well[1] // TILE))), None)
+            if well_room is not None:
+                level.special_rooms["wells"] = well_room
+                free = [room for room in free if room is not well_room]
+        budget = 1 if level.boss_floor else 3
+        window = (level.floor - 1) * 3
+        for step in range(len(SPECIAL_ROOM_TYPES)):
+            if budget <= 0 or not free:
+                break
+            key = SPECIAL_ROOM_TYPES[(window + step) % len(SPECIAL_ROOM_TYPES)]
+            if key in level.special_rooms:
+                continue
+            decorator = getattr(self, f"_decorate_{key}")
+            for index, room in enumerate(free):
+                if decorator(level, room, rng):
+                    level.special_rooms[key] = room
+                    free.pop(index)
+                    budget -= 1
+                    break
+
+    # --- shared decoration helpers -------------------------------------
+    @staticmethod
+    def _room_torch(level: Level, tx: int, ty: int) -> bool:
+        """Light a room tile, unless a prop or another torch owns it."""
+        if level.tile(tx, ty) != FLOOR or (tx, ty) in level.torch_tiles:
+            return False
+        if DungeonGenerator._decorated_tile(level, tx, ty):
+            return False
+        if (tx, ty) in level.vegetation_blocks or (tx, ty) in level.altars:
+            return False
+        level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+        level.torch_tiles.add((tx, ty))
+        return True
+
+    @staticmethod
+    def _solidify_room(level: Level, room: Room) -> None:
+        """Fill holes and lava inside a special room with plain floor.
+
+        A shrine, a stone platform or a flooded aquarium must not be cut by a
+        chasm or a lava crack: the hero could fall in while reading the room.
+        """
+        for ty in range(room.y, room.y + room.h):
+            for tx in range(room.x, room.x + room.w):
+                if level.tile(tx, ty) in (CHASM, LAVA):
+                    level.tiles[ty][tx] = FLOOR
+
+    @staticmethod
+    def _clear_obstacles(level: Level, room: Room,
+                         tx0: int, ty0: int, tx1: int, ty1: int) -> None:
+        """Remove pillars, statues and rubble from a small floor patch."""
+        for ty in range(ty0, ty1 + 1):
+            for tx in range(tx0, tx1 + 1):
+                if not room.contains(tx, ty):
+                    continue
+                if level.tile(tx, ty) in (PILLAR, STATUE, RUBBLE):
+                    level.tiles[ty][tx] = FLOOR
+
+    def _room_chest(self, level: Level, room: Room, rng: random.Random,
+                    loot: list[str], gold: int) -> Chest | None:
+        spot = self._free_spot(level, room, 12, rng, tries=30)
+        if spot is None:
+            return None
+        chest = Chest(x=spot[0], y=spot[1], loot=list(loot), gold=gold,
+                      generated=True)
+        level.chests.append(chest)
+        return chest
+
+    def _room_trap(self, level: Level, room: Room, rng: random.Random,
+                   key: str | None = None) -> bool:
+        for _try in range(30):
+            tx = rng.randint(room.x + 1, room.x + max(1, room.w - 2))
+            ty = rng.randint(room.y + 1, room.y + max(1, room.h - 2))
+            if level.tile(tx, ty) != FLOOR or (tx, ty) in level.torch_tiles:
+                continue
+            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if self._near_stairs(level, px, py):
+                continue
+            if any(abs(t.x - px) < TILE and abs(t.y - py) < TILE
+                   for t in level.traps):
+                continue
+            if any(abs(o.x - px) < TILE and abs(o.y - py) < TILE
+                   for o in level.chests + level.bone_piles):
+                continue
+            trap_key = key or weighted_trap_key(rng, level.floor)
+            data = TRAP_TYPES[trap_key]
+            level.traps.append(Trap(px, py, trap_key, data.name, data.dice,
+                                    data.save_dc, data.damage_type,
+                                    data.status_key, effect=data.effect))
+            return True
+        return False
+
+    def _room_item(self, level: Level, room: Room, rng: random.Random,
+                   key: str, category: str = "consumable") -> bool:
+        spot = self._free_spot(level, room, 8, rng, tries=24)
+        if spot is None:
+            return False
+        level.drop_item(key, category, spot[0], spot[1])
+        return True
+
+    def _room_monster(self, level: Level, key: str, tx: int, ty: int) -> None:
+        monster = make_monster(key, (tx + 0.5) * TILE, (ty + 0.5) * TILE,
+                               level.floor)
+        monster.home = (monster.x, monster.y)
+        monster.z = 0.0
+        monster.uid = level.next_uid
+        level.next_uid += 1
+        level.entities.append(monster)
+
+    def _chest_loot(self, level: Level, rng: random.Random,
+                    items: tuple[int, int], *, food: float | None = None,
+                    scroll: float | None = None) -> list[str]:
+        """Zone loot for one chest, plus optional food or an upgrade scroll."""
+        table = ZONE_LOOT.get(level.zone.key, ZONE_LOOT["sewers"])
+        loot = [gear_drop(rng.choice(table), rng, level.floor)
+                for _ in range(rng.randint(*items))]
+        if food is not None and (food >= 1.0 or rng.random() < food):
+            loot.append(rng.choice(FOOD_KEYS))
+        if scroll is not None and (scroll >= 1.0 or rng.random() < scroll):
+            loot.append("upgrade_scroll")
+        return loot
+
+    def _chest_cluster(self, level: Level, room: Room, rng: random.Random,
+                       *, count: tuple[int, int], items: tuple[int, int],
+                       gold: tuple[int, int], food: float | None = None,
+                       scroll: float | None = None) -> int:
+        """Fill a room with loot chests; return how many were placed."""
+        placed = 0
+        for _ in range(rng.randint(*count)):
+            loot = self._chest_loot(level, rng, items, food=food, scroll=scroll)
+            if self._room_chest(level, room, rng, loot,
+                                rng.randint(*gold) * max(1, level.floor // 3)):
+                placed += 1
+        return placed
+
+    def _scatter_crates(self, level: Level, room: Room, rng: random.Random,
+                        count: tuple[int, int],
+                        scale: tuple[float, float]) -> int:
+        """Put wooden crates on free floor tiles; return how many fit."""
+        tiles = self._room_floor_tiles(level, room)
+        rng.shuffle(tiles)
+        limit = rng.randint(*count)
+        placed = 0
+        for tx, ty in tiles:
+            if placed >= limit:
+                break
+            if (tx, ty) in level.torch_tiles or self._near_door(level, tx, ty, 1):
+                continue
+            level.barricades.append((tx, ty, "barricade", rng.uniform(*scale)))
+            placed += 1
+        return placed
+
+    def _grow_vegetation(self, level: Level, room: Room, rng: random.Random,
+                         count: tuple[int, int],
+                         height: tuple[float, float]) -> int:
+        """Plant tall vegetation on free floor tiles; return how many grew."""
+        tiles = [tile for tile in self._room_floor_tiles(level, room)
+                 if tile not in level.torch_tiles]
+        rng.shuffle(tiles)
+        limit = rng.randint(*count)
+        grown = 0
+        for tx, ty in tiles:
+            if grown >= limit:
+                break
+            if (tx, ty) in level.vegetation_blocks:
+                continue
+            level.vegetation.append(Vegetation(tx=tx, ty=ty,
+                                               height=rng.uniform(*height)))
+            level.vegetation_blocks.add((tx, ty))
+            grown += 1
+        return grown
+
+    def _raise_area(self, level: Level, room: Room, cx: int, cy: int,
+                    radius: int) -> int:
+        """Step a square patch: a high inner ring inside a low outer skirt."""
+        top = max(0, radius - 1)
+        added = 0
+        for ox in range(-radius, radius + 1):
+            for oy in range(-radius, radius + 1):
+                tx, ty = cx + ox, cy + oy
+                if not room.contains(tx, ty) or level.tile(tx, ty) != FLOOR:
+                    continue
+                if (tx, ty) in level.torch_tiles:
+                    continue
+                step = 2 if max(abs(ox), abs(oy)) <= top else 1
+                level.dais.append((tx, ty, step))
+                added += 1
+        return added
+
+    def _flank_torches(self, level: Level, room: Room) -> None:
+        """Light the two upper corners of a room."""
+        self._room_torch(level, room.x, room.y + 1)
+        self._room_torch(level, room.x + room.w - 1, room.y + 1)
+
+    @staticmethod
+    def _bone_pile(level: Level, rng: random.Random, tx: int, ty: int,
+                   gold: tuple[int, int]) -> None:
+        level.bone_piles.append(BonePile(x=(tx + 0.5) * TILE,
+                                         y=(ty + 0.5) * TILE,
+                                         gold=rng.randint(*gold)))
+
+    def _fill_room_pool(self, level: Level, room: Room, rng: random.Random,
+                        fraction: float) -> list[tuple[int, int]]:
+        """Flood a seed-grown pool of water inside ``room``."""
+        busy = {(int(o.x // TILE), int(o.y // TILE))
+                for o in level.chests + level.bone_piles}
+        busy |= {(int(t.x // TILE), int(t.y // TILE)) for t in level.traps}
+        busy |= {(tx, ty) for tx, ty, _count in level.mushroom_blocks}
+        busy |= {(tx, ty) for tx, ty, *_rest in level.barricades}
+        busy |= set(level.statues)
+        busy |= level.vegetation_blocks
+        busy |= {(tx, ty) for tx, ty, _step in level.dais}
+        busy |= set(level.altars)
+        floors = [tile for tile in self._room_floor_tiles(level, room)
+                  if tile not in level.torch_tiles and tile not in busy]
+        if len(floors) < 4:
+            return []
+        target = max(4, min(len(floors), int(len(floors) * fraction)))
+        allowed = set(floors)
+        start = rng.choice(floors)
+        pond = [start]
+        seen = {start}
+        queue = deque([start])
+        while queue and len(pond) < target:
+            x, y = queue.popleft()
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (x + ox, y + oy)
+                if nxt in allowed and nxt not in seen:
+                    seen.add(nxt)
+                    pond.append(nxt)
+                    queue.append(nxt)
+                    if len(pond) >= target:
+                        break
+        for tx, ty in pond:
+            level.tiles[ty][tx] = WATER
+        return pond
+
+    # --- the eighteen room types ---------------------------------------
+    def _decorate_library(self, level: Level, room: Room,
+                          rng: random.Random) -> bool:
+        """Book walls: shelves all around, sometimes one already alight."""
+        placed = self._hang_shelves(level, room, rng, 4, 9)
+        if not placed:
+            return False
+        if level.library_room is None:
+            level.library_room = room
+        if rng.random() < 0.5:
+            rng.choice(self._room_shelves(level, room)).burning = \
+                rng.uniform(9.0, 15.0)
+        return True
+
+    def _decorate_storage(self, level: Level, room: Room,
+                          rng: random.Random) -> bool:
+        """Stacked crates and one supply chest."""
+        if not self._scatter_crates(level, room, rng, (4, 8), (0.85, 1.05)):
+            return False
+        loot = self._chest_loot(level, rng, (1, 3), food=1.0)
+        self._room_chest(level, room, rng, loot,
+                         rng.randint(10, 30) * max(1, level.floor // 3))
+        return True
+
+    def _decorate_crypt(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """Burial chamber: bone heaps and shackled skeletons on its walls."""
+        tiles = self._room_floor_tiles(level, room)
+        rng.shuffle(tiles)
+        limit = rng.randint(3, 6)
+        placed = 0
+        for tx, ty in tiles:
+            if placed >= limit:
+                break
+            if (tx, ty) in level.torch_tiles or self._near_door(level, tx, ty, 1):
+                continue
+            if any(abs(int(p.x // TILE) - tx) <= 1 and
+                   abs(int(p.y // TILE) - ty) <= 1 for p in level.bone_piles):
+                continue
+            self._bone_pile(level, rng, tx, ty, (3, 17))
+            placed += 1
+        walls = [tile for tile in self._ring_tiles(room)
+                 if level.tile(*tile) == WALL]
+        rng.shuffle(walls)
+        for tx, ty in walls[:2]:
+            if (tx, ty) not in level.hanging_skeletons:
+                level.hanging_skeletons.append((tx, ty))
+        return placed > 0
+
+    def _decorate_grave(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """A tidy graveyard: heaps in a grid, one grave-gift chest."""
+        tiles = sorted(self._room_floor_tiles(level, room), key=lambda t: (t[1], t[0]))
+        tiles = [tile for tile in tiles if tile not in level.torch_tiles]
+        if len(tiles) < 4:
+            return False
+        step = max(1, len(tiles) // rng.randint(3, 5))
+        placed = 0
+        for tx, ty in tiles[::step][:5]:
+            self._bone_pile(level, rng, tx, ty, (1, 9))
+            placed += 1
+        loot = self._chest_loot(level, rng, (1, 2))
+        self._room_chest(level, room, rng, loot,
+                         rng.randint(6, 18) * max(1, level.floor // 3))
+        return placed > 0
+
+    def _decorate_burned(self, level: Level, room: Room,
+                         rng: random.Random) -> bool:
+        """A room the fire already passed through: charred shelves and ash."""
+        shelves = self._hang_shelves(level, room, rng, 3, 7)
+        for shelf in self._room_shelves(level, room):
+            shelf.charred = True
+            shelf.burning = 0.0
+        limit = rng.randint(2, 4)
+        ash = 0
+        tiles = self._room_floor_tiles(level, room)
+        rng.shuffle(tiles)
+        for tx, ty in tiles:
+            if ash >= limit:
+                break
+            if (tx, ty) in level.torch_tiles or (tx, ty) in level.vegetation_blocks:
+                continue
+            level.vegetation.append(Vegetation(tx=tx, ty=ty, height=0.9,
+                                               charred=True))
+            level.vegetation_blocks.add((tx, ty))
+            ash += 1
+        if shelves and rng.random() < 0.4:
+            # A late ember still glows in the wreckage.
+            self._room_torch(level, room.x + 1, room.y + 1)
+        return shelves > 0 or ash > 0
+
+    def _decorate_minefield(self, level: Level, room: Room,
+                            rng: random.Random) -> bool:
+        """A trap carpet: no loot, no mercy, just many hidden plates."""
+        placed = 0
+        for _ in range(rng.randint(6, 10)):
+            if self._room_trap(level, room, rng):
+                placed += 1
+        return placed >= 3
+
+    def _decorate_chest_room(self, level: Level, room: Room,
+                             rng: random.Random) -> bool:
+        """A cluster of two to four treasure chests."""
+        return self._chest_cluster(level, room, rng, count=(2, 4),
+                                    items=(1, 2), food=0.5,
+                                    gold=(8, 22)) >= 2
+
+    def _decorate_garden(self, level: Level, room: Room,
+                         rng: random.Random) -> bool:
+        """A tended garden: a small pond ringed with tall plants."""
+        pond = self._fill_room_pool(level, room, rng, rng.uniform(0.20, 0.35))
+        grown = self._grow_vegetation(level, room, rng, (8, 14), (0.92, 1.16))
+        return grown > 0 or bool(pond)
+
+    def _decorate_wells(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """The healing well's own chamber: the well and two lamps."""
+        spot = self._free_spot(level, room, 12, rng, tries=30)
+        if spot is None:
+            return False
+        level.well = spot
+        self._flank_torches(level, room)
+        return True
+
+    def _decorate_altar(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """A shrine: one raised altar tile flanked by burning lamps."""
+        self._solidify_room(level, room)
+        centre = room.center
+        tile = next(((tx, ty) for tx, ty in self._room_floor_tiles(level, room)
+                     if abs(tx - centre[0]) + abs(ty - centre[1]) <= 2),
+                    None)
+        if tile is None:
+            return False
+        self._clear_obstacles(level, room, tile[0] - 1, tile[1] - 1,
+                              tile[0] + 1, tile[1] + 1)
+        level.altars.append(tile)
+        # A three-by-three shrine: the altar stone stands on the top step.
+        self._raise_area(level, room, tile[0], tile[1], 1)
+        self._flank_torches(level, room)
+        return True
+
+    def _decorate_laboratory(self, level: Level, room: Room,
+                             rng: random.Random) -> bool:
+        """A caster's bench: shelves, two stone tables and loose potions."""
+        shelves = self._hang_shelves(level, room, rng, 2, 4)
+        tiles = [tile for tile in self._room_floor_tiles(level, room)
+                 if tile not in level.torch_tiles]
+        rng.shuffle(tiles)
+        for tx, ty in tiles[:2]:
+            level.barricades.append((tx, ty, "stone_column", 0.72))
+        drops = 0
+        for _ in range(rng.randint(2, 4)):
+            if self._room_item(level, room, rng, weighted_potion_key(rng)):
+                drops += 1
+        return shelves > 0 or drops > 0
+
+    def _decorate_larder(self, level: Level, room: Room,
+                         rng: random.Random) -> bool:
+        """A food store: crates and a floor full of meals."""
+        self._scatter_crates(level, room, rng, (2, 5), (0.8, 1.0))
+        food = 0
+        for _ in range(rng.randint(3, 5)):
+            if self._room_item(level, room, rng, rng.choice(FOOD_KEYS)):
+                food += 1
+        return food > 0
+
+    def _decorate_summoning(self, level: Level, room: Room,
+                            rng: random.Random) -> bool:
+        """A ritual circle: summoning plate, skull columns, bone offerings."""
+        if level.floor < TRAP_TYPES["summoning"].min_depth:
+            return False
+        if not self._room_trap(level, room, rng, key="summoning"):
+            return False
+        corners = [(room.x + 1, room.y + 1),
+                   (room.x + room.w - 2, room.y + 1),
+                   (room.x + 1, room.y + room.h - 2),
+                   (room.x + room.w - 2, room.y + room.h - 2)]
+        for tx, ty in corners:
+            if level.tile(tx, ty) == FLOOR and (tx, ty) not in level.torch_tiles:
+                level.skull_pillars.append((tx, ty))
+        for tx, ty in corners[:2]:
+            if level.tile(tx, ty) == FLOOR and (tx, ty) not in level.torch_tiles:
+                self._bone_pile(level, rng, tx, ty, (0, 6))
+        return True
+
+    def _decorate_hoard(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """A dragon's leftover hoard: three to five fat chests."""
+        return self._chest_cluster(level, room, rng, count=(3, 5),
+                                    items=(2, 4), scroll=0.4,
+                                    gold=(25, 60)) >= 2
+
+    def _decorate_honeypot(self, level: Level, room: Room,
+                           rng: random.Random) -> bool:
+        """The too-good room: a carpeted vault with rich chests and a trap."""
+        for tx, ty in self._room_floor_tiles(level, room):
+            if (tx, ty) in level.torch_tiles:
+                continue
+            if rng.random() < 0.75:
+                level.carpets[(tx, ty)] = "hall"
+        placed = self._chest_cluster(level, room, rng, count=(2, 3),
+                                      items=(1, 3), gold=(15, 40))
+        # The bait is the loot itself: one hidden trap guards the vault.
+        self._room_trap(level, room, rng)
+        return placed > 0
+
+    def _decorate_aquarium(self, level: Level, room: Room,
+                           rng: random.Random) -> bool:
+        """A flooded chamber and the piranhas that live in it."""
+        self._solidify_room(level, room)
+        # No broken column stands in the middle of the tank: the pool reads as
+        # one clean sheet of water.
+        self._clear_obstacles(level, room, room.x + 1, room.y + 1,
+                              room.x + room.w - 2, room.y + room.h - 2)
+        pond = self._fill_room_pool(level, room, rng, rng.uniform(0.45, 0.65))
+        if not pond:
+            return False
+        rng.shuffle(pond)
+        for tx, ty in pond[:rng.randint(2, 3)]:
+            self._room_monster(level, "piranha", tx, ty)
+        return True
+
+    def _decorate_plant(self, level: Level, room: Room,
+                        rng: random.Random) -> bool:
+        """An overgrown chamber: dense grass and mushroom clusters."""
+        grown = self._grow_vegetation(level, room, rng, (12, 20), (0.96, 1.20))
+        border = [(tx, ty) for tx, ty in self._room_floor_tiles(level, room)
+                  if level.tile(tx, ty) == FLOOR
+                  and (tx in (room.x + 1, room.x + room.w - 2)
+                       or ty in (room.y + 1, room.y + room.h - 2))]
+        for tx, ty in border[:rng.randint(2, 4)]:
+            if (tx, ty) not in level.vegetation_blocks \
+                    and (tx, ty) not in level.torch_tiles \
+                    and level.tile(tx, ty) == FLOOR:
+                level.mushroom_blocks.append((tx, ty, rng.randint(4, 9)))
+        return grown > 0
+
+    def _decorate_platform(self, level: Level, room: Room,
+                           rng: random.Random) -> bool:
+        """A raised stone platform: two dais steps and corner columns."""
+        self._solidify_room(level, room)
+        cx, cy = room.center
+        # A pillar left standing in the middle of the platform would split the
+        # steps in half: clear the whole 5x5 patch first.
+        self._clear_obstacles(level, room, cx - 2, cy - 2, cx + 2, cy + 2)
+        added = self._raise_area(level, room, cx, cy, 2)
+        for ox, oy in ((-3, -2), (3, -2), (-3, 2), (3, 2)):
+            tx, ty = cx + ox, cy + oy
+            if not room.contains(tx, ty) or level.tile(tx, ty) != FLOOR \
+                    or (tx, ty) in level.torch_tiles:
+                continue
+            if any(dx == tx and dy == ty for dx, dy, _step in level.dais):
+                continue
+            level.barricades.append((tx, ty, "stone_column", 1.05))
+        return added >= 4
 
     # ------------------------------------------------------------------
     def _carve_shop_room(self, rng: random.Random, level: Level) -> Room | None:
@@ -2366,6 +2945,8 @@ class DungeonGenerator:
             grid.setdefault((tx, ty), str(kind).upper())
         for tx, ty in level.statues:
             grid.setdefault((tx, ty), "STATUE")
+        for tx, ty in getattr(level, "altars", ()):
+            grid.setdefault((tx, ty), "ALTAR")
         for shelf in level.bookshelves:
             grid.setdefault((shelf.tx, shelf.ty), "BOOKSHELF")
         for tx, ty in level.pylons:

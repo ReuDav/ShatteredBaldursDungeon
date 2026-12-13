@@ -35,6 +35,13 @@ class TestGooLook(unittest.TestCase):
         self.assertLess(green, 40)
         self.assertTrue(goo.body_alpha < 255)
 
+    def test_the_body_sits_half_under_the_floor(self):
+        # The renderer lowers the mesh by this much and clips what is buried,
+        # so the lower half of the ooze is below the ground plane.
+        goo = Goo(100, 100)
+        self.assertGreater(goo.body_sink, 0.0)
+        self.assertLess(goo.body_sink, 0.30)
+
     def test_model_palette_holds_no_green(self):
         for face in goo_faces():
             red, green, blue = face.color

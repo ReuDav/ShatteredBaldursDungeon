@@ -26,7 +26,7 @@ from game.config import TILE, VIEW_H, VIEW_W
 from game.core.world import (
     CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, STAIRS, STATUE, WALL, WATER,
 )
-from game.data.items import enchantment_of, find_item, item_visual
+from game.data.items import enchantment_of, find_item, item_visual, weapon_category
 from game.render3d.camera import Camera3D
 from game.render3d.geometry import (
     Color, Face, Mesh, cone, cylinder, mix, octahedron, ring, shade, sphere,
@@ -83,6 +83,45 @@ def hero_pose(moving: bool, time: float,
         angles["leg_r"] *= 0.35
     bob = abs(cycle) * (0.040 if sprint else 0.028) if moving else 0.0
     return angles, bob
+
+
+def play_weapon_attack_anim(category: str, progress_t: float) -> dict[str, float]:
+    """One weapon-category swing, driven by ``progress_t`` (0 -> 1).
+
+    Returns the right-arm pitch plus the held weapon's own extra pitch, forward
+    push and roll.  The wind-up fills the first 35-40% of the swing; the rest
+    is the strike.  Blades sweep, axes chop from overhead, blunt weapons drive
+    down and forward, polearms thrust, whips flick across.
+    """
+    t = min(1.0, max(0.0, float(progress_t)))
+    raise_t = (math.sin(min(1.0, t / 0.4) * math.pi / 2.0) if t < 0.4 else 1.0)
+    strike_t = 0.0 if t < 0.35 else math.sin((t - 0.35) / 0.65 * math.pi)
+    pose = {"arm": 0.0, "weapon_pitch": 0.0, "forward": 0.0, "roll": 0.0}
+    if category == "axe":
+        pose["arm"] = -2.05 * raise_t + 1.55 * strike_t
+        pose["weapon_pitch"] = 0.35 * raise_t - 0.55 * strike_t
+    elif category == "blunt":
+        pose["arm"] = -1.55 * raise_t + 1.35 * strike_t
+        pose["weapon_pitch"] = 0.25 * raise_t - 0.40 * strike_t
+        pose["forward"] = 0.10 * strike_t
+    elif category == "polearm":
+        pose["arm"] = -0.55 * raise_t + 0.35 * strike_t
+        pose["weapon_pitch"] = 0.30 * strike_t
+        pose["forward"] = 0.55 * strike_t
+    elif category == "whip":
+        pose["arm"] = -0.85 * raise_t + 0.75 * strike_t
+        pose["roll"] = 0.65 * strike_t - 0.45 * raise_t
+    elif category == "ranged":
+        pose["arm"] = -0.55 * raise_t
+        pose["forward"] = 0.06 * raise_t
+    elif category == "thrown":
+        pose["arm"] = -1.90 * raise_t + 1.10 * strike_t
+        pose["forward"] = 0.18 * strike_t
+    else:  # blade and any unknown weapon: a quick, wide slash
+        pose["arm"] = -1.15 * raise_t + 0.95 * strike_t
+        pose["weapon_pitch"] = 0.20 * raise_t - 0.30 * strike_t
+        pose["roll"] = 0.35 * strike_t
+    return pose
 
 # Static walls are made of three masonry courses.  Only the faces that point at
 # open tiles are generated at build time, which removes the hidden interiors
@@ -711,7 +750,15 @@ class Renderer3D:
                     continue
                 carpet = level.carpets.get((tx, ty)) if hasattr(level, "carpets") else None
                 if tile == WATER:
-                    color = shade(zone.water, 1.0 if (tx + ty) % 2 else 0.92)
+                    # A special aquarium reads as water in every region: the
+                    # hell zone's rusty water would otherwise vanish into the
+                    # red flagstones.
+                    aquarium = level.special_rooms.get("aquarium")
+                    if aquarium is not None and aquarium.contains(tx, ty):
+                        base = (68, 132, 150)
+                    else:
+                        base = zone.water
+                    color = shade(base, 1.0 if (tx + ty) % 2 else 0.92)
                     kind = "water"
                 elif tile == LAVA:
                     color = (188, 74, 34)
@@ -981,10 +1028,18 @@ class Renderer3D:
                               (tx + 0.5, ty + 0.5, 0.0), "skull_pillar", glow=0.12)
         for tx, ty, step in level.dais:
             mesh = Mesh()
-            mesh.add(box(1.0, 1.0, 0.05 + 0.07 * step,
-                         shade(level.zone.wall, 1.10)))
+            # A step must be tall enough to read from the game camera: the old
+            # 7 cm ledges looked like flat floor with a black outline.
+            mesh.add(box(1.0, 1.0, 0.10 + 0.09 * step,
+                         shade(level.zone.floor, 1.22)))
             self._append_mesh(faces, mesh, (tx, ty),
                               (tx + 0.5, ty + 0.5, 0.0), "dais")
+        # Altar-room shrines: a carved pedestal with a cold, violet glow.  The
+        # pedestal stands on the top step, not sunk into it.
+        for tx, ty in getattr(level, "altars", ()):
+            self._append_mesh(faces, build_model("pedestal"), (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.28), "altar",
+                              glow=0.42)
 
     def _append_chasm_tile(self, faces, level, tx: int, ty: int, zone, tile_key) -> None:
         """A real hole in the floor: dark mouth, sloped rock rim, no surface."""
@@ -1528,6 +1583,9 @@ class Renderer3D:
             self._append_player(faces, entity, level, lights, fog)
             return
         mesh, scale = model_for_entity(entity)
+        # A half-submerged boss (Goo) is lowered into the floor; its faces that
+        # end up below ground are dropped so the blob reads as rising out of it.
+        sink = float(getattr(entity, "body_sink", 0.0) or 0.0)
         ex, ey = entity.x / TILE, entity.y / TILE
         if not self.camera.in_view((ex, ey, 0.9 * scale), 1.0 + scale):
             return
@@ -1541,14 +1599,17 @@ class Renderer3D:
             pixel_height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
             if pixel_height < 10.0:
                 return
-            if pixel_height < 165.0:
+            # Only truly tiny, distant creatures fall back to the humanoid
+            # block silhouette.  The old 165 px limit made a close piranha or
+            # rat stand up as a crystal-topped totem, which read as scenery.
+            if pixel_height < 60.0:
                 mesh = build_model("entity_lod", entity.color,
                                    getattr(entity, "accent_color", None))
         angle = math.atan2(entity.facing[1], entity.facing[0]) - math.pi / 2
         ca, sa = math.cos(angle), math.sin(angle)
         world = [(ex + (vx * ca - vy * sa) * scale,
                   ey + (vx * sa + vy * ca) * scale,
-                  vz * scale) for vx, vy, vz in mesh.vertices]
+                  vz * scale - sink) for vx, vy, vz in mesh.vertices]
         face_data = _mesh_face_records(mesh)
         tile = (int(entity.x // TILE), int(entity.y // TILE))
         visible = tile in level.visible
@@ -1565,6 +1626,8 @@ class Renderer3D:
                          world[indices[2]], world[indices[3]])
             else:
                 verts = tuple(world[i] for i in indices)
+            if sink and max(world[i][2] for i in indices) <= 0.02:
+                continue  # buried under the floor
             # Rotate the cached local normal/centre instead of rebuilding it
             # from the transformed vertices every frame.
             nx = local_normal[0] * ca - local_normal[1] * sa
@@ -1572,7 +1635,7 @@ class Renderer3D:
             normal = (nx, ny, local_normal[2])
             center = (ex + (local_center[0] * ca - local_center[1] * sa) * scale,
                       ey + (local_center[0] * sa + local_center[1] * ca) * scale,
-                      local_center[2] * scale)
+                      local_center[2] * scale - sink)
             if (normal[0] * (cam[0] - center[0]) +
                     normal[1] * (cam[1] - center[1]) +
                     normal[2] * (cam[2] - center[2])) <= 0.0:
@@ -1610,10 +1673,17 @@ class Renderer3D:
 
         moving = bool(getattr(player, "moving", False))
         pending = getattr(player, "pending", None)
+        attack_progress = pending.progress if pending is not None else None
         angles, bob = hero_pose(
-            moving, self.time,
-            pending.progress if pending is not None else None,
+            moving, self.time, attack_progress,
             sprint=bool(getattr(player, "sprinting", False)))
+        # Every weapon family swings its own way; the arm pitch comes from the
+        # shared move set instead of one generic sine arc.
+        swing = None
+        if attack_progress is not None:
+            swing = play_weapon_attack_anim(weapon_category(weapon_key),
+                                            attack_progress)
+            angles["arm_r"] = swing["arm"]
         idle = math.sin(self.time * 1.7) * 0.012
 
         tile = (int(player.x // TILE), int(player.y // TILE))
@@ -1621,9 +1691,11 @@ class Renderer3D:
         cam = self.camera.position
         counter = 0
 
-        def emit(mesh: Mesh, offset, pitch: float, extra=(0.0, 0.0, 0.0)) -> None:
+        def emit(mesh: Mesh, offset, pitch: float, extra=(0.0, 0.0, 0.0),
+                 roll: float = 0.0) -> None:
             nonlocal counter
             cp, sp = math.cos(pitch), math.sin(pitch)
+            cr, sr = math.cos(roll), math.sin(roll)
             world = []
             ox, oy, oz = offset
             ex_off = ox + extra[0]
@@ -1632,6 +1704,8 @@ class Renderer3D:
             for vx, vy, vz in mesh.vertices:
                 ry = vy * cp - vz * sp
                 rz = vy * sp + vz * cp
+                if roll:
+                    vx, ry = vx * cr - ry * sr, vx * sr + ry * cr
                 lx = vx + ex_off
                 ly = ry + ey_off
                 lz = rz + ez_off
@@ -1655,11 +1729,16 @@ class Renderer3D:
                     verts = tuple(world[i] for i in indices)
                 nry = local_normal[1] * cp - local_normal[2] * sp
                 nrz = local_normal[1] * sp + local_normal[2] * cp
-                normal = (local_normal[0] * ca - nry * sa,
-                          local_normal[0] * sa + nry * ca, nrz)
+                nrx = local_normal[0]
+                if roll:
+                    nrx, nry = nrx * cr - nry * sr, nrx * sr + nry * cr
+                normal = (nrx * ca - nry * sa, nrx * sa + nry * ca, nrz)
                 cy = local_center[1] * cp - local_center[2] * sp
                 cz = local_center[1] * sp + local_center[2] * cp
-                lx = local_center[0] + ex_off
+                cx = local_center[0]
+                if roll:
+                    cx, cy = cx * cr - cy * sr, cx * sr + cy * cr
+                lx = cx + ex_off
                 ly = cy + ey_off
                 lz = cz + ez_off
                 center = (ex + (lx * ca - ly * sa) * scale,
@@ -1676,6 +1755,11 @@ class Renderer3D:
                 color = self._shade_dynamic(player, index, face_color, normal,
                                             center, lights, fog, visible,
                                             face_glow, depth)
+                if player.statuses.has("freeze"):
+                    # Glassy blue ice: every part of the rig takes the tint.
+                    color = (int(color[0] * 0.32 + 44),
+                             int(color[1] * 0.55 + 96),
+                             min(255, int(color[2] * 0.60 + 150)))
                 faces.append((depth, points, color))
 
         # Torso, head and both legs.
@@ -1704,7 +1788,11 @@ class Renderer3D:
         # Mesh (and a new face-data cache entry) on every single frame.  An
         # empty weapon key means bare hands after throwing the last weapon.
         if weapon is not None:
-            emit(weapon, hand, pitch)
+            if swing is not None:
+                emit(weapon, hand, pitch + swing["weapon_pitch"],
+                     extra=(0.0, -swing["forward"], 0.0), roll=swing["roll"])
+            else:
+                emit(weapon, hand, pitch)
 
     def _add_items(self, faces, level, player, lights, fog) -> None:
         if self._item_level is not level:
@@ -1744,6 +1832,7 @@ class Renderer3D:
                 entry = (item, base, _mesh_face_records(mesh))
                 cache[key] = entry
             _owner, base, records = entry
+            enchant = enchantment_of(item.key)
             bob = 0.06 * math.sin(self.time * 3.0 + item.x)
             world = [(wx, wy, wz + bob) for wx, wy, wz in base]
             for face_index, (indices, normal, local_center, face_color,
@@ -1762,8 +1851,17 @@ class Renderer3D:
                 if projected is None:
                     continue
                 points, depth = projected
+                tint = face_color
+                if enchant is not None:
+                    # A faint coloured coat slides across every face, so the
+                    # magic reads as a moving sheen instead of an orb.
+                    wave = 0.5 + 0.5 * math.sin(
+                        (center[0] + center[1] + center[2]) * 3.1
+                        + self.time * 2.4)
+                    tint = mix(face_color, tuple(enchant.color),
+                               0.16 + 0.22 * wave)
                 append((depth, points,
-                        shade_dynamic(item, face_index, face_color, normal,
+                        shade_dynamic(item, face_index, tint, normal,
                                       center, lights, fog, True,
                                       0.6, depth)))
 
@@ -2303,6 +2401,40 @@ class Renderer3D:
                 pygame.draw.line(surface, (255, 250, 245), a, b,
                                  max(2, beam.width // 3))
 
+        # The necromancer's purple healing ray, and the bone sparks of a
+        # summoning circle still being drawn.
+        for ray in getattr(engine, "heal_beams", ()):
+            life = float(ray.get("life", 0.35)) or 0.35
+            fade = max(0.0, 1.0 - float(ray.get("age", 0.0)) / life)
+            if fade <= 0.0:
+                continue
+            start = self.camera.project((ray["x"] / TILE, ray["y"] / TILE, 0.62))
+            end = self.camera.project((ray["tx"] / TILE, ray["ty"] / TILE, 0.46))
+            if start is None or end is None:
+                continue
+            a = (int(start[0]), int(start[1]))
+            b = (int(end[0]), int(end[1]))
+            glow = (int(120 * fade), int(60 * fade), int(190 * fade))
+            core = (int(200 * fade + 40), int(140 * fade + 50), 240)
+            pygame.draw.line(surface, glow, a, b, 10)
+            pygame.draw.line(surface, core, a, b, 3)
+            pygame.draw.circle(surface, core, a, 4)
+            pygame.draw.circle(surface, core, b, 4)
+        for ritual in getattr(engine, "bone_rituals", ()):
+            life = float(ritual.get("life", 0.6)) or 0.6
+            fade = max(0.0, 1.0 - float(ritual.get("age", 0.0)) / life)
+            if fade <= 0.0:
+                continue
+            projected = self.camera.project((ritual["x"] / TILE,
+                                             ritual["y"] / TILE,
+                                             0.05 + 0.35 * (1.0 - fade)))
+            if projected is None:
+                continue
+            bone = (int(226 * fade + 20), int(220 * fade + 20), int(200 * fade + 20))
+            px, py = int(projected[0]), int(projected[1])
+            pygame.draw.line(surface, bone, (px - 3, py), (px + 3, py), 2)
+            pygame.draw.line(surface, bone, (px, py - 3), (px, py + 3), 2)
+
         # Signature super-ability rune rings: expand, dim and vanish.
         for burst in getattr(engine, "visuals", ()):
             if not level.is_visible_px(burst.x, burst.y):
@@ -2345,9 +2477,10 @@ class Renderer3D:
         for projectile in engine.projectiles:
             if not level.is_visible_px(projectile.x, projectile.y):
                 continue
-            if projectile.model_key:
-                # A thrown weapon is not a glowing pellet: its own low-poly
-                # mesh tumbles through the air.
+            if projectile.model_key or projectile.ammo_key:
+                # A thrown weapon, or the dart/stone of a bow, crossbow or
+                # sling, is not a glowing pellet: its own low-poly mesh
+                # tumbles through the air.
                 self._draw_thrown_weapon(surface, projectile)
                 continue
             projected = self.camera.project((projectile.x / TILE,
@@ -2366,14 +2499,21 @@ class Renderer3D:
         if cache is None:
             cache = {}
             self._thrown_mesh_cache = cache
-        key = (projectile.model_key, tuple(projectile.color))
+        model_key = projectile.model_key or projectile.ammo_key
+        key = (model_key, tuple(projectile.color))
         mesh = cache.get(key)
         if mesh is None:
             try:
-                from game.data.items import find_item, item_visual
-                color = getattr(find_item(projectile.model_key), "color",
-                                projectile.color)
-                mesh = build_model(item_visual(projectile.model_key), color)
+                if projectile.model_key:
+                    from game.data.items import find_item, item_visual
+                    color = getattr(find_item(projectile.model_key), "color",
+                                    projectile.color)
+                    mesh = build_model(item_visual(projectile.model_key), color)
+                else:
+                    # Ammunition names its own mesh directly (item_dart,
+                    # item_sling_stone) and is never an inventory item.
+                    mesh = build_model(str(projectile.ammo_key),
+                                       projectile.color)
             except Exception:
                 mesh = build_model("item_lod", projectile.color)
             cache[key] = mesh
@@ -2679,16 +2819,9 @@ class Renderer3D:
             pulse = 0.5 + 0.5 * math.sin(self.time * 3.1 + item.x * 0.07)
             radius = max(16, min(64, int((30 + 20 * pulse) // 4 * 4)))
             glow = _tinted_glow(radius, enchant.color)
-            glow.set_alpha(int(110 + 100 * pulse))
+            glow.set_alpha(int(70 + 60 * pulse))
             surface.blit(glow, (int(x - radius), int(y - radius)),
                          special_flags=pygame.BLEND_RGBA_ADD)
-            # Two motes drift up from the aura so the pulse reads as magic.
-            for index in range(2):
-                phase = (self.time * 0.55 + index * 0.5) % 1.0
-                mx = int(x + math.sin(self.time * 2.0 + index * 2.1 + item.y) * radius * 0.45)
-                my = int(y - phase * radius * 1.1)
-                if phase < 0.85:
-                    pygame.draw.circle(surface, enchant.color, (mx, my), 2)
 
     def _draw_fog(self, surface, level) -> None:
         fog = tuple(level.zone.fog)
@@ -2774,8 +2907,27 @@ class Renderer3D:
             image.set_alpha(max(0, min(255, alpha)))
             x = int(projected[0] - image.get_width() / 2)
             y = int(projected[1])
+            if item.text == "KIVÉDVE":
+                # A small shield beside the word shows how the blow was saved.
+                self._draw_shield_glyph(surface, (x - 12, y + 3), item.color)
             surface.blit(image, (x + 1, y + 1))
             surface.blit(image, (x, y))
+
+    @staticmethod
+    def _draw_shield_glyph(surface, topleft, color) -> None:
+        """Tiny heater-shield icon used by the KIVÉDVE text."""
+        x, y = int(topleft[0]), int(topleft[1])
+        points = [(x, y), (x + 9, y), (x + 9, y + 7), (x + 4, y + 12),
+                  (x, y + 7)]
+        # A solid pale shield with a dark cross reads at a glance, while an
+        # outline only looked like a stray bracket at 15 px text size.
+        pygame.draw.polygon(surface, (18, 16, 14),
+                            [(px, py + 1) for px, py in points])
+        pygame.draw.polygon(surface, color, points)
+        pygame.draw.line(surface, (34, 30, 26), (x + 4, y + 2),
+                         (x + 4, y + 9), 1)
+        pygame.draw.line(surface, (34, 30, 26), (x + 2, y + 5),
+                         (x + 7, y + 5), 1)
 
     def _draw_hover(self, surface, entity, level=None) -> None:
         if level is not None and not level.is_visible_px(entity.x, entity.y):

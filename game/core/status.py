@@ -103,6 +103,13 @@ def blinded(duration: float = 4.0) -> StatusEffect:
     return StatusEffect("blind", "Vakság", duration, ac_mod=3, color=(90, 90, 110))
 
 
+def frozen(duration: float = 30.0) -> StatusEffect:
+    """Icy paralysis: the hero turns glassy blue until the next blow lands."""
+    return StatusEffect("freeze", "Fagyás", duration, stunned=True,
+                        speed_mult=0.0, tags=frozenset({"freeze"}),
+                        color=(150, 210, 240))
+
+
 def shielded(duration: float = 8.0, ac_bonus: int = 2) -> StatusEffect:
     return StatusEffect("shield", "Hit pajzsa", duration, ac_mod=-ac_bonus, color=(110, 180, 210))
 
@@ -176,6 +183,7 @@ EFFECT_FACTORIES = {
     "root": rooted,
     "cripple": crippled,
     "blind": blinded,
+    "freeze": frozen,
     "confusion": confused,
     "shield": shielded,
     "bless": blessed,

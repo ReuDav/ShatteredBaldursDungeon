@@ -73,12 +73,11 @@ class TestScaledHealing(unittest.TestCase):
         engine.use_item("heal_potion")
         shallow = player.hp - 1
 
-        level.floor = 25
+        # A second identical draught is refused by the no-repeat rule, so the
+        # deep measurement uses its own fresh floor-25 engine.
+        level, player, engine = make_engine(25)
+        player.max_hp = 200
         player.hp = 1
-        player.add_item("heal_potion", 2)
-        # Food and potions share the new 2 second use cooldown; wait it out
-        # before the depth comparison drinks the second draught.
-        player.tick_cooldowns(2.0)
         engine.use_item("heal_potion")
         deep = player.hp - 1
         self.assertGreater(shallow, deep)
@@ -251,7 +250,7 @@ class TestDiamondVault(unittest.TestCase):
 class TestDemons(unittest.TestCase):
     def test_demons_are_immune_to_fire_and_burning(self):
         level, player, engine = make_engine(22)
-        for key in ("demon", "hellhound", "abyss_mage", "pit_fiend", "blood_demon"):
+        for key in ("demon", "hellhound", "abyss_mage", "blood_demon"):
             monster = make_monster(key, player.x + 80, player.y, 22)
             monster.hp = monster.max_hp
             before = monster.hp
@@ -411,7 +410,7 @@ class TestRebuiltModels(unittest.TestCase):
 
     def test_detailed_bosses_and_demons_have_real_geometry(self):
         for sprite in ("yog", "dwarf_king", "demon", "blood_demon", "hellhound",
-                       "pit_fiend", "abyss_mage", "spawn"):
+                       "abyss_mage", "spawn"):
             mesh = build_model(sprite, (180, 90, 90))
             self.assertGreater(len(mesh.faces), 40, sprite)
         yog = build_model("yog", (180, 90, 190))

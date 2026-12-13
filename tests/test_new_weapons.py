@@ -23,7 +23,8 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from game.config import TILE  # noqa: E402
-from game.data.items import THROWN_WEAPONS, WEAPONS, is_thrown_weapon, item_visual  # noqa: E402
+from game.data.items import (  # noqa: E402
+    THROWN_WEAPONS, WEAPONS, is_thrown_weapon, item_visual, ranged_ammo_model)
 from game.render3d.models import build_model, generic_item_mesh  # noqa: E402
 from game.render3d.sprite_meshes import (  # noqa: E402
     FLAT_WEAPONS, SPRITE_WEAPONS, _asset_path, sprite_height)
@@ -316,7 +317,11 @@ class TestModelChoiceRule(unittest.TestCase):
         "mace", "flail",
         "mage_staff", "spear", "quarterstaff", "sickle", "whip",
         "war_hammer", "glaive", "war_scythe",
-        "knuckleduster", "stone_gauntlet", "crossbow", "pickaxe",
+        "knuckleduster", "stone_gauntlet", "crossbow", "light_crossbow",
+        "heavy_crossbow", "pickaxe",
+        # BG1 base weapons: bastard sword, club, morning star and the bows
+        "bastard_sword", "club", "morning_star",
+        "shortbow", "longbow", "composite_longbow", "sling",
         # the hurled family
         "dart", "incendiary_dart", "shuriken", "curare_dart", "javelin",
         "tomahawk", "boomerang", "throwing_knife", "throwing_stone",
@@ -329,7 +334,8 @@ class TestModelChoiceRule(unittest.TestCase):
         from game.render3d.models import COMPACT_HAND_MODELS
 
         self.assertEqual(COMPACT_HAND_MODELS,
-                         ("knuckleduster", "stone_gauntlet", "crossbow", "pickaxe"))
+                         ("knuckleduster", "stone_gauntlet", "crossbow",
+                          "light_crossbow", "heavy_crossbow", "pickaxe"))
         for key in COMPACT_HAND_MODELS:
             with self.subTest(weapon=key):
                 # A 24-cell relief of these icons reads as noise, so they must
@@ -337,13 +343,15 @@ class TestModelChoiceRule(unittest.TestCase):
                 self.assertGreaterEqual(len(build_model(f"item_{key}").faces), 40, key)
 
     def test_only_the_documented_weapons_use_hand_geometry(self):
-        from game.render3d.models import (BLADE_MODELS, COMPACT_HAND_MODELS,
-                                          HAFTED_MODELS, POLE_MODELS,
-                                          RELIEF_WEAPONS, THROWN_MODELS,
-                                          _BUILDERS, _CRAFTED_WEAPONS)
+        from game.render3d.models import (BLADE_MODELS, BOW_MODELS,
+                                          COMPACT_HAND_MODELS, HAFTED_MODELS,
+                                          POLE_MODELS, RELIEF_WEAPONS,
+                                          THROWN_MODELS, _BUILDERS,
+                                          _CRAFTED_WEAPONS)
 
         listed = (set(BLADE_MODELS) | set(HAFTED_MODELS) | set(POLE_MODELS)
-                  | set(COMPACT_HAND_MODELS) | set(THROWN_MODELS))
+                  | set(COMPACT_HAND_MODELS) | set(THROWN_MODELS)
+                  | set(BOW_MODELS))
         self.assertEqual(listed, self.HAND_BUILT)
         self.assertEqual(set(_CRAFTED_WEAPONS), listed)
         # Every hurled weapon is hand-built too, like the melee ones.
@@ -491,6 +499,73 @@ class TestBladeModelsAreDistinct(unittest.TestCase):
                 self.assertLess(self._overlap(shapes[first], shapes[second]),
                                 0.70,
                                 f"{first} and {second} look like the same weapon")
+
+
+class TestCrossbowPair(unittest.TestCase):
+    """The light and heavy crossbow keep their own reload and ammo."""
+
+    def test_reload_times_and_damage_differ(self):
+        light = WEAPONS["light_crossbow"]
+        heavy = WEAPONS["heavy_crossbow"]
+        self.assertAlmostEqual(light.cooldown, 1.5)
+        self.assertAlmostEqual(heavy.cooldown, 2.75)
+        light_max = light.dice.count * light.dice.sides + light.dice.bonus
+        heavy_max = heavy.dice.count * heavy.dice.sides + heavy.dice.bonus
+        self.assertLess(light_max, heavy_max)
+
+    def test_both_fire_a_dart_and_the_sling_a_stone(self):
+        for key in ("light_crossbow", "heavy_crossbow", "crossbow"):
+            self.assertEqual(ranged_ammo_model(key), "item_dart", key)
+            self.assertEqual(ranged_ammo_model(f"{key}+2"), "item_dart", key)
+        self.assertEqual(ranged_ammo_model("sling"), "item_sling_stone")
+        self.assertIsNone(ranged_ammo_model("sword"))
+
+    @staticmethod
+    def _fire(key: str, seed: int = 11):
+        """Wield ``key``, fire one shot and return (reload, projectile)."""
+        _level, player, engine = fresh_engine(seed=seed)
+        player.add_item(key, 1)
+        player.weapon_key = key
+        dummy = stationary_dummy(engine, player.x + 3 * TILE, player.y)
+        if not engine.player_attack(dummy):
+            raise AssertionError(f"{key} did not start an attack")
+        reload_time = player.attack_cooldown
+        for _ in range(60):
+            engine.update(0.05)
+            if engine.projectiles:
+                return reload_time, engine.projectiles[0]
+        raise AssertionError(f"{key} fired no projectile")
+
+    def test_firing_sets_the_crossbow_reload_time(self):
+        light_reload, _light = self._fire("light_crossbow")
+        heavy_reload, _heavy = self._fire("heavy_crossbow")
+        self.assertAlmostEqual(light_reload, 1.5)
+        self.assertAlmostEqual(heavy_reload, 2.75)
+
+    def test_each_crossbow_fires_its_dart_with_its_own_damage(self):
+        _light_reload, light = self._fire("light_crossbow")
+        _heavy_reload, heavy = self._fire("heavy_crossbow")
+        for projectile, key in ((light, "light_crossbow"),
+                                (heavy, "heavy_crossbow")):
+            with self.subTest(weapon=key):
+                # Ammunition is a visible model, never a pickable thrown item.
+                self.assertEqual(projectile.ammo_key, "item_dart")
+                self.assertIsNone(projectile.model_key)
+                self.assertEqual(projectile.dice, WEAPONS[key].dice)
+
+    def test_the_sling_fires_a_small_white_stone(self):
+        _reload, stone = self._fire("sling")
+        self.assertEqual(stone.ammo_key, "item_sling_stone")
+        self.assertIsNone(stone.model_key)
+        self.assertEqual(stone.dice, WEAPONS["sling"].dice)
+        # The stone mesh is bright and neutral overall, not a grey rock:
+        # shaded faces still pull the average well above mid grey.
+        mesh = build_model("item_sling_stone", (238, 236, 228))
+        self.assertTrue(mesh.faces)
+        brightness = [min(face.color) for face in mesh.faces]
+        self.assertGreater(sum(brightness) / len(brightness), 185)
+        for face in mesh.faces:
+            self.assertLess(max(face.color) - min(face.color), 12, face.color)
 
 
 if __name__ == "__main__":

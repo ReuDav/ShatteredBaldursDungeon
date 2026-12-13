@@ -37,6 +37,7 @@ APP_NAME = "ShatteredBaldursDungeon"
 FLOOR_VIEWER_NAME = "ShatteredFloorViewer"
 ITEM_VIEWER_NAME = "ShatteredItemViewer"
 ENTITY_VIEWER_NAME = "ShatteredEntityViewer"
+ICON_VIEWER_NAME = "icon_viewer"
 
 # target -> (entry script, executable name, bundle assets, extra hidden import)
 BUILD_TARGETS = {
@@ -47,6 +48,8 @@ BUILD_TARGETS = {
              "helper.item_viewer"),
     "entity": ("helper/entity_viewer_main.py", ENTITY_VIEWER_NAME, True,
                "helper.entity_viewer"),
+    "icon": ("helper/icon_viewer_main.py", ICON_VIEWER_NAME, True,
+             "helper.icon_viewer"),
 }
 
 
@@ -337,7 +340,9 @@ def main(argv=None) -> int:
     parser.add_argument("--check", action="store_true", help="check the toolchain")
     parser.add_argument("--no-gui", action="store_true", help="never open the GUI")
     parser.add_argument("--name", default=None)
-    parser.add_argument("--target", choices=("game", "floor", "item", "entity", "all"),
+    parser.add_argument("--target",
+                        choices=("game", "floor", "item", "entity", "icon",
+                                 "all"),
                         default="game", help="which executable to build")
     parser.add_argument("--console", action="store_true",
                         help="keep a console window in the built game")
@@ -349,8 +354,8 @@ def main(argv=None) -> int:
         print(message)
         return 0 if ok else 1
     if args.build or args.no_gui:
-        targets = (["game", "floor", "item", "entity"] if args.target == "all"
-                   else [args.target])
+        targets = (["game", "floor", "item", "entity", "icon"]
+                   if args.target == "all" else [args.target])
         if args.name:
             # A custom name only makes sense for a single game build.
             entry, _name, bundle, hidden = BUILD_TARGETS[targets[0]]

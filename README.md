@@ -78,16 +78,18 @@ python helper/build_exe.py --build   # ugyanaz headless módban
 python helper/build_exe.py --build --target floor   # ShatteredFloorViewer
 python helper/build_exe.py --build --target item    # ShatteredItemViewer
 python helper/build_exe.py --build --target entity  # ShatteredEntityViewer
-python helper/build_exe.py --build --target all     # mind a négy exe
+python helper/build_exe.py --build --target icon    # icon_viewer
+python helper/build_exe.py --build --target all     # mind az öt exe
 python main.py --build-exe           # a játék belépési pontjáról
-python main.py --build-viewers       # mind a négy exe (target all)
+python main.py --build-viewers       # mind az öt exe (target all)
 ```
 
-A négy futtatható fájl mindig a **projekt gyökerébe** kerül:
+Az öt futtatható fájl mindig a **projekt gyökerébe** kerül:
 `ShatteredBaldursDungeon(.exe)`, `ShatteredFloorViewer(.exe)`,
-`ShatteredItemViewer(.exe)` és `ShatteredEntityViewer(.exe)`. A játék és a
+`ShatteredItemViewer(.exe)`, `ShatteredEntityViewer(.exe)` és
+`icon_viewer(.exe)`. A játék és a
 szintnéző `build.log`/`error.log`,
-a három helper a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
+a három néző a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
 
 A builder **egyfájlos** futtathatót ír a **projekt gyökerébe**
 (`ShatteredBaldursDungeon.exe`, Linuxon `ShatteredBaldursDungeon`), a teljes
@@ -136,7 +138,7 @@ zene és a portrék Windows és Linux exportban is elérhetők legyenek; a ját�
 futásidőben a `sys._MEIPASS` alatt keresi őket. Portré vagy MP3 nélkül is
 elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
 
-### Külön 26 szintes néző, tárgynéző és ellenségnéző (`helper/`)
+### Külön 26 szintes néző, tárgynéző, ellenségnéző és ikonnéző (`helper/`)
 
 - **`ShatteredFloorViewer`** (`helper/seed_map_viewer.py`,
   `helper/floor_viewer_main.py`): a meglévő valódi 3D spectator külön
@@ -162,6 +164,17 @@ elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
   `python helper/build_exe.py --build --target entity`; headless audit:
   `python helper/entity_viewer.py --check` vagy
   `ShatteredEntityViewer.exe --check`.
+- **`icon_viewer`** (`helper/icon_viewer.py`): **minden tárgy** (fegyverek,
+  páncélok, pajzsok, dobófegyverek, bájitalok, tekercsek, ételek, kulcsok)
+  `1–6` gyorssáv- és inventory-ikonja a játék saját
+  `resolve_shortcut_icon` feloldójával, rácsvall. Kategóriaszűrő, keresősáv,
+  `1/N` lapozás (csak a létező irányba mutató nyíllal), valamint a hiányzó
+  vagy fallback ikonok piros figyelmeztető kerete. Egy tárgyra kattintva a
+  nagyított előnézet mellett 48/32/24 px-es ikonméretek és állapot-tesztek
+  láthatók (`+0..+20`, `-1..-3` átok, mennyiség, 30 s káosz narancssárga
+  jelzés). Indítás: `python main.py --icon-viewer` vagy
+  `python helper/icon_viewer.py`; headless audit:
+  `python helper/icon_viewer.py --check`.
 
 ### Valódi 3D seed-nézegető (`helper/seed_map_viewer.py`)
 
@@ -514,6 +527,44 @@ tölthető be.
 - **Boss-spawn:** a boss a díszítés **után** jelenik meg, és a legközelebbi
   szabad 5×5 zónát kapja; ha nincs ilyen, a központ körüli omladékot és
   oszlopot padlóvá alakítja, így helyhiány miatt soha nem marad el.
+
+### A 18 különleges szobatípus
+
+- Normál szinten legfeljebb **3**, boss-szinten **1** különleges szoba épül; a
+  26. szinten (a végső teremben) egy sem. A kezdőszoba, a feljáró szobája, a
+  boltos, a gyémántkamra, a törp könyvtár és a démoni spawner kimarad a
+  jelöltek közül; csak legalább 5×5-ös, 6 járható csempés szoba jöhet szóba.
+  Egy szobát a generátor csak akkor fogad el, ha a díszítése elfér benne.
+- **A mélység választja a típust.** A 18 típus egy rögzített listában áll, és
+  az adott szint a `(szint - 1) * 3` indexnél kezd. Ezért minden szint a lista
+  három egymás utáni elemét kínálja, és egy 26 szintes végigjátszás mind a 18
+  típust látja.
+- **A seed dönt a részletekről.** A szint seedje keveri meg a szabad szobákat,
+  és ugyanabból a seedből jön minden láda, csapda, fáklya, növény, bútor és
+  ellenfél. Ugyanaz a `(seed, szint)` pár mindig ugyanazt a szobát adja, két
+  különböző seed viszont más elrendezést.
+- **A típusok:**
+  1. **library (könyvtár)** – falra szerelt könyvespolcok, néha egy már ég.
+  2. **storage (raktár)** – ládák, barikádok és egy készletláda.
+  3. **crypt (kripta)** – csonthalmok és falon lógó, megbilincselt csontvázak.
+  4. **grave (sírkert)** – csonthalmok rácsban és egy ajándékláda.
+  5. **burned (leégett)** – megégett polcok, hamu és egy-egy parázs.
+  6. **minefield (aknamező)** – 6–10 rejtett csapda, zsákmány nélkül.
+  7. **chest_room (kincses szoba)** – 2–4 láda egy helyen.
+  8. **garden (kert)** – kis tó és magas növényzet.
+  9. **wells (kút)** – gyógyító kút és két lámpa.
+  10. **altar (oltár)** – 3×3 emelt szentély, izzó oltárkővel.
+  11. **laboratory (labor)** – polcok, kőasztalok és szétszórt italok.
+  12. **larder (éléskamra)** – ládák és 3–5 étel a padlón.
+  13. **summoning (idézőkör)** – idézőcsapda és koponyaoszlopok (6. szinttől).
+  14. **hoard (kincseshalom)** – 3–5 gazdag láda.
+  15. **honeypot (mézesbödön)** – szőnyeg, 2–3 láda és egy rejtett csapda.
+  16. **aquarium (akvárium)** – sekély tó pirájákkal.
+  17. **plant (növényterem)** – sűrű fű és gombafoltok.
+  18. **platform (emelvény)** – 5×5 lépcsős kőemelvény sarokoszlopokkal.
+- Az **oltár**, az **emelvény** és az **akvárium** szobában a generátor a
+  szakadékokat és a láva repedéseit padlóvá alakítja, az útban álló oszlopokat
+  pedig eltávolítja, hogy a szoba olvasható és biztonságos legyen.
 
 ### Törp Város (16–20. szint): szőnyegek, szobrok, könyvtár és tűz
 

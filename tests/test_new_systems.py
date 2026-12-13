@@ -357,6 +357,9 @@ class TestHungerDoorsAndDrops(unittest.TestCase):
         for _ in range(10):
             # Every bite respects the shared 2 second food/potion cooldown.
             player.tick_cooldowns(2.0)
+            # This test measures the hunger clock only; the no-repeat food
+            # rule has its own test, so the memorised last bite is cleared.
+            player.last_consumed_key = ""
             self.assertTrue(self.game.engine.use_item("bread"))
         self.assertAlmostEqual(player.hunger, 271.0)
         self.assertEqual(player.hunger_state, "satiated")
