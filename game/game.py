@@ -30,7 +30,7 @@ from game.data.items import (
     item_base_name, item_category, item_display_name, item_name,
     item_sell_price, split_upgrade,
 )
-from game.data.zones import boss_for
+from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
 from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD
@@ -237,6 +237,11 @@ class Game:
         # The region track loops forever; a new floor of the same region keeps
         # playing, a new region cross-fades to its own track.
         self.audio.play_zone(self.level.zone.key)
+        # Prepare the next region's track while this floor is still played,
+        # so the boundary cross-fade does not have to wait for the decode.
+        next_zone = zone_for(min(26, self.floor + 1))
+        if next_zone.key != self.level.zone.key:
+            self.audio.preload_zone(next_zone.key)
         self.player.x, self.player.y = self.level.start
         self.player.z = 0.0
         self.player.pending = None

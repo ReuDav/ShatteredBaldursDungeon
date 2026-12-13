@@ -16,6 +16,7 @@ headless SDL driver), and a missing or broken file, must still run the game.
 from __future__ import annotations
 
 import sys
+import threading
 from collections import OrderedDict
 from pathlib import Path
 
@@ -24,10 +25,13 @@ import pygame
 MENU_TRACK = "menu_theme.mp3"
 DEFAULT_VOLUME = 0.55
 CROSSFADE_MS = 900
-# Decoded tracks are large (one full song in memory), so only the last few
-# stay cached.  This keeps a region revisit instant without hoarding all five.
-SOUND_CACHE_LIMIT = 3
+# Decoded tracks are large (one full song in memory), so only the current and
+# the next one are kept.  The old track survives a cross-fade because its
+# channel still holds a reference.
+SOUND_CACHE_LIMIT = 2
 _SOUND_CACHE: "OrderedDict[Path, pygame.mixer.Sound]" = OrderedDict()
+_SOUND_LOCK = threading.Lock()
+_PRELOADING: set[Path] = set()
 
 # One optimized OGG per region.  The final throne room shares the demon halls
 # track: it is the same halls, one floor deeper.
@@ -100,18 +104,49 @@ class AudioManager:
     def _load_sound(self, path: Path) -> pygame.mixer.Sound | None:
         if not self.enabled or not path.exists():
             return None
-        cached = _SOUND_CACHE.get(path)
-        if cached is not None:
-            _SOUND_CACHE.move_to_end(path)
-            return cached
+        with _SOUND_LOCK:
+            cached = _SOUND_CACHE.get(path)
+            if cached is not None:
+                _SOUND_CACHE.move_to_end(path)
+                return cached
         try:
             sound = pygame.mixer.Sound(str(path))
         except (pygame.error, OSError):
             return None
-        _SOUND_CACHE[path] = sound
-        while len(_SOUND_CACHE) > SOUND_CACHE_LIMIT:
-            _SOUND_CACHE.popitem(last=False)
+        with _SOUND_LOCK:
+            _SOUND_CACHE[path] = sound
+            _SOUND_CACHE.move_to_end(path)
+            while len(_SOUND_CACHE) > SOUND_CACHE_LIMIT:
+                _SOUND_CACHE.popitem(last=False)
         return sound
+
+    def preload_zone(self, zone_key: str) -> bool:
+        """Decode the next zone's track in the background.
+
+        The main thread never waits: a region change right at a zone boundary
+        only starts the cross-fade once the track is ready, and by then it
+        usually already is.  If the player gets there first, ``play_zone``
+        falls back to loading it on the spot.
+        """
+        if not self.enabled:
+            return False
+        path = zone_theme_path(zone_key)
+        if path is None or not path.exists():
+            return False
+        with _SOUND_LOCK:
+            if path in _SOUND_CACHE or path in _PRELOADING:
+                return False
+            _PRELOADING.add(path)
+        threading.Thread(target=self._preload_worker, args=(path,),
+                         name=f"music-preload-{zone_key}", daemon=True).start()
+        return True
+
+    def _preload_worker(self, path: Path) -> None:
+        try:
+            self._load_sound(path)
+        finally:
+            with _SOUND_LOCK:
+                _PRELOADING.discard(path)
 
     def _other_channel(self) -> pygame.mixer.Channel | None:
         """The channel that does not hold the current track."""

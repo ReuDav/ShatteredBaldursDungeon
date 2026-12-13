@@ -238,17 +238,17 @@ WEAPONS: dict[str, Weapon] = {
         description="Távoli, páncéltörő vessző – sebzés: 2–13, 10 csempe, lassú újratöltés.",
     ),
     "light_crossbow": Weapon(
-        "light_crossbow", "Kis számszeríj", Dice(1, 8, 1), windup=0.38, cooldown=1.50,
+        "light_crossbow", "Kis számszeríj", Dice(1, 10, 2), windup=0.38, cooldown=1.50,
         reach=8.5, ranged=True, projectile_speed=700.0, hit_bonus=1, str_req=9,
         color=(178, 146, 92), tier=2,
-        description="Fürge, könnyű számszeríj – sebzés: 2–9, 8,5 csempe, "
+        description="Fürge, könnyű számszeríj – sebzés: 3–12, 8,5 csempe, "
                     "1,5 mp újratöltés, dárdát lő.",
     ),
     "heavy_crossbow": Weapon(
-        "heavy_crossbow", "Nagy számszeríj", Dice(2, 6, 1), windup=0.60, cooldown=2.75,
+        "heavy_crossbow", "Nagy számszeríj", Dice(2, 8, 4), windup=0.60, cooldown=2.75,
         reach=11.0, ranged=True, projectile_speed=760.0, hit_bonus=1, str_req=13,
         color=(138, 108, 66), tier=4,
-        description="Vaskos, nehéz számszeríj – sebzés: 3–13, 11 csempe, "
+        description="Vaskos, nehéz számszeríj – sebzés: 6–20, 11 csempe, "
                     "2,75 mp újratöltés, nagy dárdát lő.",
     ),
     "katana": Weapon(
@@ -1127,7 +1127,7 @@ ZONE_LOOT = {
     "caves": ["small_heal", "heal_potion", "heal_potion", "greater_heal", "antidote",
               "antidote", "meat", "meat", "fruit", "bread", "ration", "rapier",
               "scimitar", "whip", "mace", "sword", "sai", "shortbow", "sling",
-              "light_crossbow", "heavy_crossbow",
+              "light_crossbow",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "studded",
               "chain", "kite", "large_shield"],
     "dwarven": ["heal_potion", "greater_heal", "greater_heal", "antidote", "holy_water",
@@ -1160,7 +1160,7 @@ GEAR_POOLS = {
                "fishing_spear", "tipped_dart",
                "leather", "studded", "hide", "round_shield", "medium_shield"],
     "caves": ["sword", "mace", "scimitar", "whip", "sai", "shortbow", "sling",
-              "light_crossbow", "heavy_crossbow",
+              "light_crossbow",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "chain",
               "studded", "kite", "large_shield"],
     "dwarven": ["longsword", "battle_axe", "flail", "runic_blade", "crossbow",
