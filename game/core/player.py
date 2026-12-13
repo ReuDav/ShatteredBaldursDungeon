@@ -135,6 +135,8 @@ class Player(Entity):
         self.known_enchantments: set[str] = set()
         # Why the last equip attempt failed (cursed gear clings to the hero).
         self.last_equip_error = ""
+        # What the successful equip did on its own (a shield put on the back).
+        self.last_equip_note = ""
         # Delayed healing (the small draught's second stage): [delay, amount]
         # pairs, ticked by the combat engine so it survives pausing correctly.
         self.heal_queue: list[list[float]] = []
@@ -794,10 +796,13 @@ class Player(Entity):
                 and key != self.shield_key:
             return ("Kétkezes fegyver van a kezedben - a pajzs nem fér el "
                     "mellette. Előbb válts egykezes fegyverre.")
-        if base in WEAPONS and weapon_is_two_handed(key) and self.shield_key:
-            return (f"{SHIELDS[self.gear_base(self.shield_key)].name} van a "
-                    "kezedben - a kétkezes fegyverhez előbb tedd le a pajzsot "
-                    "(kattints a viselt pajzsra).")
+        if base in WEAPONS and weapon_is_two_handed(key) and self.shield_key \
+                and is_cursed(self.shield_key):
+            # A clean shield goes onto the back by itself (see ``equip``); only
+            # the curse can keep the second hand shut.
+            return (f"{SHIELDS[self.gear_base(self.shield_key)].name} a kezedhez "
+                    "nőtt - az átok nem engedi letenni, ezért a kétkezes fegyvert "
+                    "sem tudod felvenni. Előbb törd meg a pajzs átkát.")
         if base in WEAPONS and key != self.weapon_key \
                 and is_cursed(self.weapon_key):
             return (f"{WEAPONS[self.gear_base(self.weapon_key)].name} peng\u00e9j\u00e9re "
@@ -838,6 +843,7 @@ class Player(Entity):
     def equip(self, key: str) -> str:
         """Equip a piece; returns the equipped key or ``""`` when blocked."""
         self.last_equip_error = self.equip_block_reason(key)
+        self.last_equip_note = ""
         if self.last_equip_error:
             return ""
         base, _level = split_upgrade(key)
@@ -845,6 +851,15 @@ class Player(Entity):
             if key not in self.weapons:
                 self.weapons.append(key)
             self.inventory.setdefault(key, 1)
+            if weapon_is_two_handed(key) and self.shield_key:
+                # The second hand is needed, so a clean shield goes onto the
+                # back without a click.  A cursed one never gets here: the
+                # block reason above stops the attempt.
+                stowed = self.stow_shield()
+                if stowed:
+                    self.last_equip_note = (
+                        "A pajzs lekerült a kétkezes fegyver miatt: "
+                        f"{SHIELDS[self.gear_base(stowed)].name}.")
             self.weapon_key = key
             self.reveal_enchantment(key)
         elif base in ARMORS:

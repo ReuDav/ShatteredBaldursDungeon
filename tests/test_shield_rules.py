@@ -15,7 +15,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from game.config import TILE  # noqa: E402
 from game.core.entities import AttackStyle  # noqa: E402
-from game.data.items import WEAPONS  # noqa: E402
+from game.data.items import WEAPONS, with_curse  # noqa: E402
 from game.game import Game  # noqa: E402
 from tests.test_throwing_and_consumables import (  # noqa: E402
     advance_until_landed, fresh_engine, stationary_dummy)
@@ -105,7 +105,7 @@ class TestShieldStowToggle(unittest.TestCase):
         self.assertTrue(any("kétkezes" in entry.text.lower()
                             for entry in self.game.log.entries))
 
-    def test_every_two_handed_weapon_blocks_the_shield(self):
+    def test_every_two_handed_weapon_stows_the_clean_shield(self):
         player = self.player
         shield = player.shield_key
         for key in ("bow", "shortbow", "longbow", "composite_longbow",
@@ -113,10 +113,60 @@ class TestShieldStowToggle(unittest.TestCase):
                     "quarterstaff", "greatsword"):
             with self.subTest(weapon=key):
                 player.add_item(key, 1)
-                self.assertEqual(player.equip(key), "", key)
-                self.assertIn("pajzs", player.last_equip_error.lower(), key)
-                self.assertEqual(player.shield_key, shield)
-                self.assertFalse(player.two_handed, key)
+                self.assertEqual(player.equip(key), key, key)
+                self.assertFalse(player.last_equip_error, key)
+                self.assertIsNone(player.shield_key, key)
+                self.assertTrue(player.two_handed, key)
+                self.assertIn("pajzs", player.last_equip_note.lower(), key)
+                # The shield is only on the back: still one copy in the pack.
+                self.assertEqual(player.item_count(shield), 1, key)
+                # Put the hands back for the next weapon.
+                player.equip("sword")
+                player.equip(shield)
+                self.assertEqual(player.shield_key, shield, key)
+
+    def test_a_cursed_shield_blocks_the_two_handed_grip(self):
+        player = self.player
+        clean = player.shield_key
+        cursed = with_curse(clean, 1)
+        player.inventory[cursed] = player.inventory.pop(clean)
+        player.shield_key = cursed
+        player.add_item("greatsword", 1)
+
+        self.assertEqual(player.equip("greatsword"), "")
+        self.assertIn("átok", player.last_equip_error.lower())
+        self.assertEqual(player.shield_key, cursed)
+        self.assertFalse(player.two_handed)
+
+        # The click path also opens a popup: a refused grip is never silent.
+        self.game._use_slot("greatsword")
+        self.assertIsNotNone(self.game.popup)
+        self.assertIn("átkozott", self.game.popup["title"].lower())
+        self.assertTrue(any("átok" in entry.text.lower()
+                            for entry in self.game.log.entries))
+
+    def test_the_worn_clean_shield_can_be_dropped(self):
+        player = self.player
+        shield = player.shield_key
+        self.assertTrue(self.game._drop_item("shield", shield))
+        self.assertIsNone(player.shield_key)
+        self.assertIsNone(player.active_shield_key)
+        self.assertEqual(player.item_count(shield), 0)
+        self.assertTrue(any(getattr(item, "key", None) == shield
+                            for item in self.game.level.items))
+
+    def test_a_cursed_shield_cannot_be_dropped(self):
+        player = self.player
+        clean = player.shield_key
+        cursed = with_curse(clean, 1)
+        player.inventory[cursed] = player.inventory.pop(clean)
+        player.shield_key = cursed
+        self.assertFalse(self.game._drop_item("shield", cursed))
+        self.assertEqual(player.shield_key, cursed)
+        self.assertNotIn(cursed, [getattr(item, "key", None)
+                                  for item in self.game.level.items])
+        self.assertTrue(any("átok" in entry.text.lower()
+                            for entry in self.game.log.entries))
 
     def test_the_one_handed_sling_keeps_the_shield(self):
         player = self.player

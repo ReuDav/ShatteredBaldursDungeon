@@ -2185,12 +2185,22 @@ class HUD:
         )
         for label, minus, plus, value in pairs:
             row = pygame.Rect(panel.x + 46, y, panel.width - 92, 28)
-            T.text(surface, label, (row.x + 4, row.y + 5), 12, T.PARCHMENT)
+            # The two step buttons own the two ends of the row; the label sits
+            # between them and the value stays on the middle axis, so a long
+            # label can never slide under the "−" button or get clipped.  A
+            # label wider than its lane shrinks by one point until it fits.
+            down = pygame.Rect(row.x, row.y - 2, 30, 26)
+            up = pygame.Rect(row.right - 30, row.y - 2, 30, 26)
+            label_x = down.right + 8
+            lane = row.centerx - 20 - label_x
+            size = 12
+            while size > 8 and T.text_width(label, size) > lane:
+                size -= 1
+            T.text(surface, label, (label_x, row.y + 5 + (12 - size) // 2), size,
+                   T.PARCHMENT)
             T.text(surface, value, (row.centerx, row.y + 5), 11, T.GOLD,
                    align="center")
-            for action, text, x in ((minus, "−", row.x + 4),
-                                    (plus, "+", row.right - 34)):
-                rect = pygame.Rect(x, row.y - 2, 30, 26)
+            for action, text, rect in ((minus, "−", down), (plus, "+", up)):
                 hover = rect.collidepoint(mouse_pos)
                 T.panel(surface, rect, (58, 46, 30) if hover else (34, 29, 23),
                         T.GOLD_BRIGHT if hover else T.GOLD_DIM, 1)
@@ -2198,8 +2208,14 @@ class HUD:
                        bold=True, align="center")
                 self.game_menu_buttons.append((rect, action))
             y += 34
-        T.text(surface, "Esc: vissza a játékba · minden gomb átállítható",
-               (panel.centerx, panel.bottom - 20), 11, T.PARCHMENT_DIM,
+        # The footer keeps a clear gap above the panel's bottom frame: the
+        # text is measured, not guessed, so it never hangs over the edge.
+        footer = "Esc: vissza a játékba · minden gomb átállítható"
+        foot_size = 11
+        while foot_size > 8 and T.text_width(footer, foot_size) > panel.width - 40:
+            foot_size -= 1
+        foot_y = panel.bottom - 8 - T.get_font(foot_size).get_height()
+        T.text(surface, footer, (panel.centerx, foot_y), foot_size, T.PARCHMENT_DIM,
                align="center")
 
     def _draw_keybinds(self, surface, game, mouse_pos) -> None:

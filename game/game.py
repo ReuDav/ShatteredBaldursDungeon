@@ -28,7 +28,7 @@ from game.data.items import (
     ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, SCROLL_KEYS, SHIELDS,
     WEAPONS, curse_level, is_cursed, is_throwable_potion, is_thrown_weapon,
     item_base_name, item_category, item_display_name, item_name,
-    item_sell_price, split_upgrade,
+    item_sell_price, split_upgrade, weapon_is_two_handed,
 )
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
@@ -977,14 +977,7 @@ class Game:
                 elif kind == "consumable":
                     self._use_item(key)
                 else:
-                    if self.player.equip(key):
-                        self.log.add(f"Felszerelve: {item_display_name(key, self.player)}.",
-                                     "system")
-                        if is_cursed(key) and key not in self._cursed_announced:
-                            self._on_cursed_acquired(key)
-                    else:
-                        self.notify(self.player.last_equip_error)
-                        self.log.add(self.player.last_equip_error, "system")
+                    self._equip_from_backpack(key)
             return
         if self.shop_open:
             if self.hud.shop_close_at(pos):
@@ -1345,6 +1338,34 @@ class Game:
                 return kind, key
         return None
 
+    def _equip_from_backpack(self, key: str) -> bool:
+        """Equip a piece and report whatever the game did on its own.
+
+        A clean shield steps aside for a two-handed weapon, so the hero's
+        model, AC and synergies update at once.  A cursed shield holds the
+        grip shut: that case gets a popup next to the log line, because the
+        click would otherwise look ignored.
+        """
+        player = self.player
+        if player is None:
+            return False
+        if not player.equip(key):
+            reason = player.last_equip_error
+            self.notify(reason)
+            self.log.add(reason, "system")
+            if (split_upgrade(key)[0] in WEAPONS
+                    and weapon_is_two_handed(key) and player.shield_key
+                    and is_cursed(player.shield_key)):
+                self.show_popup("Átkozott pajzs", reason)
+            return False
+        self.log.add(f"Felszerelve: {item_display_name(key, player)}.", "system")
+        if player.last_equip_note:
+            self.log.add(player.last_equip_note, "system")
+            self.notify(player.last_equip_note)
+        if is_cursed(key) and key not in self._cursed_announced:
+            self._on_cursed_acquired(key)
+        return True
+
     def _drop_hovered_item(self) -> bool:
         row = self._inventory_hover_row()
         if row is None:
@@ -1364,12 +1385,26 @@ class Game:
         count = player.item_count(key)
         if count <= 0:
             return False
+        worn_shield = kind == "shield" and key == player.shield_key
         equipped = ((kind == "weapon" and key == player.weapon_key)
                     or (kind == "armor" and key == player.armor_key)
-                    or (kind == "shield" and key == player.shield_key))
+                    or worn_shield)
         if equipped and count <= 1:
-            self.notify("A kivett darab nem dobható el - ez az egyetlen felszerelt példány.")
-            return False
+            if is_cursed(key):
+                reason = (f"{item_display_name(key, player)}: az átok nem engedi "
+                          "levenni és eldobni - előbb törd meg az átkot.")
+                self.notify(reason)
+                self.log.add(reason, "system")
+                return False
+            if not worn_shield:
+                # The hero always keeps a weapon and an armour on: only the
+                # shield may leave the hand this way.
+                self.notify("A kivett darab nem dobható el - ez az egyetlen "
+                             "felszerelt példány.")
+                return False
+            # A clean shield is taken off first, then dropped, so the model,
+            # the AC and the synergies all follow the item to the floor.
+            player.stow_shield()
         fx, fy = player.facing
         if fx == 0.0 and fy == 0.0:
             fx = 1.0
@@ -2110,14 +2145,8 @@ class Game:
                         self.log.add(f"Pajzs levenve: {item_display_name(stowed, self.player)}.",
                                      "system")
                         self.notify("Pajzs a hátadon - most már foghatsz kétkezes fegyvert")
-                elif self.player.equip(slot):
-                    self.log.add(f"Felszerelve: {item_display_name(slot, self.player)}.",
-                                 "system")
-                    if is_cursed(slot) and slot not in self._cursed_announced:
-                        self._on_cursed_acquired(slot)
                 else:
-                    self.notify(self.player.last_equip_error)
-                    self.log.add(self.player.last_equip_error, "system")
+                    self._equip_from_backpack(slot)
             elif self.paused:
                 self.queued_orders.append(("item", slot))
             else:
@@ -2497,9 +2526,9 @@ class Game:
         elif kind == "throw_weapon":
             self._throw_weapon(order[1], order[2])
         elif kind == "equip":
-            if self.player.equip(order[1]) and is_cursed(order[1]) \
-                    and order[1] not in self._cursed_announced:
-                self._on_cursed_acquired(order[1])
+            # The queued equip keeps the automatic shield stow and the cursed
+            # shield popup of the live path.
+            self._equip_from_backpack(order[1])
 
     # ------------------------------------------------------------------
     # Menu actions, saving

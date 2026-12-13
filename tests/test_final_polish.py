@@ -122,12 +122,11 @@ class TestGearSynergies(unittest.TestCase):
 
     def test_two_handed_and_shield_are_mutually_exclusive(self):
         self.player.add_item("greatsword", 1)
-        # The worn shield blocks the two-handed grip with a clear reason.
-        self.assertEqual(self.player.equip("greatsword"), "")
-        self.assertIn("pajzs", self.player.last_equip_error.lower())
-        self.player.stow_shield()
+        # A clean shield steps aside by itself: the grip never stays blocked.
         self.assertTrue(self.player.equip("greatsword"))
         self.assertTrue(self.player.two_handed)
+        self.assertIsNone(self.player.shield_key)
+        self.assertIn("pajzs", self.player.last_equip_note.lower())
         # And a shield cannot be taken up while the greatsword is held.
         self.player.add_item("buckler", 1)
         self.assertEqual(self.player.equip("buckler"), "")
