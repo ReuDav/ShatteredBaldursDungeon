@@ -375,6 +375,23 @@ def _tinted_glow(radius: int, color) -> pygame.Surface:
     return surface
 
 
+def _enchant_color(key: str | None) -> tuple[int, int, int] | None:
+    """Colour of an enchanted piece, or ``None`` when the piece is plain."""
+    enchant = enchantment_of(key) if key else None
+    return tuple(enchant.color) if enchant is not None else None
+
+
+def _enchant_coat(face_color, coat, center, now) -> tuple[int, int, int]:
+    """One faint coloured sheen sliding across an enchanted face.
+
+    The same maths drives a sword on the floor and the gear in the hero's
+    hands, so every enchanted piece shimmers alike.
+    """
+    wave = 0.5 + 0.5 * math.sin(
+        (center[0] + center[1] + center[2]) * 3.1 + now * 2.4)
+    return mix(face_color, tuple(coat), 0.16 + 0.22 * wave)
+
+
 def _glow_surface(radius: int) -> pygame.Surface:
     radius = max(8, int(radius))
     cached = _GLOW_CACHE.get(radius)
@@ -1691,8 +1708,12 @@ class Renderer3D:
         cam = self.camera.position
         counter = 0
 
+        weapon_coat = _enchant_color(weapon_key)
+        armor_coat = _enchant_color(getattr(player, "armor_key", None))
+        shield_coat = _enchant_color(getattr(player, "active_shield_key", None))
+
         def emit(mesh: Mesh, offset, pitch: float, extra=(0.0, 0.0, 0.0),
-                 roll: float = 0.0) -> None:
+                 roll: float = 0.0, coat: tuple[int, int, int] | None = None) -> None:
             nonlocal counter
             cp, sp = math.cos(pitch), math.sin(pitch)
             cr, sr = math.cos(roll), math.sin(roll)
@@ -1755,6 +1776,8 @@ class Renderer3D:
                 color = self._shade_dynamic(player, index, face_color, normal,
                                             center, lights, fog, visible,
                                             face_glow, depth)
+                if coat is not None:
+                    color = _enchant_coat(color, coat, center, self.time)
                 if player.statuses.has("freeze"):
                     # Glassy blue ice: every part of the rig takes the tint.
                     color = (int(color[0] * 0.32 + 44),
@@ -1769,11 +1792,13 @@ class Renderer3D:
             if name == "head":
                 emit(mesh, offset, idle * 0.6)
             else:
-                emit(mesh, offset, pitch)
+                emit(mesh, offset, pitch,
+                     coat=armor_coat if name == "torso" else None)
         # Left arm carries the shield, right arm carries the weapon.
         for name in ("arm_l", "arm_r"):
             mesh, offset = parts[name]
-            emit(mesh, offset, angles[name])
+            emit(mesh, offset, angles[name],
+                 coat=shield_coat if name == "arm_l" else None)
 
         arm_offset = parts["arm_r"][1]
         pitch = angles["arm_r"]
@@ -1790,9 +1815,10 @@ class Renderer3D:
         if weapon is not None:
             if swing is not None:
                 emit(weapon, hand, pitch + swing["weapon_pitch"],
-                     extra=(0.0, -swing["forward"], 0.0), roll=swing["roll"])
+                     extra=(0.0, -swing["forward"], 0.0), roll=swing["roll"],
+                     coat=weapon_coat)
             else:
-                emit(weapon, hand, pitch)
+                emit(weapon, hand, pitch, coat=weapon_coat)
 
     def _add_items(self, faces, level, player, lights, fog) -> None:
         if self._item_level is not level:
@@ -1853,13 +1879,8 @@ class Renderer3D:
                 points, depth = projected
                 tint = face_color
                 if enchant is not None:
-                    # A faint coloured coat slides across every face, so the
-                    # magic reads as a moving sheen instead of an orb.
-                    wave = 0.5 + 0.5 * math.sin(
-                        (center[0] + center[1] + center[2]) * 3.1
-                        + self.time * 2.4)
-                    tint = mix(face_color, tuple(enchant.color),
-                               0.16 + 0.22 * wave)
+                    tint = _enchant_coat(face_color, enchant.color, center,
+                                         self.time)
                 append((depth, points,
                         shade_dynamic(item, face_index, tint, normal,
                                       center, lights, fog, True,

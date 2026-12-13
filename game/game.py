@@ -2238,7 +2238,7 @@ class Game:
             self._close_curse_menu()
             self.log.add("Nincs nálad átoktörő tekercs.", "system")
             return
-        self.player.note_consumed("remove_curse")
+        self.player.note_consumed()
         result = self.player.break_curse(key)
         if result is None:
             self._close_curse_menu()
@@ -2317,7 +2317,7 @@ class Game:
             self._close_identify_menu()
             self.log.add("Nincs nálad azonosítás tekercs.", "system")
             return
-        player.note_consumed("identify")
+        player.note_consumed()
         base = split_upgrade(key)[0]
         if base in POTION_KEYS:
             player.identify_potion(base)
@@ -2434,7 +2434,7 @@ class Game:
                     self._close_upgrade_menu()
                     self.log.add("Nincs nálad fejlesztési tekercs.", "system")
                     return
-                self.player.note_consumed("upgrade_scroll")
+                self.player.note_consumed()
                 result = self.player.break_curse(key)
                 if result is not None:
                     new_key, curse, level = result

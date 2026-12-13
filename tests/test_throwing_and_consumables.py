@@ -213,8 +213,10 @@ class TestConsumableCooldown(unittest.TestCase):
         player.tick_cooldowns(1.99)
         self.assertFalse(engine.use_item("bread"))
         player.tick_cooldowns(0.02)
-        # The same food twice in a row is refused even after the cooldown.
-        self.assertFalse(engine.use_item("bread"))
+        # The same food may be eaten again once the wait has passed.
+        self.assertTrue(engine.use_item("bread"))
+        self.assertEqual(player.item_count("bread"), before - 2)
+        player.tick_cooldowns(2.0)
         player.add_item("meat", 1)
         self.assertTrue(engine.use_item("meat"))
 

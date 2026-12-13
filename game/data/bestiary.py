@@ -60,8 +60,10 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                              20, (152, 124, 84), traits=("beast", "gnoll"), scale=1.02),
     "crab": MonsterTemplate("crab", "Óriás rák", "crab", 24, 4, 20, 1.9, Dice(1, 6, 1), 0.4, 1.4, 1.2,
                             16, (176, 88, 64), flat_dr=2, traits=("beast", "shell")),
-    "ripper": MonsterTemplate("ripper", "Hasító démon", "ripper", 30, 8, 19, 3.3, Dice(1, 8), 0.25, 0.9, 1.2,
-                              26, (156, 72, 140), traits=("demon",), fire_immune=True, scale=0.95),
+    # A fast demon of the halls: low armour, but enough bite to punish a
+    # hero who lets it close in.
+    "ripper": MonsterTemplate("ripper", "Hasító démon", "ripper", 62, 8, 19, 3.3, Dice(2, 6, 2), 0.25, 0.9, 1.2,
+                              44, (156, 72, 140), traits=("demon",), fire_immune=True, scale=0.95),
     "piranha": MonsterTemplate("piranha", "Vérszomjas pirája", "piranha", 18, 9, 20, 3.1, Dice(1, 4, 1), 0.18, 0.8, 1.0,
                                14, (104, 150, 176), status_key="bleed",
                                traits=("beast", "aquatic"), scale=0.85),
@@ -80,8 +82,8 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                    0.7, 2.0, 7.0, 52, (124, 96, 168),
                                    damage_type="necrotic", ranged=True, projectile_speed=320.0,
                                    ai_kind="ranged", preferred_range=5.5),
-    "scorpio": MonsterTemplate("scorpio", "Óriás skorpió", "scorpio", 38, 5, 18, 3.0, Dice(1, 6, 2), 0.25, 1.0, 1.4,
-                               42, (160, 116, 62), status_key="poison", traits=("beast", "shell")),
+    "scorpio": MonsterTemplate("scorpio", "Óriás skorpió", "scorpio", 52, 5, 18, 3.0, Dice(1, 8, 3), 0.25, 1.0, 1.4,
+                               48, (160, 116, 62), status_key="poison", traits=("beast", "shell")),
     # --- caves ------------------------------------------------------------
     "bat": MonsterTemplate("bat", "Barlangi denevér", "bat", 16, 9, 20, 4.0, Dice(1, 4, 1), 0.15, 0.8, 1.0,
                            22, (120, 100, 140), traits=("beast", "flying")),
@@ -92,7 +94,7 @@ TEMPLATES: dict[str, MonsterTemplate] = {
     "wraith": MonsterTemplate("wraith", "Bányaszellem", "wraith", 30, 6, 18, 2.0, Dice(2, 6), 0.6, 2.0, 7.0,
                               58, (120, 170, 200), damage_type="necrotic", ranged=True, projectile_speed=300.0,
                               ai_kind="ranged", preferred_range=5.0, traits=("undead",)),
-    "evil_eye": MonsterTemplate("evil_eye", "Gonosz szem", "evil_eye", 40, 6, 17, 2.1, Dice(2, 6), 0.65, 1.9, 7.5,
+    "evil_eye": MonsterTemplate("evil_eye", "Gonosz szem", "evil_eye", 46, 6, 17, 2.1, Dice(2, 10), 0.65, 1.9, 7.5,
                                 56, (150, 118, 186), damage_type="necrotic", ranged=True,
                                 projectile_speed=330.0, ai_kind="ranged", preferred_range=5.5,
                                 traits=("aberration",), scale=1.1),
@@ -136,13 +138,24 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                   fire_immune=True),
     # The red warrior of the halls: born from the spawner room's portal, a
     # brighter, more muscular demon than the rank-and-file.
-    "succubus": MonsterTemplate("succubus", "Succubus", "succubus", 56, 3, 16, 3.1, Dice(2, 6, 2), 0.28, 1.05, 1.45,
+    "succubus": MonsterTemplate("succubus", "Succubus", "succubus", 66, 3, 16, 3.1, Dice(2, 8, 2), 0.28, 1.05, 1.45,
                                 86, (202, 86, 132), traits=("demon",), fire_immune=True, scale=1.05),
     "blood_demon": MonsterTemplate("blood_demon", "Vörös démoni harcos", "blood_demon",
                                    74, 3, 15, 3.0, Dice(2, 6, 3), 0.28, 1.05, 1.45,
                                    110, (206, 48, 44), damage_type="fire",
                                    traits=("demon", "spawned"), fire_immune=True,
                                    aggro_range=8.5),
+    # The three machines of the prison, the caves and the halls have their own
+    # models, so they stay full templates instead of family variants.
+    "dm100": MonsterTemplate("dm100", "DM-100", "dm100", 46, 5, 18, 2.0, Dice(1, 8, 1),
+                             0.5, 1.5, 1.5, 40, (150, 148, 140), flat_dr=3,
+                             traits=("construct",), scale=0.78),
+    "dm200": MonsterTemplate("dm200", "DM-200", "dm200", 62, 4, 17, 2.1, Dice(2, 6, 1),
+                             0.45, 1.4, 1.5, 66, (158, 154, 146), flat_dr=3,
+                             traits=("construct",), scale=0.86),
+    "dm201": MonsterTemplate("dm201", "DM-201", "dm201", 70, 3, 17, 2.2, Dice(2, 6, 2),
+                             0.45, 1.35, 1.5, 76, (176, 162, 138), flat_dr=4,
+                             traits=("construct",), scale=0.95),
     # --- final ------------------------------------------------------------
     "yog_spawn": MonsterTemplate("yog_spawn", "Szem-sarj", "spawn", 24, 7, 18, 3.0, Dice(1, 8, 1), 0.25, 1.0, 1.2,
                                  20, (170, 100, 190), damage_type="necrotic"),
@@ -159,6 +172,78 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                      10, (156, 156, 168),
                                      traits=("undead", "skeleton", "summoned")),
 }
+
+# --- wiki roster fillers ----------------------------------------------
+# A zone filler is a named variant of a family already in the table: only the
+# fields that change are listed, the rest (mesh, AI, loot, resistances) come
+# from the family template.  A new creature is one line here.
+def _add_family_variants(rows: dict[str, tuple[str, dict]]) -> None:
+    """Register each variant as a copy of its family template."""
+    for key, (family, changes) in rows.items():
+        TEMPLATES[key] = replace(TEMPLATES[family], key=key, **changes)
+
+
+_add_family_variants({
+    "albino_rat": ("rat", dict(
+        name="Albínó patkány", hp=14, speed=3.6, dice=Dice(1, 4, 1),
+        windup=0.18, cooldown=0.9, xp=12, color=(234, 230, 222),
+        traits=("beast",), scale=0.82)),
+    "sewer_snake": ("crawler", dict(
+        name="Csatorna-kígyó", hp=20, ac=8, speed=2.3, windup=0.32,
+        cooldown=1.2, reach=1.35, xp=20, color=(122, 162, 116))),
+    "gnoll_exile": ("goblin", dict(
+        name="Gnoll száműzött", hp=16, thac0=20, speed=2.8, dice=Dice(1, 4, 1),
+        xp=15, color=(146, 138, 104), traits=("beast", "gnoll"))),
+    "hermit_crab": ("crab", dict(
+        name="Remeterák", hp=30, ac=3, speed=1.7, xp=20, color=(150, 118, 92),
+        flat_dr=3)),
+    "caustic_slime": ("slime", dict(
+        name="Maró nyálka", hp=24, thac0=19, dice=Dice(1, 6, 1), reach=1.25,
+        xp=20, color=(128, 180, 72))),
+    "swarm_of_flies": ("bat", dict(
+        name="Legyek raja", hp=12, speed=4.2, dice=Dice(1, 4), windup=0.14,
+        cooldown=0.7, reach=0.95, xp=12, color=(96, 92, 70), status_key="bleed",
+        scale=0.55)),
+    "crazy_thief": ("goblin", dict(
+        name="Őrült tolvaj", hp=24, speed=3.4, windup=0.22, cooldown=0.95,
+        reach=1.2, xp=28, color=(150, 150, 130))),
+    "crazy_bandit": ("goblin", dict(
+        name="Őrült bandita", hp=30, ac=7, dice=Dice(1, 8, 1), windup=0.28,
+        xp=34, color=(168, 116, 88), scale=1.05)),
+    "spectral_necromancer": ("necromancer", dict(
+        name="Kísértő nekromanta", hp=40, ac=6, speed=2.1, dice=Dice(2, 6, 1),
+        windup=0.65, cooldown=1.9, reach=7.2, xp=62, color=(152, 196, 226),
+        projectile_speed=330.0, traits=("undead",))),
+    "gnoll_brute": ("gnoll", dict(
+        name="Gnoll vadállat", hp=40, ac=7, thac0=18, speed=2.7,
+        dice=Dice(1, 10, 1), cooldown=1.15, xp=48, color=(158, 118, 76),
+        scale=1.14)),
+    "armored_brute": ("gnoll", dict(
+        name="Páncélozott vadállat", hp=52, ac=5, thac0=18, speed=2.4,
+        dice=Dice(1, 10, 2), windup=0.32, cooldown=1.2, reach=1.45, xp=58,
+        color=(140, 128, 112), flat_dr=3, scale=1.18)),
+    "gnoll_shaman": ("cultist", dict(
+        name="Gnoll sámán", hp=30, ac=8, thac0=19, speed=2.1, dice=Dice(2, 6),
+        windup=0.6, cooldown=2.0, xp=52, color=(168, 132, 92),
+        projectile_speed=340.0, traits=("gnoll",), preferred_range=5.0)),
+    "cave_spinner": ("spider", dict(
+        name="Barlangi szövő", hp=34, ac=6, speed=3.1, dice=Dice(1, 6, 2),
+        windup=0.24, xp=50, color=(152, 128, 96))),
+    "dwarf_warlock": ("dwarf_evoker", dict(
+        name="Törp varázsló", hp=34, speed=2.1, cooldown=2.0, xp=74,
+        color=(150, 150, 200))),
+    "dwarf_monk": ("dwarf_guard", dict(
+        name="Törp szerzetes", hp=50, ac=5, speed=3.5, dice=Dice(1, 8, 2),
+        windup=0.2, cooldown=0.9, reach=1.35, xp=70, color=(196, 168, 120))),
+    "senior_monk": ("dwarf_guard", dict(
+        name="Idős szerzetes", hp=60, speed=3.7, windup=0.18, cooldown=0.85,
+        reach=1.35, xp=80, color=(182, 148, 96), flat_dr=2)),
+    "acidic_scorpio": ("scorpio", dict(
+        name="Savas skorpió", hp=62, ac=4, thac0=17, speed=3.1,
+        dice=Dice(2, 6, 2), windup=0.24, xp=70, color=(150, 176, 84),
+        damage_type="acid", status_key="corrosion")),
+})
+
 
 # Mimic: a chest that bites.  Its chest-shaped body carries a very faint
 # reddish-brown tint, so an attentive player can spot it before opening.

@@ -62,6 +62,13 @@ class TestSpecialRooms(unittest.TestCase):
     def _piles(self, level, room):
         return [pile for pile in level.bone_piles if self._inside(room, pile)]
 
+    def _honeypot(self, level, room) -> bool:
+        """Carpeted vault in the dwarven city, rich guarded room elsewhere."""
+        if level.zone.key == "dwarven":
+            return any((tx, ty) in level.carpets
+                       for tx, ty in self._floor_tiles(level, room))
+        return len(self._chests(level, room)) >= 2
+
     def _floor_tiles(self, level, room):
         return [(tx, ty)
                 for ty in range(room.y, room.y + room.h)
@@ -107,8 +114,7 @@ class TestSpecialRooms(unittest.TestCase):
             "summoning": lambda level, room: any(trap.key == "summoning"
                                                  for trap in self._traps(level, room)),
             "hoard": lambda level, room: len(self._chests(level, room)) >= 2,
-            "honeypot": lambda level, room: any(
-                (tx, ty) in level.carpets for tx, ty in self._floor_tiles(level, room)),
+            "honeypot": self._honeypot,
             "aquarium": water,
             "plant": lambda level, room: any(room.contains(veg.tx, veg.ty)
                                              for veg in level.vegetation),

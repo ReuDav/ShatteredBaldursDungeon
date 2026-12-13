@@ -119,9 +119,6 @@ class Player(Entity):
         # Food, potions and scrolls share one 2 second cooldown, whether they
         # are used from a quick slot or from the backpack.
         self.use_cooldown = 0.0
-        # The exact consumable used last: the same food, potion or scroll
-        # cannot be used twice in a row, the hero has to vary the meal.
-        self.last_consumed_key = ""
         # Hits left before a hurled weapon breaks, keyed by its exact item
         # key.  Missing entries start at the weapon's own durability.
         self.thrown_uses: dict[str, int] = {}
@@ -830,15 +827,13 @@ class Player(Entity):
         if self.use_cooldown > 0.0:
             return (f"Még {self.use_cooldown:.1f} mp, mire újra "
                     "fogyaszthatsz valamit.")
-        if key == self.last_consumed_key:
-            return ("Ugyanazt nem fogyaszthatod kétszer egymás után - "
-                    "válassz másikat.")
+        # The same food, potion or scroll may be used again and again: only the
+        # shared 2 second wait keeps the hero from eating a whole loaf at once.
         return ""
 
-    def note_consumed(self, key: str) -> None:
-        """Start the 2 second cooldown and remember the item that was used."""
+    def note_consumed(self) -> None:
+        """Start the 2 second cooldown after a consumable was used."""
         self.use_cooldown = 2.0
-        self.last_consumed_key = key
 
     def equip(self, key: str) -> str:
         """Equip a piece; returns the equipped key or ``""`` when blocked."""

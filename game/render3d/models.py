@@ -968,6 +968,167 @@ def _build_dm300(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
+def _build_dm100(color: Color, accent: Color | None = None) -> Mesh:
+    """DM-100: a thin, upright prison drone with a saw arm and a red visor.
+
+    DM-300 is a wide, squat four-legged siege walker.  This guard drone keeps
+    a narrow vertical body, one thin saw arm and a single red slit eye, so the
+    two machines never read as the same model at different sizes.
+    """
+    shell = (88, 92, 96)
+    dark = (52, 56, 60)
+    light = (132, 138, 144)
+    visor = (216, 62, 58)
+    mesh = Mesh()
+    # Two thin legs with flat feet and exposed knee joints.
+    for sign in (-1, 1):
+        mesh.add(box(0.16, 0.20, 0.05, shell, z0=0.0),
+                 offset=(sign * 0.15, -0.02, 0.0))
+        mesh.add(box(0.09, 0.11, 0.32, dark, z0=0.05),
+                 offset=(sign * 0.15, 0.0, 0.0))
+        mesh.add(box(0.11, 0.13, 0.09, light, z0=0.34),
+                 offset=(sign * 0.15, 0.0, 0.0))
+        mesh.add(box(0.08, 0.10, 0.28, shell, z0=0.42),
+                 offset=(sign * 0.15, 0.0, 0.0))
+    # Hip block, narrow waist, tall chest with vertical armour ribs.
+    mesh.add(box(0.40, 0.24, 0.12, shell, z0=0.66))
+    mesh.add(cylinder(0.10, 0.18, dark, segments=8, z0=0.76))
+    mesh.add(box(0.42, 0.28, 0.46, shell, z0=0.92))
+    mesh.add(box(0.32, 0.08, 0.38, light, z0=0.96), offset=(0.0, -0.17, 0.0))
+    for index in range(3):
+        mesh.add(box(0.05, 0.04, 0.32, dark, z0=0.99),
+                 offset=(-0.11 + index * 0.11, -0.21, 0.0))
+    # Head: a short hood, one red slit visor and a thin antenna.
+    mesh.add(box(0.28, 0.24, 0.15, dark, z0=1.36))
+    mesh.add(box(0.21, 0.04, 0.05, visor, z0=1.43), offset=(0.0, -0.11, 0.0))
+    mesh.add(cylinder(0.012, 0.20, light, segments=4, z0=1.51))
+    mesh.add(sphere(0.022, 0.022, 0.022, visor, segments=4, rings=2, z0=1.70))
+    # Right arm: a short saw blade on a straight mount.
+    mesh.add(box(0.16, 0.10, 0.10, dark, z0=1.06), offset=(0.27, 0.0, 0.0))
+    mesh.add(cylinder(0.13, 0.04, light, segments=12, z0=0.0)
+             .rotated_y(math.pi / 2), offset=(0.35, 0.0, 1.08))
+    for index in range(8):
+        angle = math.tau * index / 8
+        mesh.add(box(0.05, 0.04, 0.04, (204, 206, 212), z0=0.0),
+                 offset=(0.38, math.cos(angle) * 0.15, 1.08 + math.sin(angle) * 0.15))
+    # Left arm: a small guard plate with two bolts.
+    mesh.add(box(0.06, 0.22, 0.28, shell, z0=0.98), offset=(-0.27, -0.02, 0.0))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.018, 0.014, 0.018, light, segments=4, rings=2, z0=1.10),
+                 offset=(-0.30, sign * 0.06, 0.0))
+    return mesh
+
+
+def _build_dm200(color: Color, accent: Color | None = None) -> Mesh:
+    """DM-200: a low mining crawler with a drill head and four splayed legs.
+
+    Where DM-300 stands tall on thick legs, this machine hugs the floor: a
+    long hull, a stepped rock drill at the front and two exhaust stacks at
+    the back.
+    """
+    # Cool blue-grey steel, so the crawler never reads as pale stone.
+    hull = (94, 102, 108)
+    plate = (122, 130, 136)
+    dark = (50, 54, 58)
+    steel = (176, 182, 188)
+    lamp = (86, 226, 222)
+    mesh = Mesh()
+    # Low hull, raised ore bin and the drill mount at the front.
+    mesh.add(box(0.72, 0.56, 0.30, hull, z0=0.26))
+    mesh.add(box(0.54, 0.40, 0.14, plate, z0=0.56),
+             offset=(-0.04, 0.0, 0.0))
+    mesh.add(box(0.40, 0.28, 0.08, dark, z0=0.58), offset=(-0.04, 0.0, 0.0))
+    mesh.add(box(0.16, 0.44, 0.34, dark, z0=0.24), offset=(0.34, 0.0, 0.0))
+    # Stepped drill: a collar, three shrinking rings and a sharp tip.
+    mesh.add(cylinder(0.14, 0.05, steel, segments=10, z0=0.0)
+             .rotated_y(math.pi / 2), offset=(0.42, 0.0, 0.41))
+    for index, radius in enumerate((0.12, 0.09, 0.06)):
+        mesh.add(cone(radius, 0.10, shade(steel, 1.0 - index * 0.06), segments=8, z0=0.0)
+                 .rotated_y(-math.pi / 2), offset=(0.46 + index * 0.10, 0.0, 0.41))
+    mesh.add(cone(0.035, 0.10, (224, 222, 210), segments=6, z0=0.0)
+             .rotated_y(-math.pi / 2), offset=(0.72, 0.0, 0.41))
+    # Four splayed legs: hip plate, thigh and a wide flat foot.
+    for hx, hy in ((0.22, 0.28), (0.22, -0.28), (-0.22, 0.28), (-0.22, -0.28)):
+        sign_y = 1 if hy > 0 else -1
+        mesh.add(box(0.12, 0.12, 0.10, dark, z0=0.44), offset=(hx, hy, 0.0))
+        mesh.add(box(0.09, 0.10, 0.26, hull, z0=0.20)
+                 .rotated_x(-sign_y * 0.5), offset=(hx, hy + sign_y * 0.08, 0.0))
+        mesh.add(box(0.20, 0.18, 0.06, shade(hull, 0.80), z0=0.0),
+                 offset=(hx, hy + sign_y * 0.20, 0.0))
+    # Rear exhaust stacks with dark tips and a small ore chute.
+    for sign in (-1, 1):
+        mesh.add(cylinder(0.05, 0.30, dark, segments=6, z0=0.0)
+                 .rotated_x(sign * 0.24), offset=(-0.30, sign * 0.16, 0.50))
+        mesh.add(cone(0.055, 0.05, (34, 36, 40), segments=6, z0=0.0)
+                 .rotated_x(sign * 0.24), offset=(-0.35, sign * 0.20, 0.79))
+    mesh.add(box(0.10, 0.24, 0.12, steel, z0=0.20), offset=(-0.38, 0.0, 0.0))
+    # Front lamp in a small housing; two rivets on the hull flank.
+    mesh.add(box(0.10, 0.12, 0.10, dark, z0=0.44), offset=(0.30, 0.0, 0.0))
+    mesh.add(sphere(0.035, 0.030, 0.030, lamp, segments=5, rings=3, z0=0.50))
+    for sign in (-1, 1):
+        mesh.add(sphere(0.018, 0.014, 0.018, steel, segments=4, rings=2, z0=0.34),
+                 offset=(0.06, sign * 0.29, 0.0))
+    return mesh
+
+
+def _build_dm201(color: Color, accent: Color | None = None) -> Mesh:
+    """DM-201: a tripod cannon drone, taller than DM-200 and unlike DM-300.
+
+    Three thin legs carry a round pedestal and a diamond-shaped carapace with
+    two forward barrels and a magenta core lamp.
+    """
+    # Violet-tinted steel: the cannon drone separates from the blue-grey
+    # crawler and the neutral grey prison drone by hue alone.
+    shell = (104, 96, 124)
+    plate = (132, 122, 154)
+    dark = (48, 44, 60)
+    steel = (172, 176, 186)
+    glow = (224, 96, 236)
+    mesh = Mesh()
+    # Three splayed legs with round feet pads.
+    for index in range(3):
+        angle = math.tau * index / 3 + math.pi / 6
+        ox, oy = math.cos(angle) * 0.20, math.sin(angle) * 0.20
+        mesh.add(box(0.08, 0.08, 0.34, dark, z0=0.10)
+                 .rotated_x(math.sin(angle) * 0.5)
+                 .rotated_y(math.cos(angle) * 0.5), offset=(ox, oy, 0.0))
+        mesh.add(cylinder(0.09, 0.05, shell, segments=8, z0=0.0),
+                 offset=(ox * 1.9, oy * 1.9, 0.0))
+        mesh.add(box(0.06, 0.14, 0.06, steel, z0=0.30)
+                 .rotated_z(-angle), offset=(ox * 1.4, oy * 1.4, 0.0))
+    # Pedestal column and the hover skirt above the legs.
+    mesh.add(cylinder(0.14, 0.22, shell, segments=9, z0=0.44))
+    mesh.add(cone(0.30, 0.18, dark, segments=10, z0=0.0)
+             .rotated_x(math.pi), offset=(0.0, 0.0, 0.66))
+    # Diamond carapace: two stacked rotated slabs, so the hull reads as a
+    # faceted shell instead of the boss's rectangular block.
+    mesh.add(box(0.56, 0.56, 0.22, shell, z0=0.64).rotated_z(math.pi / 4))
+    mesh.add(box(0.42, 0.42, 0.16, plate, z0=0.84).rotated_z(math.pi / 4))
+    mesh.add(box(0.30, 0.30, 0.10, dark, z0=0.98).rotated_z(math.pi / 4))
+    # Cannon collar with two barrels pointing to the front.
+    mesh.add(cylinder(0.15, 0.10, dark, segments=10, z0=0.98),
+             offset=(0.10, 0.0, 0.0))
+    for sign in (-1, 1):
+        mesh.add(cylinder(0.055, 0.34, steel, segments=7, z0=0.0)
+                 .rotated_y(math.pi / 2), offset=(0.20, sign * 0.10, 1.04))
+        mesh.add(cylinder(0.075, 0.06, dark, segments=7, z0=0.0)
+                 .rotated_y(math.pi / 2), offset=(0.52, sign * 0.10, 1.04))
+        mesh.add(box(0.04, 0.06, 0.06, glow, z0=0.0),
+                 offset=(0.57, sign * 0.10, 1.04))
+    # Core lamp, antenna and four hull vents.
+    mesh.add(sphere(0.06, 0.06, 0.06, glow, segments=6, rings=3, z0=0.70),
+             offset=(0.0, -0.24, 0.0))
+    mesh.add(cylinder(0.010, 0.26, steel, segments=4, z0=1.04),
+             offset=(-0.12, 0.10, 0.0))
+    mesh.add(sphere(0.020, 0.020, 0.020, glow, segments=4, rings=2, z0=1.30),
+             offset=(-0.12, 0.10, 0.0))
+    for sign in (-1, 1):
+        for oy in (-0.12, 0.12):
+            mesh.add(box(0.05, 0.08, 0.06, dark, z0=0.66),
+                     offset=(sign * 0.26, oy, 0.0))
+    return mesh
+
+
 def _build_tengu(color: Color, accent: Color | None = None) -> Mesh:
     mesh = _build_robed(color, accent or (30, 30, 46))
     mesh.add(sphere(0.17, 0.15, 0.15, (206, 196, 172), segments=8, rings=4,
@@ -4482,6 +4643,9 @@ _BUILDERS = {
     "dwarf_king": _build_dwarf_king,
     "pylon": _build_pylon,
     "dm300": _build_dm300,
+    "dm100": _build_dm100,
+    "dm200": _build_dm200,
+    "dm201": _build_dm201,
     "tengu": _build_tengu,
     "yog": _build_yog,
     "fist_earth": lambda c, a=None: _build_fist((132, 104, 66)),

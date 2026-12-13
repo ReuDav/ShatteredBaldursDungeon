@@ -884,7 +884,7 @@ class CombatEngine:
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
         if uses_cooldown:
-            player.note_consumed(key)
+            player.note_consumed()
         # The first use reveals the type for the rest of the run.  Until then
         # the inventory only shows the potion's colour or the scroll's rune.
         revealed = False

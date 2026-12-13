@@ -903,7 +903,7 @@ class DungeonGenerator:
     # the dwarven city is engineered and safe, the prison is only cracked, and
     # the demon halls are a little less broken than the caves.
     CHASM_BLOBS = {"sewers": (2, 4), "prison": (1, 2), "caves": (7, 11),
-                   "dwarven": (2, 3), "hell": (5, 8), "final": (0, 0)}
+                   "dwarven": (2, 3), "hell": (3, 5), "final": (0, 0)}
 
     def _place_chasms(self, rng: random.Random, tiles, rooms: list[Room], zone,
                       start_room: Room, stairs_room: Room) -> None:
@@ -1298,10 +1298,19 @@ class DungeonGenerator:
             return
         if not candidates:
             candidates = list(level.rooms)
-        count = 2 if len(candidates) == 1 else 3 + floor // 4
+        # Traps stay rare: at most two plates per room, at least two tiles
+        # apart, and the whole floor grows from 3 towards 6 instead of 9.
+        count = 2 if len(candidates) == 1 else max(3, 2 + floor // 6)
+
+        def traps_in(room: Room) -> int:
+            return sum(1 for trap in level.traps
+                       if room.contains(int(trap.x // TILE), int(trap.y // TILE)))
+
         for _ in range(count):
             for _try in range(40):
                 room = rng.choice(candidates)
+                if traps_in(room) >= 2:
+                    continue
                 tx = rng.randint(room.x + 1, room.x + room.w - 2)
                 ty = rng.randint(room.y + 1, room.y + room.h - 2)
                 if level.tile(tx, ty) not in (FLOOR, WATER):
@@ -1311,7 +1320,8 @@ class DungeonGenerator:
                 px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
                 if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 < (4 * TILE) ** 2:
                     continue
-                if any(abs(t.x - px) < TILE and abs(t.y - py) < TILE for t in level.traps):
+                if any(abs(t.x - px) < TILE * 2 and abs(t.y - py) < TILE * 2
+                       for t in level.traps):
                     continue
                 # Depth-gated, weighted table: chance = weight / total weight
                 # of every trap whose min_depth this floor has reached.
@@ -1440,29 +1450,17 @@ class DungeonGenerator:
             rooms = [room for room in level.rooms if room is not start_room
                      and room is not level.shop_room]
         for room in rooms:
-            # One room holds a chest *or* a bone pile.  Only 5% of rooms get
-            # both, and one room in ten stays completely empty, which keeps the
-            # general loot supply about a third lower than a chest-in-every-room
-            # layout without starving the hero of food or potions.
-            if rng.random() < 0.10:
+            # A chest or a bone pile is an uncommon find: 45% of the rooms
+            # stay empty, the rest roll a chest, a heap, or rarely both.
+            if rng.random() < 0.45:
                 continue
             roll = rng.random()
-            want_chest = roll < 0.45
-            want_pile = 0.45 <= roll < 0.80
-            both = 0.80 <= roll < 0.85
-            if want_chest or both:
-                for _try in range(24):
-                    tx = rng.randint(room.x + 1, room.x + max(1, room.w - 2))
-                    ty = rng.randint(room.y + 1, room.y + max(1, room.h - 2))
-                    spot = level.snap_to_floor((tx + 0.5) * TILE, (ty + 0.5) * TILE, 12)
-                    if spot is None or self._near_stairs(level, *spot):
-                        continue
-                    if (int(spot[0] // TILE), int(spot[1] // TILE)) in level.torch_tiles:
-                        continue
+            want_chest = roll < 0.45 or 0.90 <= roll < 0.96
+            want_pile = 0.45 <= roll < 0.96
+            if want_chest:
+                spot = self._prop_spot(level, room, rng, 12)
+                if spot is not None:
                     px, py = spot
-                    if any(abs(o.x - px) < TILE * 1.2 and abs(o.y - py) < TILE * 1.2
-                           for o in level.chests + level.bone_piles):
-                        continue
                     loot = [gear_drop(rng.choice(table), rng, level.floor)
                             for _ in range(rng.randint(1, 3))]
                     # Chests are the most reliable meal: nearly every one holds
@@ -1480,23 +1478,36 @@ class DungeonGenerator:
                                               # shell is visible before opening.
                                               mimic=rng.random() < 0.01,
                                               generated=True))
-                    break
-            if want_pile or both:
-                for _try in range(24):
-                    tx = rng.randint(room.x + 1, room.x + max(1, room.w - 2))
-                    ty = rng.randint(room.y + 1, room.y + max(1, room.h - 2))
-                    spot = level.snap_to_floor((tx + 0.5) * TILE, (ty + 0.5) * TILE, 10)
-                    if spot is None or self._near_stairs(level, *spot):
-                        continue
-                    if (int(spot[0] // TILE), int(spot[1] // TILE)) in level.torch_tiles:
-                        continue
-                    px, py = spot
-                    if any(abs(o.x - px) < TILE * 1.2 and abs(o.y - py) < TILE * 1.2
-                           for o in level.chests + level.bone_piles):
-                        continue
-                    level.bone_piles.append(BonePile(x=px, y=py,
+            if want_pile:
+                spot = self._prop_spot(level, room, rng, 10)
+                if spot is not None:
+                    level.bone_piles.append(BonePile(x=spot[0], y=spot[1],
                                                      gold=rng.randint(0, 9)))
-                    break
+
+    def _prop_spot(self, level: Level, room: Room, rng: random.Random,
+                   snap: int) -> tuple[float, float] | None:
+        """A free tile for a chest or a heap.
+
+        Stairs, torches, other props and the trap clusters are all avoided,
+        so a chest never lands on top of a mechanism or a bone heap.
+        """
+        for _try in range(24):
+            tx = rng.randint(room.x + 1, room.x + max(1, room.w - 2))
+            ty = rng.randint(room.y + 1, room.y + max(1, room.h - 2))
+            spot = level.snap_to_floor((tx + 0.5) * TILE, (ty + 0.5) * TILE, snap)
+            if spot is None or self._near_stairs(level, *spot):
+                continue
+            if (int(spot[0] // TILE), int(spot[1] // TILE)) in level.torch_tiles:
+                continue
+            px, py = spot
+            if any(abs(o.x - px) < TILE * 1.2 and abs(o.y - py) < TILE * 1.2
+                   for o in level.chests + level.bone_piles):
+                continue
+            if any(abs(t.x - px) < TILE * 1.5 and abs(t.y - py) < TILE * 1.5
+                   for t in level.traps):
+                continue
+            return spot
+        return None
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -2130,6 +2141,9 @@ class DungeonGenerator:
                 level.special_rooms["wells"] = well_room
                 free = [room for room in free if room is not well_room]
         budget = 1 if level.boss_floor else 3
+        # The well's own chamber already counts as a special room, so the
+        # floor never grows past the three-room limit.
+        budget = max(0, budget - len(level.special_rooms))
         window = (level.floor - 1) * 3
         for step in range(len(SPECIAL_ROOM_TYPES)):
             if budget <= 0 or not free:
@@ -2208,6 +2222,12 @@ class DungeonGenerator:
             if any(abs(o.x - px) < TILE and abs(o.y - py) < TILE
                    for o in level.chests + level.bone_piles):
                 continue
+            # Even a themed room keeps at most three plates.
+            room_traps = sum(1 for trap in level.traps
+                             if room.contains(int(trap.x // TILE),
+                                              int(trap.y // TILE)))
+            if room_traps >= 3:
+                return False
             trap_key = key or weighted_trap_key(rng, level.floor)
             data = TRAP_TYPES[trap_key]
             level.traps.append(Trap(px, py, trap_key, data.name, data.dice,
@@ -2390,15 +2410,15 @@ class DungeonGenerator:
         """Burial chamber: bone heaps and shackled skeletons on its walls."""
         tiles = self._room_floor_tiles(level, room)
         rng.shuffle(tiles)
-        limit = rng.randint(3, 6)
+        limit = rng.randint(1, 3)
         placed = 0
         for tx, ty in tiles:
             if placed >= limit:
                 break
             if (tx, ty) in level.torch_tiles or self._near_door(level, tx, ty, 1):
                 continue
-            if any(abs(int(p.x // TILE) - tx) <= 1 and
-                   abs(int(p.y // TILE) - ty) <= 1 for p in level.bone_piles):
+            if any(abs(int(p.x // TILE) - tx) <= 2 and
+                   abs(int(p.y // TILE) - ty) <= 2 for p in level.bone_piles):
                 continue
             self._bone_pile(level, rng, tx, ty, (3, 17))
             placed += 1
@@ -2419,7 +2439,7 @@ class DungeonGenerator:
             return False
         step = max(1, len(tiles) // rng.randint(3, 5))
         placed = 0
-        for tx, ty in tiles[::step][:5]:
+        for tx, ty in tiles[::step][:3]:
             self._bone_pile(level, rng, tx, ty, (1, 9))
             placed += 1
         loot = self._chest_loot(level, rng, (1, 2))
@@ -2454,17 +2474,17 @@ class DungeonGenerator:
 
     def _decorate_minefield(self, level: Level, room: Room,
                             rng: random.Random) -> bool:
-        """A trap carpet: no loot, no mercy, just many hidden plates."""
+        """A trap carpet: no loot, no mercy, just a few hidden plates."""
         placed = 0
-        for _ in range(rng.randint(6, 10)):
+        for _ in range(rng.randint(4, 6)):
             if self._room_trap(level, room, rng):
                 placed += 1
         return placed >= 3
 
     def _decorate_chest_room(self, level: Level, room: Room,
                              rng: random.Random) -> bool:
-        """A cluster of two to four treasure chests."""
-        return self._chest_cluster(level, room, rng, count=(2, 4),
+        """A cluster of two or three treasure chests."""
+        return self._chest_cluster(level, room, rng, count=(2, 3),
                                     items=(1, 2), food=0.5,
                                     gold=(8, 22)) >= 2
 
@@ -2542,27 +2562,32 @@ class DungeonGenerator:
         for tx, ty in corners:
             if level.tile(tx, ty) == FLOOR and (tx, ty) not in level.torch_tiles:
                 level.skull_pillars.append((tx, ty))
-        for tx, ty in corners[:2]:
+        for tx, ty in corners[:1]:
             if level.tile(tx, ty) == FLOOR and (tx, ty) not in level.torch_tiles:
                 self._bone_pile(level, rng, tx, ty, (0, 6))
         return True
 
     def _decorate_hoard(self, level: Level, room: Room,
                         rng: random.Random) -> bool:
-        """A dragon's leftover hoard: three to five fat chests."""
-        return self._chest_cluster(level, room, rng, count=(3, 5),
+        """A dragon's leftover hoard: two or three fat chests."""
+        return self._chest_cluster(level, room, rng, count=(2, 3),
                                     items=(2, 4), scroll=0.4,
                                     gold=(25, 60)) >= 2
 
     def _decorate_honeypot(self, level: Level, room: Room,
                            rng: random.Random) -> bool:
-        """The too-good room: a carpeted vault with rich chests and a trap."""
-        for tx, ty in self._room_floor_tiles(level, room):
-            if (tx, ty) in level.torch_tiles:
-                continue
-            if rng.random() < 0.75:
-                level.carpets[(tx, ty)] = "hall"
-        placed = self._chest_cluster(level, room, rng, count=(2, 3),
+        """The too-good room: a rich vault with chests and a trap.
+
+        The red carpet belongs to the dwarven city alone; every other zone
+        keeps its own bare floor.
+        """
+        if level.zone.key == "dwarven":
+            for tx, ty in self._room_floor_tiles(level, room):
+                if (tx, ty) in level.torch_tiles:
+                    continue
+                if rng.random() < 0.75:
+                    level.carpets[(tx, ty)] = "hall"
+        placed = self._chest_cluster(level, room, rng, count=(2, 2),
                                       items=(1, 3), gold=(15, 40))
         # The bait is the loot itself: one hidden trap guards the vault.
         self._room_trap(level, room, rng)
