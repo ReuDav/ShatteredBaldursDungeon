@@ -2462,7 +2462,7 @@ class Game:
             self._close_upgrade_menu()
             self.log.add("Nincs nálad fejlesztési tekercs.", "system")
             return
-        self.player.note_consumed("upgrade_scroll")
+        self.player.note_consumed()
         if kind == "weapon":
             level = self.player.upgrade_weapon(key)
             name = WEAPONS[self.player.gear_base(key)].name
