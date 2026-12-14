@@ -3785,94 +3785,7 @@ from game.render3d.gnoll_model import build_gnoll as _build_gnoll
 from game.render3d.elemental_model import build_elemental as _build_elemental
 
 
-def _build_succubus(color: Color, accent: Color | None = None) -> Mesh:
-    """Succubus: grey-skinned demoness with blue bob hair and a black dress.
-
-    The model is built from solid voxel blocks only.  The front is -y, the
-    same as every other creature (the cultist's and the evoker's eyes sit at
-    negative y too).  Both arms hang outside the torso with a real gap, so
-    nothing crosses the chest.  No wings, no tail and no horns.
-    """
-    skin = (170, 166, 166)          # pale grey flesh
-    skin_light = (196, 192, 190)
-    skin_dark = (142, 138, 140)
-    hair = (52, 94, 190)            # bright blue
-    hair_light = (86, 132, 222)
-    hair_dark = (34, 62, 132)
-    dress = (30, 29, 34)            # black cloth
-    dress_light = (50, 46, 56)
-    boot = (46, 43, 52)
-    eye_white = (252, 252, 248)
-    mouth_red = (176, 72, 78)
-    mesh = Mesh()
-    # --- boots and legs: stable on the floor, grey shins over black boots ---
-    for sign in (-1, 1):
-        mesh.add(box(0.14, 0.20, 0.14, boot, z0=0.0),
-                 offset=(sign * 0.11, -0.02, 0.0))
-        mesh.add(box(0.14, 0.08, 0.10, boot, z0=0.0),
-                 offset=(sign * 0.11, -0.16, 0.0))
-        mesh.add(box(0.15, 0.21, 0.03, (68, 62, 74), z0=0.13),
-                 offset=(sign * 0.11, -0.02, 0.0))
-        mesh.add(box(0.14, 0.06, 0.03, (86, 78, 92), z0=0.0),
-                 offset=(sign * 0.11, -0.17, 0.0))
-        mesh.add(box(0.11, 0.13, 0.20, skin_dark, z0=0.16),
-                 offset=(sign * 0.11, 0.0, 0.0))
-    # --- black dress: a stepped voxel skirt, narrow waist, fitted bodice ---
-    mesh.add(box(0.35, 0.27, 0.02, dress_light, z0=0.33))
-    mesh.add(box(0.34, 0.26, 0.11, dress, z0=0.34))
-    mesh.add(box(0.30, 0.24, 0.10, dress, z0=0.44))
-    mesh.add(box(0.26, 0.21, 0.09, dress, z0=0.53))
-    mesh.add(box(0.32, 0.24, 0.10, dress, z0=0.56))
-    mesh.add(box(0.26, 0.20, 0.08, dress, z0=0.64))
-    mesh.add(box(0.34, 0.24, 0.20, dress, z0=0.72))
-    mesh.add(box(0.40, 0.25, 0.06, dress_light, z0=0.90))
-    # --- large bust: two close spheres on the front of the bodice, black like the dress ---
-    for sign in (-1, 1):
-        mesh.add(sphere(0.10, 0.115, 0.095, dress, segments=8, rings=4,
-                        z0=0.70),
-                 offset=(sign * 0.10, -0.12, 0.0))
-    mesh.add(box(0.30, 0.03, 0.05, dress_light, z0=0.69),
-             offset=(0.0, -0.11, 0.0))
-    # --- arms: hanging straight, outside the torso, clear of the bust ---
-    for sign in (-1, 1):
-        mesh.add(box(0.10, 0.13, 0.07, dress_light, z0=0.88),
-                 offset=(sign * 0.27, 0.0, 0.0))
-        mesh.add(box(0.085, 0.10, 0.20, skin, z0=0.68),
-                 offset=(sign * 0.27, 0.0, 0.0))
-        mesh.add(box(0.075, 0.095, 0.16, skin, z0=0.52),
-                 offset=(sign * 0.27, -0.01, 0.0))
-        mesh.add(box(0.075, 0.10, 0.08, skin_dark, z0=0.44),
-                 offset=(sign * 0.27, -0.02, 0.0))
-    # --- neck and head: a solid voxel head that faces forward (-y) ---
-    mesh.add(box(0.10, 0.10, 0.08, skin_dark, z0=0.92))
-    mesh.add(sphere(0.15, 0.14, 0.15, skin_light, segments=8, rings=4, z0=0.98))
-    # Two separate white eyes, a small nose and a thin red mouth.
-    for sign in (-1, 1):
-        mesh.add(box(0.06, 0.03, 0.06, eye_white, z0=1.10),
-                 offset=(sign * 0.075, -0.135, 0.0))
-    mesh.add(box(0.03, 0.03, 0.03, skin_dark, z0=1.07),
-             offset=(0.0, -0.145, 0.0))
-    mesh.add(box(0.07, 0.02, 0.02, mouth_red, z0=1.02),
-             offset=(0.0, -0.14, 0.0))
-    # --- blue bob hair: cap, fringe, side locks and a short back fall ---
-    mesh.add(box(0.34, 0.30, 0.07, hair, z0=1.25))
-    mesh.add(box(0.30, 0.04, 0.05, hair_light, z0=1.23),
-             offset=(0.0, -0.10, 0.0))
-    for sign in (-1, 1):
-        mesh.add(box(0.14, 0.05, 0.07, hair, z0=1.19),
-                 offset=(sign * 0.085, -0.125, 0.0))
-        mesh.add(box(0.07, 0.07, 0.20, hair, z0=1.03),
-                 offset=(sign * 0.145, -0.09, 0.0))
-    for sign in (-1, 1):
-        mesh.add(box(0.06, 0.26, 0.22, hair, z0=1.03),
-                 offset=(sign * 0.185, 0.0, 0.0))
-        mesh.add(box(0.05, 0.05, 0.10, hair_light, z0=1.18),
-                 offset=(sign * 0.19, -0.10, 0.0))
-    mesh.add(box(0.32, 0.10, 0.24, hair, z0=1.02),
-             offset=(0.0, 0.16, 0.0))
-    mesh.add(box(0.30, 0.08, 0.05, hair_dark, z0=0.99),
-             offset=(0.0, 0.16, 0.0))
-    return mesh
+from game.render3d.succubus_model import build_succubus as _build_succubus
 
 
 from game.render3d.eye_model import build_evil_eye as _build_evil_eye
@@ -4122,8 +4035,10 @@ for _sprite_key in sorted(RELIEF_WEAPONS):
 for _crafted_key, _crafted_builder in _CRAFTED_WEAPONS.items():
     _BUILDERS[f"item_{_crafted_key}"] = _crafted_builder
 
+# Surface facets for the thrown weapons; needs the crafted registry filled.
 from game.render3d.thrown_detail import install as _install_thrown_detail
 _install_thrown_detail(_BUILDERS, _THROWN_BUILDERS, _CRAFTED_WEAPONS)
+del _install_thrown_detail
 
 # Every potion without a bespoke silhouette shares the classic flask, tinted by
 # its own liquid colour.  Before this, unknown keys fell through to the
@@ -4424,7 +4339,8 @@ __all__ = ["build_model", "has_model", "build_player_geared", "build_player_part
            "SKIN", "BONE",
            "METAL", "WOOD", "GOLD", "EYE"]
 
-# Opt-in surface details for the twelve ranged/compact weapons.
-# This must run after the registries and held-weapon function are defined.
+# Surface bands for the twelve ranged/compact weapons; needs the registries
+# and build_weapon_in_hand, so it runs last.
 from game.render3d.weapons_ranged import install as _install_ranged
 _install_ranged(sys.modules[__name__])
+del _install_ranged

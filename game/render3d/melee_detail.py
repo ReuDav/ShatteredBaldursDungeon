@@ -1,8 +1,9 @@
-"""Isolated melee-only registry decorator. Integrate after _BUILDERS is populated.
+"""Fittings for ten melee weapons.
 
-This module deliberately works in the existing, post-_fit_height coordinates.
-It appends small actual low-poly fittings, never rescales or relocates the base,
-and changes no grip, gameplay, renderer, original face, or original part ID.
+models.py calls ``install`` once, after ``_BUILDERS`` is populated.  The parts
+work in the existing post-``_fit_height`` coordinates and only append small
+low-poly fittings: no rescale, no move, no new grip and no original face
+change.
 """
 from game.render3d.geometry import Mesh, box, cylinder
 
@@ -77,7 +78,6 @@ def _wrap(stem, original):
                 mesh.add(detail, _record=False)
                 mesh.face_parts[-len(detail.faces):] = [pid] * len(detail.faces)
         return mesh
-    builder.__name__ = 'melee_detail_' + stem
     return builder
 
 

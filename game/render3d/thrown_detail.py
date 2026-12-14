@@ -1,9 +1,10 @@
-"""Isolated thrown-weapon surface-facet draft; integration hook in README.
+"""Surface facets for 16 thrown weapons and the sling stone.
 
 Subdivides selected existing planar quads and recolors selected facets, keeping
-all original vertices, exact extents, part IDs, order, orientation and grips.
-It adds no floating geometry, no new editable parts, and no gameplay logic.
-The explicit face indices are intentionally checked against the source revision.
+all original vertices, extents, part IDs, order and grips.  It adds no floating
+geometry, no new editable parts and no gameplay logic.  The face-index recipes
+belong to one source revision; ``source_mismatches`` reports a later change to
+the test suite, and ``_decorate`` then leaves the mesh plain.
 """
 import hashlib
 from dataclasses import replace
@@ -128,13 +129,6 @@ def _decorate(mesh, key):
     return mesh
 
 
-def _mesh_fingerprint(mesh):
-    data=repr((mesh.vertices,[(f.indices,f.color,f.glow) for f in mesh.faces],
-               mesh.face_parts,[(p.id,p.offset,p.scale,p.rotation,p.color,p.hidden)
-                                 for p in mesh.parts])).encode()
-    return hashlib.sha256(data).hexdigest()
-
-
 def source_mismatches(builders, color=(180,160,130)):
     """Return the targets whose base mesh no longer matches the recipe.
 
@@ -143,11 +137,11 @@ def source_mismatches(builders, color=(180,160,130)):
     """
     out = {}
     for key, expected in _FINGERPRINTS.items():
-        builder = builders.get('item_'+key)
-        if builder is None:
-            out[key] = ('missing builder', expected)
-            continue
-        actual = _mesh_fingerprint(getattr(builder, '__wrapped__', builder)(color, None))
+        mesh = getattr(builders['item_'+key], '__wrapped__', builders['item_'+key])(color, None)
+        data = repr((mesh.vertices,[(f.indices,f.color,f.glow) for f in mesh.faces],
+                     mesh.face_parts,[(p.id,p.offset,p.scale,p.rotation,p.color,p.hidden)
+                                       for p in mesh.parts])).encode()
+        actual = hashlib.sha256(data).hexdigest()
         if actual != expected:
             out[key] = (actual, expected)
     return out
