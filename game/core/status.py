@@ -166,6 +166,12 @@ def enchanted(duration: float = 20.0, potency: int = 3) -> StatusEffect:
                         tags=frozenset({"buff"}), color=(220, 176, 108))
 
 
+def charmed(duration: float = 10.0) -> StatusEffect:
+    """Succubus charm: the hero cannot land a melee blow on that demoness."""
+    return StatusEffect("charm", "Elcsábítva", duration,
+                        tags=frozenset({"debuff"}), color=(236, 120, 186))
+
+
 def poison_ward(duration: float = 30.0) -> StatusEffect:
     """Antidote protection: poison saves are easier and poison damage is halved."""
     return StatusEffect("poison_ward", "Ellenméreg-védelem", duration,
@@ -191,6 +197,7 @@ EFFECT_FACTORIES = {
     "battle_cry": battle_cry,
     "marked": marked,
     "poison_ward": poison_ward,
+    "charm": charmed,
     "haste": hasted,
     "invisible": invisible,
     "levitate": levitating,

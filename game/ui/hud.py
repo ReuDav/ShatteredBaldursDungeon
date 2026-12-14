@@ -439,6 +439,8 @@ class HUD:
             self._draw_save_slots(surface, game, mouse_pos)
         if getattr(game, "quit_confirm", False):
             self._draw_quit_confirm(surface, game, mouse_pos)
+        if getattr(game, "show_console", False):
+            self._draw_console(surface, game)
         if game.state == "dead":
             self._draw_end_screen(surface, game, victory=False, mouse_pos=mouse_pos)
         elif game.state == "victory":
@@ -446,6 +448,50 @@ class HUD:
         elif game.state == "escaped":
             self._draw_end_screen(surface, game, victory=True, escaped=True,
                                   mouse_pos=mouse_pos)
+
+    # ------------------------------------------------------------------
+    # Developer command tab (0 key): a Consolas pane at the screen bottom.
+    # ------------------------------------------------------------------
+    def _draw_console(self, surface, game) -> None:
+        console = getattr(game, "console", None)
+        if console is None:
+            return
+        height = 150
+        rect = pygame.Rect(0, LOGICAL_H - height, LOGICAL_W, height)
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        panel.fill((10, 9, 14, 238))
+        surface.blit(panel, rect.topleft)
+        pygame.draw.line(surface, T.GOLD, (0, rect.y), (LOGICAL_W, rect.y), 2)
+        font = T.get_mono_font(15)
+        small = T.get_mono_font(12)
+        hint = "PARANCSOK · Enter: futtatás · Tab: kiegészítés · 0/Esc: bezárás"
+        surface.blit(small.render(hint, True, T.GOLD_DIM), (14, rect.y + 6))
+        # Last answers, oldest first, just above the input line.
+        lines = list(getattr(console, "output", []))[-4:]
+        line_y = rect.y + 26
+        for row in lines:
+            image = font.render(str(row), True, T.PARCHMENT)
+            surface.blit(image, (14, line_y))
+            line_y += 17
+        input_y = rect.bottom - 44
+        prompt = font.render("> ", True, T.GREEN)
+        surface.blit(prompt, (14, input_y))
+        buffer = str(getattr(console, "buffer", ""))
+        typed = font.render(buffer, True, T.GOLD_BRIGHT)
+        surface.blit(typed, (34, input_y))
+        if int(pygame.time.get_ticks() / 450) % 2 == 0:
+            caret_x = 34 + font.size(buffer)[0]
+            pygame.draw.rect(surface, T.GOLD_BRIGHT, (caret_x, input_y, 8, 16))
+        # IntelliSense: the matches for the current word, under the input.
+        try:
+            choices = console.suggestions(getattr(game, "player", None))
+        except Exception:
+            choices = []
+        if choices:
+            text = "  ".join(choices[:12])
+            if len(choices) > 12:
+                text += "  …"
+            surface.blit(small.render(text, True, T.TEAL), (14, rect.bottom - 22))
 
     # ------------------------------------------------------------------
     def _draw_viewport_overlays(self, surface, game, mouse_pos) -> None:

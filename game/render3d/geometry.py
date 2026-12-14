@@ -12,10 +12,23 @@ the 3D view testable in a headless SDL session.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional
 
 Color = tuple[int, int, int]
 Vec3 = tuple[float, float, float]
+
+
+@dataclass
+class Part:
+    """One editable primitive inside a Mesh (for the model editor / overrides)."""
+    id: str = ""
+    mesh: Optional["Mesh"] = None   # relative primitive geometry
+    offset: Vec3 = (0.0, 0.0, 0.0)
+    scale: Vec3 = (1.0, 1.0, 1.0)
+    rotation: Vec3 = (0.0, 0.0, 0.0)  # degrees rx, ry, rz
+    color: Optional[Color] = None      # None keeps the primitive's own color
+    hidden: bool = False
 
 
 def shade(color: Color, factor: float) -> Color:
@@ -35,54 +48,76 @@ class Face:
 
 
 class Mesh:
-    __slots__ = ("vertices", "faces")
+    __slots__ = ("vertices", "faces", "parts", "_next_part", "face_parts")
 
     def __init__(self, vertices: list[Vec3] | None = None,
                  faces: list[Face] | None = None) -> None:
         self.vertices: list[Vec3] = list(vertices or [])
         self.faces: list[Face] = list(faces or [])
+        self.parts: list[Part] = []
+        self._next_part: int = 0
+        self.face_parts: list[str] = []
 
     def add(self, other: "Mesh", offset: Vec3 = (0.0, 0.0, 0.0),
-            scale: Vec3 = (1.0, 1.0, 1.0)) -> "Mesh":
+            scale: Vec3 = (1.0, 1.0, 1.0), *, _record: bool = True) -> "Mesh":
         base = len(self.vertices)
         ox, oy, oz = offset
         sx, sy, sz = scale
+        n_faces = len(other.faces)
         for vx, vy, vz in other.vertices:
             self.vertices.append((ox + vx * sx, oy + vy * sy, oz + vz * sz))
         for face in other.faces:
             self.faces.append(Face(tuple(i + base for i in face.indices),
                                    face.color, face.glow))
+        if _record:
+            part_id = f"part_{self._next_part}"
+            part = Part(id=part_id, mesh=other,
+                        offset=tuple(offset), scale=tuple(scale))
+            self.parts.append(part)
+            self._next_part += 1
+            self.face_parts.extend([part_id] * n_faces)
+        else:
+            self.face_parts.extend([""] * n_faces)
         return self
 
     def translated(self, offset: Vec3) -> "Mesh":
         mesh = Mesh()
-        mesh.add(self, offset=offset)
+        mesh.add(self, offset=offset, _record=False)
+        mesh.face_parts = list(self.face_parts)
         return mesh
 
     def rotated_z(self, angle: float) -> "Mesh":
         ca, sa = math.cos(angle), math.sin(angle)
         vertices = [(x * ca - y * sa, x * sa + y * ca, z) for x, y, z in self.vertices]
-        return Mesh(vertices, list(self.faces))
+        m = Mesh(vertices, list(self.faces))
+        m.face_parts = list(self.face_parts)
+        return m
 
     def rotated_y(self, angle: float) -> "Mesh":
         """Rotate around the vertical axis, for XZ-plane parts (bow limbs)."""
         ca, sa = math.cos(angle), math.sin(angle)
         vertices = [(x * ca + z * sa, y, -x * sa + z * ca)
                     for x, y, z in self.vertices]
-        return Mesh(vertices, list(self.faces))
+        m = Mesh(vertices, list(self.faces))
+        m.face_parts = list(self.face_parts)
+        return m
 
     def rotated_x(self, angle: float) -> "Mesh":
         """Rotate around the depth axis (used to tilt a held weapon)."""
         ca, sa = math.cos(angle), math.sin(angle)
         vertices = [(x, y * ca - z * sa, y * sa + z * ca)
                     for x, y, z in self.vertices]
-        return Mesh(vertices, list(self.faces))
+        m = Mesh(vertices, list(self.faces))
+        m.face_parts = list(self.face_parts)
+        return m
 
     def scaled(self, sx: float, sy: float | None = None, sz: float | None = None) -> "Mesh":
         sy = sx if sy is None else sy
         sz = sx if sz is None else sz
-        return Mesh([(x * sx, y * sy, z * sz) for x, y, z in self.vertices],
-                    list(self.faces))
+        m = Mesh([(x * sx, y * sy, z * sz) for x, y, z in self.vertices],
+                 list(self.faces))
+        m.face_parts = list(self.face_parts)
+        return m
 
     def bounds(self) -> tuple[float, float, float]:
         if not self.vertices:

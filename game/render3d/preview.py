@@ -96,6 +96,11 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
         if face.glow:
             factor += face.glow * 0.5
         depth = sum(v[2] for v in verts) / len(verts)
+        # Two-sided parts (hoods, ears, rags) put a back face exactly on top
+        # of its front face; draw the one turned away first so it never
+        # covers its twin.  Real depth differences dwarf this tiny bias.
+        if nz > 0.0:
+            depth += 1e-4
         points = [to_screen(v) for v in verts]
         faces.append((depth, face.color, factor, points))
 

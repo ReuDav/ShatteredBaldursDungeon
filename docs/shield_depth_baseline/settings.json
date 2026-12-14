@@ -1,0 +1,143 @@
+{
+  "purpose": "Round-shield depth-sorting baseline (painter's algorithm)",
+  "captured_at": "2026-12-14T13:42:13+00:00",
+  "game_version": "0.1.0",
+  "git_head": "3c638ac10565a2c7e22c5b0b9980ff85829ee841",
+  "git_branch": "main",
+  "git_dirty": true,
+  "python": "3.13.14",
+  "pygame": "2.6.1",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "seed": 4242,
+  "floor": 1,
+  "hero_class": "harcos",
+  "logical_resolution": [
+    1280,
+    552
+  ],
+  "world_camera": {
+    "model": "Camera3D perspective",
+    "distance": 2.6,
+    "pitch_deg": 35.0,
+    "yaw_deg_default": -16.0,
+    "fov_deg": 55.0,
+    "render_scale": 1.0
+  },
+  "renderer": {
+    "sort": "painter's algorithm, one average depth per face",
+    "shading": "flat per-face color with fixed light rig",
+    "note": "The depth prototype is NOT used by the game."
+  },
+  "shield_keys": [
+    "round_shield",
+    "epic_shield"
+  ],
+  "preview_angles_deg": [
+    0,
+    45,
+    90
+  ],
+  "file_sha256": {
+    "game/render3d/models.py": "defeea3b2f53b99c84aca8e6949f1a9624a14da9ebab1f30663d1e2d01c2c03f",
+    "game/render3d/renderer3d.py": "b664c463108ac76a771fbecbb04fdd96a1fa15679191bc99509fa1771938a94d",
+    "game/render3d/preview.py": "89ffdb8cc99551411df9dd71da0eddcf8a550e3a3f2c157237dc606c1f21aa3b",
+    "game/render3d/camera.py": "ff639bbe5322770d3ae4fbd7909e6e82b725092ba32a0e82302f294e696bea46",
+    "game/render3d/geometry.py": "242b77690a5aa1fa536211507484d6fb2188e49c4598b0e8de59c95be2fb5d0d",
+    "game/render3d/trap_models.py": "e1958ecf9764a0c8ef24de98eec403fc9995dae11dbe0bb1b10932c744671ed3"
+  },
+  "captures": [
+    {
+      "world_held": {
+        "shield_key": "round_shield",
+        "distance": 2.6,
+        "pitch_deg": 35.0,
+        "yaw_deg_front": -16.0,
+        "yaw_deg_side": 39.0,
+        "fov_deg": 55.0,
+        "render_scale": 1.0,
+        "canvas": [
+          1280,
+          720
+        ],
+        "hero_weapon": "sword",
+        "hero_armor": "chain",
+        "hero_shield": "round_shield"
+      }
+    },
+    {
+      "world_ground": {
+        "shield_key": "round_shield",
+        "drop_offset_tiles": [
+          0.2,
+          1.5
+        ],
+        "distance": 2.6,
+        "pitch_deg": 35.0,
+        "yaw_deg": -16.0,
+        "item_position": [
+          1494.4,
+          992.0
+        ],
+        "near_lod": true
+      }
+    },
+    {
+      "inventory_tooltip": {
+        "shield_key": "round_shield",
+        "hover_cell": [
+          802,
+          246,
+          218,
+          22
+        ],
+        "slot_kind": "shield",
+        "frozen_ticks": 540,
+        "tooltip_angle_deg": 34.38,
+        "tooltip_source": "game/render3d/preview.py"
+      }
+    },
+    {
+      "preview_angles": {
+        "cells": [
+          {
+            "key": "round_shield",
+            "sprite": "item_round_shield",
+            "angle_deg": 0,
+            "cell_x": 0
+          },
+          {
+            "key": "round_shield",
+            "sprite": "item_round_shield",
+            "angle_deg": 45,
+            "cell_x": 160
+          },
+          {
+            "key": "round_shield",
+            "sprite": "item_round_shield",
+            "angle_deg": 90,
+            "cell_x": 320
+          },
+          {
+            "key": "epic_shield",
+            "sprite": "item_epic_shield",
+            "angle_deg": 0,
+            "cell_x": 480
+          },
+          {
+            "key": "epic_shield",
+            "sprite": "item_epic_shield",
+            "angle_deg": 45,
+            "cell_x": 640
+          },
+          {
+            "key": "epic_shield",
+            "sprite": "item_epic_shield",
+            "angle_deg": 90,
+            "cell_x": 800
+          }
+        ],
+        "cell_size": 160
+      }
+    }
+  ]
+}

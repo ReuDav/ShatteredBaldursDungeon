@@ -94,6 +94,34 @@ def text(surface, message: str, pos, size: int = 16, color=PARCHMENT,
     return rect
 
 
+# The command tab asks for a real monospace face.  Consolas is the first
+# choice (it ships with Windows); the list also covers Linux and macOS.
+MONO_CANDIDATES = ("consolas", "cascadiamono", "couriernew", "courier",
+                   "dejavusansmono", "liberationmono", "menlo")
+_mono_cache: dict[tuple[int, bool], pygame.font.Font] = {}
+
+
+def get_mono_font(size: int = 15, bold: bool = False) -> pygame.font.Font:
+    key = (int(size), bool(bold))
+    cached = _mono_cache.get(key)
+    if cached is not None:
+        return cached
+    path = None
+    for name in MONO_CANDIDATES:
+        try:
+            path = pygame.font.match_font(name, bold=bold)
+        except Exception:
+            path = None
+        if path:
+            break
+    try:
+        font = pygame.font.Font(path, size) if path else pygame.font.Font(None, size)
+    except Exception:
+        font = pygame.font.Font(None, size)
+    _mono_cache[key] = font
+    return font
+
+
 def text_width(message: str, size: int = 16, bold: bool = False) -> int:
     """Cached ``font.size()[0]``: the HUD measures the same labels every frame."""
     message = str(message)

@@ -31,6 +31,7 @@ from game.render3d.camera import Camera3D
 from game.render3d.geometry import (
     Color, Face, Mesh, cone, cylinder, mix, octahedron, ring, shade, sphere,
 )
+from game.render3d.enemy_lod import LOD_SKIP_PX, select_enemy_mesh
 from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     model_for_entity,
@@ -53,6 +54,24 @@ def hero_yaw(facing: tuple[float, float]) -> float:
     and the shield along the movement/aim direction.
     """
     return math.atan2(facing[1], facing[0]) + math.pi / 2
+
+
+# A handful of legacy builders are deliberately kept in their original local
+# axes so editor part transforms remain valid. Turn those meshes at render time.
+_ENTITY_FORWARD_NEG_Y = frozenset(('succubus', 'dm100', 'dm300', 'dwarf_king',
+                                   'yog', 'fist_earth', 'fist_fire',
+                                   'fist_dark', 'fist_hunger'))
+_ENTITY_FORWARD_POS_X = frozenset(('dm200', 'dm201'))
+
+
+def entity_yaw(sprite: str, facing: tuple[float, float]) -> float:
+    """Map the model's actual local forward direction to the entity facing."""
+    angle = math.atan2(facing[1], facing[0]) - math.pi / 2
+    if sprite in _ENTITY_FORWARD_NEG_Y:
+        return angle + math.pi
+    if sprite in _ENTITY_FORWARD_POS_X:
+        return angle + math.pi / 2
+    return angle
 
 
 def hero_pose(moving: bool, time: float,
@@ -1606,23 +1625,18 @@ class Renderer3D:
         ex, ey = entity.x / TILE, entity.y / TILE
         if not self.camera.in_view((ex, ey, 0.9 * scale), 1.0 + scale):
             return
-        if not getattr(entity, "is_player", False):
-            # Screen-size LOD: distant creatures switch to a 26-face
-            # silhouette and tiny ones are skipped entirely.  This is what
-            # keeps a 30+ monster brawl above the 40 FPS target.
-            probe = self.camera.project((ex, ey, 0.9 * scale))
-            if probe is None:
-                return
-            pixel_height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
-            if pixel_height < 10.0:
-                return
-            # Only truly tiny, distant creatures fall back to the humanoid
-            # block silhouette.  The old 165 px limit made a close piranha or
-            # rat stand up as a crystal-topped totem, which read as scenery.
-            if pixel_height < 60.0:
-                mesh = build_model("entity_lod", entity.color,
-                                   getattr(entity, "accent_color", None))
-        angle = math.atan2(entity.facing[1], entity.facing[0]) - math.pi / 2
+        # Preserve the existing far/skip thresholds and insert a sprite-specific
+        # medium band. Model scale, gameplay, and the editor are unchanged.
+        probe = self.camera.project((ex, ey, 0.9 * scale))
+        if probe is None:
+            return
+        pixel_height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
+        if pixel_height < LOD_SKIP_PX:
+            return
+        mesh = select_enemy_mesh(getattr(entity, "sprite", "humanoid"),
+                                 entity.color, getattr(entity, "accent_color", None),
+                                 mesh, pixel_height)
+        angle = entity_yaw(getattr(entity, "sprite", ""), entity.facing)
         ca, sa = math.cos(angle), math.sin(angle)
         world = [(ex + (vx * ca - vy * sa) * scale,
                   ey + (vx * sa + vy * ca) * scale,
@@ -1635,6 +1649,21 @@ class Renderer3D:
         shade_dynamic = self._shade_dynamic
         for face_index, (indices, local_normal, local_center, face_color,
                          face_glow) in enumerate(face_data):
+            if sink and max(world[i][2] for i in indices) <= 0.02:
+                continue  # buried under the floor
+            # Rotate the cached local normal/centre instead of rebuilding it
+            # from the transformed vertices every frame.
+            nx = local_normal[0] * ca - local_normal[1] * sa
+            ny = local_normal[0] * sa + local_normal[1] * ca
+            center = (ex + (local_center[0] * ca - local_center[1] * sa) * scale,
+                      ey + (local_center[0] * sa + local_center[1] * ca) * scale,
+                      local_center[2] * scale - sink)
+            if (nx * (cam[0] - center[0]) +
+                    ny * (cam[1] - center[1]) +
+                    local_normal[2] * (cam[2] - center[2])) <= 0.0:
+                continue  # closed creature meshes: back faces are invisible
+            # Most solid parts lose roughly half their faces to the back-face
+            # test. Avoid allocating projection tuples for those faces.
             count = len(indices)
             if count == 3:
                 verts = (world[indices[0]], world[indices[1]], world[indices[2]])
@@ -1643,20 +1672,7 @@ class Renderer3D:
                          world[indices[2]], world[indices[3]])
             else:
                 verts = tuple(world[i] for i in indices)
-            if sink and max(world[i][2] for i in indices) <= 0.02:
-                continue  # buried under the floor
-            # Rotate the cached local normal/centre instead of rebuilding it
-            # from the transformed vertices every frame.
-            nx = local_normal[0] * ca - local_normal[1] * sa
-            ny = local_normal[0] * sa + local_normal[1] * ca
             normal = (nx, ny, local_normal[2])
-            center = (ex + (local_center[0] * ca - local_center[1] * sa) * scale,
-                      ey + (local_center[0] * sa + local_center[1] * ca) * scale,
-                      local_center[2] * scale - sink)
-            if (normal[0] * (cam[0] - center[0]) +
-                    normal[1] * (cam[1] - center[1]) +
-                    normal[2] * (cam[2] - center[2])) <= 0.0:
-                continue  # closed creature meshes: back faces are invisible
             projected = project(verts)
             if projected is None:
                 continue

@@ -15,7 +15,7 @@ import math
 
 from game.data.traps import TRAP_TYPES
 from game.render3d.geometry import (
-    Color, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
+    Color, Face, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
     wedge,
 )
 
@@ -27,6 +27,20 @@ FRAME_TOP = 0.026
 EMBLEM_Z = 0.044
 
 
+def _bevel_rail(w: float, d: float, h: float, color: Color, z0: float) -> Mesh:
+    """A single editable trapezoidal rail with a sloped outside profile."""
+    x, y = w/2, d/2
+    inset = min(0.010, x*0.30, y*0.30)
+    vertices=[(-x,-y,z0),(x,-y,z0),(x,y,z0),(-x,y,z0),
+              (-x+inset,-y+inset,z0+h),(x-inset,-y+inset,z0+h),
+              (x-inset,y-inset,z0+h),(-x+inset,y-inset,z0+h)]
+    faces=[Face((4,5,6,7),shade(color,1.18))]
+    for i,tone in enumerate((0.96,1.03,0.85,0.80)):
+        j=(i+1)%4
+        faces.append(Face((i,j,4+j,4+i),shade(color,tone)))
+    return Mesh(vertices,faces)
+
+
 def _frame_mesh(frame: Color) -> Mesh:
     # The per-trap frame keeps its exact wiki colour; the raised rails,
     # rivets and lip use the common forged-iron range (#2B2D30..#4A4E54).
@@ -36,20 +50,20 @@ def _frame_mesh(frame: Color) -> Mesh:
     mesh = Mesh()
     # Bottom slab and recessed inner bed.
     mesh.add(box(OUTER, OUTER, FRAME_TOP, frame, z0=0.002))
-    mesh.add(box(0.455, 0.455, 0.014, dark, z0=0.030))
+    mesh.add(box(0.455, 0.455, 0.018, dark, z0=0.026))
     # Four bevelled rails, slightly proud of the slab.
     rail = 0.058
     span = OUTER - rail
-    mesh.add(box(OUTER, rail, 0.034, accent, z0=0.024), offset=(0.0, span / 2, 0.0))
-    mesh.add(box(OUTER, rail, 0.034, accent, z0=0.024), offset=(0.0, -span / 2, 0.0))
-    mesh.add(box(rail, span, 0.034, accent, z0=0.024), offset=(span / 2, 0.0, 0.0))
-    mesh.add(box(rail, span, 0.034, accent, z0=0.024), offset=(-span / 2, 0.0, 0.0))
+    mesh.add(_bevel_rail(OUTER, rail, 0.034, accent, z0=0.024), offset=(0.0, span / 2, 0.0))
+    mesh.add(_bevel_rail(OUTER, rail, 0.034, accent, z0=0.024), offset=(0.0, -span / 2, 0.0))
+    mesh.add(_bevel_rail(rail, span, 0.034, accent, z0=0.024), offset=(span / 2, 0.0, 0.0))
+    mesh.add(_bevel_rail(rail, span, 0.034, accent, z0=0.024), offset=(-span / 2, 0.0, 0.0))
     # Corner rivets and a thin steel lip.
     for sx in (-1, 1):
         for sy in (-1, 1):
-            mesh.add(cylinder(0.016, 0.012, steel, segments=6, z0=0.062),
+            mesh.add(cylinder(0.016, 0.012, steel, segments=8, z0=0.055),
                      offset=(sx * 0.235, sy * 0.235, 0.0))
-    mesh.add(ring(0.226, 0.008, steel, segments=18, z0=0.060))
+    mesh.add(ring(0.226, 0.008, steel, segments=18, z0=0.0441))
     return mesh
 
 

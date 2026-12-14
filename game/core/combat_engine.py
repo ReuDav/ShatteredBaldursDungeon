@@ -48,6 +48,12 @@ HEAL_FRACTIONS = {"small_heal": 0.25, "heal_potion": 0.45, "greater_heal": 0.80}
 HEAL_DEPTH_FALLOFF = 0.018
 HEAL_MIN_SCALE = 0.55
 
+# Succubus: a demoness who blinks next to a hero she sees 3-6 tiles away, and
+# who has one chance in three to charm him while doing it.
+SUCCUBUS_BLINK_COOLDOWN = 10.0
+SUCCUBUS_CHARM_CHANCE = 0.33
+SUCCUBUS_CHARM_DURATION = 10.0
+
 # Player-facing names for saving throws.  The log says what the hero resisted
 # (poison, fire, corrosive slime, death...) instead of exposing the rules term.
 SAVE_DANGER_NAMES = {
@@ -290,6 +296,7 @@ class CombatEngine:
         self._expel_refuge_intruders()
         self._update_monster_ai(dt)
         self._update_specials(dt)
+        self._update_succubi(dt)
         self._update_necromancers(dt)
         self._update_necro_visuals(dt)
         self._update_demon_spawner(dt)
@@ -438,7 +445,10 @@ class CombatEngine:
         ux, uy = dx / distance, dy / distance
         distance = min(distance, max(1.5, weapon.reach) * TILE)
         target = (player.x + ux * distance, player.y + uy * distance)
-        if not player.consume_thrown_weapon(key):
+        # God Mode: every throwing weapon is endless and unbreakable, so the
+        # copy never leaves the pack.
+        godmode = bool(getattr(player, "godmode", False))
+        if not godmode and not player.consume_thrown_weapon(key):
             return False
         # A fresh weapon starts with its full hit budget; the same exact item
         # key keeps its remaining hits while it lies on the floor.
@@ -468,6 +478,9 @@ class CombatEngine:
         """Wear the weapon down after a hit, or leave it lying where it fell."""
         key = projectile.model_key
         if not key:
+            return
+        if getattr(self.player, "godmode", False):
+            # God Mode: the thrown weapon neither wears down nor drops.
             return
         name = item_name(key)
         if projectile.thrown_hit:
@@ -738,6 +751,15 @@ class CombatEngine:
         if target is not None:
             aim = (target.x, target.y)
         if target is None and not style.ranged:
+            return False
+        # A succubus' charm blocks a melee blow on that one demoness.  Any
+        # other enemy, and every ranged weapon, stays usable.
+        if (target is not None and target is not player and not style.ranged
+                and float(getattr(target, "charm_timer", 0.0)) > 0.0):
+            self.log.add(f"Elcsábítva: nem tudod közelharcban megütni "
+                         f"{target.name}-t.", "combat")
+            self.add_floating(player.x, player.y - 36, "ELCSÁBÍTVA",
+                              (236, 120, 186))
             return False
         if target is not None and target.alive and not style.ranged:
             dist = player.distance_tiles(target)
@@ -1461,7 +1483,10 @@ class CombatEngine:
         )
         prefix = f"{label}: " if label else ""
         self.log.add(prefix + result.describe(attacker.name, target.name), "combat")
-        if not result.hit:
+        # God Mode: a hero blow always lands, so no enemy can dodge it.
+        forced_hit = bool(getattr(attacker, "is_player", False)
+                          and getattr(attacker, "godmode", False))
+        if not result.hit and not forced_hit:
             if target.is_player and getattr(target, "active_shield_key", None):
                 # A raised shield turns the blow: name the save the player sees.
                 self.add_floating(target.x, target.y - 20, "KIVÉDVE",
@@ -2323,6 +2348,71 @@ class CombatEngine:
             elif monster.attack_cooldown <= 0 and \
                     self.level.has_los((monster.x, monster.y), (player.x, player.y)):
                 self.begin_attack(monster, player, style)
+
+    def _update_succubi(self, dt: float) -> None:
+        """Blink to a hero 3-6 tiles away, then try to charm him.
+
+        The blink runs on a ten second clock per succubus, and the hero only
+        gets away when the demoness has no line of sight.  The charm is the
+        point of the blink: one roll in three, ten seconds of a melee block
+        that is tied to that one succubus only.
+        """
+        player = self.player
+        for monster in list(self.level.entities):
+            if not monster.alive or getattr(monster, "template_key", "") != "succubus":
+                continue
+            monster.charm_timer = max(
+                0.0, float(getattr(monster, "charm_timer", 0.0)) - dt)
+            monster.blink_timer = max(
+                0.0, float(getattr(monster, "blink_timer", 0.0)) - dt)
+            if not player.alive or monster.blink_timer > 0.0:
+                continue
+            if self._refuge and not getattr(monster, "is_boss", False):
+                continue
+            dist = monster.distance_tiles(player)
+            if not (3.0 <= dist <= 6.0):
+                continue
+            if not self.level.has_los((monster.x, monster.y),
+                                      (player.x, player.y)):
+                continue
+            spot = self._succubus_blink_spot(monster)
+            if spot is None:
+                continue
+            monster.blink_timer = SUCCUBUS_BLINK_COOLDOWN
+            old = (monster.x, monster.y)
+            monster.x, monster.y = spot
+            monster.ai_dir = None
+            monster.ai_timer = 0.0
+            self.add_burst(old[0], old[1], (232, 120, 180), life=0.7, radius=1.5)
+            self.add_burst(monster.x, monster.y, (232, 120, 180), life=0.9,
+                           radius=2.0)
+            self.log.add(f"{monster.name} sisteregve a hős mellé teleportál.",
+                         "combat")
+            self.add_floating(monster.x, monster.y - 44, "TELEPORT",
+                              (236, 150, 200))
+            if self.rng.random() < SUCCUBUS_CHARM_CHANCE:
+                self._charm_hero(monster, player)
+
+    def _succubus_blink_spot(self, monster: Entity) -> tuple[float, float] | None:
+        """A free walkable tile just beside the hero, or ``None``."""
+        player = self.player
+        for _ in range(24):
+            angle = self.rng.uniform(0.0, math.tau)
+            distance = self.rng.uniform(0.9, 1.8) * TILE
+            nx = player.x + math.cos(angle) * distance
+            ny = player.y + math.sin(angle) * distance
+            if self.level.can_stand(nx, ny, monster.radius):
+                return nx, ny
+        return None
+
+    def _charm_hero(self, succubus: Entity, player: Entity) -> None:
+        """Charm the hero: no melee blow on that succubus for ten seconds."""
+        player.statuses.add(make_effect("charm", duration=SUCCUBUS_CHARM_DURATION))
+        succubus.charm_timer = SUCCUBUS_CHARM_DURATION
+        self.log.add(f"{succubus.name} elcsábít: {SUCCUBUS_CHARM_DURATION:.0f} "
+                     "mp-ig nem tudod közelharcban megütni őt.", "combat")
+        self.add_floating(player.x, player.y - 40, "ELCSÁBÍTVA",
+                          (236, 120, 186))
 
     def _update_specials(self, dt: float) -> None:
         for entity in list(self.level.entities):

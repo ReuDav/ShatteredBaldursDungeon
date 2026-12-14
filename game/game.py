@@ -14,6 +14,7 @@ from game.config import (
 )
 from game.core.combat_engine import CombatEngine
 from game.core.combat_log import CombatLog
+from game.core.dev_console import DevConsole
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.keybinds import Keybinds
@@ -164,6 +165,10 @@ class Game:
         # In-game key remapping overlay.
         self.show_keys = False
         self._capture_action: str | None = None
+        # Developer command tab, opened with the 0 key.
+        self.show_console = False
+        self.console = DevConsole()
+        self._console_previous_pause = False
         self.audio.play_menu()
 
     # ------------------------------------------------------------------
@@ -335,7 +340,7 @@ class Game:
                 # Cancel / Save / Exit confirmation instead (menu or dungeon).
                 self.request_quit()
             elif event.type == pygame.KEYDOWN:
-                self._on_key(event.key)
+                self._on_key(event.key, getattr(event, "unicode", ""))
             elif event.type == pygame.KEYUP:
                 self._on_key_up(event.key)
             elif event.type == pygame.MOUSEBUTTONDOWN:
@@ -396,6 +401,7 @@ class Game:
             or self.throw_aim is not None or self.popup is not None
             or self.show_menu or self.show_inventory or self.show_help
             or self.shop_open or self.quick_swap_slot is not None
+            or self.show_console
         )
 
     def _can_drag_camera(self) -> bool:
@@ -481,7 +487,14 @@ class Game:
     def _bound(self, action: str, key: int) -> bool:
         return self.keybinds.matches(action, key)
 
-    def _on_key(self, key: int) -> None:
+    def _on_key(self, key: int, char: str = "") -> None:
+        # The command tab owns every key while it is open.
+        if self.show_console:
+            self._console_key(key, char)
+            return
+        if key == pygame.K_0 and self.mode == "playing" and not self.modal_active():
+            self.open_console()
+            return
         # Key remapping overlay: capture the next key for the chosen action.
         if self.show_keys:
             if self._capture_action is not None:
@@ -1507,6 +1520,43 @@ class Game:
                      "system")
         self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
         self.engine.add_floating(kx, ky - 34, "BOLT", (236, 206, 120))
+
+    # ------------------------------------------------------------------
+    # Developer command tab (0 key)
+    # ------------------------------------------------------------------
+    def open_console(self) -> None:
+        """Show the bottom command tab and pause the dungeon behind it."""
+        self._console_previous_pause = self.paused
+        self.show_console = True
+        self.paused = True
+        self.console.buffer = ""
+        self.console.history_index = -1
+        self.console.output.clear()
+        self.console.say("Írd be a parancsot. Súgó: help")
+
+    def close_console(self) -> None:
+        self.show_console = False
+        self.paused = self._console_previous_pause
+
+    def _console_key(self, key: int, char: str = "") -> None:
+        console = self.console
+        if key in (pygame.K_ESCAPE, pygame.K_0):
+            self.close_console()
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            console.submit(self)
+            if self.show_console:
+                # A floor jump rebuilds the level; the tab stays modal.
+                self.paused = True
+        elif key == pygame.K_TAB:
+            console.complete(self.player)
+        elif key == pygame.K_BACKSPACE:
+            console.backspace()
+        elif key == pygame.K_UP:
+            console.previous()
+        elif key == pygame.K_DOWN:
+            console.next_history()
+        elif char:
+            console.type_char(char)
 
     # ------------------------------------------------------------------
     # God Mode (typed cheat)

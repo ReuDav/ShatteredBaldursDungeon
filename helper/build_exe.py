@@ -42,6 +42,8 @@ ICON_VIEWER_NAME = "icon_viewer"
 # target -> (entry script, executable name, bundle assets, extra hidden import)
 BUILD_TARGETS = {
     "game": ("main.py", APP_NAME, True, "helper.seed_map_viewer"),
+    "editor": ("helper/model_editor_main.py", "ShatteredModelEditor", True,
+               "helper.model_editor"),
     "floor": ("helper/floor_viewer_main.py", FLOOR_VIEWER_NAME, True,
               "helper.seed_map_viewer"),
     "item": ("helper/item_viewer_main.py", ITEM_VIEWER_NAME, True,
@@ -342,7 +344,7 @@ def main(argv=None) -> int:
     parser.add_argument("--name", default=None)
     parser.add_argument("--target",
                         choices=("game", "floor", "item", "entity", "icon",
-                                 "all"),
+                                 "editor", "all"),
                         default="game", help="which executable to build")
     parser.add_argument("--console", action="store_true",
                         help="keep a console window in the built game")
@@ -354,7 +356,7 @@ def main(argv=None) -> int:
         print(message)
         return 0 if ok else 1
     if args.build or args.no_gui:
-        targets = (["game", "floor", "item", "entity", "icon"]
+        targets = (["game", "floor", "item", "entity", "icon", "editor"]
                    if args.target == "all" else [args.target])
         if args.name:
             # A custom name only makes sense for a single game build.
