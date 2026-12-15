@@ -46,7 +46,7 @@ class Weapon:
 class Armor:
     key: str
     name: str
-    slot: str                    # "armor" | "shield"
+    slot: str                    # "armor" | "shield" | "helm"
     ac_mod: int                  # negative is better (descending AC)
     description: str = ""
     color: tuple[int, int, int] = (130, 130, 140)
@@ -539,6 +539,88 @@ def weapon_category(key: str | None) -> str:
     return _WEAPON_CATEGORIES.get(base, "blade")
 
 
+# ---------------------------------------------------------------------------
+# Weapon proficiency categories (Kensai).  Every weapon in ``WEAPONS`` belongs
+# to exactly one category; the category groups weapons the way Baldur's Gate
+# groups proficiency slots, and an unmapped key lands in "other".
+# ---------------------------------------------------------------------------
+PROFICIENCY_MAX = 5
+PROFICIENCY_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("dagger", "Tőr"),
+    ("short_sword", "Rövid kard"),
+    ("long_sword", "Hosszú kard"),
+    ("two_handed_sword", "Kétkezes kard"),
+    ("blunt", "Hajnalcsillag / buzogány / kalapács"),
+    ("axe", "Csatabárd / fejsze"),
+    ("polearm", "Lándzsa / rúdfegyver"),
+    ("bow", "Íj / számszeríj"),
+    ("thrown", "Dobófegyver"),
+    ("whip", "Ostor"),
+    ("other", "Egyéb fegyver"),
+)
+PROFICIENCY_NAMES: dict[str, str] = dict(PROFICIENCY_CATEGORIES)
+# Rank names shown instead of bonus percentages (index = invested points).
+PROFICIENCY_RANKS: tuple[str, ...] = (
+    "Kezdő", "Tanonc", "Gyakorlott", "Haladó", "Mester", "Nagymester",
+)
+# Character levels that grant one extra proficiency point (after the mask).
+PROFICIENCY_LEVEL_STEPS: tuple[int, ...] = (10, 15, 20, 25, 30)
+
+
+def proficiency_rank(level: int) -> str:
+    """Hungarian rank name for 0..5 invested proficiency points."""
+    index = max(0, min(PROFICIENCY_MAX, int(level)))
+    return PROFICIENCY_RANKS[index]
+
+_PROFICIENCY_MEMBERS: dict[str, tuple[str, ...]] = {
+    "dagger": ("dagger", "poisoned_dagger", "dirk", "throwing_knife", "kunai"),
+    "short_sword": ("worn_shortsword", "shortsword", "rapier", "scimitar", "sickle",
+                    "sai", "assassins_blade"),
+    "long_sword": ("sword", "bastard_sword", "longsword", "runic_blade", "katana",
+                   "broadsword"),
+    "two_handed_sword": ("greatsword",),
+    "blunt": ("cudgel", "club", "mace", "morning_star", "flail", "war_hammer",
+              "knuckleduster", "stone_gauntlet", "throwing_club", "throwing_hammer",
+              "throwing_stone", "force_cube"),
+    "axe": ("hand_axe", "battle_axe", "greataxe", "pickaxe", "tomahawk"),
+    "polearm": ("spear", "quarterstaff", "glaive", "fishing_spear", "throwing_spear",
+                "javelin", "trident", "dart", "incendiary_dart", "curare_dart",
+                "tipped_dart", "mage_staff", "wand"),
+    "bow": ("bow", "shortbow", "longbow", "composite_longbow", "crossbow",
+            "light_crossbow", "heavy_crossbow", "sling"),
+    "thrown": ("shuriken", "boomerang", "heavy_boomerang", "bolas"),
+    "whip": ("whip",),
+}
+
+WEAPON_PROFICIENCY: dict[str, str] = {}
+for _prof_cat, _prof_keys in _PROFICIENCY_MEMBERS.items():
+    for _prof_key in _prof_keys:
+        WEAPON_PROFICIENCY[_prof_key] = _prof_cat
+for _prof_key in WEAPONS:
+    WEAPON_PROFICIENCY.setdefault(_prof_key, "other")
+
+
+def proficiency_category(key: str | None) -> str:
+    """Proficiency category of a weapon key (upgrades/enchants ignored)."""
+    base = split_upgrade(str(key or ""))[0]
+    return WEAPON_PROFICIENCY.get(base, "other")
+
+
+def proficiency_bonuses(level: int) -> dict[str, int]:
+    """Per-point bonuses of a proficiency category.
+
+    Each point is +5% accuracy/THAC0 and +5% critical chance; the fifth
+    (Grandmaster) point is worth +10%.  Higher levels also add a little
+    defence (lower AC).
+    """
+    level = max(0, min(PROFICIENCY_MAX, int(level)))
+    pct = min(30, level * 5 + (5 if level >= PROFICIENCY_MAX else 0))
+    defense = (1 if level >= 2 else 0) + (1 if level >= 4 else 0) \
+        + (1 if level >= PROFICIENCY_MAX else 0)
+    return {"accuracy_pct": pct, "crit_pct": pct, "thac0": pct // 5,
+            "defense_ac": defense}
+
+
 # Shields are wielded in the off hand; they live in their own table so the
 # inventory can list them apart from body armour.
 SHIELDS: dict[str, Armor] = {
@@ -605,7 +687,27 @@ ARMORS: dict[str, Armor] = {
     "epic_armor": Armor("epic_armor", "Epikus páncél", "armor", -8, str_req=16,
                         description="Ősi rúnákkal erősített epikus vért, Védelem: 8, STR 16.",
                         color=(168, 150, 206), tier=5),
+    # Fejsisak: saját slot, nem cseréli le a testpáncélt.  A BG1 szarvas sisak
+    # ezüst búrával, ívelt csontszarvakkal és sötét arcnyílással jelenik meg.
+    "horned_helmet": Armor("horned_helmet", "Szarvas sisak", "helm", -1,
+                           description="Baldur's Gate-i szarvas sisak: ezüst sisakbúra, "
+                                       "ívelt csontszarvak és sötét arcnyílás. "
+                                       "Védelem: 1.",
+                           color=(178, 182, 192), tier=2),
 }
+
+# Placeholder worn by a Kensai (who may wear no armour at all).
+NO_ARMOR = Armor("none", "Nincs páncél", "armor", 0,
+                 description="A Kensai nem visel páncélt és sisakot.",
+                 color=(108, 100, 90), tier=0)
+
+
+def is_helm(key: str | None) -> bool:
+    """True when the key names a head-slot helmet from ``ARMORS``."""
+    base = split_upgrade(key or "")[0]
+    entry = ARMORS.get(base)
+    return entry is not None and entry.slot == "helm"
+
 
 CONSUMABLES: dict[str, Consumable] = {
     # The three healing draughts restore a share of the hero's maximum HP, so
@@ -766,6 +868,16 @@ CONSUMABLES: dict[str, Consumable] = {
         "wipe_out", "Kiirtás tekercse", "wipe_out", None,
         "A szint összes közönséges ellenfelét porrá égeti. Ritka és drága.",
         (214, 74, 74)),
+    # Tengu halálakor marad a földön: innen a hátizsákba kerül, és onnan
+    # használható.  A Harcos végleges sorsút választ vele (Gladiátor / Kensai).
+    "tengu_mask": Consumable(
+        "tengu_mask", "Tengu maszkja", "mask", None,
+        "Fémes, arcra illeszkedő maszk. A szemeknél fekete vízszintes vonal fut, "
+        "közepéből fekete függőleges vonal a szájig: a két vonal egy T betűt "
+        "formáz. A Harcos a hátizsákból használhatja: Gladiátor vagy Kensai "
+        "lesz - a döntés végleges, a maszk füstként eltűnik.",
+        (190, 194, 204),
+    ),
 }
 
 # Potion and scroll keys share the consumable table but drive the unknown-name
@@ -1282,7 +1394,7 @@ _CONSUMABLE_VALUES = {
     "healing_scroll": 96, "strength_potion": 210,
     "upgrade_scroll": 185, "ankh": 460,
     "ring_ward": 70, "ration": 18, "meat": 22, "bread": 10, "fruit": 12,
-    "floor_key": 0, "diamond_key": 0,
+    "floor_key": 0, "diamond_key": 0, "tengu_mask": 0,
 }
 
 

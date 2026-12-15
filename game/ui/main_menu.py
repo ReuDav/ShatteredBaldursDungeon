@@ -207,8 +207,10 @@ class MainMenu:
 
             armor = ARMORS[cls.armor]
             shield = SHIELDS.get(cls.shield) if cls.shield else None
-            ac = BASE_AC + armor.ac_mod + (shield.ac_mod if shield else 0) \
-                - dex_ac_bonus(cls.stats["DEX"])
+            helm = ARMORS.get(cls.helm) if cls.helm else None
+            ac = (BASE_AC + armor.ac_mod + (helm.ac_mod if helm else 0)
+                  + (shield.ac_mod if shield else 0)
+                  - dex_ac_bonus(cls.stats["DEX"]))
             T.text(surface, f"HP {cls.max_hp}   ·   THAC0 {cls.thac0}   ·   AC {ac}",
                    (rect.centerx, stat_y + 50), 13, T.GOLD, bold=True, align="center")
             T.text(surface, f"{WEAPONS[cls.weapon].name} · {armor.name}",

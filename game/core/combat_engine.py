@@ -28,6 +28,7 @@ from game.core.dice_and_rules import (
     saving_throw,
 )
 from game.core.entities import AttackStyle, Entity, PendingAttack
+from game.core.pathfinding import find_path
 from game.core.status import make_effect
 from game.core.world import CHASM, DOOR, Corpse, GroundItem, HazardField, LAVA, WATER
 from game.data.bestiary import make_monster
@@ -227,6 +228,9 @@ class CombatEngine:
         # Curse smoke: black puffs drawn into the hero, white puffs rising
         # after the curse is broken.  Purely visual, ticked with the engine.
         self.curse_fx: list[dict] = []
+        # Level-up stars: a big yellow five-pointed star that rises from the
+        # hero's centre, spins slowly and fades out over two seconds.
+        self.level_up_fx: list[dict] = []
         # Expanding dust rings for earthquake attacks (pure visual).
         self.quakes: list[dict] = []
         # Thrown harmful draughts leave a lingering patch on the floor: a
@@ -247,13 +251,21 @@ class CombatEngine:
         }
         self.player_dead = False
         self.victory = False
-        self.kills = 0
         self.damage_dealt = 0
         self.damage_taken = 0
         self.seed = seed
         # Put the player on the floor list so generic queries see it.
         if player not in level.entities:
             level.entities.append(player)
+
+    @property
+    def kills(self) -> int:
+        """Enemies defeated in the run; stored on the hero so it persists."""
+        return int(getattr(self.player, "total_kills", 0))
+
+    @kills.setter
+    def kills(self, value: int) -> None:
+        self.player.total_kills = int(value)
 
     # --- queries -------------------------------------------------------------
     def all_entities(self) -> list[Entity]:
@@ -305,6 +317,7 @@ class CombatEngine:
         self._update_ground_effects(dt)
         self._update_heal_bursts(dt)
         self._update_curse_fx(dt)
+        self._update_level_up_fx(dt)
         self.ankh_rain_timer = max(0.0, self.ankh_rain_timer - dt)
         self._cleanup()
         # A blinding flash narrows the hero's view to a fifth of its reach and
@@ -395,6 +408,29 @@ class CombatEngine:
             if effect["age"] >= float(effect.get("life", 1.8)):
                 self.curse_fx.remove(effect)
 
+    def _update_level_up_fx(self, dt: float) -> None:
+        for effect in list(self.level_up_fx):
+            effect["age"] = float(effect.get("age", 0.0)) + dt
+            if effect["age"] >= float(effect.get("life", 2.0)):
+                self.level_up_fx.remove(effect)
+
+    def spawn_level_up_star(self, entity=None) -> dict:
+        """Start the level-up star at the hero's centre (visual only)."""
+        target = entity if entity is not None else self.player
+        effect = {"x": float(target.x), "y": float(target.y),
+                  "age": 0.0, "life": 2.0}
+        self.level_up_fx.append(effect)
+        if len(self.level_up_fx) > 6:
+            del self.level_up_fx[:-6]
+        return effect
+
+    def grant_xp(self, amount: int) -> bool:
+        """Give the hero XP and play the star when a new level is reached."""
+        leveled = self.player.gain_xp(amount, self.roller, self.log)
+        if leveled:
+            self.spawn_level_up_star(self.player)
+        return leveled
+
     def spawn_curse_smoke(self, entity, mode: str = "in",
                           life: float = 1.8) -> dict:
         """Black smoke sinking into the hero, or white smoke leaving it."""
@@ -437,6 +473,9 @@ class CombatEngine:
             player.x + player.facing[0] * TILE, player.y + player.facing[1] * TILE)
         dx, dy = ax - player.x, ay - player.y
         distance = math.hypot(dx, dy)
+        if distance >= 1.0 and not self.aim_in_front(player, (ax, ay)):
+            self._reject_backward_shot(player)
+            return False
         if distance < 1.0:
             # A quick-slot throw with the cursor over the HUD still hurls the
             # weapon forward instead of dropping it on the hero's toes.
@@ -527,6 +566,10 @@ class CombatEngine:
             self.add_floating(player.x, player.y - 30, "ELŐBB IGYÁL MEG",
                               (236, 196, 112))
             return False
+        if math.hypot(x - player.x, y - player.y) >= 1.0 and \
+                not self.aim_in_front(player, (x, y)):
+            self._reject_backward_shot(player)
+            return False
         if not player.consume(key):
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
@@ -549,7 +592,7 @@ class CombatEngine:
                       "radius": 2.8 * TILE, "color": (132, 180, 84),
                       "interval": 0.5}
         effect.update({"x": float(x), "y": float(y), "age": 0.0,
-                       "ticks": 0.0, "inside": set()})
+                       "ticks": 0.0, "inside": set(), "source": player})
         self.ground_effects.append(effect)
         if len(self.ground_effects) > 12:
             del self.ground_effects[:-12]
@@ -576,6 +619,7 @@ class CombatEngine:
             radius = float(effect["radius"])
             ex, ey = float(effect["x"]), float(effect["y"])
             expired = effect["age"] >= float(effect["life"])
+            source = effect.get("source")
             effect["ticks"] = float(effect.get("ticks", 0.0)) + dt
             interval = max(0.05, float(effect.get("interval", 0.5)))
             striking = effect["ticks"] >= interval
@@ -601,6 +645,10 @@ class CombatEngine:
                     continue
                 effect["inside"].add(entity)
                 if not was_inside and not expired:
+                    # A harmful draught from the hero alerts every enemy that
+                    # steps into the cloud, even before the first damage tick.
+                    if entity.team == "enemy" and source is not None:
+                        self._provoke(entity, source)
                     # Entering a gas cloud applies its full status at once,
                     # before the first damage tick, so the hero and monsters
                     # both carry the poison/corrosion out of the area.
@@ -613,7 +661,7 @@ class CombatEngine:
                 if kind == "fire":
                     if not getattr(entity, "fire_immune", False):
                         self.apply_damage(entity, 3 + self.level.floor // 2, "fire",
-                                          None, show=False)
+                                          source, show=False)
                         entity.statuses.add(make_effect("burn", duration=10.0))
                 elif kind == "paralytic":
                     entity.statuses.add(make_effect("stun", duration=0.8))
@@ -624,10 +672,10 @@ class CombatEngine:
                     if "undead" in getattr(entity, "traits", set()):
                         continue
                     self.apply_damage(entity, 2 + self.level.floor // 3, "poison",
-                                      None, show=False)
+                                      source, show=False)
                 elif kind == "corrosive":
                     self.apply_damage(entity, 2 + self.level.floor // 3, "acid",
-                                      None, show=False)
+                                      source, show=False)
             if expired:
                 self.ground_effects.remove(effect)
                 for entity in list(effect["inside"]):
@@ -750,6 +798,9 @@ class CombatEngine:
             return False
         if target is not None:
             aim = (target.x, target.y)
+        if style.ranged and not self.aim_in_front(player, aim):
+            self._reject_backward_shot(player)
+            return False
         if target is None and not style.ranged:
             return False
         # A succubus' charm blocks a melee blow on that one demoness.  Any
@@ -805,6 +856,10 @@ class CombatEngine:
                     return False
         if aim is None:
             aim = (player.x + player.facing[0] * 80, player.y + player.facing[1] * 80)
+        if ability.kind in ("projectile", "trap", "chain", "mark", "strike") \
+                and not self.aim_in_front(player, aim):
+            self._reject_backward_shot(player)
+            return False
         style = AttackStyle(
             ability.name, Dice(*ability.dice), ability.windup, ability.cooldown,
             reach=ability.reach,
@@ -1036,7 +1091,7 @@ class CombatEngine:
                               (236, 178, 96))
         elif item.kind == "experience":
             gained_xp = 40 + self.level.floor * 12
-            player.gain_xp(gained_xp, self.roller, self.log)
+            self.grant_xp(gained_xp)
             self.log.add(f"{item.name}: +{gained_xp} tapasztalat.", "magic")
             self.add_floating(player.x, player.y - 26, f"+{gained_xp} XP",
                               (240, 214, 120))
@@ -1119,7 +1174,8 @@ class CombatEngine:
             player.cure()
             cursed_keys: list[str] = []
             for candidate in [player.weapon_key, player.armor_key,
-                              player.shield_key, *player.inventory]:
+                              player.helm_key, player.shield_key,
+                              *player.inventory]:
                 if candidate and candidate not in cursed_keys and is_cursed(candidate):
                     cursed_keys.append(candidate)
             lifted = []
@@ -1275,10 +1331,19 @@ class CombatEngine:
             effect = make_effect(ability.status_key or "battle_cry",
                                  duration=ability.status_duration)
             attacker.statuses.add(effect)
-            self.log.add(f"{ability.name}: +2 támadás/sebzés, -1 AC "
-                         f"{ability.status_duration:.0f} mp-re.", "magic")
-            self.add_floating(attacker.x, attacker.y - 30, effect.name.upper(),
-                              effect.color)
+            if getattr(ability, "status_key", None) == "kai":
+                # Kensai Kai: red "KAI!!!" shout, burning weapon, max damage.
+                self.log.add(f"KAI!!! A fegyvered vörösen izzik "
+                             f"{ability.status_duration:.0f} mp-ig.", "combat")
+                self.add_floating(attacker.x, attacker.y - 34, "KAI!!!",
+                                  (226, 38, 38))
+                self.add_burst(attacker.x, attacker.y, (226, 46, 40),
+                               life=0.9, radius=2.2)
+            else:
+                self.log.add(f"{ability.name}: +2 támadás/sebzés, -1 AC "
+                             f"{ability.status_duration:.0f} mp-re.", "magic")
+                self.add_floating(attacker.x, attacker.y - 30, effect.name.upper(),
+                                  effect.color)
         elif kind == "smoke":
             self._ability_smoke(attacker, ability)
         elif kind == "dash":
@@ -1470,9 +1535,11 @@ class CombatEngine:
                       force_crit: bool = False, status_key: str | None = None,
                       status_duration: float = 0.0, status_dc: int = 13) -> None:
         str_mod, prof, misc = attacker.hit_mods()
+        effective_thac0 = getattr(attacker, "effective_thac0", None)
+        thac0 = effective_thac0() if callable(effective_thac0) else attacker.thac0
         result = attack_roll(
             self.roller,
-            thac0=attacker.thac0,
+            thac0=thac0,
             ac=target.ac_eff,
             str_hit_mod=str_mod,
             prof_bonus=prof,
@@ -1496,27 +1563,62 @@ class CombatEngine:
                 self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
             return
 
+        # Kensai proficiency: the extra critical chance turns a hit critical.
+        if getattr(attacker, "is_player", False):
+            crit_chance = 0.0
+            chance_fn = getattr(attacker, "proficiency_crit_chance", None)
+            if callable(chance_fn):
+                crit_chance = float(chance_fn())
+            if not result.crit and crit_chance > 0.0 and \
+                    self.roller.chance(min(0.5, crit_chance)):
+                result.crit = True
+                self.add_floating(target.x, target.y - 44, "KRITIKUS", (240, 196, 110))
+
         marked_bonus = 4 if target.statuses.has("marked") else 0
         crit = result.crit or force_crit
-        damage = roll_damage(
-            self.roller,
-            style.dice,
-            str_mod=attacker.damage_bonus(),
-            buff_mod=bonus_damage + marked_bonus,
-            crit=crit,
-            crit_multiplier=self._crit_multiplier(attacker),
-            flat_dr=target.flat_dr,
-            resist_pct=target.resist_pct,
-        )
-        self.log.add(damage.describe() + ".", "damage")
-        self.apply_damage(target, damage.final, style.damage_type, attacker,
-                          crit=crit, show=True)
-        self.add_floating(target.x, target.y - 26, f"-{damage.final}", (230, 90, 80))
+        kai_active = bool(getattr(attacker, "is_player", False)
+                          and not style.ranged and attacker.statuses.has("kai"))
+        if kai_active:
+            # Kai: every landed blow deals the upper limit of the upgraded
+            # weapon's damage band (e.g. dagger +3 -> its highest roll).
+            high = (style.dice.count * style.dice.sides + style.dice.bonus
+                    + attacker.damage_bonus() + bonus_damage + marked_bonus)
+            raw = max(1, int(high))
+            after_dr = max(0, raw - max(0, int(target.flat_dr)))
+            resist = min(0.95, max(0.0, float(target.resist_pct)))
+            final = max(0, int(math.floor(after_dr * (1.0 - resist))))
+            self.log.add(f"KAI: {final} sebzés (felső határ) -", "damage")
+            self.apply_damage(target, final, style.damage_type, attacker,
+                              crit=False, show=True)
+            self.add_floating(target.x, target.y - 26, f"-{final}", (244, 70, 60))
+            final_damage = final
+        else:
+            damage = roll_damage(
+                self.roller,
+                style.dice,
+                str_mod=attacker.damage_bonus(),
+                buff_mod=bonus_damage + marked_bonus,
+                crit=crit,
+                crit_multiplier=self._crit_multiplier(attacker),
+                flat_dr=target.flat_dr,
+                resist_pct=target.resist_pct,
+            )
+            self.log.add(damage.describe() + ".", "damage")
+            self.apply_damage(target, damage.final, style.damage_type, attacker,
+                              crit=crit, show=True)
+            self.add_floating(target.x, target.y - 26, f"-{damage.final}", (230, 90, 80))
+            final_damage = damage.final
+        if getattr(attacker, "is_player", False) and attacker.alive:
+            # Every landed Gladiator hit grows the combo counter and refreshes
+            # its 7.5 second window.
+            register = getattr(attacker, "register_combo_hit", None)
+            if callable(register):
+                register()
         effect_key = status_key or style.status_key
         if effect_key and target.alive:
             self._apply_weapon_status(target, effect_key, status_dc, status_duration)
         if getattr(attacker, "is_player", False):
-            self._proc_enchantment(attacker, target, damage.final)
+            self._proc_enchantment(attacker, target, final_damage)
 
     def _proc_enchantment(self, attacker, target, dealt: int) -> None:
         """Trigger the hero's weapon enchantment after a landed hit."""
@@ -1593,8 +1695,21 @@ class CombatEngine:
                         dice: Dice | None = None, damage_type: str | None = None,
                         status_key: str | None = None, color=None, label: str = "",
                         flat_bonus: int = 0, model_key: str | None = None,
-                        limit: float = 0.0, ammo_key: str | None = None) -> None:
-        angle = math.atan2(aim[1] - attacker.y, aim[0] - attacker.x)
+                        limit: float = 0.0, ammo_key: str | None = None) -> bool:
+        vec = self._front_vector(attacker, aim)
+        if vec is None:
+            fx, fy = getattr(attacker, "facing", (1.0, 0.0))
+            fl = math.hypot(fx, fy)
+            if fl < 1e-6:
+                fx, fy, fl = 1.0, 0.0, 1.0
+            angle = math.atan2(fy / fl, fx / fl)
+        else:
+            ux, uy, _length = vec
+            if not self.aim_in_front(attacker, aim):
+                if getattr(attacker, "is_player", False):
+                    self._reject_backward_shot(attacker)
+                return False
+            angle = math.atan2(uy, ux)
         speed = style.projectile_speed or 420.0
         projectile = Projectile(
             x=attacker.x, y=attacker.y,
@@ -1613,6 +1728,7 @@ class CombatEngine:
             ammo_key=ammo_key,
         )
         self.projectiles.append(projectile)
+        return True
 
     # --- projectiles ---------------------------------------------------------
     def _update_projectiles(self, dt: float) -> None:
@@ -1841,6 +1957,8 @@ class CombatEngine:
                      category: str = "damage") -> int:
         if target is None or not target.alive:
             return 0
+        if not target.is_player and target.team == "enemy" and source is not None:
+            self._provoke(target, source)
         if target.is_player and getattr(target, "godmode", False):
             # God Mode: the hero simply cannot be hurt (poison, hunger,
             # hazards and every monster blow are swallowed here).
@@ -1899,6 +2017,7 @@ class CombatEngine:
             self.log.add("MEGHALTÁL. A mélység elnyelte a vándort...", "system")
             return
 
+        # Every enemy defeat adds exactly one, whatever caused the death.
         self.kills += 1
         if getattr(target, "uid", None) is not None:
             # Cleanup removes the entity; the level keeps the uid so a
@@ -1906,7 +2025,7 @@ class CombatEngine:
             self.level.dead_uids.add(int(target.uid))
         self.log.add(f"{target.name} elesett (+{target.xp} XP).", "combat")
         if target.is_player is False and target is not self.player:
-            self.player.gain_xp(target.xp, self.roller, self.log)
+            self.grant_xp(target.xp)
 
         if target.is_boss:
             self.level.unlock_exit()
@@ -2015,11 +2134,68 @@ class CombatEngine:
 
     # --- monsters ------------------------------------------------------------
     def begin_attack(self, attacker: Entity, target: Entity, style: AttackStyle) -> None:
+        if style.ranged:
+            if not self.aim_in_front(attacker, (target.x, target.y)):
+                # Turn toward the target first; the next AI decision can fire.
+                self._face_aim(attacker, (target.x, target.y))
+                return
+            self._face_aim(attacker, (target.x, target.y))
         attacker.pending = PendingAttack(
             style=style, timer=style.windup, duration=style.windup,
             target=target, aim=(target.x, target.y), kind="weapon",
         )
         attacker.attack_cooldown = style.cooldown
+
+    # --- facing / provocation helpers ---------------------------------------
+    @staticmethod
+    def _front_vector(source: Entity, aim: tuple[float, float]):
+        dx = aim[0] - source.x
+        dy = aim[1] - source.y
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            return None
+        return dx / length, dy / length, length
+
+    def aim_in_front(self, source: Entity, aim: tuple[float, float]) -> bool:
+        """True when ``aim`` lies in the source's forward half-plane."""
+        vec = self._front_vector(source, aim)
+        if vec is None:
+            return True
+        ux, uy, _length = vec
+        fx, fy = getattr(source, "facing", (1.0, 0.0))
+        fl = math.hypot(fx, fy)
+        if fl < 1e-6:
+            return True
+        return (fx / fl) * ux + (fy / fl) * uy >= -1e-6
+
+    def _face_aim(self, source: Entity, aim: tuple[float, float]) -> bool:
+        vec = self._front_vector(source, aim)
+        if vec is None:
+            return False
+        ux, uy, _length = vec
+        source.facing = (ux, uy)
+        return True
+
+    def _reject_backward_shot(self, attacker: Entity) -> None:
+        self.log.add("Hátrafelé nem tudsz lőni - fordulj a cél felé.", "combat")
+        self.add_floating(attacker.x, attacker.y - 32, "HÁTRAFELÉ NEM",
+                          (230, 170, 120))
+
+    def _provoke(self, target: Entity, source: Entity | None) -> None:
+        """Alert an enemy hit by the hero and keep it hunting the hero."""
+        if target is None or not target.alive or target.is_player \
+                or target.team != "enemy":
+            return
+        if source is None or getattr(source, "team", None) != self.player.team:
+            return
+        target.aggro = True
+        target.provoked = True
+        if hasattr(target, "alerted"):
+            target.alerted = True
+        if hasattr(target, "no_ai") and \
+                getattr(target, "ai_kind", "melee") != "stationary":
+            # A passive ranged boss (Tengu) wakes up when wounded.
+            target.no_ai = False
 
     # --- refuge / steering helpers -----------------------------------------
     def _player_in_refuge(self) -> bool:
@@ -2089,12 +2265,41 @@ class CombatEngine:
             return False
         return room.contains(int(x // TILE), int(y // TILE))
 
+    def _direction_clear(self, monster: Entity, dx: float, dy: float,
+                         distance: float) -> bool:
+        """Probe a short move for walls, chasms and diagonal chasm wedges."""
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            return False
+        ux, uy = dx / length, dy / length
+        probe = max(8.0, float(distance))
+        checks = max(2, int(math.ceil(probe / 5.0)))
+        prev_tx = int(monster.x // TILE)
+        prev_ty = int(monster.y // TILE)
+        for index in range(1, checks + 1):
+            step = probe * index / checks
+            nx = monster.x + ux * step
+            ny = monster.y + uy * step
+            if not self.level.can_stand(nx, ny, monster.radius):
+                return False
+            tx = int(nx // TILE)
+            ty = int(ny // TILE)
+            if tx != prev_tx and ty != prev_ty:
+                # Do not cut the corner between two diagonal chasm blocks.
+                if self.level.tile(tx, prev_ty) == CHASM or \
+                        self.level.tile(prev_tx, ty) == CHASM:
+                    return False
+            prev_tx, prev_ty = tx, ty
+        return True
+
     def _safe_direction(self, monster: Entity, dx: float, dy: float) -> tuple[float, float] | None:
         """Pick a steering vector whose first step is actually walkable.
 
         Ranged creatures used to back straight into a corner and grind there;
         rotating the desired direction (90, then 45, then the opposite way)
-        lets a mage slide along a wall instead of sticking to it.
+        lets a mage slide along a wall instead of sticking to it.  The probe
+        steps through chasms too, so a diagonal pair of holes cannot trap a
+        creature mid-slide.
         """
         length = math.hypot(dx, dy)
         if length < 1e-6:
@@ -2115,14 +2320,41 @@ class CombatEngine:
             if self._in_refuge_tile(monster.x + cx * step,
                                     monster.y + cy * step):
                 continue
-            if not self.level.can_stand(monster.x + cx * step,
-                                        monster.y + cy * step, monster.radius):
-                continue
-            if self._in_refuge_tile(monster.x + cx * step,
-                                    monster.y + cy * step):
+            if not self._direction_clear(monster, cx, cy, step):
                 continue
             return cx, cy
         return None
+
+    def _chase_direction(self, monster: Entity, tx: float, ty: float) -> tuple[float, float] | None:
+        """Steer along a chasm-free A* route toward ``(tx, ty)``.
+
+        Paths are cached per monster and only recomputed when the target moves
+        or the route is exhausted.  Monsters never use the chasm-jump fallback,
+        so they walk around holes instead of choosing a lethal shortcut.
+        """
+        now = self.time
+        path = getattr(monster, "ai_path", None)
+        goal = getattr(monster, "ai_path_goal", None)
+        planned = float(getattr(monster, "ai_path_time", -99.0))
+        stale = (path is None or goal is None or now - planned > 0.45
+                 or math.hypot(tx - goal[0], ty - goal[1]) > 0.75 * TILE)
+        if stale:
+            path = find_path(self.level, monster.x, monster.y, tx, ty,
+                             monster.radius, allow_chasm=False,
+                             allow_chasm_fallback=False)
+            monster.ai_path = path
+            monster.ai_path_goal = (tx, ty)
+            monster.ai_path_time = now
+        while path and math.hypot(path[0][0] - monster.x,
+                                  path[0][1] - monster.y) < max(10.0, monster.radius * 0.65):
+            path.pop(0)
+        if path:
+            wx, wy = path[0]
+            direction = self._safe_direction(monster, wx - monster.x, wy - monster.y)
+            if direction is not None:
+                return direction
+        # No dry route or blocked waypoint: slide safely toward the target.
+        return self._safe_direction(monster, tx - monster.x, ty - monster.y)
 
     def _player_hidden_in_mushrooms(self) -> bool:
         """True while the hero stands on a dense (8+) cave mushroom tile."""
@@ -2259,11 +2491,20 @@ class CombatEngine:
                     monster.ai_dir = None
                     continue
                 if not monster.move(self.level, direction[0], direction[1], dt):
-                    # Blocked mid-step (a corner, a door): re-decide at once
-                    # instead of grinding against the masonry.
-                    monster.ai_dir = None
-                    monster.ai_timer = min(monster.ai_timer,
-                                           self.rng.uniform(0.05, 0.18))
+                    # Blocked mid-step (a corner, a door, a chasm rim): slide
+                    # along another safe heading and force a fresh path.
+                    slide = self._safe_direction(monster, direction[0], direction[1])
+                    moved = False
+                    if slide is not None and slide != direction:
+                        moved = monster.move(self.level, slide[0], slide[1], dt)
+                        if moved:
+                            monster.ai_dir = slide
+                    if not moved:
+                        monster.ai_dir = None
+                        monster.ai_path = []
+                        monster.ai_path_time = -99.0
+                        monster.ai_timer = min(monster.ai_timer,
+                                               self.rng.uniform(0.05, 0.18))
             elif direction is None and monster.pending is None:
                 self._wander_step(monster, dt)
 
@@ -2280,6 +2521,7 @@ class CombatEngine:
         monster.ai_dir = None
         if monster.pending is not None:
             return
+        provoked = bool(getattr(monster, "provoked", False))
         # Invisibility: nothing can track the hero beyond arm's reach.
         if player.statuses.has("invisible") and dist > 1.6 and not getattr(
                 monster, "is_boss", False):
@@ -2288,66 +2530,80 @@ class CombatEngine:
         if monster.ai_kind == "stationary":
             if monster.attack_cooldown <= 0 and dist <= style.reach and \
                     self.level.has_los((monster.x, monster.y), (player.x, player.y)):
-                self.begin_attack(monster, player, style)
+                if style.ranged and not self.aim_in_front(monster, (player.x, player.y)):
+                    self._face_aim(monster, (player.x, player.y))
+                    monster.attack_cooldown = max(monster.attack_cooldown, 0.10)
+                else:
+                    self.begin_attack(monster, player, style)
             return
-        if dist > monster.aggro_range:
+        if not provoked and dist > monster.aggro_range:
             return
         # Tall grass is its own concealment rule: 30%, separate from the cave
-        # mushrooms' 20%, and beaten by sharing the hero's exact tile.
-        if not getattr(monster, "is_boss", False) and \
+        # mushrooms' 20%, and beaten by sharing the hero's exact tile.  A
+        # provoked enemy already knows where the hero is and keeps hunting.
+        if not provoked and not getattr(monster, "is_boss", False) and \
                 self._vegetation_hides_player(monster):
             monster.ai_dir = None
             return
         # Dense cave mushroom clusters hide the hero: standing in one has a
         # 20% chance that a monster simply fails to notice him.
-        if not getattr(monster, "is_boss", False) and \
+        if not provoked and not getattr(monster, "is_boss", False) and \
                 self._player_hidden_in_mushrooms() and self.rng.random() < 0.20:
             monster.ai_dir = None
             return
-        # A creature cannot target what it cannot see: bosses and ranged
-        # attackers stay passive behind closed doors and solid walls.
-        if not self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+        has_los = self.level.has_los((monster.x, monster.y), (player.x, player.y))
+        # A creature cannot target what it cannot see, but a provoked enemy
+        # follows around walls and chasms until it can attack again.
+        if not has_los and not provoked:
             monster.ai_dir = None
             return
         if getattr(monster, "template_key", "") == "necromancer":
             if monster.attack_cooldown > 0:
                 return
-            if dist > 6.0:
-                monster.ai_dir = self._safe_direction(
-                    monster, player.x - monster.x, player.y - monster.y)
+            if dist > 6.0 or not has_los:
+                monster.ai_dir = self._chase_direction(monster, player.x, player.y)
             return
         if getattr(monster, "template_key", "") == "evil_eye":
             # A slow eye: a 1.5 second charging lane warns the hero before the
             # ray fires, so the shot is always dodgeable behind cover.
             monster.ai_dir = None
-            if monster.attack_cooldown <= 0 and dist <= style.reach:
+            if monster.attack_cooldown <= 0 and dist <= style.reach and has_los:
+                if not self.aim_in_front(monster, (player.x, player.y)):
+                    self._face_aim(monster, (player.x, player.y))
+                    monster.attack_cooldown = max(monster.attack_cooldown, 0.10)
+                    return
+                self._face_aim(monster, (player.x, player.y))
                 angle = math.atan2(player.y - monster.y, player.x - monster.x)
                 self.spawn_beam(monster, angle, 12.0 * TILE, 1.5, style.dice,
                                 label="Gonosz szem sugara",
                                 color=(178, 128, 232), width=20,
                                 damage_type="necrotic", save_dc=None)
                 monster.attack_cooldown = 2.6
+            elif provoked and (not has_los or dist > style.reach * 0.8):
+                monster.ai_dir = self._chase_direction(monster, player.x, player.y)
             return
         if style.ranged:
             ideal = max(2.0, min(monster.preferred_range, style.reach * 0.8))
+            if not has_los:
+                monster.ai_dir = self._chase_direction(monster, player.x, player.y)
+                return
             if dist > ideal * 1.15:
-                monster.ai_dir = self._safe_direction(monster, player.x - monster.x,
-                                                      player.y - monster.y)
+                monster.ai_dir = self._chase_direction(monster, player.x, player.y)
             elif dist < ideal * 0.55:
                 monster.ai_dir = self._safe_direction(monster, monster.x - player.x,
                                                       monster.y - player.y)
-            if dist <= style.reach and monster.attack_cooldown <= 0:
-                # A ghost never shoots through a wall: line of sight is part of
-                # the decision, and projectiles still collide with masonry.
-                if self.level.has_los((monster.x, monster.y), (player.x, player.y)):
+            if dist <= style.reach and monster.attack_cooldown <= 0 and has_los:
+                if not self.aim_in_front(monster, (player.x, player.y)):
+                    self._face_aim(monster, (player.x, player.y))
+                    monster.attack_cooldown = max(monster.attack_cooldown, 0.10)
+                else:
                     self.begin_attack(monster, player, style)
         else:
-            if dist > style.reach * 0.82:
-                monster.ai_dir = self._safe_direction(monster, player.x - monster.x,
-                                                      player.y - monster.y)
-            elif monster.attack_cooldown <= 0 and \
-                    self.level.has_los((monster.x, monster.y), (player.x, player.y)):
-                self.begin_attack(monster, player, style)
+            if has_los and dist <= style.reach * 0.82:
+                if monster.attack_cooldown <= 0:
+                    self.begin_attack(monster, player, style)
+            else:
+                monster.ai_dir = self._chase_direction(monster, player.x, player.y)
 
     def _update_succubi(self, dt: float) -> None:
         """Blink to a hero 3-6 tiles away, then try to charm him.

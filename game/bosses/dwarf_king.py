@@ -37,7 +37,7 @@ class DwarfKing(Boss):
             radius=17,
             color=(190, 150, 70),
             scale=1.6,
-            xp=1500,
+            xp=20,
             traits=("humanoid", "royal"),
         )
         self.summon_timer = 5.0

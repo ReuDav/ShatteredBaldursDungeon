@@ -25,9 +25,13 @@ class HeroClass:
     weapons: tuple[str, ...]
     abilities: tuple[str, ...] = ()
     inventory: dict[str, int] = field(default_factory=dict)
+    helm: str | None = None
     color: tuple[int, int, int] = (198, 176, 140)
     accent: tuple[int, int, int] = (122, 92, 52)
     portrait: tuple[int, int, int] = (54, 44, 34)
+    # A Tengu-maszkból lett alkaszt (Gladiátor / Kensai) a Harcos modelljét,
+    # portréját és hangját használja, de saját nevet és képességeket kap.
+    parent: str | None = None
 
 
 HERO_CLASSES: dict[str, HeroClass] = {
@@ -37,7 +41,8 @@ HERO_CLASSES: dict[str, HeroClass] = {
         title="A Pajzs Fala",
         description=(
             "Erős, páncélozott közelharcos. Sok életerő, jó THAC0 és sorozatos "
-            "kardcsapások. Kezdő felszerelés: ősi kard, láncing és sárkánypajzs."
+            "kardcsapások. Kezdő felszerelés: ősi kard, láncing, szarvas sisak "
+            "és sárkánypajzs."
         ),
         stats={"STR": 17, "DEX": 13, "CON": 16, "INT": 9, "WIS": 10, "CHA": 10},
         max_hp=48,
@@ -45,6 +50,7 @@ HERO_CLASSES: dict[str, HeroClass] = {
         weapon="sword",
         armor="chain",
         shield="buckler",
+        helm="horned_helmet",
         weapons=("sword", "dagger"),
         abilities=("power_strike", "shield_bash", "battle_cry"),
         inventory={"heal_potion": 3, "holy_water": 1},
@@ -121,8 +127,78 @@ DEFAULT_CLASS = "harcos"
 CLASS_ORDER = ("harcos", "koborlo", "varazslo", "zsivany")
 
 
+# A Tengu maszkjával választható Harcos-alkasztok.  A kasztválasztó menüben
+# nem jelennek meg: az alaprendszer pontosan 4 kasztot tart.
+SUBCLASSES: dict[str, HeroClass] = {
+    "gladiator": HeroClass(
+        key="gladiator",
+        name="Gladiátor",
+        title="Az Aréna Bajnoka",
+        description=(
+            "A Harcos arénákban edzett útja. Minden találat kombót épít; "
+            "3 ütésenként új kombó nyílik (1-7), és 7,5 mp alatt kell újabb "
+            "találat, különben a kombó elvész."
+        ),
+        stats={"STR": 17, "DEX": 13, "CON": 16, "INT": 9, "WIS": 10, "CHA": 10},
+        max_hp=48,
+        thac0=19,
+        weapon="sword",
+        armor="chain",
+        shield="buckler",
+        helm="horned_helmet",
+        weapons=("sword", "dagger"),
+        abilities=("power_strike", "shield_bash", "battle_cry"),
+        inventory={"heal_potion": 3, "holy_water": 1},
+        color=(205, 186, 148),
+        accent=(142, 54, 40),
+        portrait=(48, 40, 34),
+        parent="harcos",
+    ),
+    "kensai": HeroClass(
+        key="kensai",
+        name="Kensai",
+        title="A Penge Mestere",
+        description=(
+            "A Harcos penge útja. Nem viselhet páncélt és sisakot (AC 0), "
+            "helyette fegyver-járatosságot gyűjt, és a Kai képességgel "
+            "vörösen izzó, legnagyobb sebzésű csapásokat mér."
+        ),
+        stats={"STR": 17, "DEX": 13, "CON": 16, "INT": 9, "WIS": 10, "CHA": 10},
+        max_hp=48,
+        thac0=19,
+        weapon="sword",
+        armor="",
+        shield="buckler",
+        helm=None,
+        weapons=("sword", "dagger"),
+        abilities=("kai", "shield_bash", "battle_cry"),
+        inventory={"heal_potion": 3, "holy_water": 1},
+        color=(205, 186, 148),
+        accent=(126, 42, 42),
+        portrait=(48, 36, 34),
+        parent="harcos",
+    ),
+}
+
+SUBCLASS_KEYS = tuple(SUBCLASSES)
+
+
 def hero_class(key: str | None) -> HeroClass:
-    """Return a class by key, falling back to the fighter."""
+    """Return a class by key (base class or subclass), else the fighter."""
     if key and key in HERO_CLASSES:
         return HERO_CLASSES[key]
+    if key and key in SUBCLASSES:
+        return SUBCLASSES[key]
     return HERO_CLASSES[DEFAULT_CLASS]
+
+
+def is_subclass(key: str | None) -> bool:
+    return bool(key) and key in SUBCLASSES
+
+
+def base_class_key(key: str | None) -> str:
+    """The base class a subclass came from (or the key itself)."""
+    entry = SUBCLASSES.get(key or "")
+    if entry is not None:
+        return entry.parent or DEFAULT_CLASS
+    return key if key in HERO_CLASSES else DEFAULT_CLASS

@@ -174,7 +174,8 @@ class TestGearSynergies(unittest.TestCase):
         mesh, _scale = model_for_entity(self.player)
         bare = build_player_geared(self.player.sprite, self.player.color,
                                    self.player.accent_color,
-                                   self.player.armor_key, None)
+                                   self.player.armor_key, None,
+                                   self.player.helm_key)
         self.assertEqual(mesh.vertices, bare.vertices)
 
     def test_empty_kit_has_no_rules(self):
@@ -195,7 +196,7 @@ class TestEliteRewards(unittest.TestCase):
         self.assertTrue(elite.elite)
         self.assertTrue(elite.name.startswith("Elit "))
         self.assertGreater(elite.max_hp, plain.max_hp)
-        self.assertGreater(elite.xp, plain.xp)
+        self.assertEqual(elite.xp, plain.xp)
         self.assertEqual(elite.gold, int(plain.gold * 1.8) + 5)
         self.assertEqual(elite.loot.count("heal_potion"), 1)
         self.assertEqual(elite.ac, plain.ac - 1)

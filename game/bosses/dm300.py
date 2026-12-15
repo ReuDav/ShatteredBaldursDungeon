@@ -41,7 +41,7 @@ class Crystal(Monster):
             radius=12,
             color=(126, 224, 244),
             sprite="crystal",
-            xp=90,
+            xp=0,
             level=15,
             aggro_range=0.0,
             preferred_range=0.0,
@@ -78,7 +78,7 @@ class DM300(Boss):
             color=(150, 160, 170),
             # Proportional: a heavy machine, but not a screen-filling giant.
             scale=1.35,
-            xp=1200,
+            xp=15,
             traits=("construct",),
         )
         self.crystals: list[Crystal] = []

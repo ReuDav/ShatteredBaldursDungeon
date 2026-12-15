@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 from game.bosses.base import Boss
+from game.config import TILE
 from game.core.dice_and_rules import Dice
 from game.core.entities import AttackStyle
 from game.core.world import Trap
@@ -38,7 +39,7 @@ class Tengu(Boss):
             radius=14,
             color=(90, 90, 120),
             scale=1.35,
-            xp=900,
+            xp=12,
             traits=("humanoid",),
         )
         self.attack = AttackStyle(
@@ -151,6 +152,21 @@ class Tengu(Boss):
                     return nx, ny
         return engine.teleport_random(self, min_dist_tiles=4.0,
                                       max_dist_tiles=9.0)
+
+    def on_death(self, engine) -> None:
+        """Tengu always leaves its mask on the exact tile where it was killed."""
+        level = engine.level
+        tx, ty = int(self.x // TILE), int(self.y // TILE)
+        cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+        if level.can_stand(cx, cy, 4):
+            spot = (cx, cy)
+        else:
+            spot = level.snap_to_floor(self.x, self.y, 8) or (cx, cy)
+        level.drop_item("tengu_mask", "consumable", spot[0], spot[1])
+        engine.log.add("Tengu maszkja a földre hullik - vedd fel és használd "
+                       "a hátizsákból.", "boss")
+        engine.add_floating(spot[0], spot[1] - 26, "TENGU MASZKJA",
+                            (200, 204, 214))
 
     def _activate_traps(self, engine) -> None:
         """Phase two: the floor itself becomes hostile (SPD Tengu style)."""

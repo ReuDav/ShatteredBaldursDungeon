@@ -78,6 +78,13 @@ ABILITIES: dict[str, Ability] = {
         cooldown=18.0, windup=0.25, status_key="battle_cry",
         status_duration=12.0, ac_bonus=1, color=(232, 186, 104),
     ),
+    "kai": Ability(
+        key="kai", name="Kai", icon="kai", kind="buff",
+        description=("Kai: 10 mp-ig a fegyvered vörösen izzik, és minden találat "
+                     "a fegyvered sebzésének felső határát adja le. 75 mp cooldown."),
+        cooldown=75.0, windup=0.10, status_key="kai",
+        status_duration=10.0, color=(222, 44, 44),
+    ),
     # ------------------------------------------------------------ Kóborló
     "aimed_shot": Ability(
         key="aimed_shot", name="Célzott lövés", icon="shot", kind="projectile",
@@ -156,6 +163,9 @@ CLASS_ABILITIES: dict[str, tuple[str, ...]] = {
     "koborlo": ("aimed_shot", "snare_trap", "hunters_mark"),
     "varazslo": ("arcane_missile", "frost_nova", "chain_lightning"),
     "zsivany": ("backstab", "smoke_bomb", "shadow_step"),
+    # Tengu-maszkból lett Harcos utak (a 4 alapkaszt változatlan marad).
+    "gladiator": ("power_strike", "shield_bash", "battle_cry"),
+    "kensai": ("kai", "shield_bash", "battle_cry"),
 }
 
 

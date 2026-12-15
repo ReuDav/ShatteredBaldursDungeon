@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 
 from game.bosses.base import Boss
+from game.config import YOG_HITBOX_RADIUS, YOG_MODEL_SCALE
 from game.core.dice_and_rules import Dice
 from game.core.entities import AttackStyle, Monster
 
@@ -55,7 +56,7 @@ class YogFist(Monster):
             radius=self.radius,
             color=self.color,
             sprite=self.fist_key,
-            xp=220,
+            xp=12,
             level=26,
             attack=style,
             scale=1.5,
@@ -203,11 +204,11 @@ class YogDzewa(Boss):
             thac0=12,
             dice=None,
             speed=0.0,
-            radius=36,
+            radius=YOG_HITBOX_RADIUS,
             # Dark flesh with a red cast: the shrine's body, not a purple ball.
             color=(150, 64, 68),
-            scale=2.8,
-            xp=4000,
+            scale=YOG_MODEL_SCALE,
+            xp=0,
             ai_kind="stationary",
             traits=("aberration", "final"),
         )
@@ -271,6 +272,9 @@ class YogDzewa(Boss):
             self.laser_timer = max(3.2, 6.6 - phase_index * 0.55)
             player = engine.player
             base_angle = math.atan2(player.y - self.y, player.x - self.x)
+            # The eye turns to its target before charging, so every laser
+            # leaves through its front arc and never backwards.
+            self.facing = (math.cos(base_angle), math.sin(base_angle))
             beams = 1 + min(3, phase_index // 2)
             for index in range(beams):
                 offset = (index - (beams - 1) / 2) * 0.42

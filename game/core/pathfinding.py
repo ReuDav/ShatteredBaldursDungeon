@@ -51,18 +51,21 @@ def _nearest_open(level, tx: int, ty: int, radius: int, max_ring: int = 4,
 
 def find_path(level, start_px: float, start_py: float,
               end_px: float, end_py: float, radius: int = 11,
-              allow_chasm: bool = False) -> list[tuple[float, float]]:
+              allow_chasm: bool = False,
+              allow_chasm_fallback: bool = True) -> list[tuple[float, float]]:
     """Return waypoints from start to end, or an empty list if unreachable.
 
     The first pass treats chasms as blocked (a walker goes around a hole); when
     that fails, a second pass allows jumping the gap so a level whose only
     route is bridged by a jump stays traversable.  A levitating hero passes
-    ``allow_chasm=True`` and takes the direct route across the void.
+    ``allow_chasm=True`` and takes the direct route across the void.  Monsters
+    pass ``allow_chasm_fallback=False`` so they never pick a route through a
+    chasm just because no dry detour exists.
     """
     if allow_chasm:
         return _find_path(level, start_px, start_py, end_px, end_py, radius, True)
     path = _find_path(level, start_px, start_py, end_px, end_py, radius, False)
-    if not path:
+    if not path and allow_chasm_fallback:
         path = _find_path(level, start_px, start_py, end_px, end_py, radius, True)
     return path
 

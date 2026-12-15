@@ -17,6 +17,7 @@ from game.core.combat_log import CombatLog
 from game.core.dev_console import DevConsole
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
+from game.core.gladiator import COMBO_DEFS, combo_ready, perform_combo
 from game.core.keybinds import Keybinds
 from game.core.pathfinding import find_path
 from game.core.player import Player
@@ -26,8 +27,10 @@ from game.core.status import make_effect
 from game.core.world import CHASM, Backpack
 from game.data.classes import DEFAULT_CLASS, hero_class
 from game.data.items import (
-    ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, SCROLL_KEYS, SHIELDS,
-    WEAPONS, curse_level, is_cursed, is_throwable_potion, is_thrown_weapon,
+    ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, PROFICIENCY_NAMES,
+    PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
+    SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
+    is_thrown_weapon,
     item_base_name, item_category, item_display_name, item_name,
     item_sell_price, split_upgrade, weapon_is_two_handed,
 )
@@ -136,6 +139,8 @@ class Game:
         self.quit_confirm = False
         self.upgrade_menu = False
         self.curse_menu = False
+        self.proficiency_menu = False
+        self._proficiency_previous_pause = False
         self.identify_menu = False
         self.throw_menu = False
         self.throw_aim: str | None = None
@@ -147,6 +152,8 @@ class Game:
         self._drag: dict | None = None
         # 1-6 hold-to-swap: index -> (press_time, already_opened).
         self._quick_hold: dict[int, tuple[float, bool]] = {}
+        # Gladiator combo key presses that must not fall through to the bar.
+        self._combo_key_used: set[int] = set()
         self.quick_swap_slot: int | None = None
         self._quick_swap_previous_pause = False
         self.super_slot_selected: int | None = None
@@ -208,6 +215,7 @@ class Game:
         self.hover_target = None
         self.toast_timer = 0.0
         self.identify_menu = False
+        self.proficiency_menu = False
         self.throw_menu = False
         self.throw_aim = None
         self._clear_path()
@@ -572,6 +580,12 @@ class Game:
                 self._cancel_throw_aim()
             return
 
+        if self.proficiency_menu:
+            # The proficiency window stays up until every point is spent.
+            if key == pygame.K_ESCAPE or self._bound("menu", key):
+                self._close_proficiency_menu()
+            return
+
         if self.popup is not None:
             buttons = self.popup.get("buttons") or []
             if buttons:
@@ -652,6 +666,17 @@ class Game:
                 self._toggle_pause()
             return
 
+        # Gladiator combos: once a combo is open (3+ stacks) the 1-7 keys
+        # fire the open combos instead of the quick bar.
+        if (getattr(self.player, "is_gladiator", False)
+                and pygame.K_1 <= key <= pygame.K_7):
+            combo_index = key - pygame.K_1
+            if combo_ready(self.player, combo_index):
+                self._combo_key_used.add(combo_index)
+                self._quick_hold.pop(combo_index, None)
+                self._use_combo(combo_index)
+                return
+
         # 1-6 are the quick bar: pressing starts a hold timer, releasing under
         # 2.5 seconds uses the slot.  Holding for 2.5 seconds opens the
         # slot-swap selector instead.
@@ -721,7 +746,7 @@ class Game:
             self.player.hp = self.player.max_hp
             self.log.add("DEBUG: teljes gyógyítás.", "system")
         elif key == pygame.K_F4 and self.debug:
-            self.player.gain_xp(500, self.engine.roller, self.log)
+            self.engine.grant_xp(500)
             self.log.add(f"DEBUG: +500 XP ({self.player.xp} XP).", "system")
         elif key in (pygame.K_F5, pygame.K_F6, pygame.K_F7, pygame.K_F8,
                      pygame.K_F9, pygame.K_F10) and self.debug:
@@ -750,6 +775,10 @@ class Game:
         if not (pygame.K_1 <= key <= pygame.K_6):
             return
         index = key - pygame.K_1
+        if index in self._combo_key_used:
+            self._combo_key_used.discard(index)
+            self._quick_hold.pop(index, None)
+            return
         press = self._quick_hold.pop(index, None)
         if press is None or self.quick_swap_slot is not None:
             return
@@ -775,7 +804,7 @@ class Game:
         now = time.perf_counter()
         for index in range(6):
             keycode = pygame.K_1 + index
-            if not pressed[keycode]:
+            if not pressed[keycode] or index in self._combo_key_used:
                 continue
             entry = self._quick_hold.get(index)
             if entry is None:
@@ -798,6 +827,7 @@ class Game:
         return bool(self.show_inventory or self.show_help or self.show_menu
                     or self.popup is not None or self.quit_confirm
                     or self.upgrade_menu or self.curse_menu
+                    or self.proficiency_menu
                     or self.save_slot_menu is not None
                     or self.shop_open or self.show_keys
                     or self.state != "playing")
@@ -943,6 +973,13 @@ class Game:
             elif self.hud.curse_cancel_at(pos):
                 self._close_curse_menu()
             return
+        if self.proficiency_menu:
+            category = self.hud.proficiency_row_at(pos)
+            if category:
+                self._allocate_proficiency(category)
+            elif self.hud.proficiency_close_at(pos):
+                self._close_proficiency_menu()
+            return
         if self.popup is not None:
             action = self.hud.popup_button_at(pos)
             if action:
@@ -979,6 +1016,11 @@ class Game:
             if pager:
                 self.hud.turn_inventory_page(pager)
                 return
+            kensai_slot = self.hud.kensai_slot_at(pos)
+            if kensai_slot:
+                self.show_popup("Kensai",
+                                "A Kensai nem hordhat páncélt vagy sisakot.")
+                return
             row = self.hud.inventory_row_at(pos)
             if row:
                 kind, key = row
@@ -1014,6 +1056,11 @@ class Game:
         # while an overlay (or the death screen) is up.  Every overlay handled
         # its own clicks above, so anything left here is background input.
         if self.modal_active():
+            return
+
+        combo_slot = self.hud.combo_slot_at(pos)
+        if combo_slot is not None:
+            self._use_combo(combo_slot)
             return
 
         top = self.hud.top_button_at(pos)
@@ -1366,7 +1413,10 @@ class Game:
             reason = player.last_equip_error
             self.notify(reason)
             self.log.add(reason, "system")
-            if (split_upgrade(key)[0] in WEAPONS
+            base = split_upgrade(key)[0]
+            if player.is_kensai and base in ARMORS:
+                self.show_popup("Kensai", reason)
+            elif (base in WEAPONS
                     and weapon_is_two_handed(key) and player.shield_key
                     and is_cursed(player.shield_key)):
                 self.show_popup("Átkozott pajzs", reason)
@@ -1399,9 +1449,10 @@ class Game:
         if count <= 0:
             return False
         worn_shield = kind == "shield" and key == player.shield_key
+        worn_helm = kind == "helm" and key == player.helm_key
         equipped = ((kind == "weapon" and key == player.weapon_key)
                     or (kind == "armor" and key == player.armor_key)
-                    or worn_shield)
+                    or worn_shield or worn_helm)
         if equipped and count <= 1:
             if is_cursed(key):
                 reason = (f"{item_display_name(key, player)}: az átok nem engedi "
@@ -1409,15 +1460,18 @@ class Game:
                 self.notify(reason)
                 self.log.add(reason, "system")
                 return False
-            if not worn_shield:
-                # The hero always keeps a weapon and an armour on: only the
-                # shield may leave the hand this way.
+            if not worn_shield and not worn_helm:
+                # The hero always keeps a weapon and an armour on: the shield
+                # and the optional helmet may leave without a replacement.
                 self.notify("A kivett darab nem dobható el - ez az egyetlen "
                              "felszerelt példány.")
                 return False
-            # A clean shield is taken off first, then dropped, so the model,
-            # the AC and the synergies all follow the item to the floor.
-            player.stow_shield()
+            # A clean shield or helmet is taken off first, then dropped, so the
+            # model, the AC and the synergies all follow it to the floor.
+            if worn_shield:
+                player.stow_shield()
+            else:
+                player.helm_key = None
         fx, fy = player.facing
         if fx == 0.0 and fy == 0.0:
             fx = 1.0
@@ -2079,6 +2133,8 @@ class Game:
             player.armor_key = "robes"
         if player.shield_key and player.shield_key not in player.inventory:
             player.shield_key = None
+        if player.helm_key and player.helm_key not in player.inventory:
+            player.helm_key = None
 
         max_hp = max(1, int(player.max_hp))
         player.alive = True
@@ -2219,6 +2275,9 @@ class Game:
         return False
 
     def _use_item(self, key: str) -> None:
+        if key == "tengu_mask":
+            self._use_tengu_mask()
+            return
         if key in ("identify", "upgrade_scroll", "remove_curse"):
             # The three scrolls open their own menu, so the 2 second rule and
             # the no-repeat rule are checked here, before any menu opens.
@@ -2261,6 +2320,95 @@ class Game:
         self.engine.use_item(key)
 
     # ------------------------------------------------------------------
+    # Tengu mask: final Warrior path (Gladiator / Kensai)
+    # ------------------------------------------------------------------
+    def _use_tengu_mask(self) -> None:
+        player = self.player
+        if player is None or self.state != "playing":
+            return
+        if player.hero_class != "harcos":
+            self.notify("A Tengu maszkja csak a Harcos sorsát fordíthatja meg.")
+            self.log.add("A Tengu maszkja csak a Harcoson segít.", "system")
+            return
+        if player.item_count("tengu_mask") <= 0:
+            return
+        self.show_choice_popup(
+            "Tengu maszkja",
+            "A maszk feloldja a Harcos rejtett útját. Válassz: Gladiátor vagy "
+            "Kensai. A döntés végleges, és a maszk füstként eltűnik.",
+            (("gladiator", "Gladiátor"), ("kensai", "Kensai"),
+             ("cancel", "Mégse")),
+            handler=self._on_mask_choice,
+        )
+
+    def _on_mask_choice(self, action: str) -> None:
+        if action not in ("gladiator", "kensai"):
+            return
+        player = self.player
+        if player is None or not player.consume("tengu_mask"):
+            return
+        if not player.become_subclass(action):
+            return
+        self.quick_swap_slot = None
+        self.super_slot_selected = None
+        # Smoke effect: the mask burns away into a puff of grey smoke.
+        engine = self.engine
+        if engine is not None:
+            engine.add_burst(player.x, player.y, (146, 146, 160), life=1.4, radius=2.4)
+            engine.add_burst(player.x, player.y, (206, 206, 216), life=1.8, radius=1.5)
+            engine.add_floating(player.x, player.y - 34, "FÜST", (196, 196, 206))
+            engine.log.add("A Tengu maszkja füstként eltűnik.", "magic")
+        self.log.add(f"A Harcos útja végleges: {player.class_name} -", "boss")
+        self.log.add(f"{player.class_name}: {player.class_title}.", "system")
+        self.notify(f"Kaszt: {player.class_name} (végleges)")
+        if player.proficiency_points > 0:
+            player.proficiency_pending = True
+            self._open_proficiency_menu()
+
+    def _use_combo(self, index: int) -> bool:
+        if self.player is None or self.engine is None or self.state != "playing":
+            return False
+        if self.paused:
+            self.engine.log.add("A kombó szünetben nem indítható.", "combat")
+            return False
+        return perform_combo(self.engine, index)
+
+    # ------------------------------------------------------------------
+    # Kensai weapon proficiency popup (small yellow dots)
+    # ------------------------------------------------------------------
+    def _open_proficiency_menu(self) -> None:
+        if self.proficiency_menu or self.player is None:
+            return
+        self._proficiency_previous_pause = self.paused
+        self.proficiency_menu = True
+        self.paused = True
+        self.hud.proficiency_page = 0
+        self.log.add(
+            f"Fegyver-járatosság: {self.player.proficiency_points} pont vár "
+            "elosztásra.", "system")
+
+    def _close_proficiency_menu(self) -> None:
+        if self.player is not None and self.player.proficiency_points > 0:
+            self.notify("Előbb oszd el az összes fegyver-járatosság pontot.")
+            return
+        self.proficiency_menu = False
+        self.paused = self._proficiency_previous_pause
+
+    def _allocate_proficiency(self, category: str) -> int:
+        player = self.player
+        if player is None or category not in PROFICIENCY_NAMES:
+            return 0
+        level = player.spend_proficiency_point(category)
+        if level:
+            name = PROFICIENCY_NAMES[category]
+            rank = proficiency_rank(level)
+            self.log.add(f"Fegyver-járatosság: {name} — {rank}.", "system")
+            self.notify(f"{name}: {rank}")
+            if player.proficiency_points <= 0:
+                self._close_proficiency_menu()
+        return level
+
+    # ------------------------------------------------------------------
     # Scroll of Remove Curse: choose one cursed piece to free
     # ------------------------------------------------------------------
     def _cursed_items(self) -> list[tuple[str, str]]:
@@ -2272,6 +2420,7 @@ class Game:
         seen: set[str] = set()
         for kind, key in (("weapon", player.weapon_key),
                           ("armor", player.armor_key),
+                          ("helm", player.helm_key),
                           ("shield", player.shield_key)):
             if key and is_cursed(key) and key not in seen:
                 seen.add(key)
@@ -2282,7 +2431,7 @@ class Game:
                 if base in WEAPONS:
                     kind = "weapon"
                 elif base in ARMORS:
-                    kind = "armor"
+                    kind = "helm" if is_helm(base) else "armor"
                 elif base in SHIELDS:
                     kind = "shield"
                 else:
@@ -2345,7 +2494,8 @@ class Game:
             return []
         found: list[str] = []
         candidates: list[str] = list(player.inventory)
-        for gear in (player.weapon_key, player.armor_key, player.shield_key):
+        for gear in (player.weapon_key, player.armor_key, player.helm_key,
+                     player.shield_key):
             if gear and gear not in candidates:
                 candidates.append(gear)
         for key in candidates:
@@ -2613,6 +2763,7 @@ class Game:
                 self.mode = "playing"
                 self.state = "playing"
                 self.show_menu = False
+                self.proficiency_menu = False
                 self.paused = False
                 self._clear_path()
                 self.audio.stop_menu()
@@ -2839,8 +2990,20 @@ class Game:
                 self.player.moving = False
                 self.player.sprinting = False
             return
+        # A Kensai with unspent proficiency points gets the allocation popup
+        # as soon as no other panel is in the way.
+        if (self.player is not None and self.player.proficiency_points > 0
+                and not self.proficiency_menu and not self.paused
+                and not (self.show_inventory or self.show_help or self.show_menu
+                         or self.upgrade_menu or self.curse_menu
+                         or self.identify_menu or self.throw_menu
+                         or self.throw_aim is not None or self.quit_confirm
+                         or self.shop_open or self.quick_swap_slot is not None
+                         or self.save_slot_menu is not None)):
+            self._open_proficiency_menu()
         if (self.paused or self.show_inventory or self.show_help or self.show_menu
-                or self.upgrade_menu or self.curse_menu or self.identify_menu
+                or self.upgrade_menu or self.curse_menu or self.proficiency_menu
+                or self.identify_menu
                 or self.throw_menu or self.throw_aim is not None
                 or self.quit_confirm or self.shop_open
                 or self.quick_swap_slot is not None

@@ -15,13 +15,20 @@ from game.core.dice_and_rules import (
     xp_to_next_level,
 )
 from game.core.entities import AttackStyle, Entity
+from game.core.gladiator import COMBO_TIMEOUT
 from game.data.abilities import abilities_for_class
-from game.data.classes import DEFAULT_CLASS, hero_class
+from game.data.classes import DEFAULT_CLASS, SUBCLASSES, hero_class
 from game.data.items import (
     ARMORS,
     CONSUMABLES,
     MAX_UPGRADE,
+    NO_ARMOR,
     POTION_KEYS,
+    PROFICIENCY_CATEGORIES,
+    PROFICIENCY_LEVEL_STEPS,
+    PROFICIENCY_MAX,
+    PROFICIENCY_NAMES,
+    proficiency_rank,
     SCROLL_KEYS,
     SHIELDS,
     STARTER_INVENTORY,
@@ -33,6 +40,8 @@ from game.data.items import (
     enchantment_of,
     gear_bonuses,
     is_cursed,
+    proficiency_bonuses,
+    proficiency_category,
     split_upgrade,
     upgraded_key,
     weapon_is_two_handed,
@@ -92,15 +101,28 @@ class Player(Entity):
         self.class_name = chosen.name
         self.class_title = chosen.title
         self.accent_color = chosen.accent
-        self.sprite = f"player_{chosen.key}"
+        # A subclass borrows its parent's rig (player_harcos), so the model,
+        # portrait and editor overrides keep working without a new mesh.
+        self.sprite = f"player_{chosen.parent or chosen.key}"
         self.level = 1
         self.xp = 0
+        # Total enemies defeated across the whole run (survives floor changes
+        # and saves).  Every enemy defeat adds exactly one.
+        self.total_kills = 0
         self.gold = 0
         self.prof_bonus = 2
+        # Gladiator combo state: stacks (..X), 7.5 s window, combo use resets.
+        self.combo_stacks = 0
+        self.combo_timer = 0.0
+        # Kensai weapon proficiency: unspent points and category -> 0..5.
+        self.proficiency_points = 0
+        self.weapon_proficiency: dict[str, int] = {}
+        self.proficiency_pending = False
         self.weapons = list(chosen.weapons) or list(STARTER_WEAPONS)
         self.weapon_key = chosen.weapon
         self.armor_key = chosen.armor
         self.shield_key = chosen.shield
+        self.helm_key = chosen.helm
         self.inventory: dict[str, int] = dict(chosen.inventory)
         # Hunger clock (seconds since the last meal) and its two tickers.
         self.hunger = 0.0
@@ -172,6 +194,8 @@ class Player(Entity):
             self.inventory.setdefault(self.armor_key, 1)
         if self.shield_key:
             self.inventory.setdefault(self.shield_key, 1)
+        if self.helm_key:
+            self.inventory.setdefault(self.helm_key, 1)
 
     # ------------------------------------------------------------------ gear
     @staticmethod
@@ -189,13 +213,24 @@ class Player(Entity):
     def shield_curse(self, key: str | None = None) -> int:
         return curse_level(key or self.active_shield_key or "")
 
+    def helm_curse(self, key: str | None = None) -> int:
+        return curse_level(key or self.helm_key or "")
+
     @property
     def weapon(self):
         return WEAPONS.get(self.gear_base(self.weapon_key), UNARMED)
 
     @property
+    def is_gladiator(self) -> bool:
+        return self.hero_class == "gladiator"
+
+    @property
+    def is_kensai(self) -> bool:
+        return self.hero_class == "kensai"
+
+    @property
     def armor(self):
-        return ARMORS[self.gear_base(self.armor_key)]
+        return ARMORS.get(self.gear_base(self.armor_key), NO_ARMOR)
 
     @property
     def two_handed(self) -> bool:
@@ -216,6 +251,7 @@ class Player(Entity):
         # Heavy armour worn below its STR requirement shifts AC the wrong way:
         # a plate suit on a STR 10 hero is clumsier than lighter armour.
         armor_mod = self.armor_ac_mod() + self.armor_strength_penalty()
+        helm_mod = self.helm_ac_mod() + self.helm_strength_penalty()
         shield_mod = self.shield_ac_mod()
         if self.shield is not None:
             missing = max(0, self.shield_str_req() - int(self.stats.get("STR", 10)))
@@ -234,11 +270,13 @@ class Player(Entity):
         return {
             "base": BASE_AC,
             "armor": armor_mod,
+            "helm": helm_mod,
             "shield": shield_mod,
             "dex": -dex_bonus,
             "status": status_mod,
             "misc": self.misc_ac + enchant_mod,
             "gear": self.gear_bonus_total("ac"),
+            "proficiency": -self.proficiency_defense(),
         }
 
     # --------------------------------------------------------------- stamina
@@ -321,23 +359,97 @@ class Player(Entity):
 
     @property
     def ac_eff(self) -> int:
+        # A Kensai wears no armour and no helmet: AC is always exactly 0.
+        if self.is_kensai:
+            return 0
         parts = self.ac_parts()
         return effective_ac(
             parts["base"],
-            parts["armor"] + parts["shield"] + parts["misc"] + parts["gear"],
+            parts["armor"] + parts["helm"] + parts["shield"]
+            + parts["misc"] + parts["gear"] + parts.get("proficiency", 0),
             -parts["dex"],
             parts["status"],
         )
 
     def ac_breakdown(self) -> str:
+        if self.is_kensai:
+            return "AC 0 = Kensai: nem visel páncélt vagy sisakot"
         parts = self.ac_parts()
-        text = (
-            f"AC {self.ac_eff} = 10 {parts['armor']:+d} páncél "
+        text = f"AC {self.ac_eff} = 10 {parts['armor']:+d} páncél "
+        if parts.get("helm"):
+            text += f"{parts['helm']:+d} sisak "
+        text += (
             f"{parts['shield']:+d} pajzs {parts['dex']:+d} ÜGY {parts['status']:+d} státusz"
         )
         if parts.get("gear"):
             text += f" {parts['gear']:+d} összhang"
         return text
+
+    # ------------------------------------------------------ Kensai proficiency
+    def proficiency_level(self, key: str | None = None) -> int:
+        # Accepts either a proficiency category key or a weapon key.
+        raw = key or self.weapon_key
+        cat = raw if raw in PROFICIENCY_NAMES else proficiency_category(raw)
+        return max(0, min(PROFICIENCY_MAX,
+                          int(self.weapon_proficiency.get(cat, 0))))
+
+    def proficiency_bonus(self, key: str | None = None) -> dict[str, int]:
+        return proficiency_bonuses(self.proficiency_level(key))
+
+    def proficiency_accuracy_pct(self, key: str | None = None) -> int:
+        return self.proficiency_bonus(key)["accuracy_pct"]
+
+    def proficiency_hit_bonus(self, key: str | None = None) -> int:
+        """Accuracy converted to d20 bonus (+5% = +1, Grandmaster +10%)."""
+        return self.proficiency_bonus(key)["thac0"]
+
+    def proficiency_thac0_bonus(self, key: str | None = None) -> int:
+        return self.proficiency_bonus(key)["thac0"]
+
+    def proficiency_crit_chance(self, key: str | None = None) -> float:
+        return self.proficiency_bonus(key)["crit_pct"] / 100.0
+
+    def proficiency_defense(self, key: str | None = None) -> int:
+        return self.proficiency_bonus(key)["defense_ac"]
+
+    def effective_thac0(self, key: str | None = None) -> int:
+        return max(1, self.thac0 - self.proficiency_thac0_bonus(key))
+
+    def accuracy_pct(self, target_ac: int = 10) -> float:
+        """Live chance to land a melee hit, capped at 95%."""
+        str_mod, prof, misc = self.hit_mods()
+        need = self.effective_thac0() - int(target_ac) - (str_mod + prof + misc)
+        need = max(2, min(20, need))
+        chance = (21 - need) / 20.0
+        return max(0.05, min(0.95, chance))
+
+    def spend_proficiency_point(self, category: str) -> int:
+        """Put one unspent point into ``category``; returns the new level."""
+        if not self.is_kensai or self.proficiency_points <= 0:
+            return 0
+        if category not in PROFICIENCY_NAMES:
+            return 0
+        level = int(self.weapon_proficiency.get(category, 0))
+        if level >= PROFICIENCY_MAX:
+            return 0
+        level += 1
+        self.weapon_proficiency[category] = level
+        self.proficiency_points -= 1
+        if self.proficiency_points <= 0:
+            self.proficiency_pending = False
+        return level
+
+    # ----------------------------------------------------------- combo helpers
+    def register_combo_hit(self) -> None:
+        """A landed melee hit: grow the combo and refresh its 7.5 s window."""
+        if not self.is_gladiator:
+            return
+        self.combo_stacks = min(99, int(self.combo_stacks) + 1)
+        self.combo_timer = COMBO_TIMEOUT
+
+    def reset_combo(self) -> None:
+        self.combo_stacks = 0
+        self.combo_timer = 0.0
 
     def gear_synergies(self) -> list[GearRule]:
         return gear_bonuses(self.weapon_key, self.armor_key, self.active_shield_key)
@@ -481,6 +593,30 @@ class Player(Entity):
             return 0
         return max(0, int(shield.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
 
+    def helm_upgrade(self, key: str | None = None) -> int:
+        return split_upgrade(key or self.helm_key or "")[1]
+
+    def helm_ac_mod(self, key: str | None = None) -> int:
+        """Helmet AC including its upgrade bonus; a curse weakens it."""
+        exact = key or self.helm_key or ""
+        base, level = split_upgrade(exact)
+        helm = ARMORS.get(base)
+        if helm is None or helm.slot != "helm":
+            return 0
+        return (int(helm.ac_mod) - min(MAX_UPGRADE, max(0, level))
+                + curse_level(exact))
+
+    def helm_str_req(self, key: str | None = None) -> int:
+        base, level = split_upgrade(key or self.helm_key or "")
+        helm = ARMORS.get(base)
+        if helm is None or helm.slot != "helm":
+            return 0
+        return max(0, int(helm.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
+
+    def helm_strength_penalty(self, key: str | None = None) -> int:
+        missing = max(0, self.helm_str_req(key) - int(self.stats.get("STR", 10)))
+        return min(4, missing)
+
     def upgrade_armor(self, key: str) -> int:
         """Raise one armour/shield copy by a level as its own inventory item."""
         base, level = split_upgrade(key)
@@ -506,6 +642,8 @@ class Player(Entity):
         self.armor_upgrades[new_key] = level
         if self.armor_key == old_key:
             self.armor_key = new_key
+        if self.helm_key == old_key:
+            self.helm_key = new_key
         if self.shield_key == old_key:
             self.shield_key = new_key
         return level
@@ -540,7 +678,8 @@ class Player(Entity):
                 self.statuses.hit_bonus + self.weapon.hit_bonus
                 + self.weapon_upgrade() - self.weapon_curse()
                 + self.weapon_strength_penalty()
-                + self.gear_bonus_total("hit"))
+                + self.gear_bonus_total("hit")
+                + self.proficiency_hit_bonus())
 
     def damage_bonus(self) -> int:
         enchant = enchantment_of(self.weapon_key)
@@ -792,6 +931,8 @@ class Player(Entity):
         be taken up while a two-handed weapon is held.
         """
         base, _level = split_upgrade(key)
+        if self.is_kensai and base in ARMORS:
+            return "A Kensai nem hordhat páncélt vagy sisakot."
         if base in SHIELDS and weapon_is_two_handed(self.weapon_key) \
                 and key != self.shield_key:
             return ("Kétkezes fegyver van a kezedben - a pajzs nem fér el "
@@ -807,7 +948,12 @@ class Player(Entity):
                 and is_cursed(self.weapon_key):
             return (f"{WEAPONS[self.gear_base(self.weapon_key)].name} peng\u00e9j\u00e9re "
                     "tapadt \u00e1tok nem engedi elereszteni \u2013 el\u0151bb t\u00f6rd meg az \u00e1tkot.")
-        if base in ARMORS and key != self.armor_key \
+        if base in ARMORS and ARMORS[base].slot == "helm":
+            if key != self.helm_key and self.helm_key \
+                    and is_cursed(self.helm_key):
+                return (f"{ARMORS[self.gear_base(self.helm_key)].name} a fejedre "
+                        "forrt \u2013 az \u00e1tok nem engedi levenni.")
+        elif base in ARMORS and key != self.armor_key \
                 and is_cursed(self.armor_key):
             return (f"{ARMORS[self.gear_base(self.armor_key)].name} r\u00e1d fesz\u00fclt \u2013 "
                     "az \u00e1tok nem engedi levenni.")
@@ -863,7 +1009,10 @@ class Player(Entity):
             self.weapon_key = key
             self.reveal_enchantment(key)
         elif base in ARMORS:
-            self.armor_key = key
+            if ARMORS[base].slot == "helm":
+                self.helm_key = key
+            else:
+                self.armor_key = key
             self.inventory.setdefault(key, 1)
             self.reveal_enchantment(key)
         elif base in SHIELDS:
@@ -912,7 +1061,10 @@ class Player(Entity):
                         self.weapons.append(fallback)
                 self.weapon_key = fallback
         elif base in ARMORS:
-            if self.armor_key == key:
+            if ARMORS[base].slot == "helm":
+                if self.helm_key == key:
+                    self.helm_key = None
+            elif self.armor_key == key:
                 fallback = hero_class(self.hero_class).armor
                 self.inventory[fallback] = max(1, self.inventory.get(fallback, 0))
                 self.armor_key = fallback
@@ -927,7 +1079,7 @@ class Player(Entity):
         immediately and breaking the curse later restores it as a positive
         upgrade.  Returns the new key, or ``""`` when there is no gear left.
         """
-        for attr in ("weapon_key", "armor_key", "shield_key"):
+        for attr in ("weapon_key", "armor_key", "shield_key", "helm_key"):
             key = getattr(self, attr, None)
             if not key or is_cursed(key) or self.item_count(key) <= 0:
                 continue
@@ -966,6 +1118,8 @@ class Player(Entity):
                 self.armor_key = cursed
             if self.shield_key == key:
                 self.shield_key = cursed
+            if self.helm_key == key:
+                self.helm_key = cursed
             return cursed
         return ""
 
@@ -1008,6 +1162,17 @@ class Player(Entity):
             self.thac0 = max(2, self.thac0 - 1)
             if self.level % 3 == 0:
                 self.prof_bonus += 1
+            # Kensai: levels 10, 15, 20, 25 and 30 grant one proficiency
+            # point each (the mask itself already gave two points).
+            if self.is_kensai and self.level in PROFICIENCY_LEVEL_STEPS:
+                self.proficiency_points += 1
+                self.proficiency_pending = True
+                if log:
+                    log.add(
+                        f"Fegyver-járatosság: +1 pont a {self.level}. szinthez "
+                        f"(összesen {self.proficiency_points} elosztható pont).",
+                        "system",
+                    )
             leveled = True
             if log:
                 log.add(
@@ -1017,6 +1182,38 @@ class Player(Entity):
                     "system",
                 )
         return leveled
+
+    # ---------------------------------------------------------- subclass path
+    def become_subclass(self, key: str) -> bool:
+        """Turn a Harcos into a Gladiator or Kensai (final, no way back)."""
+        if key not in SUBCLASSES or self.hero_class != "harcos":
+            return False
+        chosen = SUBCLASSES[key]
+        self.hero_class = chosen.key
+        self.class_name = chosen.name
+        self.class_title = chosen.title
+        self.accent_color = chosen.accent
+        self.sprite = f"player_{chosen.parent or chosen.key}"
+        # New ability kit (Kensai replaces Power Strike with Kai).
+        self.abilities = {ability.key: ability
+                          for ability in abilities_for_class(chosen.key)}
+        self.super_slots = list(self.abilities)
+        ability_list = list(self.abilities)
+        self.quick_slots = ["attack"] + ability_list[:2] + [
+            "heal_potion"] + ability_list[2:3] + ["holy_water"]
+        while len(self.quick_slots) < 6:
+            self.quick_slots.append("heal_potion")
+        self.cooldowns = {key: cd for key, cd in self.cooldowns.items()
+                          if key in self.abilities}
+        if chosen.key == "kensai":
+            # No armour, no helmet: both come off at once and stay in the bag.
+            self.armor_key = ""
+            self.helm_key = None
+            self.proficiency_points += 2
+            self.proficiency_pending = True
+        else:
+            self.reset_combo()
+        return True
 
     def next_level_xp(self) -> int | None:
         return xp_to_next_level(self.xp, self.level)
@@ -1032,6 +1229,10 @@ class Player(Entity):
                 del self.cooldowns[key]
         self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
         self.tick_use_cooldown(dt)
+        if self.is_gladiator and self.combo_stacks > 0:
+            self.combo_timer = max(0.0, self.combo_timer - dt)
+            if self.combo_timer <= 0.0:
+                self.combo_stacks = 0
 
     def tick_use_cooldown(self, dt: float) -> None:
         """Count down the shared consumable wait.

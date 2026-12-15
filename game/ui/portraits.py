@@ -15,8 +15,17 @@ PORTRAIT_DIR = Path(__file__).resolve().parents[2] / "assets" / "portraits"
 _PORTRAIT_CACHE: dict[tuple[str, int, str], pygame.Surface] = {}
 
 
+def _portrait_key(hero_class: str) -> str:
+    """Subclasses (Gladiator / Kensai) keep their parent Warrior portrait."""
+    from game.data.classes import SUBCLASSES
+    entry = SUBCLASSES.get(hero_class or "")
+    if entry is not None and entry.parent:
+        return entry.parent
+    return hero_class
+
+
 def portrait_path(hero_class: str) -> Path:
-    return PORTRAIT_DIR / f"{hero_class}.jpg"
+    return PORTRAIT_DIR / f"{_portrait_key(hero_class)}.jpg"
 
 
 def has_portrait(hero_class: str) -> bool:

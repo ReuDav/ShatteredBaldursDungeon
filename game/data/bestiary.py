@@ -252,6 +252,69 @@ TEMPLATES["mimic"] = MonsterTemplate(
     45, (118, 84, 70), traits=("construct", "mimic"), aggro_range=8.0,
 )
 
+# Fixed kill XP per enemy instance, no multiplier (Pixel Dungeon enemy table).
+# Variants share the scale of their listed family; Yog-Dzewa gives 0 XP.
+ENEMY_XP: dict[str, int] = {
+    "rat": 1,
+    "albino_rat": 1,
+    "gnoll": 2,
+    "gnoll_exile": 2,
+    "goblin": 2,
+    "crab": 3,
+    "hermit_crab": 3,
+    "slime": 3,
+    "caustic_slime": 3,
+    "crawler": 3,
+    "sewer_snake": 3,
+    "piranha": 3,
+    "swarm_of_flies": 4,
+    "skeleton": 5,
+    "bone_skeleton": 5,
+    "ghoul_warden": 5,
+    "zombie": 5,
+    "crazy_thief": 5,
+    "crazy_bandit": 5,
+    "dm100": 6,
+    "cultist": 6,
+    "necromancer": 6,
+    "gnoll_shaman": 6,
+    "spectral_necromancer": 6,
+    "dm200": 8,
+    "gnoll_brute": 8,
+    "armored_brute": 8,
+    "ripper": 9,
+    "spider": 9,
+    "cave_spinner": 9,
+    "bat": 9,
+    "dm201": 10,
+    "elemental_fire": 10,
+    "elemental_frost": 10,
+    "elemental_shock": 10,
+    "elemental_chaos": 10,
+    "dwarf_guard": 11,
+    "ghoul_dwarf": 11,
+    "royal_ghoul": 11,
+    "dwarf_monk": 11,
+    "senior_monk": 11,
+    "wraith": 11,
+    "dwarf_warlock": 12,
+    "dwarf_evoker": 12,
+    "golem": 12,
+    "succubus": 12,
+    "demon": 12,
+    "hellhound": 12,
+    "abyss_mage": 12,
+    "blood_demon": 12,
+    "demon_guard": 12,
+    "yog_spawn": 12,
+    "evil_eye": 13,
+    "scorpio": 14,
+    "acidic_scorpio": 14,
+    "mimic": 5,
+}
+for _key, _xp in ENEMY_XP.items():
+    TEMPLATES[_key] = replace(TEMPLATES[_key], xp=_xp)
+
 @dataclass(frozen=True)
 class RareVariant:
     """A very rare, named version of a common creature.
@@ -313,7 +376,6 @@ def maybe_rare_variant(monster: Monster, rng, chance: float = 0.02) -> Monster:
     if monster.attack is not None:
         monster.attack = replace(monster.attack, dice=variant.dice,
                                  hit_bonus=monster.attack.hit_bonus + 1)
-    monster.xp = int(monster.xp * 2.5)
     monster.loot = [variant.drop]
     monster.scale *= 1.08
     monster.rare_variant = True
@@ -353,7 +415,7 @@ def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = 
         radius=int(11 * template.scale) if template.scale != 1.0 else 11,
         color=color,
         sprite=template.sprite,
-        xp=int(template.xp * power),
+        xp=int(template.xp),
         level=max(1, floor // 2),
         attack=style,
         scale=template.scale * (1.15 if elite else 1.0),
@@ -392,7 +454,6 @@ def make_mimic(x: float, y: float, floor: int = 1) -> Monster:
         cooldown=max(0.75, 1.15 - depth * 0.01),
     )
     mimic.flat_dr = 1 + depth // 10
-    mimic.xp = 50 + depth * 18
     mimic.gold = 8 + depth * 3
     mimic.ai_kind = "melee"
     mimic.aggro_range = 9.5

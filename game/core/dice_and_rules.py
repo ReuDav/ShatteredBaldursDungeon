@@ -337,7 +337,30 @@ def saving_throw(
 # Experience / level progression
 # ---------------------------------------------------------------------------
 
-LEVEL_XP = (0, 150, 400, 900, 1800, 3200, 5200, 8000, 12000, 17000, 24000, 33000)
+# Pixel Dungeon scaling: crossing level L needs 5 + L * 5 XP.  The table
+# covers levels 1 -> 30: 10, 15, 20, ... 150 XP per step.
+MAX_LEVEL = 30
+LEVEL_XP_PER_LEVEL = tuple(5 + level * 5 for level in range(1, MAX_LEVEL))
+
+
+def _cumulative_xp(steps: tuple[int, ...]) -> tuple[int, ...]:
+    thresholds = [0]
+    total = 0
+    for step in steps:
+        total += step
+        thresholds.append(total)
+    return tuple(thresholds)
+
+
+# LEVEL_XP[L - 1] is the total XP needed to reach level L.
+LEVEL_XP = _cumulative_xp(LEVEL_XP_PER_LEVEL)
+
+
+def xp_for_next_level(level: int) -> int | None:
+    """XP needed to go from ``level`` to ``level + 1`` (None at level 30)."""
+    if level < 1 or level >= MAX_LEVEL:
+        return None
+    return LEVEL_XP_PER_LEVEL[level - 1]
 
 
 def level_for_xp(xp: int) -> int:
@@ -351,4 +374,4 @@ def level_for_xp(xp: int) -> int:
 def xp_to_next_level(xp: int, level: int) -> int | None:
     if level >= len(LEVEL_XP):
         return None
-    return LEVEL_XP[level] - xp
+    return max(0, LEVEL_XP[level] - xp)

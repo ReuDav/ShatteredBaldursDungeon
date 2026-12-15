@@ -124,6 +124,12 @@ def weakened(duration: float = 6.0, potency: int = 1) -> StatusEffect:
                         tags=frozenset({"debuff"}), color=(160, 130, 160))
 
 
+def kai(duration: float = 10.0) -> StatusEffect:
+    """Kensai Kai: the weapon burns red and deals its maximum damage."""
+    return StatusEffect("kai", "Kai", duration, tags=frozenset({"buff"}),
+                        color=(224, 48, 44))
+
+
 def battle_cry(duration: float = 12.0) -> StatusEffect:
     """Fighter shout: +2 attack/damage and a small AC bonus."""
     return StatusEffect("battle_cry", "Csatakiáltás", duration, ac_mod=-1, potency=2,
@@ -195,6 +201,7 @@ EFFECT_FACTORIES = {
     "bless": blessed,
     "weaken": weakened,
     "battle_cry": battle_cry,
+    "kai": kai,
     "marked": marked,
     "poison_ward": poison_ward,
     "charm": charmed,

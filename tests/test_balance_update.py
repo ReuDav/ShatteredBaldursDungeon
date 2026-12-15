@@ -103,7 +103,8 @@ class TestMimicSpawn(unittest.TestCase):
         shallow = make_mimic(0, 0, 1)
         deep = make_mimic(0, 0, 20)
         self.assertGreater(deep.max_hp, shallow.max_hp)
-        self.assertGreater(deep.xp, shallow.xp)
+        # Enemy XP is fixed; depth scales the mimic's body, not its reward.
+        self.assertEqual(deep.xp, shallow.xp)
         self.assertGreater(deep.attack.dice.bonus, shallow.attack.dice.bonus)
         self.assertLessEqual(deep.ac, shallow.ac + 1)
 

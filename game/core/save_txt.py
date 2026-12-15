@@ -44,6 +44,8 @@ from game.core.status import make_effect
 from game.data.classes import hero_class
 from game.data.items import (
     ARMORS,
+    PROFICIENCY_MAX,
+    PROFICIENCY_NAMES,
     SHIELDS,
     WEAPONS,
     curse_level,
@@ -305,6 +307,12 @@ class SaveData:
     identified_potions: tuple[str, ...] = ()
     identified_scrolls: tuple[str, ...] = ()
     warnings: list[str] = field(default_factory=list)
+    equipped_helm: str | None = None
+    # Tengu-mask Harcos path: unspent proficiency points and category levels.
+    proficiency_points: int = 0
+    weapon_proficiency: dict[str, int] = field(default_factory=dict)
+    # Total enemies defeated in the run (kept in sync with the HUD).
+    kills: int = 0
 
 
 @dataclass
@@ -353,6 +361,7 @@ def serialize_game(game) -> str:
         f"NAME={player.name}",
         f"LEVEL={player.level}",
         f"XP={player.xp}",
+        f"KILLS={int(getattr(player, 'total_kills', 0))}",
         f"HP={player.hp}",
         f"MAX_HP={player.max_hp}",
         f"THAC0={player.thac0}",
@@ -370,6 +379,11 @@ def serialize_game(game) -> str:
             sorted(getattr(player, "identified_potions", set()))),
         "IDENTIFIED_SCROLLS=" + ",".join(
             sorted(getattr(player, "identified_scrolls", set()))),
+        f"PROFICIENCY_POINTS={int(getattr(player, 'proficiency_points', 0))}",
+        "PROFICIENCY=" + ",".join(
+            f"{cat}:{int(level)}" for cat, level in sorted(
+                (getattr(player, "weapon_proficiency", {}) or {}).items())
+            if int(level) > 0),
         f"POS_X={player.x:.2f}",
         f"POS_Y={player.y:.2f}",
         "POS_Z=0.00",
@@ -384,6 +398,7 @@ def serialize_game(game) -> str:
     ))
     lines.append(f"EQUIPPED_WEAPON={player.weapon_key}")
     lines.append(f"EQUIPPED_ARMOR={player.armor_key}")
+    lines.append(f"EQUIPPED_HELM={getattr(player, 'helm_key', None) or ''}")
     lines.append(f"EQUIPPED_SHIELD={player.shield_key or ''}")
     for key in sorted(player.inventory):
         count = player.inventory[key]
@@ -627,7 +642,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
         raise SaveError(f"Nem támogatott mentésverzió: {version} (elvárt: {SAVE_VERSION})")
 
     cls_key = raw.get("CLASS", "harcos").strip().lower()
-    if cls_key not in ("harcos", "koborlo", "varazslo", "zsivany"):
+    if cls_key not in ("harcos", "koborlo", "varazslo", "zsivany",
+                       "gladiator", "kensai"):
         warnings.append(f"Ismeretlen kaszt ({cls_key}), Harcosként töltjük be.")
         cls_key = "harcos"
     cls = hero_class(cls_key)
@@ -713,11 +729,17 @@ def parse_save(text: str, source: str = "") -> SaveData:
     equipped_armor = raw.get("EQUIPPED_ARMOR", "").strip()
     armor_base, armor_level = split_upgrade(equipped_armor)
     if armor_base not in ARMORS:
-        equipped_armor = cls.armor
-        warnings.append("Hiányzó vagy ismeretlen páncél, az alapvértet használjuk.")
+        if cls.key == "kensai":
+            # A Kensai wears no armour at all: an empty slot is correct.
+            equipped_armor = ""
+        else:
+            equipped_armor = cls.armor
+            warnings.append("Hiányzó vagy ismeretlen páncél, az alapvértet használjuk.")
     else:
         equipped_armor = _preserve_enchant(equipped_armor,
                                            upgraded_key(armor_base, armor_level))
+        if cls.key == "kensai":
+            equipped_armor = ""
     equipped_shield = raw.get("EQUIPPED_SHIELD", "").strip() or None
     if equipped_shield is not None:
         shield_base, shield_level = split_upgrade(equipped_shield)
@@ -727,6 +749,18 @@ def parse_save(text: str, source: str = "") -> SaveData:
         else:
             equipped_shield = _preserve_enchant(equipped_shield,
                                                 upgraded_key(shield_base, shield_level))
+    equipped_helm = raw.get("EQUIPPED_HELM", "").strip() or None
+    if cls.key == "kensai":
+        equipped_helm = None
+    elif equipped_helm is not None:
+        helm_base, helm_level = split_upgrade(equipped_helm)
+        helm_entry = ARMORS.get(helm_base)
+        if helm_entry is None or helm_entry.slot != "helm":
+            equipped_helm = None
+            warnings.append("Ismeretlen sisak kihagyva.")
+        else:
+            equipped_helm = _preserve_enchant(equipped_helm,
+                                              upgraded_key(helm_base, helm_level))
 
     floor = max(1, min(26, _int(raw["DUNGEON_LEVEL"], "DUNGEON_LEVEL")))
     hero_level = max(1, _int(raw["LEVEL"], "LEVEL"))
@@ -744,6 +778,22 @@ def parse_save(text: str, source: str = "") -> SaveData:
     pos_x = _float(raw["POS_X"], "POS_X")
     pos_y = _float(raw["POS_Y"], "POS_Y")
     pos_z = _float(raw.get("POS_Z", "0"), "POS_Z")
+    proficiency_points = max(0, _int(raw.get("PROFICIENCY_POINTS", "0"),
+                                     "PROFICIENCY_POINTS"))
+    weapon_proficiency: dict[str, int] = {}
+    for chunk in raw.get("PROFICIENCY", "").split(","):
+        chunk = chunk.strip()
+        if not chunk or ":" not in chunk:
+            continue
+        cat, _, level_text = chunk.partition(":")
+        cat = cat.strip()
+        if cat not in PROFICIENCY_NAMES:
+            warnings.append(f"Ismeretlen fegyver-járatosság kihagyva: {cat}")
+            continue
+        level = max(0, min(PROFICIENCY_MAX,
+                           _int(level_text or "0", "PROFICIENCY")))
+        if level:
+            weapon_proficiency[cat] = level
 
     data = SaveData(
         version=version,
@@ -786,6 +836,10 @@ def parse_save(text: str, source: str = "") -> SaveData:
             chunk.strip() for chunk in raw.get("IDENTIFIED_SCROLLS", "").split(",")
             if chunk.strip()})),
         warnings=warnings,
+        equipped_helm=equipped_helm,
+        proficiency_points=proficiency_points,
+        weapon_proficiency=weapon_proficiency,
+        kills=max(0, _int(raw.get("KILLS", "0"), "KILLS")),
     )
     for payload in floor_state_raw:
         state = _decode_floor_state(payload)
@@ -808,12 +862,13 @@ def parse_save(text: str, source: str = "") -> SaveData:
     known = set(raw)
     expected = {
         "VERSION", "SAVED_AT", "SEED", "DUNGEON_LEVEL", "ZONE_NAME", "CLASS",
-        "CLASS_NAME", "NAME", "LEVEL", "XP", "HP", "MAX_HP", "THAC0", "BASE_AC",
+        "CLASS_NAME", "NAME", "LEVEL", "XP", "KILLS", "HP", "MAX_HP", "THAC0", "BASE_AC",
         "MISC_AC", "GOLD", "ELAPSED", "HUNGER", "STAMINA", "MAX_STAMINA", "KEYS",
         "FINAL_BOSS_DEFEATED", "POS_X", "POS_Y",
                         "POS_Z", "ACTIVE_EFFECTS", "WEAPONS", "WEAPON_UPGRADES", "EQUIPPED_WEAPON",
-                "EQUIPPED_ARMOR", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
+                "EQUIPPED_ARMOR", "EQUIPPED_HELM", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
+                "PROFICIENCY_POINTS", "PROFICIENCY",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
         data.warnings.append(f"Ismeretlen mező figyelmen kívül hagyva: {extra}")
@@ -849,6 +904,7 @@ def apply_save(game, data: SaveData) -> None:
     game.generator = DungeonGenerator(data.seed)
     game.log.clear()
     game.player = Player(0, 0, data.hero_class)
+    game.player.total_kills = max(0, int(getattr(data, "kills", 0)))
     game.levels = {}
     game.floor_states = dict(data.floor_states)
     game.load_floor(data.floor, intro=False)
@@ -881,12 +937,26 @@ def apply_save(game, data: SaveData) -> None:
         if key in player.weapons:
             player.weapon_upgrades[key] = max(0, int(upgrade_level))
     player.weapon_key = data.equipped_weapon
-    player.armor_key = data.equipped_armor
+    player.armor_key = data.equipped_armor or ""
+    if not player.armor_key and not player.is_kensai:
+        player.armor_key = hero_class(data.hero_class).armor
+    player.helm_key = getattr(data, "equipped_helm", None)
     player.shield_key = data.equipped_shield
+    if player.is_kensai:
+        # A Kensai never wears armour or a helmet; both stay in the backpack.
+        player.armor_key = ""
+        player.helm_key = None
+    player.proficiency_points = max(0, int(getattr(data, "proficiency_points", 0)))
+    player.weapon_proficiency = {
+        cat: max(0, min(PROFICIENCY_MAX, int(level)))
+        for cat, level in (getattr(data, "weapon_proficiency", {}) or {}).items()
+        if cat in PROFICIENCY_NAMES and int(level) > 0
+    }
+    player.proficiency_pending = player.is_kensai and player.proficiency_points > 0
     # Worn gear counts as identified: its enchantment is already revealed.
     player.known_enchantments = {
         split_upgrade(key)[0] for key in
-        (player.weapon_key, player.armor_key, player.shield_key)
+        (player.weapon_key, player.armor_key, player.helm_key, player.shield_key)
         if key and enchantment_of(key) is not None
     }
     player.inventory = dict(data.items)
@@ -898,8 +968,9 @@ def apply_save(game, data: SaveData) -> None:
     # still has an inventory count (x1) so the tooltip and the next save agree.
     for key in player.weapons:
         player.inventory.setdefault(key, 1)
-    for gear in (player.armor_key, player.shield_key):
-        if gear:
+    for gear in (player.armor_key, player.helm_key, player.shield_key):
+        if gear and (not player.is_kensai or gear not in (player.armor_key,
+                                                          player.helm_key)):
             player.inventory.setdefault(gear, 1)
     player.attack_cooldown = 0.2
     player.pending = None

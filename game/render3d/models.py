@@ -14,8 +14,13 @@ from __future__ import annotations
 import math
 import sys
 
+from game.config import YOG_MODEL_SCALE
 from game.data.items import (SCROLL_RUNES, THROWN_WEAPONS, item_visual,
                              split_upgrade)
+from game.render3d.horned_helmet_model import (
+    build_ground_horned_helmet as _build_item_horned_helmet,
+    build_horned_helmet as _horned_helmet_local,
+)
 from game.render3d.geometry import (
     Color, Face, Mesh, box, cone, cylinder, octahedron, ring, shade,
     sphere, wedge,
@@ -236,6 +241,19 @@ def _armor_builder(key: str | None):
     """Armour overlay for a base key; an upgraded copy reuses the base mesh."""
     base, _level = split_upgrade(key or "")
     return _ARMOR_BUILDERS.get(base)
+
+
+# BG1 Horned Helmet geometry lives in its own module; this registry maps the
+# slot key (upgrades reuse the base mesh) to the head-space builder.
+_HELM_BUILDERS = {
+    "horned_helmet": _horned_helmet_local,
+}
+
+
+def _helm_builder(key: str | None):
+    """Helmet overlay builder for a base key (upgrades reuse the base mesh)."""
+    base, _level = split_upgrade(key or "")
+    return _HELM_BUILDERS.get(base)
 
 
 def _armor_cloth() -> Mesh:
@@ -553,7 +571,8 @@ _GEAR_CACHE: dict[tuple, Mesh] = {}
 
 def build_player_geared(sprite: str, color: Color, accent: Color | None = None,
                         armor_key: str | None = None,
-                        shield_key: str | None = None) -> Mesh:
+                        shield_key: str | None = None,
+                        helm_key: str | None = None) -> Mesh:
     """Class model plus the currently worn armour (and shield) layer.
 
     The overlay is merged into one mesh so the renderer keeps its single
@@ -561,12 +580,15 @@ def build_player_geared(sprite: str, color: Color, accent: Color | None = None,
     changes the silhouette on the very next frame.
     """
     key = (sprite, tuple(color), tuple(accent) if accent else None,
-           armor_key, shield_key)
+           armor_key, shield_key, helm_key)
     cached = _GEAR_CACHE.get(key)
     if cached is not None:
         return cached
     mesh = Mesh()
     mesh.add(build_model(sprite, color, accent))
+    helm = _helm_builder(helm_key)
+    if helm is not None:
+        mesh.add(helm(), offset=(0.0, 0.0, 0.90))
     builder = _armor_builder(armor_key)
     if builder is not None:
         mesh.add(builder())
@@ -1493,6 +1515,82 @@ def _build_item_ring(color: Color, accent: Color | None = None) -> Mesh:
     mesh = Mesh()
     mesh.add(ring(0.13, 0.035, GOLD, segments=16, z0=0.06))
     mesh.add(sphere(0.055, 0.055, 0.045, color, segments=7, rings=3, z0=0.10))
+    return mesh
+
+
+def _build_item_tengu_mask(color: Color, accent: Color | None = None) -> Mesh:
+    """Tengu's face-fitting metal mask with a bold black T across it.
+
+    It is not a shield slab: a grid of hammered plates follows the face
+    contour from a narrow chin through flaring cheekbones up to the brow,
+    wrapped in a dark side rim with rivets.  In front of the plates a black
+    horizontal eye slit and a black vertical nose-to-mouth slit stand proud,
+    so together they read as a clear black ``T``.  About 390 faces.
+    """
+    metal = tuple(color or (190, 194, 204))
+    dark = (12, 12, 16)
+    rim = shade(metal, 0.62)
+    bright = shade(metal, 1.24)
+    mesh = Mesh()
+
+    def curve_y(x: float) -> float:
+        # Light convex bend: the centre of the face sits in front of the rim.
+        t = max(-1.0, min(1.0, x / 0.18))
+        return 0.045 * (1.0 - t * t)
+
+    # (z0, row width, columns, tone): chin at the bottom, forehead on top.
+    rows = (
+        (0.000, 0.100, 2, 0.88),
+        (0.062, 0.170, 3, 0.82),
+        (0.124, 0.240, 4, 0.85),
+        (0.186, 0.292, 5, 0.88),
+        (0.248, 0.318, 6, 0.92),
+        (0.310, 0.324, 6, 0.97),
+        (0.372, 0.300, 6, 1.00),
+        (0.434, 0.236, 4, 1.05),
+    )
+    tile_h = 0.056
+    for r, (z0, width, cols, tone) in enumerate(rows):
+        tile_w = width / cols
+        for c in range(cols):
+            cx = -width / 2.0 + (c + 0.5) * tile_w
+            centre = 1.0 - abs(cx) / 0.20
+            # Hammered-metal variation plus a highlight down the centre.
+            factor = tone * (0.91 + 0.09 * centre) \
+                + 0.025 * ((r * 3 + c) % 3 - 1)
+            mesh.add(box(tile_w - 0.006, 0.028, tile_h,
+                         shade(metal, factor), z0=z0),
+                     offset=(cx, curve_y(cx), 0.0))
+        # Dark face-contour rim along both sides of the row.
+        for sign in (-1, 1):
+            ex = sign * (width / 2.0 + 0.011)
+            mesh.add(box(0.020, 0.042, tile_h + 0.008, rim, z0=z0 - 0.004),
+                     offset=(ex, curve_y(ex), 0.0))
+            # Small bright rivet on every second rim plate.
+            if r % 2 == 0:
+                mesh.add(box(0.015, 0.058, 0.015, bright,
+                             z0=z0 + tile_h * 0.5 - 0.007),
+                         offset=(ex, curve_y(ex), 0.0))
+    # Angry brow ridge above both eyes and a small forehead crest.
+    for sign in (-1, 1):
+        mesh.add(box(0.125, 0.046, 0.016, bright, z0=0.365),
+                 offset=(sign * 0.074, curve_y(sign * 0.074), 0.0))
+    mesh.add(box(0.072, 0.046, 0.018, shade(metal, 1.12), z0=0.492))
+    # Chin guard closing the bottom of the jaw contour.
+    mesh.add(box(0.076, 0.040, 0.022, rim, z0=-0.020))
+
+    # Black T: the crossbar is the full-width eye slit, the stem runs from
+    # the centre of the eye line straight down to the mouth.  Both bars are
+    # thicker than the plates so they stay visible from every angle.
+    eye_z = 0.322
+    bar_d = 0.082
+    for i in range(9):
+        cx = -0.144 + i * 0.036
+        mesh.add(box(0.037, bar_d, 0.030, dark, z0=eye_z),
+                 offset=(cx, curve_y(cx), 0.0))
+    for i in range(6):
+        mesh.add(box(0.032, bar_d, 0.0395, dark, z0=0.104 + i * 0.039),
+                 offset=(0.0, curve_y(0.0), 0.0))
     return mesh
 
 
@@ -3794,6 +3892,9 @@ from game.render3d.eye_model import build_evil_eye as _build_evil_eye
 _BUILDERS = {
     "player": _build_player,
     "player_harcos": lambda c, a=None: _build_player_class(c, a, "harcos"),
+    # Tengu-mask subclasses borrow the Warrior rig and keep editor overrides.
+    "player_gladiator": lambda c, a=None: _build_player_class(c, a, "harcos"),
+    "player_kensai": lambda c, a=None: _build_player_class(c, a, "harcos"),
     "player_koborlo": lambda c, a=None: _build_player_class(c, a, "koborlo"),
     "player_varazslo": lambda c, a=None: _build_player_class(c, a, "varazslo"),
     "player_zsivany": lambda c, a=None: _build_player_class(c, a, "zsivany"),
@@ -3851,6 +3952,8 @@ _BUILDERS = {
     "item_scroll": _build_item_scroll,
     "item_weapon": _build_item_weapon,
     "item_armor": _build_item_armor,
+    "item_horned_helmet": _build_item_horned_helmet,
+    "item_tengu_mask": _build_item_tengu_mask,
     "item_shield": _build_item_shield,
     "item_wand": _build_item_wand,
     "item_food": _build_item_food,
@@ -4105,7 +4208,8 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
     if getattr(entity, "is_player", False):
         mesh = build_player_geared(sprite, color, accent,
                                    getattr(entity, "armor_key", None),
-                                   getattr(entity, "active_shield_key", None))
+                                   getattr(entity, "active_shield_key", None),
+                                   getattr(entity, "helm_key", None))
     else:
         mesh = build_model(sprite, color, accent)
     scale = max(0.55, min(4.5, getattr(entity, "radius", 11) / 11.0))
@@ -4115,7 +4219,8 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
         # pump-up charge swells it by up to a third on top of that.
         scale = 1.60 * (1.0 + 0.35 * float(getattr(entity, "pump_charge", 0.0) or 0.0))
     elif sprite == "yog":
-        scale *= 1.05
+        # Fixed final-boss scale, independent of the old oversized radius.
+        scale = YOG_MODEL_SCALE
     elif sprite in ("fist_earth", "fist_fire", "fist_dark", "fist_hunger"):
         scale *= 1.35
     elif sprite == "slime":
@@ -4252,10 +4357,11 @@ def _hero_torso(kind: str, color: Color, accent: Color,
 
 def build_player_parts(sprite: str, color: Color, accent: Color | None = None,
                        armor_key: str | None = None,
-                       shield_key: str | None = None) -> dict[str, tuple[Mesh, tuple[float, float, float]]]:
+                       shield_key: str | None = None,
+                       helm_key: str | None = None) -> dict[str, tuple[Mesh, tuple[float, float, float]]]:
     """Return the hero's rig: named meshes plus their body-space attachment."""
     key = (sprite, tuple(color), tuple(accent) if accent else None,
-           armor_key, shield_key)
+           armor_key, shield_key, helm_key)
     cached = _PARTS_CACHE.get(key)
     if cached is not None:
         return cached
@@ -4263,7 +4369,11 @@ def build_player_parts(sprite: str, color: Color, accent: Color | None = None,
     accent = accent or (66, 72, 100)
     parts: dict[str, tuple[Mesh, tuple[float, float, float]]] = {}
     parts["torso"] = (_hero_torso(kind, color, accent, armor_key), (0.0, 0.0, 0.0))
-    parts["head"] = (_hero_head(kind), (0.0, 0.0, 0.0))
+    head = _hero_head(kind)
+    helm = _helm_builder(helm_key)
+    if helm is not None:
+        head.add(helm(), offset=(0.0, 0.0, 0.90))
+    parts["head"] = (head, (0.0, 0.0, 0.0))
     parts["arm_l"] = (_hero_arm(-1, color, accent), (-0.235, -0.01, 0.84))
     parts["arm_r"] = (_hero_arm(1, color, accent), (0.235, -0.01, 0.84))
     parts["leg_l"] = (_hero_leg(-1, color, accent), (-0.115, 0.0, 0.46))

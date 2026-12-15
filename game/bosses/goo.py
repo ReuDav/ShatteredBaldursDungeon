@@ -44,7 +44,7 @@ class Goo(Boss):
             # Black, faintly translucent ooze instead of the old green slime.
             color=(26, 25, 30),
             scale=1.8,
-            xp=600,
+            xp=8,
             status_key="corrosion",
             damage_type="acid",
             traits=("ooze",),

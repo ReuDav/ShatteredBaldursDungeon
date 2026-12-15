@@ -17,6 +17,11 @@ FPS = 60
 
 TILE = 32
 
+# Yog-Dzewa's final-boss model is deliberately compact.  The circular hitbox
+# matches the visible mesh at this scale: 0.65 * 1.262 tiles * 32 = 26.25 px.
+YOG_MODEL_SCALE = 0.65
+YOG_HITBOX_RADIUS = 26
+
 # Rules toggles exposed in the debug/rules overlay.
 DEFAULT_RULES = {
     "attack_mode": "thac0",   # "thac0" (AD&D 2e, lower AC is better) or "ascending"

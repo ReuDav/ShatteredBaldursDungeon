@@ -400,6 +400,9 @@ def _enchant_color(key: str | None) -> tuple[int, int, int] | None:
     return tuple(enchant.color) if enchant is not None else None
 
 
+_KAI_COAT = (255, 56, 40)
+
+
 def _enchant_coat(face_color, coat, center, now) -> tuple[int, int, int]:
     """One faint coloured sheen sliding across an enchanted face.
 
@@ -729,6 +732,7 @@ class Renderer3D:
         self._draw_well_particles(surface, level)
         self._draw_chasm_particles(surface, level, player)
         self._draw_heal_effects(surface, engine)
+        self._draw_level_up_stars(surface, level, engine)
         self._draw_curse_effects(surface, engine, player)
         self._draw_burning_hero(surface, player)
         self._draw_bleeding(surface, player)
@@ -1689,7 +1693,8 @@ class Renderer3D:
         parts = build_player_parts(player.sprite, player.color,
                                    getattr(player, "accent_color", None),
                                    getattr(player, "armor_key", None),
-                                   getattr(player, "active_shield_key", None))
+                                   getattr(player, "active_shield_key", None),
+                                   getattr(player, "helm_key", None))
         weapon_key = getattr(player, "weapon_key", "sword")
         weapon_color = getattr(getattr(player, "weapon", None), "color", (210, 205, 185))
         weapon = None
@@ -1725,6 +1730,10 @@ class Renderer3D:
         counter = 0
 
         weapon_coat = _enchant_color(weapon_key)
+        kai_glow = bool(player.statuses.has("kai"))
+        if kai_glow:
+            # Kensai Kai: the weapon in hand burns bright red for 10 seconds.
+            weapon_coat = _KAI_COAT
         armor_coat = _enchant_color(getattr(player, "armor_key", None))
         shield_coat = _enchant_color(getattr(player, "active_shield_key", None))
 
@@ -1792,7 +1801,13 @@ class Renderer3D:
                 color = self._shade_dynamic(player, index, face_color, normal,
                                             center, lights, fog, visible,
                                             face_glow, depth)
-                if coat is not None:
+                if coat == _KAI_COAT and kai_glow:
+                    # Strong, pulsing red heat over every face of the weapon.
+                    wave = 0.5 + 0.5 * math.sin(center[2] * 4.0 + self.time * 7.0)
+                    color = mix(color, _KAI_COAT, 0.58 + 0.24 * wave)
+                    color = (min(255, int(color[0] * 1.15) + 30),
+                             int(color[1] * 0.8), int(color[2] * 0.8))
+                elif coat is not None:
                     color = _enchant_coat(color, coat, center, self.time)
                 if player.statuses.has("freeze"):
                     # Glassy blue ice: every part of the rig takes the tint.
@@ -2317,6 +2332,41 @@ class Renderer3D:
                 pygame.draw.line(surface, color, (x, y - size), (x, y + size), 2)
                 if fade > 0.55:
                     pygame.draw.circle(surface, (255, 150, 150), (x, y), 1)
+
+    def _draw_level_up_stars(self, surface, level, engine) -> None:
+        """Big yellow five-pointed star: rises from the hero, spins, fades."""
+        for effect in getattr(engine, "level_up_fx", ()):
+            if not level.is_visible_px(effect["x"], effect["y"]):
+                continue
+            age = float(effect.get("age", 0.0))
+            life = max(0.01, float(effect.get("life", 2.0)))
+            progress = max(0.0, min(1.0, age / life))
+            alpha = int(255 * max(0.0, 1.0 - progress))
+            if alpha <= 3:
+                continue
+            # Start at the hero's centre and climb about two tiles in 2 s.
+            ex = float(effect["x"]) / TILE
+            ey = float(effect["y"]) / TILE
+            projected = self.camera.project((ex, ey, 0.55 + 2.0 * progress))
+            if projected is None:
+                continue
+            # Large star with a soft golden halo; medium-slow spin.
+            radius = int(40 + 8 * math.sin(progress * math.pi))
+            angle = -math.pi / 2 + age * 1.6
+            extent = radius + 14
+            layer = pygame.Surface((extent * 2, extent * 2), pygame.SRCALPHA)
+            points = []
+            for index in range(10):
+                r = radius if index % 2 == 0 else radius * 0.44
+                theta = angle + index * math.tau / 10.0
+                points.append((extent + math.cos(theta) * r,
+                               extent + math.sin(theta) * r))
+            pygame.draw.circle(layer, (255, 214, 64, max(0, alpha // 5)),
+                               (extent, extent), radius + 10)
+            pygame.draw.polygon(layer, (255, 214, 64, alpha), points)
+            pygame.draw.polygon(layer, (255, 248, 190, alpha), points, 2)
+            surface.blit(layer, (int(projected[0]) - extent,
+                                 int(projected[1]) - extent))
 
     def _draw_curse_effects(self, surface, engine, player) -> None:
         """Black curse smoke sinking into the hero, white smoke leaving it.

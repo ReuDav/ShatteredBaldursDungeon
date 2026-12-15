@@ -192,11 +192,14 @@ class TestStatuses(unittest.TestCase):
 
 class TestLevels(unittest.TestCase):
     def test_level_thresholds(self):
+        # 5 + level * 5 XP to cross each level, 1 -> 30.
         self.assertEqual(level_for_xp(0), 1)
-        self.assertEqual(level_for_xp(149), 1)
-        self.assertEqual(level_for_xp(150), 2)
-        self.assertEqual(level_for_xp(400), 3)
-        self.assertEqual(level_for_xp(999999), 12)
+        self.assertEqual(level_for_xp(9), 1)
+        self.assertEqual(level_for_xp(10), 2)
+        self.assertEqual(level_for_xp(25), 3)
+        self.assertEqual(level_for_xp(45), 4)
+        self.assertEqual(level_for_xp(70), 5)
+        self.assertEqual(level_for_xp(999999), 30)
 
 
 if __name__ == "__main__":
