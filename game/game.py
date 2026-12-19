@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import math
 import random
 import time
@@ -31,7 +32,8 @@ from game.data.items import (
     PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
     SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
     is_thrown_weapon,
-    item_base_name, item_category, item_display_name, item_name,
+    gear_curse_visible,
+    item_base_name, item_category, item_display_name, item_is_equipment, item_name,
     item_sell_price, split_upgrade, weapon_is_two_handed,
 )
 from game.data.zones import boss_for, zone_for
@@ -40,6 +42,7 @@ from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD
 from game.ui.main_menu import MainMenu
 from game.ui.minimap import Minimap
+from game.ui.new_floor_viewer import NewFloorViewer
 
 
 BOSS_INTROS = {
@@ -50,8 +53,26 @@ BOSS_INTROS = {
     "yog_dzewa": "Yog-Dzewa lézert tölt. Az oszlopok fedezéket adnak. 4 ököl védi a szemet - öld meg őket!",
 }
 
+GC_FROZEN = False
+
+
+def _freeze_gc_once() -> None:
+    """Move the loaded startup heap to the permanent GC generation, once."""
+    global GC_FROZEN
+    if GC_FROZEN:
+        return
+    GC_FROZEN = True
+    gc.collect()
+    gc.freeze()
+
+
 class Game:
     def __init__(self, seed: int | None = None) -> None:
+        # The software renderer allocates many short-lived tuples per frame.
+        # With the default (700, 10, 10) thresholds the cyclic GC ran several
+        # times per frame and added 50-100 ms pauses.  Raise the thresholds so
+        # gen0 runs only after 100 000 container allocations, gen1/gen2 rarely.
+        gc.set_threshold(100_000, 30, 30)
         pygame.init()
         pygame.display.set_caption(GAME_TITLE)
         self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H), pygame.RESIZABLE)
@@ -131,6 +152,9 @@ class Game:
         self.shop_dismissed = False
         # Typed "godmode" cheat: invulnerable, endless stamina, 999 damage.
         self.godmode = False
+        # NewFloorViewer: interactive all-floor inspector (see --new-floor-viewer).
+        self.floor_viewer = False
+        self.viewer: NewFloorViewer | None = None
         self._god_buffer = ""
         self.debug = False
         self.popup: dict | None = None
@@ -197,6 +221,8 @@ class Game:
         self.generator = DungeonGenerator(self.seed)
         self.log.clear()
         self.player = Player(0, 0, hero_class_key or DEFAULT_CLASS)
+        self.player.init_run_appearances(self.seed)
+        self._cursed_announced.clear()
         chosen = hero_class(self.player.hero_class)
         self.player.name = "A Mélység Vándora"
         self.player.class_title = chosen.title
@@ -209,6 +235,8 @@ class Game:
         self.shop_open = False
         self.shop_dismissed = False
         self.godmode = False
+        self.floor_viewer = False
+        self.viewer = None
         self._god_buffer = ""
         self.debug = False
         self.queued_orders = []
@@ -231,6 +259,35 @@ class Game:
         self.cli_seed = seed
         self.start_new_game(None, seed)
 
+    @property
+    def viewer_active(self) -> bool:
+        """True while the interactive NewFloorViewer owns the simulation."""
+        return self.floor_viewer and self.viewer is not None
+
+    def start_floor_viewer(self, depth: int | None = None,
+                           seed: int | None = None) -> None:
+        """Start the interactive NewFloorViewer on any floor (1..26)."""
+        if self.player is None or self.level is None:
+            self.start_new_game("harcos", seed=seed if seed is not None else self.seed)
+        if self.viewer is None:
+            self.viewer = NewFloorViewer(self)
+        self.viewer.activate(depth if depth is not None else self.floor)
+
+    def mark_shop_wares_known(self) -> None:
+        """Every weapon and armour on the merchant's pedestals is identified.
+
+        Called whenever a floor is entered, the shop opens and a save is
+        restored, so both plain (+0) and upgraded (+1/+2/+3) wares always show
+        their true name, enchantment and upgrade level.
+        """
+        player = getattr(self, "player", None)
+        level = getattr(self, "level", None)
+        shop = getattr(level, "shop", None) if level is not None else None
+        if player is None or not shop:
+            return
+        for entry in shop.get("stock", ()):
+            player.mark_gear_known(entry.get("key", ""))
+
     def load_floor(self, floor: int, intro: bool = True) -> None:
         previous = self.level
         if previous is not None and self.player is not None \
@@ -247,6 +304,9 @@ class Game:
                 level.apply_state(state)
             self.levels[self.floor] = level
         self.level = level
+        # Shop wares are known from the start (they are exempt from the violet
+        # unidentified state and show their real upgrade level).
+        self.mark_shop_wares_known()
         # The region track loops forever; a new floor of the same region keeps
         # playing, a new region cross-fades to its own track.
         self.audio.play_zone(self.level.zone.key)
@@ -257,6 +317,7 @@ class Game:
             self.audio.preload_zone(next_zone.key)
         self.player.x, self.player.y = self.level.start
         self.player.z = 0.0
+        self._last_player_pos = (self.player.x, self.player.y)
         self.player.pending = None
         self.player.statuses.clear_all()
         self.player.moving = False
@@ -293,6 +354,11 @@ class Game:
             entry_heal = self.player.heal(max(1, self.player.max_hp // 10))
             if entry_heal:
                 self.log.add(f"A vándor rövid pihenőt tart (+{entry_heal} HP).", "system")
+        if self.viewer_active:
+            self.viewer.enforce()
+        # Once per process, move the loaded heap to the permanent generation:
+        # later full collections no longer scan it.
+        _freeze_gc_once()
 
     # ------------------------------------------------------------------
     def run(self, max_frames: int | None = None) -> None:
@@ -500,8 +566,14 @@ class Game:
         if self.show_console:
             self._console_key(key, char)
             return
-        if key == pygame.K_0 and self.mode == "playing" and not self.modal_active():
+        if (key == pygame.K_0 and self.mode == "playing"
+                and not self.modal_active()
+                and not (self.viewer_active and self.viewer.input_active)):
             self.open_console()
+            return
+        # NewFloorViewer owns its floor-switching keys; movement and the
+        # normal game controls fall through to the regular handler below.
+        if self.viewer_active and self.viewer.handle_key(key, char):
             return
         # Key remapping overlay: capture the next key for the chosen action.
         if self.show_keys:
@@ -518,7 +590,7 @@ class Game:
             return
         # Word cheat: typing GODMODE on the keyboard (never inside a text
         # field or a modal) toggles God Mode.
-        if self.mode == "playing" and not self.modal_active():
+        if self.mode == "playing" and not self.modal_active() and not self.floor_viewer:
             self._track_godmode_typing(key)
         else:
             # A menu, the inventory or the counter is not a text field: never
@@ -717,6 +789,10 @@ class Game:
         if self._bound("swap_weapon", key):
             name = self.player.swap_weapon()
             self.log.add(f"Fegyvercsere: {name}.", "system")
+            new_key = self.player.weapon_key
+            if (new_key and is_cursed(new_key)
+                    and new_key not in self._cursed_announced):
+                self._on_cursed_acquired(new_key)
             return
         if self._bound("interact", key):
             self._interact_nearby()
@@ -855,7 +931,8 @@ class Game:
     def _assign_quick_slot(self, index: int, key: str) -> bool:
         if self.player is None or not self.player.set_quick_slot(index, key):
             return False
-        self.log.add(f"{index + 1}. gyorshely: {item_name(key) if key in self.player.inventory else key}.",
+        self.log.add(f"{index + 1}. gyorshely: "
+                     f"{item_display_name(key, self.player) if key in self.player.inventory else key}.",
                      "system")
         self.notify(f"{index + 1}. gyorshely kicserélve")
         return True
@@ -880,6 +957,26 @@ class Game:
     # ------------------------------------------------------------------
     # Mouse: BG style click-to-move, loot and interactions
     # ------------------------------------------------------------------
+    def _track_gear_steps(self) -> None:
+        """Count walked blocks for the worn gear identification rule."""
+        if self.player is None or self.level is None:
+            return
+        last = getattr(self, "_last_player_pos", None)
+        if last is None:
+            self._last_player_pos = (self.player.x, self.player.y)
+            return
+        distance = math.hypot(self.player.x - last[0], self.player.y - last[1])
+        self._last_player_pos = (self.player.x, self.player.y)
+        if distance <= 0.0:
+            return
+        # A teleport/knockback never counts as hundreds of walked blocks.
+        blocks = min(2.0, distance / TILE)
+        self.player.tick_gear_identification(blocks)
+        for key in self.player.take_gear_id_events():
+            label = item_display_name(key, self.player)
+            self.log.add(f"Felszerelés azonosítva: {label}.", "system")
+            self.notify(f"Azonosítva: {label}")
+
     def _is_move_button(self, button: int) -> bool:
         index = 0 if button == 1 else 1
         return self.mouse_move == 2 or self.mouse_move == index
@@ -1115,14 +1212,14 @@ class Game:
             self.notify("Felderítetlen terület - oda nem lehet elindulni.")
             return False
         px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
-        levitating = self.player.statuses.has("levitate")
+        cross_chasm = self._ignores_chasm()
         if not self.level.can_stand(px, py, self.player.radius,
-                                    allow_chasm=levitating):
+                                    allow_chasm=cross_chasm):
             self.notify("Nem járható pont (fal, üreg vagy akadály).")
             self.log.add("A mozgás megszakadt: a minimap pontja nem járható.", "system")
             return False
         if not find_path(self.level, self.player.x, self.player.y, px, py,
-                         self.player.radius, allow_chasm=levitating):
+                         self.player.radius, allow_chasm=cross_chasm):
             self.notify("Nem találok járható utat a minimap pontjára.")
             return False
         self._set_path((px, py))
@@ -1130,11 +1227,19 @@ class Game:
         return True
 
     def _click_move(self, world) -> None:
-        # Clicking the void itself is an explicit jump request, not a walk -
-        # unless levitation is carrying the hero straight across it.
+        # Clicking the void itself is an explicit jump request, but only from
+        # a tile directly beside the chasm (no remote jumps).  Levitation
+        # carries the hero straight across instead.
         if self.level.tile_at_px(world[0], world[1]) == CHASM \
-                and not self.player.statuses.has("levitate"):
-            self._request_chasm_jump()
+                and not self._ignores_chasm():
+            chasm_tx = int(world[0] // TILE)
+            chasm_ty = int(world[1] // TILE)
+            hero_tx = int(self.player.x // TILE)
+            hero_ty = int(self.player.y // TILE)
+            if abs(hero_tx - chasm_tx) + abs(hero_ty - chasm_ty) <= 1:
+                self._request_chasm_jump()
+            else:
+                self.notify("A szakadék szélére kell állnod, hogy leugorj.")
             return
         target = self.engine.nearest_enemy(world[0], world[1], 34)
         if target is not None and not self.level.is_visible_px(target.x, target.y):
@@ -1180,7 +1285,7 @@ class Game:
     def _set_path(self, destination, interaction=None, marker=None) -> None:
         path = find_path(self.level, self.player.x, self.player.y,
                          destination[0], destination[1], self.player.radius,
-                         allow_chasm=self.player.statuses.has("levitate"))
+                         allow_chasm=self._ignores_chasm())
         if not path:
             self.log.add("Nem találok járható utat oda.", "system")
             return
@@ -1225,6 +1330,12 @@ class Game:
     def _open_chest(self, chest) -> None:
         if chest.opened:
             return
+        # SPD Golden Mimic: the creature replaces the locked chest, so it
+        # wakes without a key and without consuming one.
+        if getattr(chest, "mimic", False) and getattr(chest, "golden_mimic", False):
+            chest.opened = True
+            self._spawn_mimic(chest)
+            return
         if getattr(chest, "diamond_locked", False):
             if self.player.item_count("diamond_key") <= 0:
                 self.log.add("A láda zárja gyémánt: a kulcs hiányzik.", "system")
@@ -1247,24 +1358,24 @@ class Game:
             self.player.keys.discard(key_floor)
             self.player.consume("floor_key")
             self.log.add("A szintkulcs kattan a zárban, a láda kinyílik.", "loot")
-        # 1% of every chest is a mimic.  The generator already flags those, so
-        # the faint reddish-brown lid is visible before it is touched; the roll
-        # below keeps dynamically created chests at the same 1% chance.
+        # SPD 3.3.8 parity: 1/20 (5%) of every chest is a mimic.  The
+        # generator already flags those, so the faint reddish-brown lid is
+        # visible before it is touched; the roll below keeps dynamically
+        # created chests at the same 5% chance.
+        from game.data import spd_parity as _parity
         if getattr(chest, "mimic", False) or (
                 not getattr(chest, "generated", False)
-                and self.engine.rng.random() < 0.01):
+                and self.engine.rng.random() < _parity.SPD_MIMIC_CHANCE):
             self._spawn_mimic(chest)
             return
         for key in chest.loot:
             self._give_item(key)
         if chest.gold:
             self.player.gold += chest.gold
-        # A chest's contents are reported by their real name (the loot summary
-        # is a reward readout); only the backpack keeps the unknown alias.
+        # The summary reports the real name of the loot; gear keeps its
+        # identification state, consumables show their true name.
         def loot_label(item_key: str) -> str:
-            base = split_upgrade(item_key)[0]
-            if base in WEAPONS or base in ARMORS or base in SHIELDS:
-                # Hidden enchantments stay secret until the gear is equipped.
+            if item_is_equipment(item_key):
                 return item_display_name(item_key, self.player)
             return item_name(item_key)
 
@@ -1290,10 +1401,13 @@ class Game:
             if abs(ctx - ptx) + abs(cty - pty) > 1:
                 continue
             key_floor = int(getattr(chest, "key_floor", 0) or 0)
-            sealed = (getattr(chest, "diamond_locked", False)
-                      and self.player.item_count("diamond_key") <= 0) or (
-                getattr(chest, "locked", False)
-                and key_floor not in self.player.keys)
+            golden = (getattr(chest, "mimic", False)
+                      and getattr(chest, "golden_mimic", False))
+            sealed = not golden and (
+                (getattr(chest, "diamond_locked", False)
+                 and self.player.item_count("diamond_key") <= 0) or (
+                    getattr(chest, "locked", False)
+                    and key_floor not in self.player.keys))
             if sealed:
                 if not getattr(chest, "auto_warned", False):
                     chest.auto_warned = True
@@ -1314,8 +1428,8 @@ class Game:
         ``chest.global_position`` is used verbatim (no ground snapping), so the
         creature appears on the chest's own tile instead of beside it.  It is a
         floor-scaled bruiser and its stomach holds better loot than the chest
-        would have handed over, plus the guaranteed Scroll of Upgrade (dropped
-        by the death hook in the combat engine).
+        would have handed over.  The ground-only rule stays intact: the Scroll
+        of Upgrade and the Potion of Strength never spawn in a Mimic.
         """
         from game.data.bestiary import make_mimic
         from game.data.items import GEAR_POOLS, gear_drop
@@ -1330,16 +1444,26 @@ class Game:
         mimic.facing = (dx / length, dy / length)
         pool = GEAR_POOLS.get(self.level.zone.key, GEAR_POOLS["sewers"])
         extra = gear_drop(pool[self.floor % len(pool)], self.engine.rng, self.floor)
-        mimic.mimic_loot = list(chest.loot) + [extra, "greater_heal", "antidote"]
+        ground_only = ("upgrade_scroll", "strength_potion")
+        mimic.mimic_loot = [key for key in list(chest.loot)
+                            if key not in ground_only]
+        mimic.mimic_loot += [extra, "greater_heal", "antidote"]
         mimic.gold = max(20, int(chest.gold) * 2 + self.floor * 4)
         # The chest is gone: the creature *is* the chest from now on, so no open
         # wooden box is left under the mimic's feet.
         chest.consumed = True
         chest.loot = []
+        golden = bool(getattr(chest, "golden_mimic", False))
+        mimic.golden_mimic = golden
         self.level.entities.append(mimic)
-        self.log.add("A láda fogai közé csattannak - MIMIC! A zsákmány a gyomrában "
-                     "van: öld meg, és jobbat kapsz a láda tartalmánál.", "boss")
-        self.notify("MIMIC! Öld meg - jobb zsákmány és fejlesztési tekercs jár érte.")
+        if golden:
+            self.log.add("Arany Mimic! Az egyedi zsákmány őre felébredt - a láda "
+                         "nem kért kulcsot, a szörny keblében van a jutalom.", "boss")
+            self.notify("ARANY MIMIC! Öld meg - egyedi zsákmány jár érte.")
+        else:
+            self.log.add("A láda fogai közé csattannak - MIMIC! A zsákmány a gyomrában "
+                         "van: öld meg, és jobbat kapsz a láda tartalmánál.", "boss")
+            self.notify("MIMIC! Öld meg - jobb zsákmány jár érte.")
         self.engine.add_floating(chest.x, chest.y - 26, "MIMIC!", (214, 96, 74))
 
     def _disturb_bones(self, pile) -> None:
@@ -1555,6 +1679,7 @@ class Game:
         shop = getattr(level, "shop", None)
         if not shop:
             return
+        self.mark_shop_wares_known()
         kx, ky = shop["keeper"]
         near = math.hypot(self.player.x - kx, self.player.y - ky) <= \
             TILE * self.SHOP_INTERACT_RANGE
@@ -1628,6 +1753,8 @@ class Game:
             self._toggle_godmode()
 
     def _toggle_godmode(self) -> None:
+        if self.floor_viewer:
+            return
         self.godmode = not self.godmode
         player = self.player
         if player is not None:
@@ -1671,6 +1798,8 @@ class Game:
         self.player.gold -= price
         entry["sold"] = True
         key = entry["key"]
+        # Wares bought from the merchant are known from the start.
+        self.player.mark_gear_known(key)
         self._give_item(key)
         self.log.add(f"Megvásárolva: {item_display_name(key, self.player)} "
                      f"({price} arany).", "loot")
@@ -1769,16 +1898,11 @@ class Game:
         category = item_category(key)
         label = item_display_name(key, self.player)
         self.player.add_item(key)
-        if is_cursed(key):
-            self._on_cursed_acquired(key)
+        # Pickup never reveals a curse, upgrade level or plays curse effects:
+        # only equipping and full identification do.
         if category in ("weapon", "armor", "shield"):
-            tag = ""
-            from game.data.items import split_upgrade
-            base, upgrade = split_upgrade(key)
-            if upgrade:
-                tag = f" (+{upgrade} fejlesztés)"
-            self.log.add(f"Hátizsákba került: {label}{tag} "
-                         f"(x{self.player.item_count(base)}) - I: felszerelés.", "loot")
+            self.log.add(f"Hátizsákba került: {label} "
+                         f"(x{self.player.item_count(key)}) - I: felszerelés.", "loot")
         else:
             self.log.add(f"Hátizsákba került: {label} "
                          f"(x{self.player.item_count(key)}).", "loot")
@@ -1899,7 +2023,7 @@ class Game:
     # ------------------------------------------------------------------
     def _use_stairs(self, direction: str) -> None:
         if direction == "down":
-            if self.level.boss_alive():
+            if self.level.boss_alive() and not self.floor_viewer:
                 self.show_popup("A lejárat zárva",
                                 "Amíg a főellenség él, a lejárat mágikusan lezárt.")
                 return
@@ -1910,6 +2034,10 @@ class Game:
             return
 
         if self.floor == 1:
+            if self.floor_viewer:
+                # The viewer never ends the run: the surface gate is a no-op.
+                self.notify("NewFloorViewer: az 1. szint a legfelső szint.")
+                return
             if not self.final_boss_defeated:
                 self.show_popup(
                     "A felfelé vezető út zárva",
@@ -1965,7 +2093,13 @@ class Game:
     # ------------------------------------------------------------------
     # Chasms: jump confirmation and the fall itself
     # ------------------------------------------------------------------
+    def _ignores_chasm(self) -> bool:
+        return self.viewer_active or (
+            self.player is not None and self.player.statuses.has("levitate"))
+
     def _request_chasm_jump(self) -> None:
+        if self.floor_viewer:
+            return
         if self.state != "playing" or self.popup is not None:
             return
         self.player.moving = False
@@ -2220,7 +2354,8 @@ class Game:
         elif slot in ("heal_potion", "holy_water", "antidote"):
             if self.paused:
                 self.queued_orders.append(("item", slot))
-                self.log.add(f"{item_name(slot)} használata rögzítve.", "system")
+                self.log.add(f"{item_display_name(slot, self.player)} használata "
+                             "rögzítve.", "system")
             else:
                 self._use_item(slot)
         elif slot in self.player.abilities:
@@ -2237,7 +2372,8 @@ class Game:
             if is_thrown_weapon(slot):
                 if self.paused:
                     self.queued_orders.append(("throw_weapon", slot, world))
-                    self.log.add(f"{item_name(slot)} dobása rögzítve.", "system")
+                    self.log.add(f"{item_display_name(slot, self.player)} dobása "
+                                 "rögzítve.", "system")
                 else:
                     self._throw_weapon(slot, world)
             elif base in WEAPONS or base in ARMORS or base in SHIELDS:
@@ -2271,7 +2407,7 @@ class Game:
             return False
         if self.engine.throw_weapon(key, world):
             return True
-        self.notify(f"{item_name(key)} nem dobható el most.")
+        self.notify(f"{item_display_name(key, self.player)} nem dobható el most.")
         return False
 
     def _use_item(self, key: str) -> None:
@@ -2422,12 +2558,14 @@ class Game:
                           ("armor", player.armor_key),
                           ("helm", player.helm_key),
                           ("shield", player.shield_key)):
-            if key and is_cursed(key) and key not in seen:
+            if key and is_cursed(key) and gear_curse_visible(key, player) \
+                    and key not in seen:
                 seen.add(key)
                 found.append((kind, key))
         for key in sorted(player.inventory):
             base = player.gear_base(key)
-            if is_cursed(key) and key not in seen and player.item_count(key) > 0:
+            if is_cursed(key) and gear_curse_visible(key, player) \
+                    and key not in seen and player.item_count(key) > 0:
                 if base in WEAPONS:
                     kind = "weapon"
                 elif base in ARMORS:
@@ -2473,7 +2611,7 @@ class Game:
             return
         new_key, curse, level = result
         self._cursed_announced.discard(key)
-        name = item_name(new_key)
+        name = item_display_name(new_key, self.player)
         self.engine.spawn_curse_smoke(self.player, "out", life=1.8)
         self.log.add(f"Átoktörés: {name} átka lefoszlott - a -{curse} átok "
                      f"+{level} fejlesztéssé fordult. Fehér, fényes füst szállt "
@@ -2510,7 +2648,9 @@ class Game:
             elif base in SCROLL_KEYS:
                 known = base in player.identified_scrolls
             else:
-                known = player.knows_enchantment(key)
+                # Gear names and enchantments are always visible now; the
+                # Scroll of Identify serves potions and scrolls only.
+                continue
             if not known:
                 found.append(key)
         found.sort(key=lambda key: item_display_name(key, player))
@@ -2974,6 +3114,8 @@ class Game:
         if self.mode == "menu":
             self.menu.update(dt)
             return
+        if self.viewer_active:
+            self.viewer.tick(dt)
         self._tick_quick_hold()
         self.renderer.camera.update_zoom(dt)
         if self.state != "playing":
@@ -3019,10 +3161,13 @@ class Game:
             return
         self.elapsed += dt
         self._move_player(dt)
+        self._track_gear_steps()
         self._auto_open_chests()
         self._update_well()
         self._update_shop()
         self.engine.update(dt)
+        if self.viewer_active:
+            self.viewer.enforce()
         self._update_hunger(dt)
         self._collect_loot()
         self._check_transition()
@@ -3170,8 +3315,7 @@ class Game:
             length = math.hypot(dx, dy)
             if length > 1e-6:
                 dx, dy = dx / length, dy / length
-            if not self.player.statuses.has("levitate") \
-                    and self._step_hits_chasm(dx, dy, dt):
+            if not self._ignores_chasm() and self._step_hits_chasm(dx, dy, dt):
                 self.player.sprinting = False
                 self._request_chasm_jump()
                 return
@@ -3199,8 +3343,7 @@ class Game:
         # Sprint + click-to-walk also runs: the held sprint key applies to the
         # path movement, not only to WASD.
         sprint = sprint_held and self.player.can_sprint()
-        if not self.player.statuses.has("levitate") \
-                and self._step_hits_chasm(dx, dy, dt):
+        if not self._ignores_chasm() and self._step_hits_chasm(dx, dy, dt):
             self.player.sprinting = False
             self._request_chasm_jump()
             return
@@ -3234,7 +3377,7 @@ class Game:
     def _check_transition(self) -> None:
         if self._transition_cooldown > 0:
             return
-        if self.level.boss_alive():
+        if self.level.boss_alive() and not self.floor_viewer:
             return
         if self.floor >= 26:
             return
@@ -3266,11 +3409,24 @@ class Game:
         if hover is not None and not self.level.is_visible_px(hover.x, hover.y):
             hover = None
         marker = self.move_marker if self.state == "playing" else None
-        self.renderer.draw(self.canvas, self.level, self.engine, self.player,
-                           hover=hover, marker=marker)
+        # The level-up star is drawn by our own vertical-axis firework
+        # renderer below, so the legacy orbit list is hidden for this pass.
+        stars = list(getattr(self.engine, "level_up_fx", ()))
+        self.engine.level_up_fx = []
+        try:
+            self.renderer.draw(self.canvas, self.level, self.engine, self.player,
+                               hover=hover, marker=marker)
+        finally:
+            self.engine.level_up_fx = stars
+        if stars:
+            from game.ui.level_up_star import draw_level_up_stars
+            draw_level_up_stars(self.canvas, self.level, self.engine,
+                                self.renderer.camera)
         self.minimap.draw(self.canvas, self.level, self.player,
                           top_right=(VIEW_W - 16, 12), marker=marker)
         self.hud.draw(self.canvas, self, self.mouse_pos)
+        if self.viewer_active:
+            self.viewer.draw(self.canvas, self)
 
     def present(self) -> None:
         ww, wh = self.screen.get_size()

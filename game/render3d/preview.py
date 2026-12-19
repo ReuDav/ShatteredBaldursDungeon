@@ -8,6 +8,7 @@ real item model (rotating slowly) in a 100x100 box.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 
 import pygame
@@ -23,6 +24,27 @@ LIGHT = (0.38, -0.52, 0.76)
 PREVIEW_SPAN = 1.05
 
 
+# The HUD asks for the same spinning item icons every frame.  A rendered icon
+# is cached per size/colour/angle step, so the 3D preview is built once per
+# distinct frame instead of ~4 times per displayed frame.
+_PREVIEW_CACHE_MAX = 256
+_PREVIEW_ANGLE_STEPS = 64
+
+
+@lru_cache(maxsize=_PREVIEW_CACHE_MAX)
+def _preview_surface(width: int, height: int, sprite: str, color: Color,
+                     accent: Color | None, angle: float, relative: bool,
+                     enchant: Color | None):
+    """Render (or fetch) the cached icon surface; None for an empty model."""
+    mesh = build_model(sprite, color, accent)
+    if not mesh.vertices or not mesh.faces:
+        return None
+    surface = pygame.Surface((width, height), pygame.SRCALPHA)
+    _render_item_preview(surface, pygame.Rect(0, 0, width, height),
+                         mesh, angle, relative, enchant)
+    return surface
+
+
 def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
                       color: Color = (200, 180, 120), angle: float = 0.0,
                       accent: Color | None = None,
@@ -35,10 +57,23 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
     dagger stays visibly shorter than a greatsword instead of both filling
     their preview.
     """
-    mesh = build_model(sprite, tuple(color), accent)
-    if not mesh.vertices or not mesh.faces:
+    # Quantize the spin to 64 steps per full turn: the visible pose changes by
+    # less than a degree per step, and repeated poses hit the cache.
+    step = math.tau / _PREVIEW_ANGLE_STEPS
+    angle = round(angle / step) * step
+    cached = _preview_surface(
+        rect.width, rect.height, sprite, tuple(color),
+        None if accent is None else tuple(accent), angle, bool(relative),
+        None if enchant is None else tuple(enchant))
+    if cached is None:
         return rect
+    surface.blit(cached, rect.topleft)
+    return rect
 
+
+def _render_item_preview(surface, rect: pygame.Rect, mesh,
+                         angle: float, relative: bool,
+                         enchant: Color | None) -> None:
     ca, sa = math.cos(angle), math.sin(angle)
     cy, sy = math.cos(YAW), math.sin(YAW)
     cp, sp = math.cos(PITCH), math.sin(PITCH)
@@ -70,12 +105,10 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
         return (int(rect.centerx + (point[0] - mid_x) * scale),
                 int(rect.centery + (point[1] - mid_y) * scale))
 
-    # soft contact shadow
-    shadow = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (0, 0, 0, 70),
-                        (rect.width * 0.22, rect.height * 0.68,
+    # soft contact shadow (drawn straight onto the transparent preview surface)
+    pygame.draw.ellipse(surface, (0, 0, 0, 70),
+                        (rect.x + rect.width * 0.22, rect.y + rect.height * 0.68,
                          rect.width * 0.56, rect.height * 0.20))
-    surface.blit(shadow, rect.topleft)
 
     faces = []
     for face in mesh.faces:
@@ -117,9 +150,8 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
             rendered = mix(rendered, tuple(enchant), 0.14 + 0.20 * wave)
         pygame.draw.polygon(surface, outline, points)
         pygame.draw.polygon(surface, rendered, points)
-    return rect
 
 
-def preview_sprite_for(key: str) -> str:
+def preview_sprite_for(key: str, player=None) -> str:
     from game.data.items import item_visual
-    return item_visual(key)
+    return item_visual(key, player)
