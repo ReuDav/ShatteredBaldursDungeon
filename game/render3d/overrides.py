@@ -60,16 +60,18 @@ def _color(c) -> Color:
     return tuple(int(x) for x in c)  # type: ignore[return-value]
 
 
+_DEV_PATH = Path(__file__).resolve().parents[2] / "assets" / "model_overrides.json"
+_EXE_DIR = Path(sys.executable).resolve().parent
+
+
 def overrides_path() -> Path:
-    # Dev layout first.
-    dev = Path(__file__).resolve().parents[2] / "assets" / "model_overrides.json"
-    if dev.parent.exists():
-        return dev
+    # Dev layout first.  The resolved roots are cached: Path.resolve() hits the
+    # filesystem and this function runs on every rendered frame.
+    if _DEV_PATH.parent.exists():
+        return _DEV_PATH
     # Frozen / installed: next to the executable.
-    exe_dir = Path(sys.executable).resolve().parent
-    cand = exe_dir / "model_overrides.json"
-    if exe_dir.exists():
-        return cand
+    if _EXE_DIR.exists():
+        return _EXE_DIR / "model_overrides.json"
     return Path("model_overrides.json")
 
 
@@ -161,6 +163,22 @@ def _part_list(mesh: Mesh) -> list[Part]:
     whole = Part(id="whole", mesh=mesh, offset=(0.0, 0.0, 0.0),
                  scale=(1.0, 1.0, 1.0), rotation=(0.0, 0.0, 0.0))
     return [whole]
+
+
+def overrides_signature() -> tuple[str, int, int] | None:
+    """Cheap change marker for the override file (path, mtime, size)."""
+    p = overrides_path()
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    return (str(p), st.st_mtime_ns, st.st_size)
+
+
+def has_overrides(sprite: str) -> bool:
+    """True when the saved override file has an entry for ``sprite``."""
+    data = load_overrides()
+    return bool(data.get(sprite))
 
 
 def apply_overrides(sprite: str, mesh: Mesh) -> Mesh:

@@ -23,6 +23,11 @@ from functools import lru_cache
 
 import pygame
 
+try:  # Optional vectorised static projection; the Python path stays as fallback.
+    import numpy as np
+except Exception:  # pragma: no cover - exercised only without numpy
+    np = None
+
 from game.config import TILE, VIEW_H, VIEW_W
 from game.core.world import (
     BOOKSHELF_BURN_SECONDS, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE,
@@ -719,6 +724,16 @@ class Renderer3D:
         self._static_faces_by_tile: dict[tuple[int, int], list] = {}
         self._static_grid: dict[tuple[int, int], tuple] = {}
         self._static_grid_far: dict[tuple[int, int], tuple] = {}
+        # Vectorised full-detail static path (gameplay view, no distance LOD).
+        self._np_tile_cache: dict[tuple[int, int], object] = {}
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj_key = None
+        self._np_proj = None
+        self._np_opened_key = None
+        self._np_opened_mask = None
         self._dynamic_cache_state: dict = {}
         self._asset_flags: dict[str, bool] = {}
         self._overrides_sig = overrides_signature()
@@ -745,6 +760,7 @@ class Renderer3D:
         # image and blitted while the camera and the lighting stay fixed.
         # The image buffer is kept for reuse; _bg_cache holds the tuple
         # (source list, depth cut, face count, surface size, bg colour).
+        self._hero_geo: dict[tuple, tuple] = {}
         self._bg_surface = None
         self._bg_cache = None
         self._halo_canvas = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
@@ -783,6 +799,7 @@ class Renderer3D:
         if sig == self._overrides_sig:
             return False
         self._overrides_sig = sig
+        self._hero_geo = {}
         from game.render3d import models
         models._MODEL_CACHE.clear()
         _bookshelf_visual.cache_clear()
@@ -797,6 +814,15 @@ class Renderer3D:
         self._static_faces_by_tile = {}
         self._static_grid = {}
         self._static_grid_far = {}
+        self._np_tile_cache = {}
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj_key = None
+        self._np_proj = None
+        self._np_opened_key = None
+        self._np_opened_mask = None
         self._dynamic_cache_state = {}
         self._static_version += 1
         self._static_proj_key = None
@@ -809,6 +835,7 @@ class Renderer3D:
         self._shade_vis_sig = None
         self._proj_sorted = None
         self._proj_dirty = [True] * _SHADE_GROUPS
+        self._hero_geo = {}
         self._bg_cache = None
         self._item_cache.clear()
         self._item_level = None
@@ -819,6 +846,308 @@ class Renderer3D:
 
     def screen_to_world(self, pos) -> tuple[float, float]:
         return self.camera.screen_to_world(pos[0], pos[1])
+
+    # ------------------------------------------------------------------
+    # Vectorised full-detail static path (gameplay view)
+    # ------------------------------------------------------------------
+    def _np_tile_entry(self, tile):
+        """Cache a tile's full-detail faces as NumPy arrays for the hot path."""
+        cached = self._np_tile_cache.get(tile, ...)
+        if cached is not ...:
+            return cached
+        packed = self._static_grid.get(tile)
+        if not packed:
+            self._np_tile_cache[tile] = None
+            return None
+        tile_verts, bucket = packed
+        if not tile_verts or not bucket:
+            self._np_tile_cache[tile] = None
+            return None
+        V = np.asarray(tile_verts, dtype=np.float64)
+        count = len(bucket)
+        width = 4
+        for record in bucket:
+            if len(record[0]) > width:
+                width = len(record[0])
+        I = np.empty((count, width), dtype=np.int32)
+        M = np.ones((count, width), dtype=np.float64)
+        L = np.empty(count, dtype=np.int32)
+        NRM = np.empty((count, 3), dtype=np.float64)
+        CEN = np.empty((count, 3), dtype=np.float64)
+        TWO = np.empty(count, dtype=bool)
+        GLOW = np.empty(count, dtype=np.float64)
+        COL = np.empty((count, 3), dtype=np.float64)
+        FLG = np.empty(count, dtype=np.int32)
+        TID = np.full(count, tile[0] * 4096 + tile[1], dtype=np.int32)
+        for k, record in enumerate(bucket):
+            indices, normal, center, two_sided, flags, glow, base_color, _slot = record
+            ln = len(indices)
+            I[k, :ln] = indices
+            if ln < width:
+                I[k, ln:] = indices[-1]
+                M[k, ln:] = 0.0
+            L[k] = ln
+            NRM[k] = normal
+            CEN[k] = center
+            TWO[k] = two_sided
+            GLOW[k] = glow
+            COL[k] = base_color
+            FLG[k] = flags
+        entry = (V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID)
+        self._np_tile_cache[tile] = entry
+        return entry
+
+    def _np_prepare_view(self, visible_tiles, key):
+        """Assemble the visible tiles' full-detail arrays into one batch."""
+        if self._np_view_key == key and self._np_view is not None:
+            return self._np_view
+        entries = []
+        width = 4
+        for tile in sorted(visible_tiles):
+            entry = self._np_tile_entry(tile)
+            if entry is None:
+                continue
+            entries.append(entry)
+            if entry[1].shape[1] > width:
+                width = entry[1].shape[1]
+        vparts = []
+        iparts = []
+        lparts = []
+        mparts = []
+        nparts = []
+        cparts = []
+        tparts = []
+        gparts = []
+        colparts = []
+        fparts = []
+        tidparts = []
+        offset = 0
+        for entry in entries:
+            V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID = entry
+            if len(V) == 0:
+                continue
+            vparts.append(V)
+            if I.shape[0]:
+                if I.shape[1] < width:
+                    pad = width - I.shape[1]
+                    I = np.concatenate(
+                        (I, np.repeat(I[:, -1:], pad, axis=1)), axis=1)
+                    M = np.concatenate(
+                        (M, np.zeros((I.shape[0], pad), dtype=np.float64)),
+                        axis=1)
+                iparts.append(I + offset)
+                lparts.append(L)
+                mparts.append(M)
+                nparts.append(NRM)
+                cparts.append(CEN)
+                tparts.append(TWO)
+                gparts.append(GLOW)
+                colparts.append(COL)
+                fparts.append(FLG)
+                tidparts.append(TID)
+            offset += len(V)
+        if vparts:
+            V = np.concatenate(vparts, axis=0)
+        else:
+            V = np.empty((0, 3), dtype=np.float64)
+        if iparts:
+            I = np.concatenate(iparts, axis=0)
+            L = np.concatenate(lparts, axis=0)
+            M = np.concatenate(mparts, axis=0)
+            NRM = np.concatenate(nparts, axis=0)
+            CEN = np.concatenate(cparts, axis=0)
+            TWO = np.concatenate(tparts, axis=0)
+            GLOW = np.concatenate(gparts, axis=0)
+            COL = np.concatenate(colparts, axis=0)
+            FLG = np.concatenate(fparts, axis=0)
+            TID = np.concatenate(tidparts, axis=0)
+        else:
+            I = np.empty((0, 4), dtype=np.int32)
+            L = np.empty(0, dtype=np.int32)
+            M = np.empty((0, 4), dtype=np.float64)
+            NRM = np.empty((0, 3), dtype=np.float64)
+            CEN = np.empty((0, 3), dtype=np.float64)
+            TWO = np.empty(0, dtype=bool)
+            GLOW = np.empty(0, dtype=np.float64)
+            COL = np.empty((0, 3), dtype=np.float64)
+            FLG = np.empty(0, dtype=np.int32)
+            TID = np.empty(0, dtype=np.int32)
+        view = {
+            "V": V, "I": I, "L": L, "M": M,
+            "NRM": NRM, "CEN": CEN, "TWO": TWO,
+            "GLOW": GLOW, "COL": COL, "FLG": FLG, "TID": TID,
+            # Python copies of the static index table: the per-frame hot path
+            # only needs face ids, never another full index-list conversion.
+            "I_list": I.tolist(), "L_list": L.tolist(),
+            "I_cols4": [I[:, 0], I[:, 1], I[:, 2], I[:, 3]],
+            "long_rows": np.flatnonzero(L > 4),
+        }
+        self._np_view_key = key
+        self._np_view = view
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_opened_key = None
+        self._np_opened_mask = None
+        return view
+
+    def _np_refresh_lit(self, view, lights, light_sig):
+        """Vectorised equivalent of _shade_lit for plain static faces."""
+        if self._np_light_sig == light_sig and self._np_lit is not None:
+            return False
+        NRM = view["NRM"]
+        CEN = view["CEN"]
+        GLOW = view["GLOW"]
+        COL = view["COL"]
+        if len(NRM) == 0:
+            self._np_lit = np.empty((0, 3), dtype=np.int32)
+            self._np_light_sig = light_sig
+            return True
+        nx = NRM[:, 0]
+        ny = NRM[:, 1]
+        nz = NRM[:, 2]
+        brightness = 0.34 + 0.18 * np.abs(nz)
+        key = nx * KEY_DIR[0] + ny * KEY_DIR[1] + nz * KEY_DIR[2]
+        brightness = brightness + np.maximum(key, 0.0) * 0.24
+        cx = CEN[:, 0]
+        cy = CEN[:, 1]
+        cz = CEN[:, 2]
+        for light in lights:
+            dx = light.x - cx
+            dy = light.y - cy
+            dz = light.z - cz
+            d2 = dx * dx + dy * dy + dz * dz
+            radius = light.radius
+            ok = (d2 < radius * radius) & (d2 > 1e-6)
+            distance = np.sqrt(np.where(ok, d2, 1.0))
+            atten = (1.0 - distance / radius) ** 2 * light.intensity
+            dot = (nx * dx + ny * dy + nz * dz) / distance
+            add = np.where(dot > 0.0, atten * (0.35 + 0.75 * dot),
+                           atten * 0.35)
+            brightness = brightness + np.where(ok, add, 0.0)
+        brightness = np.minimum(2.1, brightness + GLOW * 0.55)
+        r = np.minimum(255, (COL[:, 0] * brightness * 1.02).astype(np.int32))
+        g = np.minimum(255, (COL[:, 1] * brightness * 0.99).astype(np.int32))
+        b = np.minimum(255, (COL[:, 2] * brightness * 0.92).astype(np.int32))
+        self._np_lit = np.stack((r, g, b), axis=1)
+        self._np_light_sig = light_sig
+        return True
+
+    def _np_compute_colors(self, view, order, depth, fog, now):
+        """Fog blend plus animated water/lava/waterfall/well tint."""
+        lit = self._np_lit[order]
+        amt = (depth - _FOG_START) / _FOG_SPAN
+        amt = np.minimum(amt, _FOG_MAX)
+        amt = np.maximum(amt, 0.0)
+        active = amt > _FOG_MIN_AMOUNT
+        blend = np.where(active, amt, 0.0)
+        fr, fg, fb = fog
+        colors = np.stack((
+            lit[:, 0] + (fr - lit[:, 0]) * blend,
+            lit[:, 1] + (fg - lit[:, 1]) * blend,
+            lit[:, 2] + (fb - lit[:, 2]) * blend,
+        ), axis=1).astype(np.int32)
+        flags = view["FLG"][order]
+        anim = flags & _ANIM_MASK
+        if np.any(anim):
+            cen = view["CEN"][order]
+            mask = (anim == _ANIM_WATER)
+            if np.any(mask):
+                factor = 1.0 + 0.02 * np.sin(now * 2.0 + cen[mask, 0] * 1.7)
+                colors[mask] = np.clip(
+                    colors[mask].astype(np.float64) * factor[:, None],
+                    0.0, 255.0).astype(np.int32)
+            mask = (anim == _ANIM_LAVA)
+            if np.any(mask):
+                factor = 1.0 + 0.08 * (0.5 + 0.5 * np.sin(
+                    now * 3.0 + cen[mask, 0]))
+                colors[mask] = np.clip(
+                    colors[mask].astype(np.float64) * factor[:, None],
+                    0.0, 255.0).astype(np.int32)
+            mask = (anim == _ANIM_FALL)
+            if np.any(mask):
+                factor = 1.0 + 0.10 * (0.5 + 0.5 * np.sin(
+                    now * 5.5 - cen[mask, 1] * 4.0))
+                colors[mask] = np.clip(
+                    colors[mask].astype(np.float64) * factor[:, None],
+                    0.0, 255.0).astype(np.int32)
+            mask = (anim == _ANIM_WELL)
+            if np.any(mask):
+                factor = 1.0 + 0.10 * (0.5 + 0.5 * np.sin(now * 2.4))
+                colors[mask] = np.clip(
+                    colors[mask].astype(np.float64) * factor[:, None],
+                    0.0, 255.0).astype(np.int32)
+        # Packed 0xRRGGBB ints: pygame accepts them directly and they avoid
+        # thousands of per-face colour lists on every projected frame.
+        r = np.clip(colors[:, 0], 0, 255).astype(np.int32)
+        g = np.clip(colors[:, 1], 0, 255).astype(np.int32)
+        b = np.clip(colors[:, 2], 0, 255).astype(np.int32)
+        return (r * 65536 + g * 256 + b).tolist()
+
+    def _np_project(self, view, fog, opened_doors, boss_stairs_hidden, now):
+        """Project, cull, shade, fog and depth-sort all visible static faces."""
+        cam = self.camera
+        cpx, cpy, cpz = cam._position
+        blx, bly, blz = cam._look
+        brx, bry, brz = cam._right
+        bux, buy, buz = cam._up
+        focal = cam._focal
+        ccx, ccy = cam.center_x, cam.center_y
+        V = view["V"]
+        I = view["I"]
+        FLG = view["FLG"]
+        empty = {"depths": [], "depth_arr": np.empty(0),
+                 "colors": [], "xy": [], "order": np.empty(0, dtype=np.int32),
+                 "order_list": [], "has_anim": False}
+        if len(V) == 0 or len(I) == 0:
+            return empty
+        dx = V[:, 0] - cpx
+        dy = V[:, 1] - cpy
+        dz = V[:, 2] - cpz
+        vd = dx * blx + dy * bly + dz * blz
+        near = vd > NEAR
+        safe = np.where(near, vd, 1.0)
+        sx = (ccx + (dx * brx + dy * bry + dz * brz) / safe * focal).astype(np.int32)
+        sy = (ccy - (dx * bux + dy * buy + dz * buz) / safe * focal).astype(np.int32)
+        c0, c1, c2, c3 = view["I_cols4"]
+        face_near = near[c0] & near[c1] & near[c2] & near[c3]
+        long_rows = view["long_rows"]
+        if len(long_rows):
+            face_near[long_rows] = near[I[long_rows]].all(axis=1)
+        CEN = view["CEN"]
+        NRM = view["NRM"]
+        vx = cpx - CEN[:, 0]
+        vy = cpy - CEN[:, 1]
+        vz = cpz - CEN[:, 2]
+        front = (NRM[:, 0] * vx + NRM[:, 1] * vy + NRM[:, 2] * vz) > 0.0
+        valid = face_near & (view["TWO"] | front)
+        if boss_stairs_hidden:
+            valid &= (FLG & _STAIRS) == 0
+        if opened_doors:
+            TID = view["TID"]
+            doors_key = (id(view), frozenset(opened_doors))
+            if self._np_opened_key != doors_key:
+                opened_face = np.zeros(len(FLG), dtype=bool)
+                for tx, ty in opened_doors:
+                    opened_face |= TID == (tx * 4096 + ty)
+                self._np_opened_key = doors_key
+                self._np_opened_mask = opened_face
+            opened_face = self._np_opened_mask
+            valid &= ~(((FLG & _DOOR) != 0) & opened_face)
+            valid &= ~(((FLG & _DOOR_OPEN) != 0) & ~opened_face)
+        else:
+            valid &= (FLG & _DOOR_OPEN) == 0
+        vdf = np.einsum("ij,ij->i", vd[I], view["M"]) / view["L"]
+        fi = np.flatnonzero(valid)
+        if len(fi) == 0:
+            return empty
+        order = fi[np.argsort(-vdf[fi], kind="stable")]
+        depth_arr = vdf[order]
+        colors = self._np_compute_colors(view, order, depth_arr, fog, now)
+        xy = np.column_stack((sx, sy)).tolist()
+        has_anim = bool(np.any(FLG & _ANIM_MASK))
+        return {"depths": depth_arr.tolist(), "depth_arr": depth_arr,
+                "colors": colors, "xy": xy, "order": order,
+                "order_list": order.tolist(), "has_anim": has_anim}
 
     # ------------------------------------------------------------------
     def draw(self, surface, level, engine, player, hover=None,
@@ -858,6 +1187,13 @@ class Renderer3D:
             self._static_version += 1
             self._static_proj_key = None
             self._proj_sorted = None
+            self._np_tile_cache = {}
+            self._np_view_key = None
+            self._np_view = None
+            self._np_light_sig = None
+            self._np_lit = None
+            self._np_proj = None
+            self._bg_cache = None
         else:
             self._sync_dynamic_cache(level)
 
@@ -926,68 +1262,86 @@ class Renderer3D:
             explored_sig,
             tuple(sorted(opened_doors)),
         )
-        proj_hit = cache_key == self._static_proj_key
-        if proj_hit:
-            projected_faces = self._static_proj_faces
-            fine_faces = self._static_proj_fine
-            animated_faces = self._static_proj_anim
+        use_np = np is not None and not self.spectator
+        np_static = None
+        refreshed = False
+        use_lod = self.spectator
+        if use_np:
+            view_key = (self._static_version, vis_sig)
+            view = self._np_prepare_view(visible_tiles, view_key)
+            lit_changed = self._np_refresh_lit(view, lights, sig_obj)
+            if cache_key == self._static_proj_key and self._np_proj is not None:
+                np_static = self._np_proj
+                if lit_changed or np_static.get("has_anim"):
+                    np_static["colors"] = self._np_compute_colors(
+                        view, np_static["order"], np_static["depth_arr"],
+                        fog, self.time)
+                    if lit_changed:
+                        self._bg_cache = None
+                        refreshed = True
+            else:
+                np_static = self._np_project(
+                    view, fog, opened_doors, boss_stairs_hidden, self.time)
+                self._np_proj = np_static
+                self._static_proj_key = cache_key
+                self._bg_cache = None
+                refreshed = True
         else:
-            projected_faces = []
-            fine_faces = []
-            animated_faces = []
-            # Only tiles within the current draw radius are even looked at.
-            detail_r = max(_DETAIL_NEAR_MIN,
-                           _DETAIL_NEAR_BASE - _DETAIL_NEAR_ZOOM * zoom)
-            detail_r2 = detail_r * detail_r
-            reach = int(8.5 + 4.0 * zoom) + 2
-            tx0, tx1 = int(px) - reach, int(px) + reach + 1
-            ty0, ty1 = int(py) - reach, int(py) + reach + 1
-            in_view = self.camera.in_view
-            # Camera basis unpacked once for the inlined per-vertex projection.
-            cam_obj = self.camera
-            cpx, cpy, cpz = cam_obj._position
-            blx, bly, blz = cam_obj._look
-            brx, bry, brz = cam_obj._right
-            bux, buy, buz = cam_obj._up
-            focal = cam_obj._focal
-            ccx, ccy = cam_obj.center_x, cam_obj.center_y
-            for ty in range(max(0, ty0), min(level.h, ty1)):
-                for tx in range(max(0, tx0), min(level.w, tx1)):
-                    tile = (tx, ty)
-                    # Near the focus every native face is drawn; farther tiles
-                    # use the coarse Base proxy, so tiny stone/panel faces do
-                    # not reach the projection or polygon loop at distance.
-                    dx_t = tx + 0.5 - px
-                    dy_t = ty + 0.5 - py
-                    if dx_t * dx_t + dy_t * dy_t <= detail_r2:
-                        packed = self._static_grid.get(tile)
+            proj_hit = cache_key == self._static_proj_key
+            if proj_hit:
+                projected_faces = self._static_proj_faces
+                fine_faces = self._static_proj_fine
+                animated_faces = self._static_proj_anim
+            else:
+                projected_faces = []
+                fine_faces = []
+                animated_faces = []
+                if use_lod:
+                    detail_r = max(_DETAIL_NEAR_MIN,
+                                   _DETAIL_NEAR_BASE - _DETAIL_NEAR_ZOOM * zoom)
+                    detail_r2 = detail_r * detail_r
+                    reach = int(8.5 + 4.0 * zoom) + 2
+                    tx0, tx1 = int(px) - reach, int(px) + reach + 1
+                    ty0, ty1 = int(py) - reach, int(py) + reach + 1
+                    tile_iter = ((tx, ty)
+                                 for ty in range(max(0, ty0), min(level.h, ty1))
+                                 for tx in range(max(0, tx0), min(level.w, tx1)))
+                else:
+                    tile_iter = sorted(visible_tiles)
+                in_view = self.camera.in_view
+                # Camera basis unpacked once for the inlined per-vertex projection.
+                cam_obj = self.camera
+                cpx, cpy, cpz = cam_obj._position
+                blx, bly, blz = cam_obj._look
+                brx, bry, brz = cam_obj._right
+                bux, buy, buz = cam_obj._up
+                focal = cam_obj._focal
+                ccx, ccy = cam_obj.center_x, cam_obj.center_y
+                for tile in tile_iter:
+                    tx, ty = tile
+                    if use_lod:
+                        # Spectator/legacy LOD: near focus detail, far proxy.
+                        dx_t = tx + 0.5 - px
+                        dy_t = ty + 0.5 - py
+                        if dx_t * dx_t + dy_t * dy_t <= detail_r2:
+                            packed = self._static_grid.get(tile)
+                        else:
+                            packed = self._static_grid_far.get(tile)
                     else:
-                        packed = self._static_grid_far.get(tile)
+                        # Gameplay: every tile inside the hero's visibility
+                        # mask (room + LOS) keeps its full Base+Detail mesh.
+                        packed = self._static_grid.get(tile)
                     if not packed:
                         continue
                     tile_verts, bucket = packed
                     if not bucket:
                         continue
-                    # Every face in this bucket shares the tile, so the
-                    # fog-of-war test runs once for the whole bucket instead of
-                    # once per face.
                     if explored is not None and tile not in explored:
                         continue
-                    # Reject the whole tile before walking its faces.  The
-                    # square reach covers the frustum's corners; this test
-                    # trims it to the actual view trapezoid, so the per-face
-                    # loop only sees the tiles that can appear on screen.  The
-                    # 1.8 radius covers the full tile and the tallest wall
-                    # detail.
                     if not in_view((tx + 0.5, ty + 0.5, 0.7), 1.8):
                         continue
-                    is_visible = visible_tiles is None or tile in visible_tiles
+                    is_visible = True
                     door_opened = tile in opened_doors
-                    # Vertices are projected lazily (once per unique vertex)
-                    # only when a face that survived the culling tests needs
-                    # them: back-facing wall sides and far-distance rejects
-                    # never pay for their vertices.  None = not projected yet,
-                    # False = behind the camera.
                     tile_pts = [None] * len(tile_verts)
                     tile_dep = [0.0] * len(tile_verts)
                     for (indices, normal, center, two_sided, flags, glow,
@@ -995,26 +1349,15 @@ class Renderer3D:
                         if flags & _STAIRS and boss_stairs_hidden:
                             continue
                         if flags & _DOOR and door_opened:
-                            # The closed leaf is replaced by the open-door mesh
-                            # further below, so doors never vanish.
                             continue
                         if flags & _DOOR_OPEN and not door_opened:
                             continue
-                        # Everything shares the scenery radius except the
-                        # finest dressing, which fades out sooner to protect
-                        # the frame budget in the big open halls.  Fine faces
-                        # are projected to their maximum radius once and
-                        # filtered by the adaptive limit after the cache.
-                        limit = ((6.5 if zoom >= 0.35 else 5.2) if flags & _FINE
-                                 else scenery_limit)
-                        if abs(center[0] - px) > limit or abs(center[1] - py) > limit:
-                            continue
-                        # Back-face culling for every closed mesh: masonry
-                        # sides, doors, props and the foliage cones all carry a
-                        # real outward normal, so roughly a third of the faces
-                        # that reach this point can never be seen.  Flat panels
-                        # (floors, carpets, silhouettes) are marked two-sided
-                        # and always pass, so nothing ever vanishes.
+                        if use_lod:
+                            limit = ((6.5 if zoom >= 0.35 else 5.2) if flags & _FINE
+                                     else scenery_limit)
+                            if (abs(center[0] - px) > limit
+                                    or abs(center[1] - py) > limit):
+                                continue
                         if not two_sided:
                             nx, ny, nz = normal
                             if (nx * (cam_x - center[0]) +
@@ -1059,94 +1402,83 @@ class Renderer3D:
                             animated_faces.append((*entry, anim))
                         else:
                             projected_faces.append(entry)
-            self._static_proj_key = cache_key
-            self._static_proj_faces = projected_faces
-            self._static_proj_fine = fine_faces
-            self._static_proj_anim = animated_faces
-            # A fresh projection list also invalidates the sorted static list;
-            # the shade cells stay valid unless lights or visibility changed.
-            self._proj_sorted = None
+                self._static_proj_key = cache_key
+                self._static_proj_faces = projected_faces
+                self._static_proj_fine = fine_faces
+                self._static_proj_anim = animated_faces
+                self._proj_sorted = None
 
-        append = faces.append
-        shade_lit = self._shade_lit
-        apply_fog = self._apply_fog
-        if self._proj_sorted is None:
-            if vis_sig != self._shade_vis_sig:
-                self._shade_vis_sig = vis_sig
-                self._proj_dirty = [True] * _SHADE_GROUPS
-        refreshed = False
-        dirty_group = self._proj_dirty[shade_phase]
-        # A slot is [light_sig, is_visible, display_color, group, lit_color,
-        # last_depth].  The light-and-visibility part is cached in lit_color;
-        # fog depends on the per-frame view depth, so it is applied from the
-        # lit colour whenever the face depth changes (rotation) or the lit
-        # colour was just refreshed.  A still camera skips the whole loop.
-        if not proj_hit or dirty_group:
-            for depth, points, normal, center, is_visible, glow, base_color, slot in projected_faces:
-                # On a new view every stale face is lit at once (it may have
-                # entered the view this frame); on a still camera the light
-                # refresh is still spread over the three frame groups.
-                if ((not proj_hit or slot[3] == shade_phase)
-                        and (slot[0] is not sig_obj or slot[1] is not is_visible)):
+            append = faces.append
+            shade_lit = self._shade_lit
+            apply_fog = self._apply_fog
+            if self._proj_sorted is None:
+                if vis_sig != self._shade_vis_sig:
+                    self._shade_vis_sig = vis_sig
+                    self._proj_dirty = [True] * _SHADE_GROUPS
+            dirty_group = self._proj_dirty[shade_phase]
+            if not proj_hit or dirty_group:
+                for depth, points, normal, center, is_visible, glow, base_color, slot in projected_faces:
+                    if ((not proj_hit or slot[3] == shade_phase)
+                            and (slot[0] is not sig_obj or slot[1] is not is_visible)):
+                        slot[4] = shade_lit(base_color, normal, center, lights,
+                                            is_visible, glow)
+                        slot[0] = sig_obj
+                        slot[1] = is_visible
+                        slot[5] = None
+                        refreshed = True
+                    if depth != slot[5]:
+                        slot[2] = apply_fog(slot[4], depth, fog)
+                        slot[5] = depth
+                if dirty_group:
+                    self._proj_dirty[shade_phase] = False
+            if refreshed:
+                self._bg_cache = None
+            proj_sorted = self._proj_sorted
+            if proj_sorted is None:
+                proj_sorted = sorted(
+                    ((depth, points, slot) for depth, points, normal, center,
+                     is_visible, glow, base_color, slot in projected_faces),
+                    key=_FIRST_ITEM, reverse=True)
+                self._proj_sorted = proj_sorted
+            for depth, points, normal, center, is_visible, glow, base_color, slot in fine_faces:
+                if (use_lod and (abs(center[0] - px) > detail_limit
+                                 or abs(center[1] - py) > detail_limit)):
+                    continue
+                if slot[0] is not sig_obj or slot[1] is not is_visible:
                     slot[4] = shade_lit(base_color, normal, center, lights,
                                         is_visible, glow)
                     slot[0] = sig_obj
                     slot[1] = is_visible
                     slot[5] = None
-                    refreshed = True
                 if depth != slot[5]:
-                    slot[2] = apply_fog(slot[4], depth, fog)
+                    slot[2] = self._apply_fog(slot[4], depth, fog)
                     slot[5] = depth
-            if dirty_group:
-                self._proj_dirty[shade_phase] = False
-        if refreshed:
-            self._bg_cache = None
-        proj_sorted = self._proj_sorted
-        if proj_sorted is None:
-            proj_sorted = sorted(
-                ((depth, points, slot) for depth, points, normal, center,
-                 is_visible, glow, base_color, slot in projected_faces),
-                key=_FIRST_ITEM, reverse=True)
-            self._proj_sorted = proj_sorted
-        for depth, points, normal, center, is_visible, glow, base_color, slot in fine_faces:
-            if (abs(center[0] - px) > detail_limit
-                    or abs(center[1] - py) > detail_limit):
-                continue
-            if slot[0] is not sig_obj or slot[1] is not is_visible:
-                slot[4] = shade_lit(base_color, normal, center, lights,
-                                    is_visible, glow)
-                slot[0] = sig_obj
-                slot[1] = is_visible
-                slot[5] = None
-            if depth != slot[5]:
-                slot[2] = self._apply_fog(slot[4], depth, fog)
-                slot[5] = depth
-            append((depth, points, slot[2]))
-        for (depth, points, normal, center, is_visible, glow, base_color,
-             slot, anim) in animated_faces:
-            if slot[0] is not sig_obj or slot[1] is not is_visible:
-                slot[4] = shade_lit(base_color, normal, center, lights,
-                                    is_visible, glow)
-                slot[0] = sig_obj
-                slot[1] = is_visible
-                slot[5] = None
-            if depth != slot[5]:
-                slot[2] = self._apply_fog(slot[4], depth, fog)
-                slot[5] = depth
-            color = slot[2]
-            if anim == _ANIM_WATER:
-                ripple = 0.02 * math.sin(self.time * 2.0 + center[0] * 1.7)
-                color = shade(color, 1.0 + ripple)
-            elif anim == _ANIM_LAVA:
-                pulse = 0.08 * (0.5 + 0.5 * math.sin(self.time * 3.0 + center[0]))
-                color = shade(color, 1.0 + pulse)
-            elif anim == _ANIM_FALL:
-                flow = 0.10 * (0.5 + 0.5 * math.sin(self.time * 5.5 - center[1] * 4.0))
-                color = shade(color, 1.0 + flow)
-            else:
-                pulse = 0.10 * (0.5 + 0.5 * math.sin(self.time * 2.4))
-                color = shade(color, 1.0 + pulse)
-            append((depth, points, color))
+                append((depth, points, slot[2]))
+            for (depth, points, normal, center, is_visible, glow, base_color,
+                 slot, anim) in animated_faces:
+                if slot[0] is not sig_obj or slot[1] is not is_visible:
+                    slot[4] = shade_lit(base_color, normal, center, lights,
+                                        is_visible, glow)
+                    slot[0] = sig_obj
+                    slot[1] = is_visible
+                    slot[5] = None
+                if depth != slot[5]:
+                    slot[2] = self._apply_fog(slot[4], depth, fog)
+                    slot[5] = depth
+                color = slot[2]
+                if anim == _ANIM_WATER:
+                    ripple = 0.02 * math.sin(self.time * 2.0 + center[0] * 1.7)
+                    color = shade(color, 1.0 + ripple)
+                elif anim == _ANIM_LAVA:
+                    pulse = 0.08 * (0.5 + 0.5 * math.sin(self.time * 3.0 + center[0]))
+                    color = shade(color, 1.0 + pulse)
+                elif anim == _ANIM_FALL:
+                    flow = 0.10 * (0.5 + 0.5 * math.sin(self.time * 5.5 - center[1] * 4.0))
+                    color = shade(color, 1.0 + flow)
+                else:
+                    pulse = 0.10 * (0.5 + 0.5 * math.sin(self.time * 2.4))
+                    color = shade(color, 1.0 + pulse)
+                append((depth, points, color))
 
         self._add_shadows(faces, level, player)
         self._add_entities(faces, level, engine, player, lights, fog, hover)
@@ -1167,7 +1499,122 @@ class Renderer3D:
             if len(_face[2]) == 4:
                 has_clear = True
                 break
-        if not has_clear:
+        if np_static is not None:
+            s_depths = np_static["depths"]
+            s_colors = np_static["colors"]
+            s_xy = np_static["xy"]
+            s_order = np_static["order_list"]
+            i_list = view["I_list"]
+            l_list = view["L_list"]
+            slen = len(s_depths)
+            if not has_clear:
+                start = 0
+                if (not refreshed
+                        and not (surface.get_flags() & pygame.SRCALPHA)):
+                    # Prepared background for the far static prefix (see the
+                    # legacy path): one blit replaces the deepest polygons.
+                    size = surface.get_size()
+                    dmax = faces[0][0] if faces else 0.0
+                    bg = self._bg_surface
+                    cache = self._bg_cache
+                    if (cache is not None and len(cache) == 6
+                            and cache[0] is np_static
+                            and cache[1] is s_colors
+                            and cache[2] >= dmax and cache[4] == size
+                            and cache[5] == bg_color):
+                        start = cache[3]
+                    else:
+                        count = 0
+                        for depth in s_depths:
+                            if depth < dmax:
+                                break
+                            count += 1
+                        if count:
+                            if bg is None or bg.get_size() != size:
+                                bg = pygame.Surface(size)
+                            bg.fill(bg_color)
+                            for index in range(count):
+                                face_id = s_order[index]
+                                ids = i_list[face_id]
+                                ln = l_list[face_id]
+                                if ln == 4:
+                                    polygon(bg, s_colors[index],
+                                            [s_xy[ids[0]], s_xy[ids[1]],
+                                             s_xy[ids[2]], s_xy[ids[3]]])
+                                elif ln == 3:
+                                    polygon(bg, s_colors[index],
+                                            [s_xy[ids[0]], s_xy[ids[1]],
+                                             s_xy[ids[2]]])
+                                else:
+                                    polygon(bg, s_colors[index],
+                                            [s_xy[i] for i in ids[:ln]])
+                            self._bg_surface = bg
+                            self._bg_cache = (np_static, s_colors, dmax,
+                                              count, size, bg_color)
+                            start = count
+                        else:
+                            self._bg_cache = None
+                    if start:
+                        surface.blit(bg, (0, 0))
+                si = start
+                di = 0
+                dlen = len(faces)
+                while si < slen or di < dlen:
+                    if di >= dlen or (si < slen and s_depths[si] >= faces[di][0]):
+                        face_id = s_order[si]
+                        ids = i_list[face_id]
+                        ln = l_list[face_id]
+                        col = s_colors[si]
+                        if ln == 4:
+                            polygon(surface, col,
+                                    [s_xy[ids[0]], s_xy[ids[1]],
+                                     s_xy[ids[2]], s_xy[ids[3]]])
+                        elif ln == 3:
+                            polygon(surface, col,
+                                    [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]])
+                        else:
+                            polygon(surface, col, [s_xy[i] for i in ids[:ln]])
+                        si += 1
+                    else:
+                        d = faces[di]
+                        di += 1
+                        polygon(surface, d[2], d[1])
+            else:
+                combined = []
+                append_c = combined.append
+                for index in range(slen):
+                    face_id = s_order[index]
+                    ids = i_list[face_id]
+                    ln = l_list[face_id]
+                    if ln == 4:
+                        pts = [s_xy[ids[0]], s_xy[ids[1]],
+                               s_xy[ids[2]], s_xy[ids[3]]]
+                    elif ln == 3:
+                        pts = [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]]
+                    else:
+                        pts = [s_xy[i] for i in ids[:ln]]
+                    append_c((s_depths[index], pts, s_colors[index]))
+                combined.extend(faces)
+                combined.sort(key=_FIRST_ITEM, reverse=True)
+                clear = [face for face in combined
+                         if isinstance(face[2], (tuple, list))
+                         and len(face[2]) == 4]
+                opaque = [face for face in combined
+                          if not (isinstance(face[2], (tuple, list))
+                                  and len(face[2]) == 4)]
+                overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+                for _depth, points, color in clear:
+                    polygon(overlay, color, points)
+                cut = max(face[0] for face in clear)
+                inserted = False
+                for _depth, points, color in opaque:
+                    if not inserted and _depth < cut:
+                        surface.blit(overlay, (0, 0))
+                        inserted = True
+                    polygon(surface, color, points)
+                if not inserted:
+                    surface.blit(overlay, (0, 0))
+        elif not has_clear:
             start = 0
             if (proj_hit and not refreshed
                     and not (surface.get_flags() & pygame.SRCALPHA)):
@@ -1645,6 +2092,13 @@ class Renderer3D:
             self._static_grid[tile] = self._pack_static(bucket)
             self._static_grid_far[tile] = self._pack_static(
                 self._coarse_faces(bucket, tile))
+            self._np_tile_cache.pop(tile, None)
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj = None
+        self._bg_cache = None
         self._static = [face for bucket in buckets.values() for face in bucket]
         self._static_version += 1
         self._static_proj_key = None
@@ -2679,60 +3133,88 @@ class Renderer3D:
                  coat: tuple[int, int, int] | None = None,
                  basis=None, stretch: float = 1.0) -> None:
             nonlocal counter
-            if basis is None:
-                cp, sp = math.cos(pitch), math.sin(pitch)
-                cr, sr = math.cos(roll), math.sin(roll)
-                r00, r01, r02 = cr, -sr * cp, sr * sp
-                r10, r11, r12 = sr, cr * cp, -cr * sp
-                r20, r21, r22 = 0.0, sp, cp
-            else:
-                r00, r01, r02, r10, r11, r12, r20, r21, r22 = basis
-            world = []
-            ox, oy, oz = offset
-            ex_off = ox + extra[0]
-            ey_off = oy + extra[1]
-            ez_off = oz + extra[2] + bob
-            z_scale = stretch
-            for vx, vy, vz in mesh.vertices:
-                sz = vz * z_scale
-                rx = r00 * vx + r01 * vy + r02 * sz
-                ry = r10 * vx + r11 * vy + r12 * sz
-                rz = r20 * vx + r21 * vy + r22 * sz
-                lx = rx + ex_off
-                ly = ry + ey_off
-                lz = rz + ez_off
-                world.append((ex + (lx * ca - ly * sa) * scale,
+            pitch = round(pitch, 3)
+            roll = round(roll, 3)
+            stretch = round(stretch, 4)
+            bob_q = round(bob, 4)
+            offset = (round(offset[0], 3), round(offset[1], 3),
+                      round(offset[2], 3))
+            extra = (round(extra[0], 4), round(extra[1], 4),
+                     round(extra[2], 4))
+            if basis is not None:
+                basis = tuple(round(value, 5) for value in basis)
+            geometry_key = (offset, pitch, roll, extra, basis, stretch,
+                            bob_q, ex, ey, scale, ca, sa)
+            part_key = id(mesh)
+            cached_geo = self._hero_geo.get(part_key)
+            if cached_geo is not None and cached_geo[0] != geometry_key:
+                cached_geo = None
+            if cached_geo is None:
+                if basis is None:
+                    cp, sp = math.cos(pitch), math.sin(pitch)
+                    cr, sr = math.cos(roll), math.sin(roll)
+                    r00, r01, r02 = cr, -sr * cp, sr * sp
+                    r10, r11, r12 = sr, cr * cp, -cr * sp
+                    r20, r21, r22 = 0.0, sp, cp
+                else:
+                    r00, r01, r02, r10, r11, r12, r20, r21, r22 = basis
+                world = []
+                ox, oy, oz = offset
+                ex_off = ox + extra[0]
+                ey_off = oy + extra[1]
+                ez_off = oz + extra[2] + bob_q
+                z_scale = stretch
+                for vx, vy, vz in mesh.vertices:
+                    sz = vz * z_scale
+                    rx = r00 * vx + r01 * vy + r02 * sz
+                    ry = r10 * vx + r11 * vy + r12 * sz
+                    rz = r20 * vx + r21 * vy + r22 * sz
+                    lx = rx + ex_off
+                    ly = ry + ey_off
+                    lz = rz + ez_off
+                    world.append((ex + (lx * ca - ly * sa) * scale,
+                                  ey + (lx * sa + ly * ca) * scale,
+                                  lz * scale))
+                # The rig parts are cached meshes, so their local face normals
+                # and centres are computed once and only rotated here instead
+                # of being rebuilt from the projected vertices every frame.
+                face_data = _mesh_face_records(mesh)
+                geo_faces = []
+                for indices, local_normal, local_center, face_color, face_glow in face_data:
+                    nx0 = local_normal[0]
+                    ny0 = local_normal[1]
+                    nz0 = local_normal[2] / z_scale
+                    nrx = r00 * nx0 + r01 * ny0 + r02 * nz0
+                    nry = r10 * nx0 + r11 * ny0 + r12 * nz0
+                    nrz = r20 * nx0 + r21 * ny0 + r22 * nz0
+                    normal = (nrx * ca - nry * sa, nrx * sa + nry * ca, nrz)
+                    cx0 = local_center[0]
+                    cy0 = local_center[1]
+                    cz0 = local_center[2] * z_scale
+                    cx = r00 * cx0 + r01 * cy0 + r02 * cz0
+                    cy = r10 * cx0 + r11 * cy0 + r12 * cz0
+                    cz = r20 * cx0 + r21 * cy0 + r22 * cz0
+                    lx = cx + ex_off
+                    ly = cy + ey_off
+                    lz = cz + ez_off
+                    center = (ex + (lx * ca - ly * sa) * scale,
                               ey + (lx * sa + ly * ca) * scale,
-                              lz * scale))
-            # The rig parts are cached meshes, so their local face normals and
-            # centres are computed once and only rotated here instead of being
-            # rebuilt from the projected vertices every frame.
-            face_data = _mesh_face_records(mesh)
+                              lz * scale)
+                    geo_faces.append((indices, normal, center,
+                                      face_color, face_glow))
+                cached_geo = (geometry_key, world, geo_faces)
+                if len(self._hero_geo) > 64:
+                    self._hero_geo.clear()
+                self._hero_geo[part_key] = cached_geo
+            world, geo_faces = cached_geo[1], cached_geo[2]
             vertex_count = len(world)
             proj_pt = [None] * vertex_count
             proj_dep = [0.0] * vertex_count
-            for indices, local_normal, local_center, face_color, face_glow in face_data:
-                index = counter
-                counter += 1
-                nx0 = local_normal[0]
-                ny0 = local_normal[1]
-                nz0 = local_normal[2] / z_scale
-                nrx = r00 * nx0 + r01 * ny0 + r02 * nz0
-                nry = r10 * nx0 + r11 * ny0 + r12 * nz0
-                nrz = r20 * nx0 + r21 * ny0 + r22 * nz0
-                normal = (nrx * ca - nry * sa, nrx * sa + nry * ca, nrz)
-                cx0 = local_center[0]
-                cy0 = local_center[1]
-                cz0 = local_center[2] * z_scale
-                cx = r00 * cx0 + r01 * cy0 + r02 * cz0
-                cy = r10 * cx0 + r11 * cy0 + r12 * cz0
-                cz = r20 * cx0 + r21 * cy0 + r22 * cz0
-                lx = cx + ex_off
-                ly = cy + ey_off
-                lz = cz + ez_off
-                center = (ex + (lx * ca - ly * sa) * scale,
-                          ey + (lx * sa + ly * ca) * scale,
-                          lz * scale)
+            start_counter = counter
+            counter += len(geo_faces)
+            for face_offset, (indices, normal, center,
+                              face_color, face_glow) in enumerate(geo_faces):
+                index = start_counter + face_offset
                 if (normal[0] * (cam0 - center[0]) +
                         normal[1] * (cam1 - center[1]) +
                         normal[2] * (cam2 - center[2])) <= 0.0:

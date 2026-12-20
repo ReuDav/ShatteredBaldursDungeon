@@ -359,3 +359,85 @@ Ellenőrzés (nem a napló része):
 Teszt: `tests/test_render3d.py` 17 passed, 63 subtests; `test_render3d.py` + `test_meshy_asset_integration.py` +
 `test_enchant_visuals.py` 41 passed, 81 subtests. Módosított fájlok: `game/render3d/renderer3d.py`,
 `docs/MESHY_DUNGEON_INTEGRATION.md`, `sbd_analysis_output/meshy_integration/perf_optimization.json` (`helper/bench_perf.py` változatlan).
+
+## 11. Optimalizációs kör 3 (2026-12-20): láthatósági maszk + teljes részletesség
+
+Cél: az aktuális szobában (és az ajtón át közvetlenül látható szomszédos szobákban) a hős FOV/LOS maszkján belüli
+MINDEN csempe teljes részletességgel (Base + Detail modellekkel), távolsági LOD-vágás nélkül jelenjen meg, miközben
+a 26. szint / seed 4242 kezdőszobájának forgó nézete is 50–60 FPS között marad. GPU-frame, VRAM, shader-idő,
+GPU-instancing és shadow map továbbra is **N/A**: pygame szoftver polygon-renderelő, lapos színű polygonokkal,
+textúra és shader nélkül (a `perf_optimization.json` ezeket `null`-ként naplózza).
+
+Láthatóság és részletesség:
+- a `level.visible` változatlan FOV/LOS maszk (10-es sugár, 2 vak folt, `_los_tiles`, nyitott ajtón átlátás);
+  a `level.update_fov`, a `level.explored`, a játékmenet és a HUD/minimap logika érintetlen;
+- a renderelés kizárólag a `visible` halmazból dolgozik: az `explored`, de nem látható cellák és a nem látható szobák
+  kimaradnak; a zárt belső faloldalakat a meglévő hátoldali (normál-dot) culling dobja el; a csukott/nyitott ajtó
+  lapjait az `opened_doors` szerint válogatja, a rejtett boss-lépcső továbbra is kimarad;
+- a látható csempék a teljes `_static_grid` face-készletükkel kerülnek be (nincs `detail_r`, `scenery_limit`,
+  `detail_limit` vágás); a spektátor mód megtartja a régi LOD utat (`_static_grid_far`), a nem-spektátor fallback
+  (numpy nélküli) út is visible-only és teljes részletű;
+- az új Meshy fal- és padlómodellek, a `_static` geometria és az építők változatlanok; a lombkorona/falproxyzás nem
+  került vissza a játékos nézetbe.
+
+Renderelési útvonal (`game/render3d/renderer3d.py`):
+- csempénkénti NumPy gyorsítótár (`_np_tile_entry`), majd a látható csempék egyetlen, a maximális csúcsszámra
+  (26. szinten 8) tömött indexmátrixba rendezése (`_np_prepare_view`: kezdőszobában 12 360 face, 15 187 csúcs);
+- vektorizált vetítés, near-sík és hátoldali culling, fény/árnyalás, köd, víz/láva/vízesés/kút pulzálás és
+  mélységrendezés (`_np_project`, `_np_compute_colors`); a fény-cache (`_np_lit`) csak fényjelzés-változásra épül újra;
+- a vetítés a teljes kamera/láthatóság/ajtó kulcsra cache-elt; álló kamerán a dinamikus face-eknél mélyebb statikus
+  előtag egyetlen blittelt háttérképbe kerül (`_bg_surface`); forgatásnál a statikus és dinamikus lista összefésülve
+  rajzolódik;
+- a Python indexátalakítások csökkentése: a `view` előre tárolja az `I_list`/`L_list` indexlistákat, a near-teszt
+  4 oszlopos kibontással + a 8-csúcsú lapok külön farokkezelésével fut, a face-mélység `einsum`, az opcionálisan
+  nyitott ajtók face-maszkja cache-elt; a statikus színek csomagolt `0xRRGGBB` intként mennek a polygon rajzolóba
+  (kevesebb allokáció és gyorsabb `pygame.draw.polygon`);
+- a hős rig világ-geometriája mesh-enként cache-elt, a póz/eltolás 3 tizedesre kvantálva (a kézben tartott fegyver
+  eltolása nem hoz létre új cache-bejegyzést minden képkockán); a cache mérete korlátozott, így nem okoz GC-csúcsot;
+- `game/render3d/overrides.py`: az `overrides_path()` feloldott gyökerei modulszinten cache-eltek (nincs
+  képkockánkénti `Path.resolve()`); az override-változás észlelése és a cache-ürítés változatlan;
+- a `helper/bench_perf.py` és a naplóséma változatlan (`schema_version: 1`, minden rekord kulcshalmaza azonos).
+
+Mérés (`helper/bench_perf.py`, 26. szint, seed 4242, kezdőszoba; nyers napló:
+`sbd_analysis_output/meshy_integration/perf_optimization.json`). A fő táblázat csak naplózott rekordokat hoz:
+
+| Rekord (`label`) | Álló átlag / 1% / 0.1% FPS | Álló mean / CPU ms | Forgó átlag / 1% / 0.1% FPS | Forgó mean / CPU ms | Polygon / csúcs (forgó) | Frame-alloc (forgó) | RSS |
+|---|---|---|---|---|---|---|---|
+| Kiinduló LOD (`room_vis_before`) | 116,96 / 98,21 / 98,21 | 8,60 / 8,33 | 60,09 / 53,08 / 53,08 | 16,71 / 16,67 | 2 265 / 8 352 | 4 726 blokk / 247 KiB | 495,2 → 500,7 MB |
+| Visible-only teljes részlet (`room_vis_full_detail`) | **98,63 / 82,36 / 82,36** | **10,18 / 10,42** | **54,99 / 50,98 / 50,98** | **18,21 / 17,71** | **8 984 / 33 297** | **22 515 blokk / 865 KiB** | 512,2 → 520,5 MB |
+
+Kiegészítő naplózott adatok: a forgó nézet CPU-ekvivalens átlaga 59,7 FPS, a leglassabb képkocka 19,61 ms
+(`p99` 19,61 ms); álló nézet p99 11,82 ms, max 12,14 ms. Frame-alloc: álló 1 256 blokk / 59,4 KiB (előtte
+750 blokk / 45,5 KiB), forgó 22 515 blokk / 865,7 KiB (előtte 4 726 blokk / 246,5 KiB). Draw callok: forgó
+8 984 polygon, 33 297 polygon-csúcs (`triangles_approx` 15 329), 8 vonal, 10 kör, 134 rect; álló 8 596 polygon,
+31 913 csúcs, 14 721 közelítő háromszög. GC: álló és forgó 0/0/0 (gen0/1/2). GPU-frame, VRAM, shader-idő,
+GPU-instancing: `null` = N/A (szoftver renderelő). A teljes részletesség a naplózott forgó polígonszámot
+2 265-ről 8 984-re emelte (a kezdőszobában 77 látható csempe, 12 360 statikus face), az átlagos forgó FPS így is
+54,99 (1% low 50,98), ami a kért 50–60 FPS sávban van.
+
+Köztes, nem naplózott mérések (külön, dőlt táblázat; azonos mérőeszköz, `--no-save`):
+
+| Kör | Változtatás | Álló átlag FPS | Forgó átlag FPS | Forgó 1% low | Megjegyzés |
+|---|---|---|---|---|---|
+| `proto_1` | első NumPy vektorizált statikus út | 57,9 | 45,4 | — | ajtók és 8-csúcsú lapok még külön úton |
+| `proto_2` | ajtók/8-csúcsúak az egységes NumPy batchben | 92,2 | 48,2 | 44,7 | háttér-cache 4 068 face-szel |
+| `iter_1` | `io4` indexátadás + override-útvonal cache + első hős-rig cache | 97,5 | 50,7 | 32,7 | a korlátlan hős-cache GC-csúcsot okozott → javítva |
+| `iter_2` | előre tárolt `I_list`/`L_list` + korlátos, rész-enkénti hős-cache | 91,0 | 51,7 | 45,1 | a cache kulcsa még a változó kéz-eltolást tartalmazta → javítva |
+| `iter_3` | hős-cache mesh-id szerint, kvantált póz/eltolás | 96,9 | 51,0 | 48,0 | 24 526 blokk/kép allokáció |
+| `iter_4` | csomagolt RGB int statikus színek | 96,7 | 53,0 | 48,3 | 22 515 blokk/kép |
+| `iter_5` | 4 oszlopos near-teszt + hosszú farok, `einsum` mélység, ajtó-maszk cache | 97,6 | 55,7 | 49,6 | max 20,2 ms; `iter_5b` ismétlés: 54,9 FPS / 51,7 1% low |
+
+Ellenőrzés:
+- `pytest tests/test_render3d.py tests/test_meshy_asset_integration.py tests/test_enchant_visuals.py -q`:
+  41 passed, 81 subtests;
+- `python main.py --smoke-test --seed 4242`: `Smoke test OK - floor=1, zone=Csatornarendszer, entities=5, seed=4242`;
+- pixel-összehasonlítás a NumPy útvonal és a kényszerített fallback (`renderer3d.np = None`) között a 26. szint
+  kezdőszobájában: 0 eltérő pixel a 921 600-ból (max csatornaeltérés 0); nyitott (30,5) ajtóval, a szomszédos
+  szobára átlátva (119 látható csempe, 437 ajtó-face maszkban): szintén 0 eltérő pixel;
+- a `room_vis_full_detail` mérésben a statikus face-ek száma 247 611 (a teljes épület), a látható nézet 12 360 face-t
+  tartalmaz; a fallback és a spektátor út változatlanul működik.
+
+Módosított fájlok: `game/render3d/renderer3d.py`, `game/render3d/overrides.py`,
+`docs/MESHY_DUNGEON_INTEGRATION.md`, `sbd_analysis_output/meshy_integration/perf_optimization.json`
+(`helper/bench_perf.py` és a tesztek változatlanok).
+

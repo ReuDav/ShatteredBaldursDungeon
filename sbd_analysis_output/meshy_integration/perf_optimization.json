@@ -1319,6 +1319,270 @@
    "label": "opt2_review",
    "note": "review cleanup: shared _apply_fog in static loop, light_sig=lights only, _sync_dynamic_cache refreshes far proxy, sparse legacy guard",
    "timestamp": "2026-12-20 12:25:09"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 495.2,
+   "idle": {
+    "frames": 60,
+    "fps_avg": 116.96,
+    "fps_1pct_low": 98.21,
+    "fps_0p1pct_low": 98.21,
+    "frame_ms_mean": 8.6,
+    "frame_ms_median": 8.48,
+    "frame_ms_p95": 9.87,
+    "frame_ms_p99": 10.08,
+    "frame_ms_max": 10.18,
+    "rounds": 3,
+    "cpu": {
+     "frames": 60,
+     "fps_avg": 466700.8,
+     "fps_1pct_low": 64.0,
+     "fps_0p1pct_low": 64.0,
+     "frame_ms_mean": 8.33,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 15.62
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 8.06,
+     "present": 0.34,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.24,
+     "draw": 9.49,
+     "present": 0.4,
+     "flip": 0.01
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 499.3
+   },
+   "rotate": {
+    "frames": 30,
+    "fps_avg": 60.09,
+    "fps_1pct_low": 53.08,
+    "fps_0p1pct_low": 53.08,
+    "frame_ms_mean": 16.71,
+    "frame_ms_median": 16.71,
+    "frame_ms_p95": 18.84,
+    "frame_ms_p99": 18.84,
+    "frame_ms_max": 18.84,
+    "rounds": 2,
+    "cpu": {
+     "frames": 30,
+     "fps_avg": 61.87,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 16.67,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 16.14,
+     "present": 0.35,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.24,
+     "draw": 18.26,
+     "present": 0.44,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 500.7
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 2265,
+     "polygon_vertices": 8352,
+     "triangles_approx": 3822,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    },
+    "rotate": {
+     "polygons": 2265,
+     "polygon_vertices": 8352,
+     "triangles_approx": 3822,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 45478.0,
+     "alloc_blocks_per_frame": 750.0,
+     "traced_peak_mb": 0.3
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 246516.0,
+     "alloc_blocks_per_frame": 4726.0,
+     "traced_peak_mb": 1.32
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "room_vis_before",
+   "note": "floor 26 start room, current Base/Detail LOD before visibility/full-detail change",
+   "timestamp": "2026-12-20 13:12:26"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 512.2,
+   "idle": {
+    "frames": 60,
+    "fps_avg": 98.63,
+    "fps_1pct_low": 82.36,
+    "fps_0p1pct_low": 82.36,
+    "frame_ms_mean": 10.18,
+    "frame_ms_median": 9.93,
+    "frame_ms_p95": 11.68,
+    "frame_ms_p99": 11.82,
+    "frame_ms_max": 12.14,
+    "rounds": 3,
+    "cpu": {
+     "frames": 60,
+     "fps_avg": 350041.07,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 10.42,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.16,
+     "draw": 9.71,
+     "present": 0.29,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.19,
+     "draw": 11.34,
+     "present": 0.39,
+     "flip": 0.01
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 512.5
+   },
+   "rotate": {
+    "frames": 30,
+    "fps_avg": 54.99,
+    "fps_1pct_low": 50.98,
+    "fps_0p1pct_low": 50.98,
+    "frame_ms_mean": 18.21,
+    "frame_ms_median": 18.05,
+    "frame_ms_p95": 19.4,
+    "frame_ms_p99": 19.61,
+    "frame_ms_max": 19.61,
+    "rounds": 2,
+    "cpu": {
+     "frames": 30,
+     "fps_avg": 59.73,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 17.71,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.18,
+     "draw": 17.69,
+     "present": 0.32,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.25,
+     "draw": 19.1,
+     "present": 0.46,
+     "flip": 0.01
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 520.5
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 8596,
+     "polygon_vertices": 31913,
+     "triangles_approx": 14721,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    },
+    "rotate": {
+     "polygons": 8984,
+     "polygon_vertices": 33297,
+     "triangles_approx": 15329,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 59420.0,
+     "alloc_blocks_per_frame": 1256.0,
+     "traced_peak_mb": 0.34
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 865734.0,
+     "alloc_blocks_per_frame": 22515.0,
+     "traced_peak_mb": 7.27
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "room_vis_full_detail",
+   "note": "room 26 start room, FOV/LOS visible-only full-detail Base+Detail; NumPy static batch, packed RGB, precomputed index lists, hero rig cache",
+   "timestamp": "2026-12-20 13:51:47"
   }
  ]
 }
