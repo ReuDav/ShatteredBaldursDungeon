@@ -54,6 +54,20 @@ from game.render3d.overrides import (
 # frame refreshes one group, so a light change costs 1/N of a full pass and
 # never lands as a 20-30 ms spike on a single frame.
 _SHADE_GROUPS = 3
+# Tile faces are drawn in full detail near the camera focus and as a coarse
+# Base proxy farther away: floors as 4 colour cells, walls as an 8x3 colour
+# grid per exposed side plus the top cap.  The full native geometry stays in
+# _static and in the near grid; only the far grid uses the proxy.  The detail
+# radius is in tiles and grows as the camera zooms in.
+_DETAIL_NEAR_BASE = 3.4
+_DETAIL_NEAR_ZOOM = 5.0
+_DETAIL_NEAR_MIN = 1.2
+# Depth fog: starts at _FOG_START view depth, rises linearly over _FOG_SPAN
+# and stops at _FOG_MAX.  Shared by the static fast path and _apply_fog.
+_FOG_START = 9.0
+_FOG_SPAN = 26.0
+_FOG_MAX = 0.7
+_FOG_MIN_AMOUNT = 0.01
 _FIRST_ITEM = operator.itemgetter(0)
 
 
@@ -703,6 +717,8 @@ class Renderer3D:
         # rebuild the cached static geometry of the same level.
         self._static_boss_alive = None
         self._static_faces_by_tile: dict[tuple[int, int], list] = {}
+        self._static_grid: dict[tuple[int, int], tuple] = {}
+        self._static_grid_far: dict[tuple[int, int], tuple] = {}
         self._dynamic_cache_state: dict = {}
         self._asset_flags: dict[str, bool] = {}
         self._overrides_sig = overrides_signature()
@@ -721,6 +737,7 @@ class Renderer3D:
         self._stamp = 0
         self._frame_phase = 0
         self._static_light_sig = None
+        self._shade_vis_sig = None
         self._proj_sorted = None
         self._proj_dirty = [True] * _SHADE_GROUPS
         # Cached far part of the static scene (see draw): far faces never
@@ -778,6 +795,8 @@ class Renderer3D:
         self._static_level = None
         self._static_boss_alive = None
         self._static_faces_by_tile = {}
+        self._static_grid = {}
+        self._static_grid_far = {}
         self._dynamic_cache_state = {}
         self._static_version += 1
         self._static_proj_key = None
@@ -787,6 +806,7 @@ class Renderer3D:
         self._dyn_shade.clear()
         self._fog_level = None
         self._static_light_sig = None
+        self._shade_vis_sig = None
         self._proj_sorted = None
         self._proj_dirty = [True] * _SHADE_GROUPS
         self._bg_cache = None
@@ -829,6 +849,9 @@ class Renderer3D:
                 self._static_faces_by_tile.setdefault(face.tile, []).append(face)
             self._static_grid = {tile: self._pack_static(bucket)
                                  for tile, bucket in self._static_faces_by_tile.items()}
+            self._static_grid_far = {
+                tile: self._pack_static(self._coarse_faces(bucket, tile))
+                for tile, bucket in self._static_faces_by_tile.items()}
             self._static_level = level
             self._static_boss_alive = boss_alive
             self._dynamic_cache_state = self._dynamic_states(level)
@@ -846,19 +869,15 @@ class Renderer3D:
         surface.fill(bg_color)
 
         lights = self._lights(level, engine, player)
-        # Static faces only need a new shade when the light rig, the visible
-        # set or (coarsely) the camera moves: their fog amount depends on the
-        # depth.  Quantizing the camera to whole tiles and the lights to 0.1
-        # keeps the shading visually stable and skips the 10 Hz re-shade of
-        # ~9000 faces whenever the hero stands still.
-        light_sig = (
-            tuple((round(light.x, 1), round(light.y, 1), round(light.z, 1),
-                   round(light.intensity, 1), round(light.radius, 1))
-                  for light in lights),
-            round(self.camera.target[0]),
-            round(self.camera.target[1]),
-            round(self.camera.position[0]), round(self.camera.position[1]),
-            round(self.camera.position[2]),
+        # Static faces only need new lighting when the light rig or their
+        # visibility changes; fog is applied every frame from the cached lit
+        # colour, so the camera orbit position, target and zoom never force
+        # a re-light.  The light values already include the zoom-scaled
+        # torches and the hero light, so they capture target/zoom changes.
+        light_sig = tuple(
+            (round(light.x, 1), round(light.y, 1), round(light.z, 1),
+             round(light.intensity, 1), round(light.radius, 1))
+            for light in lights
         )
         if light_sig != self._static_light_sig:
             self._static_light_sig = light_sig
@@ -877,9 +896,16 @@ class Renderer3D:
         if self.spectator:
             visible_tiles = None
             explored = None
+            vis_sig = None
+            explored_sig = None
         else:
             visible_tiles = level.visible
             explored = level.explored
+            # Content snapshots, not id/len: a same-length swap of visible
+            # cells (or an in-place edit with a recycled set id) must still
+            # invalidate the projection cache and the static shading cache.
+            vis_sig = frozenset(visible_tiles)
+            explored_sig = frozenset(explored)
 
         opened_doors = getattr(level, "opened_doors", ())
         # A boss floor hides the descent until its boss falls: the stair model
@@ -896,8 +922,8 @@ class Renderer3D:
             self.camera.distance, tuple(self.camera.offset),
             tuple(self.camera.target), self.render_scale, self.spectator,
             boss_stairs_hidden,
-            None if visible_tiles is None else (id(visible_tiles), len(visible_tiles)),
-            None if explored is None else (id(explored), len(explored)),
+            vis_sig,
+            explored_sig,
             tuple(sorted(opened_doors)),
         )
         proj_hit = cache_key == self._static_proj_key
@@ -910,6 +936,9 @@ class Renderer3D:
             fine_faces = []
             animated_faces = []
             # Only tiles within the current draw radius are even looked at.
+            detail_r = max(_DETAIL_NEAR_MIN,
+                           _DETAIL_NEAR_BASE - _DETAIL_NEAR_ZOOM * zoom)
+            detail_r2 = detail_r * detail_r
             reach = int(8.5 + 4.0 * zoom) + 2
             tx0, tx1 = int(px) - reach, int(px) + reach + 1
             ty0, ty1 = int(py) - reach, int(py) + reach + 1
@@ -924,13 +953,21 @@ class Renderer3D:
             ccx, ccy = cam_obj.center_x, cam_obj.center_y
             for ty in range(max(0, ty0), min(level.h, ty1)):
                 for tx in range(max(0, tx0), min(level.w, tx1)):
-                    packed = self._static_grid.get((tx, ty))
+                    tile = (tx, ty)
+                    # Near the focus every native face is drawn; farther tiles
+                    # use the coarse Base proxy, so tiny stone/panel faces do
+                    # not reach the projection or polygon loop at distance.
+                    dx_t = tx + 0.5 - px
+                    dy_t = ty + 0.5 - py
+                    if dx_t * dx_t + dy_t * dy_t <= detail_r2:
+                        packed = self._static_grid.get(tile)
+                    else:
+                        packed = self._static_grid_far.get(tile)
                     if not packed:
                         continue
                     tile_verts, bucket = packed
                     if not bucket:
                         continue
-                    tile = (tx, ty)
                     # Every face in this bucket shares the tile, so the
                     # fog-of-war test runs once for the whole bucket instead of
                     # once per face.
@@ -946,27 +983,13 @@ class Renderer3D:
                         continue
                     is_visible = visible_tiles is None or tile in visible_tiles
                     door_opened = tile in opened_doors
-                    # Every unique vertex of the tile is projected once into
-                    # shared point/depth tables (a vertex behind the camera
-                    # stays None); faces then only look their points up.
-                    tile_pts = []
-                    tile_dep = []
-                    pts_append = tile_pts.append
-                    dep_append = tile_dep.append
-                    for vx, vy, vz in tile_verts:
-                        dx = vx - cpx
-                        dy = vy - cpy
-                        dz = vz - cpz
-                        vertex_depth = dx * blx + dy * bly + dz * blz
-                        if vertex_depth > NEAR:
-                            pts_append((int(ccx + (dx * brx + dy * bry + dz * brz)
-                                             / vertex_depth * focal),
-                                        int(ccy - (dx * bux + dy * buy + dz * buz)
-                                            / vertex_depth * focal)))
-                            dep_append(vertex_depth)
-                        else:
-                            pts_append(None)
-                            dep_append(0.0)
+                    # Vertices are projected lazily (once per unique vertex)
+                    # only when a face that survived the culling tests needs
+                    # them: back-facing wall sides and far-distance rejects
+                    # never pay for their vertices.  None = not projected yet,
+                    # False = behind the camera.
+                    tile_pts = [None] * len(tile_verts)
+                    tile_dep = [0.0] * len(tile_verts)
                     for (indices, normal, center, two_sided, flags, glow,
                          base_color, slot) in bucket:
                         if flags & _STAIRS and boss_stairs_hidden:
@@ -998,31 +1021,35 @@ class Renderer3D:
                                     ny * (cam_y - center[1]) +
                                     nz * (cam_z - center[2])) <= 0.0:
                                 continue
-                        if len(indices) == 4:
-                            i0, i1, i2, i3 = indices
-                            p0 = tile_pts[i0]
-                            p1 = tile_pts[i1]
-                            p2 = tile_pts[i2]
-                            p3 = tile_pts[i3]
-                            if p0 is None or p1 is None or p2 is None or p3 is None:
-                                continue
-                            points = [p0, p1, p2, p3]
-                            depth = (tile_dep[i0] + tile_dep[i1]
-                                     + tile_dep[i2] + tile_dep[i3]) / 4.0
-                        else:
-                            ok = True
-                            points = []
-                            total = 0.0
-                            for vi in indices:
-                                point = tile_pts[vi]
-                                if point is None:
+                        ok = True
+                        points = []
+                        total = 0.0
+                        for vi in indices:
+                            point = tile_pts[vi]
+                            if point is None:
+                                vx, vy, vz = tile_verts[vi]
+                                dx = vx - cpx
+                                dy = vy - cpy
+                                dz = vz - cpz
+                                vd = dx * blx + dy * bly + dz * blz
+                                if vd <= NEAR:
+                                    tile_pts[vi] = False
                                     ok = False
                                     break
-                                points.append(point)
-                                total += tile_dep[vi]
-                            if not ok:
-                                continue
-                            depth = total / len(indices)
+                                point = (int(ccx + (dx * brx + dy * bry + dz * brz)
+                                             / vd * focal),
+                                         int(ccy - (dx * bux + dy * buy + dz * buz)
+                                             / vd * focal))
+                                tile_pts[vi] = point
+                                tile_dep[vi] = vd
+                            elif point is False:
+                                ok = False
+                                break
+                            points.append(point)
+                            total += tile_dep[vi]
+                        if not ok:
+                            continue
+                        depth = total / len(indices)
                         entry = (depth, points, normal, center, is_visible,
                                  glow, base_color, slot)
                         anim = flags & _ANIM_MASK
@@ -1036,25 +1063,42 @@ class Renderer3D:
             self._static_proj_faces = projected_faces
             self._static_proj_fine = fine_faces
             self._static_proj_anim = animated_faces
-            # A fresh projection list also invalidates the sorted static list.
+            # A fresh projection list also invalidates the sorted static list;
+            # the shade cells stay valid unless lights or visibility changed.
             self._proj_sorted = None
 
         append = faces.append
-        shade_fn = self._shade
+        shade_lit = self._shade_lit
+        apply_fog = self._apply_fog
         if self._proj_sorted is None:
-            self._proj_dirty = [True] * _SHADE_GROUPS
+            if vis_sig != self._shade_vis_sig:
+                self._shade_vis_sig = vis_sig
+                self._proj_dirty = [True] * _SHADE_GROUPS
         refreshed = False
-        if self._proj_dirty[shade_phase]:
-            # Refresh only this frame's third of the stale static faces; the
-            # other groups keep their cached colour until their own turn.
+        dirty_group = self._proj_dirty[shade_phase]
+        # A slot is [light_sig, is_visible, display_color, group, lit_color,
+        # last_depth].  The light-and-visibility part is cached in lit_color;
+        # fog depends on the per-frame view depth, so it is applied from the
+        # lit colour whenever the face depth changes (rotation) or the lit
+        # colour was just refreshed.  A still camera skips the whole loop.
+        if not proj_hit or dirty_group:
             for depth, points, normal, center, is_visible, glow, base_color, slot in projected_faces:
-                if slot[3] == shade_phase and (slot[0] is not sig_obj or slot[1] is not is_visible):
-                    slot[2] = shade_fn(base_color, normal, center, lights, fog,
-                                       is_visible, glow, depth)
+                # On a new view every stale face is lit at once (it may have
+                # entered the view this frame); on a still camera the light
+                # refresh is still spread over the three frame groups.
+                if ((not proj_hit or slot[3] == shade_phase)
+                        and (slot[0] is not sig_obj or slot[1] is not is_visible)):
+                    slot[4] = shade_lit(base_color, normal, center, lights,
+                                        is_visible, glow)
                     slot[0] = sig_obj
                     slot[1] = is_visible
+                    slot[5] = None
                     refreshed = True
-            self._proj_dirty[shade_phase] = False
+                if depth != slot[5]:
+                    slot[2] = apply_fog(slot[4], depth, fog)
+                    slot[5] = depth
+            if dirty_group:
+                self._proj_dirty[shade_phase] = False
         if refreshed:
             self._bg_cache = None
         proj_sorted = self._proj_sorted
@@ -1069,24 +1113,27 @@ class Renderer3D:
                     or abs(center[1] - py) > detail_limit):
                 continue
             if slot[0] is not sig_obj or slot[1] is not is_visible:
-                color = shade_fn(base_color, normal, center, lights, fog,
-                                 is_visible, glow, depth)
+                slot[4] = shade_lit(base_color, normal, center, lights,
+                                    is_visible, glow)
                 slot[0] = sig_obj
                 slot[1] = is_visible
-                slot[2] = color
-            else:
-                color = slot[2]
-            append((depth, points, color))
+                slot[5] = None
+            if depth != slot[5]:
+                slot[2] = self._apply_fog(slot[4], depth, fog)
+                slot[5] = depth
+            append((depth, points, slot[2]))
         for (depth, points, normal, center, is_visible, glow, base_color,
              slot, anim) in animated_faces:
             if slot[0] is not sig_obj or slot[1] is not is_visible:
-                color = shade_fn(base_color, normal, center, lights, fog,
-                                 is_visible, glow, depth)
+                slot[4] = shade_lit(base_color, normal, center, lights,
+                                    is_visible, glow)
                 slot[0] = sig_obj
                 slot[1] = is_visible
-                slot[2] = color
-            else:
-                color = slot[2]
+                slot[5] = None
+            if depth != slot[5]:
+                slot[2] = self._apply_fog(slot[4], depth, fog)
+                slot[5] = depth
+            color = slot[2]
             if anim == _ANIM_WATER:
                 ripple = 0.02 * math.sin(self.time * 2.0 + center[0] * 1.7)
                 color = shade(color, 1.0 + ripple)
@@ -1259,7 +1306,8 @@ class Renderer3D:
         per-tile vertex table cuts the per-frame projections by ~3x: every
         unique vertex is projected once and its screen point reused by all
         faces that touch it.  ``slot`` is the shared shading cache cell:
-        [stamp, visible, color, refresh_group].
+        [light_sig, is_visible, display_color, refresh_group, lit_color,
+        last_depth].
         """
         verts = []
         index_of = {}
@@ -1285,8 +1333,162 @@ class Renderer3D:
                 indices.append(index)
             records.append((tuple(indices), face.normal, face.center,
                             face.two_sided, flags, face.glow, face.color,
-                            [-1, None, face.color, len(records) % _SHADE_GROUPS]))
+                            [-1, None, face.color, len(records) % _SHADE_GROUPS,
+                             face.color, None]))
         return tuple(verts), records
+
+    @staticmethod
+    def _face_area(face: StaticFace) -> float:
+        """Approximate 3D area of a (convex) face polygon."""
+        verts = face.verts
+        ax, ay, az = verts[0]
+        total = 0.0
+        for i in range(1, len(verts) - 1):
+            bx, by, bz = verts[i]
+            cx, cy, cz = verts[i + 1]
+            ux, uy, uz = bx - ax, by - ay, bz - az
+            vx, vy, vz = cx - ax, cy - ay, cz - az
+            nx = uy * vz - uz * vy
+            ny = uz * vx - ux * vz
+            nz = ux * vy - uy * vx
+            total += math.sqrt(nx * nx + ny * ny + nz * nz) * 0.5
+        return total
+
+    @staticmethod
+    def _avg_color(acc, offset: int) -> Color:
+        """Rounding helper: acc[offset] is the weight, then r/g/b sums."""
+        weight = acc[offset]
+        return (int(acc[offset + 1] / weight + 0.5),
+                int(acc[offset + 2] / weight + 0.5),
+                int(acc[offset + 3] / weight + 0.5))
+
+    @classmethod
+    def _coarse_faces(cls, bucket, tile) -> list:
+        """Build the far Base proxy of one tile from its native faces.
+
+        Floor tiles become a 2x2 grid of flat quads in the area-weighted
+        colour of each cell; wall tiles keep an 8x3 colour grid per exposed
+        side plus the top cap.  Every other face (doors, vines, props, decor)
+        is kept unchanged, so nothing but tiny masonry detail disappears.
+        Sparse legacy tiles (a single floor quad, a few wall courses) are
+        already cheaper than a proxy and stay at full geometry.
+        """
+        floor_faces = [face for face in bucket if face.kind == "floor"]
+        wall_faces = [face for face in bucket if face.kind == "wall"]
+        if not floor_faces and not wall_faces:
+            return bucket
+        tx, ty = tile
+        out = [face for face in bucket if face.kind not in ("floor", "wall")]
+        if len(floor_faces) <= 8:
+            out.extend(floor_faces)
+            floor_faces = []
+        if len(wall_faces) <= 16:
+            out.extend(wall_faces)
+            wall_faces = []
+        if floor_faces:
+            acc = [0.0] * 16
+            for face in floor_faces:
+                weight = cls._face_area(face)
+                if weight <= 0.0:
+                    continue
+                cx, cy, _cz = face.center
+                cell = (0 if cx - tx < 0.5 else 1) + (0 if cy - ty < 0.5 else 2)
+                offset = cell * 4
+                r, g, b = face.color
+                acc[offset] += weight
+                acc[offset + 1] += weight * r
+                acc[offset + 2] += weight * g
+                acc[offset + 3] += weight * b
+            for cell in range(4):
+                offset = cell * 4
+                if acc[offset] <= 0.0:
+                    continue
+                x0 = tx + (cell & 1) * 0.5
+                y0 = ty + (cell >> 1) * 0.5
+                color = cls._avg_color(acc, offset)
+                verts = ((x0, y0, 0.0), (x0 + 0.5, y0, 0.0),
+                         (x0 + 0.5, y0 + 0.5, 0.0), (x0, y0 + 0.5, 0.0))
+                out.append(StaticFace(verts, color, (0.0, 0.0, 1.0),
+                                      (x0 + 0.25, y0 + 0.25, 0.0), tile,
+                                      "floor", two_sided=True))
+        if wall_faces:
+            zmin = min(v[2] for face in wall_faces for v in face.verts)
+            zmax = max(v[2] for face in wall_faces for v in face.verts)
+            zspan = zmax - zmin or 1.0
+            # Side keys: 0=-X, 1=+X, 2=-Y, 3=+Y.  Each side keeps an 8x3
+            # colour grid: eight narrow columns preserve the rib / recess /
+            # panel rhythm of the native wall, three rows keep the base,
+            # panel and top course tones.
+            cols, rows = 8, 3
+            cell_count = cols * rows
+            side_acc: dict[int, list] = {}
+            top = [0.0] * 4
+            for face in wall_faces:
+                weight = cls._face_area(face)
+                if weight <= 0.0:
+                    continue
+                r, g, b = face.color
+                nx, ny, nz = face.normal
+                if nz > 0.7:
+                    top[0] += weight
+                    top[1] += weight * r
+                    top[2] += weight * g
+                    top[3] += weight * b
+                    continue
+                cx, cy, cz = face.center
+                if abs(nx) >= abs(ny):
+                    side = 0 if nx < 0.0 else 1
+                    u = cy - ty
+                else:
+                    side = 2 if ny < 0.0 else 3
+                    u = cx - tx
+                col = min(cols - 1, max(0, int(u * cols)))
+                row = min(rows - 1, max(0, int((cz - zmin) / zspan * rows)))
+                acc = side_acc.get(side)
+                if acc is None:
+                    acc = [0.0] * (cell_count * 4)
+                    side_acc[side] = acc
+                offset = (row * cols + col) * 4
+                acc[offset] += weight
+                acc[offset + 1] += weight * r
+                acc[offset + 2] += weight * g
+                acc[offset + 3] += weight * b
+            if top[0] > 0.0:
+                color = cls._avg_color(top, 0)
+                verts = ((tx, ty, zmax), (tx + 1.0, ty, zmax),
+                         (tx + 1.0, ty + 1.0, zmax), (tx, ty + 1.0, zmax))
+                out.append(StaticFace(verts, color, (0.0, 0.0, 1.0),
+                                      (tx + 0.5, ty + 0.5, zmax), tile, "wall"))
+            side_normals = ((-1.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                            (0.0, -1.0, 0.0), (0.0, 1.0, 0.0))
+            for side, acc in side_acc.items():
+                normal = side_normals[side]
+                for row in range(rows):
+                    z0 = zmin + zspan * row / rows
+                    z1 = zmin + zspan * (row + 1) / rows
+                    zm = (z0 + z1) * 0.5
+                    for col in range(cols):
+                        offset = (row * cols + col) * 4
+                        if acc[offset] <= 0.0:
+                            continue
+                        color = cls._avg_color(acc, offset)
+                        if side == 0 or side == 1:
+                            x = tx + (0.002 if side == 0 else 0.998)
+                            y0 = ty + col / cols
+                            y1 = ty + (col + 1) / cols
+                            verts = ((x, y0, z0), (x, y1, z0),
+                                     (x, y1, z1), (x, y0, z1))
+                            center = (x, ty + (col + 0.5) / cols, zm)
+                        else:
+                            y = ty + (0.002 if side == 2 else 0.998)
+                            x0 = tx + col / cols
+                            x1 = tx + (col + 1) / cols
+                            verts = ((x0, y, z0), (x1, y, z0),
+                                     (x1, y, z1), (x0, y, z1))
+                            center = (tx + (col + 0.5) / cols, y, zm)
+                        out.append(StaticFace(verts, color, normal, center,
+                                              tile, "wall"))
+        return out
 
     @staticmethod
     def _dynamic_states(level) -> dict:
@@ -1439,7 +1641,10 @@ class Renderer3D:
                 self._append_floor_tile(built, level, tx, ty, level.zone, tile)
             replace(tile, {"floor"}, built)
         for tile in dirty:
-            self._static_grid[tile] = self._pack_static(buckets[tile])
+            bucket = buckets[tile]
+            self._static_grid[tile] = self._pack_static(bucket)
+            self._static_grid_far[tile] = self._pack_static(
+                self._coarse_faces(bucket, tile))
         self._static = [face for bucket in buckets.values() for face in bucket]
         self._static_version += 1
         self._static_proj_key = None
@@ -2214,8 +2419,9 @@ class Renderer3D:
         self._dyn_shade[key] = (self._stamp, visible, color)
         return color
 
-    def _shade(self, base: Color, normal, center, lights: list[Light], fog: Color,
-               visible: bool, glow: float, depth: float) -> Color:
+    def _shade_lit(self, base: Color, normal, center, lights: list[Light],
+                   visible: bool, glow: float) -> Color:
+        """Lighting and visibility colour without the depth-based fog."""
         nx, ny, nz = normal
         brightness = 0.34 + 0.18 * abs(nz)
         key = nx * KEY_DIR[0] + ny * KEY_DIR[1] + nz * KEY_DIR[2]
@@ -2248,17 +2454,29 @@ class Renderer3D:
             r = int(r * 0.42)
             g = int(g * 0.42)
             b = int(b * 0.42)
-        fog_amount = (depth - 9.0) / 26.0
-        if fog_amount > 0.7:
-            fog_amount = 0.7
+        return (r, g, b)
+
+    @staticmethod
+    def _apply_fog(color: Color, depth: float, fog: Color) -> Color:
+        fog_amount = (depth - _FOG_START) / _FOG_SPAN
+        if fog_amount > _FOG_MAX:
+            fog_amount = _FOG_MAX
         elif fog_amount < 0.0:
             fog_amount = 0.0
-        if fog_amount > 0.01:
+        if fog_amount > _FOG_MIN_AMOUNT:
+            r, g, b = color
             fr, fg, fb = fog
             r = int(r + (fr - r) * fog_amount)
             g = int(g + (fg - g) * fog_amount)
             b = int(b + (fb - b) * fog_amount)
-        return (r, g, b)
+            return (r, g, b)
+        return color
+
+    def _shade(self, base: Color, normal, center, lights: list[Light], fog: Color,
+               visible: bool, glow: float, depth: float) -> Color:
+        return self._apply_fog(
+            self._shade_lit(base, normal, center, lights, visible, glow),
+            depth, fog)
 
     # ------------------------------------------------------------------
     # Dynamic scene parts

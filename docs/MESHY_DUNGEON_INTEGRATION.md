@@ -279,3 +279,83 @@ futó `final5_quiet` 74,0 FPS átlagot és 54,3 FPS 1% low-t adott, a terhelt g�
 pedig 66,0 FPS átlagot és 47,8–50,5 FPS 1% low-t. A maradék álló képkocka-költség a statikus és dinamikus
 polygonokból, a játékos rigből és a HUD-ból jön.
 Nem módosítottam: pályagenerálás, HUD-minimap logika, `_static` face-készlet, Meshy mesh-ek, mentések, override-ok.
+
+## 10. Optimalizációs kör 2 (2026-12-20): látható Base/Detail fal- és padló-LOD
+
+Cél: 60 FPS cap mellett stabil 50–60 FPS, 1% low >= 45–50 FPS, 0.1% low >= 35–40 FPS a legnehezebb
+referencianézeten (26. szint, seed 4242), az új Meshy fal- és padlómodellek megtartásával. A `_static` face-készlet,
+a Meshy mesh-ek és a `RA.floor_mesh`/`RA.wall_mesh` építők változatlanok; a LOD a renderelési úton, a natív face-ekből
+készül. GPU-frame, VRAM, shaderek, textúrák, GPU-instancing, shadow map: **N/A** (pygame szoftver polygon-renderelő,
+lapos színes polygonok, nincs textúra/shader/árnyéktérkép; a memória a processz RSS-e).
+
+Mérő: `helper/bench_perf.py`, ugyanaz a 26. szint / seed 4242, álló és forgó kamera; nyers napló:
+`sbd_analysis_output/meshy_integration/perf_optimization.json` (`schema_version: 1`, minden rekord kulcshalmaza azonos).
+A táblázat csak a naplózott rekordokat hozza; a köztes körök saját, azonos felépítésű mérőszkripttel készültek
+(nem naplózottak), ezért külön, dőlt betűs táblázatban szerepelnek.
+
+| Rekord (`label`) | Álló átlag FPS | Álló 1% low | Álló mean / p99 ms | Forgó átlag FPS | Forgó 1% low | Forgó 0.1% low | Forgó mean / p99 ms | Polygon/kép | Allokáció/kép | RSS |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Kiinduló (`final6_quiet`, 9. fejezet) | 76,1 | 56,4 | 13,3 / 16,5 | 20,6 | 17,7 | 17,7 | 48,7 / 51,3 | 8 984 | 19 541 blokk / 1 010 KiB | 493 MB |
+| Base/Detail LOD + laza vetítés + tartalom-alapú árnyalás-cache (`opt2_final`) | 134,3 | 110,0 | 7,5 / 9,0 | 73,5\* | 63,7 | 63,7 | 13,7 / 15,7 | 2 265 | 4 726 blokk / 241 KiB | 501 MB |
+| Átnézés utáni takarítás + far-proxy érvénytelenítés javítása (`opt2_review`) | **152,9** | **106,0** | **6,6 / 8,6** | **79,9\*** | **63,9** | **63,9** | **12,6 / 15,6** | **2 265** | **4 726 blokk / 241 KiB** | 501 MB |
+
+\* A 60 FPS cap mellett a kijelzett átlag 60 FPS; a mért (cap nélküli) átlag 79,9 FPS (`opt2_review`) / 73,5 FPS (`opt2_final`), a leglassabb képkocka
+15,6 ms (63,9 FPS), tehát a cap alatt is marad tartalék. A `opt2_review` GC-gyűjtése: álló 0/0/0, forgó 0/0/0 (gen0/1/2).
+A forgó polygon-szám 8 984 -> 2 265, a csúcspontszám 8 352, az allokáció 19 541 -> 4 726 blokk/kép
+(1 010 -> 241 KiB/kép). A temp mappa minden futás után törlődött (0 `sbd_perf_*`).
+
+| Kör | Fő változtatás | Forgó átlag (cap nélkül) / mean | Polygon/kép | Státusz |
+|---|---|---|---|---|
+| `iter_01` | csempe-LOD: Base/Detail szétválasztás; padló 2×2 cella, fal 2×2 cella/oldal + tető (a natív face-ekből) | 56,0 FPS / 17,8 ms | 2 183 | kept (alap) |
+| `iter_02` | fal-proxy finomítása 8×3 színrácsra oldalanként (a borda/recess/panel ritmus megőrzése) | 49,7 FPS / 20,1 ms | 2 592 | kept |
+| `iter_03` | laza, csempénkénti csúcs-kivetítés (csak a cullingot átment face-ek csúcsai) | 59,4–60,2 FPS / 16,6–16,9 ms | 2 576 | kept |
+| `iter_04` | azonos színű wall-proxy cellák vízszintes összevonása | 59,5 FPS / 16,8 ms | 2 576 | reverted (0 összevonás, 0 nyereség) |
+| `iter_05` | fal-proxy 8×2 sor (kevesebb face) | 60,8 FPS / 16,5 ms | 2 457 | reverted (durvább látvány, a 8×3 a nyertes) |
+| `iter_06` | fal-proxy 4×2 oszlop | 54,1 FPS / 18,5 ms* | 2 307 | reverted (blokkos falak, látványromlás) |
+| `iter_07` | `light_sig`-ből a kamera-orbit pozíció kivétele, árnyalás-frissítés csak fény/láthatóság változásra; 8×3 fal | 64,8–74,5 FPS / 13,4–15,4 ms | 2 561 | kept |
+| `iter_08` | végső, csendes gépen (`opt2_final` naplózott rekord) | 70,9 FPS / 14,3 ms | 2 265 | kept |
+| `iter_09` | láthatóság tartalom-alapú érvénytelenítés (`frozenset` a `visible`/`explored` halmazból) + köd képkockánként a cache-elt lit színből; az új nézetbe belépő, még árnyalatlan face-ek azonnal árnyalást kapnak | 73,5 FPS / 13,7 ms | 2 265 | kept (naplózott `opt2_final`) |
+| `iter_10` | átnézés: statikus köd a közös `_apply_fog`-gal, `light_sig` csak a fényekből, far-proxy frissítése dinamikus csempénél, ritka legacy csempe nem proxyzódik | 79,9 FPS / 12,6 ms | 2 265 | kept (naplózott `opt2_review`) |
+
+\* A `iter_06` mérését a gép más terhelése éppen rontotta; a látvány miatt így is visszavonva.
+
+Láthatósági és részletességi küszöbök:
+- csempénkénti frustum-teszt (`in_view((tx+0.5, ty+0.5, 0.7), 1.8)`), `explored`/`visible` köd-teszt; a falcsempék csak a
+  nyitott szomszéd felé eső oldalakat kapják (`RA.wall_mesh` maszk), a padló oldalsó lapjai már a 9. fejezetben kikerültek,
+  a zárt mesh-ek hátoldali lapjait a backface-teszt dobja el;
+- `detail_r = max(1,2; 3,4 - 5,0 * zoom_ratio)` csempe a kamera fókuszától; alapnagyításnál (távolság 9,5, `zoom_ratio` 0,37)
+  ez 1,55 csempe: a hős körüli 3×3 csempe (9 csempe, 1 124 face) kapja a teljes natív geometriát, a többi 67 csempe
+  (927 face) a Base/Detail proxyt; közelre nagyítva (zoom 0) 3,4 csempéig nő, távolra (zoom 1) 1,2 csempére csökken;
+- Base/Detail proxy a natív face-ekből: padló = 2×2 sík cella terület-súlyozott színnel (a 4 nagy kőlap tónusa),
+  fal = oldalanként 8×3 cella (nyolc keskeny oszlop megőrzi a borda/recess/panel ritmust, három sor az alap/panelek/felső
+  sáv tónusát) + tető-fedél; minden más face (ajtó, inda, prop, dekor) változatlanul teljes marad a proxyn is;
+- a proxyt csak a `_static_grid_far` tartalmazza; a teljes felbontású `_static_grid` és a tesztek által ellenőrzött
+  `_static` (csempénként >= 50 face, csempe-határon belüli csúcsok) érintetlen.
+
+Megtartott egyéb változtatások (`game/render3d/renderer3d.py`):
+- a statikus csempe-vetítés laza: egyedi csúcsonként egyszer vetít, de csak ha egy cullingot átment face kéri
+  (a hátoldali faloldalak és a távolság-miatt kieső face-ek csúcsai nem vetülnek ki);
+- a `light_sig` nem tartalmazza többé a kamera orbit-pozícióját (célpont és távolság igen), és vetítési cache-miss
+  esetén csak láthatóság-változásra állítja vissza a `_proj_dirty` csoportokat: tiszta yaw-forgatásnál a statikus
+  fény- és láthatósági szín (`lit color`, slot[4]) érvényes marad, nincs képkockánkénti teljes újraárnyalás;
+- a láthatósági érvénytelenítés tartalom-alapú: a vetítési kulcs és az árnyalás-cache is a `level.visible` és
+  `level.explored` `frozenset` pillanatképét hasonlítja (nem az `id`-t és a hosszt), így az azonos hosszú, helyben
+  módosított vagy újrahasznosított id-jű halmaz is érvénytelenít;
+- a köd már nem fagy be forgatás közben: a `_shade_lit` csak fényt/láthatóságot számol, a mélységfüggő ködöt
+  (`_apply_fog` képlettel azonos beágyazott számítás) minden face-nél képkockánként, a cache-elt lit színből
+  alkalmazzuk, ha a nézetmélysége megváltozott; álló kameránál a mélység nem változik, a hurok kimarad;
+  új nézetnél (forgatás) minden elavult lit szín azonnal frissül, álló kameránál a fényfrissítés marad a 3 csoportos;
+- a natív Meshy asset-építők, a `_static` geometria, a HUD/minimap logika, a mentések és az override-ok változatlanok.
+
+Ellenőrzés (nem a napló része):
+- láthatósági tartalom-teszt: a `level.visible` halmazban ugyanazzal az id-vel és hosszal (77) kicseréltünk egy
+  látható csempét egy feltárt, nem látható csempére (23,1) -> (0,0); a renderelés 2 691 pixelen változott, max 170
+  csatorna-eltéréssel, tehát az érvénytelenítés tartalomra is működik;
+- köd-teszt: 24 szögállásban (teljes körbeforgatás), 9,5 / 2,5 / 18,0 csempe kameratávolságnál összehasonlítottuk a
+  képkockánkénti ködöt a kényszerített, teljes újraárnyalással számolt referenciával. A javítás előtt a befagyó köd
+  látható eltérést adott (9,5-nél worst mean 1,061, max 94 csatorna, 16 921 pixel >10; 2,5-nél mean 4,645, 100 174
+  pixel >10), a javítás után minden szögnél és távolságnál a képpont-eltérés 0 (0 px >0).
+
+Teszt: `tests/test_render3d.py` 17 passed, 63 subtests; `test_render3d.py` + `test_meshy_asset_integration.py` +
+`test_enchant_visuals.py` 41 passed, 81 subtests. Módosított fájlok: `game/render3d/renderer3d.py`,
+`docs/MESHY_DUNGEON_INTEGRATION.md`, `sbd_analysis_output/meshy_integration/perf_optimization.json` (`helper/bench_perf.py` változatlan).
