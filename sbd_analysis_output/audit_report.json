@@ -1,0 +1,25 @@
+{
+  "seeds": 1000,
+  "seed_range": [
+    1,
+    1000
+  ],
+  "floors_generated": 26000,
+  "images_written": 26000,
+  "images_rendered": 26000,
+  "output_root": "sbd_analysis_output\\maps",
+  "violations_total": 0,
+  "violations_by_rule": {},
+  "violations": [],
+  "worker_errors": [],
+  "elapsed_seconds": 661.35,
+  "sewer_metrics": {
+    "floors": 4000,
+    "mean_room_area": 58.31,
+    "mean_corridor_share": 0.1474,
+    "mean_max_straight_corridor": 18.03,
+    "mean_junctions": 625.36,
+    "min_room_area": 39.27,
+    "max_corridor_share": 0.2412
+  }
+}

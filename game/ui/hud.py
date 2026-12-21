@@ -16,17 +16,24 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
                             PROFICIENCY_CATEGORIES, PROFICIENCY_MAX,
                             proficiency_rank,
                             SHIELDS, WEAPONS, curse_level, damage_range_text,
-                            enchantment_of, is_cursed, is_helm, is_potion, is_scroll,
-                            is_thrown_weapon, item_display_name, item_name,
+                            enchantment_of, gear_curse_visible,
+                            gear_fully_identified, gear_row_blue,
+                            gear_visible_upgrade,
+                            is_cursed, is_helm, is_potion, is_scroll,
+                            is_thrown_weapon, item_buy_price, item_display_color,
+                            item_display_name, item_name, item_tier,
                             item_unknown_for_player, item_visual,
                             protection_text, resolve_shortcut_icon, split_upgrade,
                             upgrade_labels)
+from game.data.item_lore import (item_description,
+                                 unknown_potion_description)
 from game.paths import save_dir
 from game.render3d.preview import draw_item_preview
 from game.ui import theme as T
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 UPGRADE_GREEN = (124, 224, 128)
+HIDDEN_UPGRADE_TEXT = "A fejlesztési szint rejtve"
 
 DAMAGE_TYPE_TEXT = {
     "physical": "fizikai",
@@ -80,7 +87,23 @@ def _gear_kind(player, key: str) -> str | None:
     return None
 
 
+def _gear_fully_identified(key: str, player) -> bool:
+    """Safe fallback wrapper so a malformed player can never crash the HUD."""
+    try:
+        return bool(gear_fully_identified(key, player))
+    except Exception:
+        return True
+
+
 class HUD:
+    #: Backpack and merchant grids: 5 columns x 6 rows per page, up to 5 pages
+    #: (5 x 30 = 150 slots).
+    GRID_COLS = 5
+    GRID_ROWS = 6
+    GRID_PER_PAGE = GRID_COLS * GRID_ROWS
+    GRID_MAX_PAGES = 5
+    GRID_GAP = 6
+
     def __init__(self) -> None:
         self.slot_rects: list[tuple[pygame.Rect, str]] = []
         self.inventory_rows: list[tuple[pygame.Rect, str, str, str]] = []
@@ -183,14 +206,16 @@ class HUD:
 
     @staticmethod
     def _inventory_row_fill(surface, rect, level: int, unknown: bool,
-                            hover: bool, border=None, cursed: bool = False) -> None:
-        """Paint the inventory row: red cursed, pale violet unknown, blue +N.
+                            hover: bool, border=None, cursed: bool = False,
+                            blue: bool = False) -> None:
+        """Paint the inventory row: violet unknown, red cursed, blue clean gear.
 
-        A cursed piece always wins the colour: the red wash is the one thing
-        the backpack must never hide.  Identified +0 gear keeps the original
-        dark, translucent-looking row.
+        Unidentified gear stays pale violet until it is equipped.  Once worn
+        or held, a cursed piece turns red and a clean piece turns blue while
+        its exact level is still hidden (150-300 walked blocks).  After full
+        identification the blue wash is gone.
         """
-        if cursed or unknown or level:
+        if cursed or unknown or blue or level:
             if cursed:
                 color, alpha = (178, 38, 44), 122
             elif unknown:
@@ -205,6 +230,54 @@ class HUD:
                              rect)
         if border is not None:
             pygame.draw.rect(surface, border, rect, 1)
+
+    def _grid_cells(self, area: pygame.Rect) -> list[pygame.Rect]:
+        """The 5 x 6 paged icon grid inside ``area``."""
+        gap = self.GRID_GAP
+        cw = max(16, (area.width - gap * (self.GRID_COLS - 1)) // self.GRID_COLS)
+        ch = max(16, (area.height - gap * (self.GRID_ROWS - 1)) // self.GRID_ROWS)
+        return [
+            pygame.Rect(area.x + col * (cw + gap),
+                        area.y + row * (ch + gap), cw, ch)
+            for row in range(self.GRID_ROWS)
+            for col in range(self.GRID_COLS)
+        ]
+
+    def _grid_icon(self, surface, kind: str, key: str, player, rect: pygame.Rect) -> None:
+        """Draw only the item icon inside a grid cell (cached 3D preview)."""
+        base = player.gear_base(key)
+        if kind == "weapon":
+            entry = WEAPONS.get(base)
+            color = entry.color if entry is not None else T.GOLD
+        elif kind in ("armor", "shield", "helm"):
+            entry = (ARMORS if kind in ("armor", "helm") else SHIELDS).get(base)
+            color = entry.color if entry is not None else T.GOLD
+        else:
+            color = item_display_color(key, player)
+        sprite = item_visual(key, player)
+        inner = rect.inflate(-10, -10)
+        if inner.width < 6 or inner.height < 6:
+            return
+        try:
+            # A fixed pose keeps the lru_cache of the preview hot: 30 icons
+            # cost 30 cached blits, never 30 mesh renders per frame.
+            # A fully identified whip shows its blessed golden or cursed
+            # crimson sheen; unidentified pieces never leak the modifier.
+            coat = None
+            if kind == "weapon":
+                enchant = enchantment_of(key)
+                if enchant is not None:
+                    coat = enchant.color
+                else:
+                    from game.render3d.whip import visual_signature
+                    signature = visual_signature(key, player)
+                    if signature is not None:
+                        coat = signature[0]
+            draw_item_preview(surface, inner, sprite, color, 0.55,
+                              relative=(kind == "weapon"), enchant=coat)
+        except Exception:
+            pygame.draw.circle(surface, color, inner.center,
+                               max(4, min(inner.width, inner.height) // 3))
 
     def turn_upgrade_page(self, delta: int) -> None:
         self.upgrade_page = max(0, min(self.upgrade_pages - 1,
@@ -802,11 +875,11 @@ class HUD:
                             "találatonként kopik, és ha bírja, a földre esik.")
                 else:
                     hint = " Gyorshelyről felszerelhető."
-                defs.append((key, item_name(key), hotkey,
+                defs.append((key, item_display_name(key, player), hotkey,
                              WEAPONS[base].description + hint))
             elif base in ARMORS or base in SHIELDS:
                 entry = (ARMORS if base in ARMORS else SHIELDS)[base]
-                defs.append((key, item_name(key), hotkey,
+                defs.append((key, item_display_name(key, player), hotkey,
                              entry.description + " Gyorshelyről felszerelhető."))
             elif base in CONSUMABLES or base in KEYS:
                 entry = CONSUMABLES.get(base) or KEYS[base]
@@ -840,7 +913,7 @@ class HUD:
             pygame.draw.rect(surface, (22, 19, 16), rect.inflate(-8, -8))
             ability = player.abilities.get(key)
             self._draw_icon(surface, key, rect.inflate(-12, -12), ready,
-                            ability.icon if ability is not None else None)
+                            ability.icon if ability is not None else None, player=player)
             held = getattr(game, "quick_hold_ratio", lambda _i: 0.0)(index)
             if held > 0:
                 pygame.draw.arc(surface, T.GOLD_BRIGHT, rect.inflate(-5, -5),
@@ -860,13 +933,9 @@ class HUD:
             if rect.collidepoint(mouse_pos):
                 self._tooltip(surface, mouse_pos, label, description, ready)
 
-        weapon_label = f"Fegyver: {player.weapon.name}"
-        T.text(surface, f"{weapon_label}  [Q] csere", (444, 630), 12, T.PARCHMENT_DIM)
-        upgrade = player.weapon_upgrade()
-        if upgrade:
-            width = T.text_width(f"{weapon_label}  [Q] csere", 12)
-            T.text(surface, f"+{upgrade}", (444 + width + 8, 630), 12, UPGRADE_GREEN,
-                   bold=True)
+        weapon_label = f"Fegyver: {item_display_name(player.weapon_key, player)}"
+        T.text(surface, f"{weapon_label}  [Q] csere", (444, 630), 12,
+               (232, 96, 86) if player.weapon_curse() else T.PARCHMENT_DIM)
         T.text(surface, "1-6: gyorshely (2,5 mp nyomva: csere) · Shift: futás · "
                         "Space: szünet · I: hátizsák · F1: súgó",
                (444, 648), 11, T.PARCHMENT_DIM)
@@ -891,7 +960,7 @@ class HUD:
         for index, line in enumerate(lines):
             T.text(surface, line, (rect.x + 8, rect.y + 22 + index * 15), 12, T.PARCHMENT)
 
-    def _draw_icon(self, surface, key, rect, ready, icon=None) -> None:
+    def _draw_icon(self, surface, key, rect, ready, icon=None, player=None) -> None:
         color = T.GOLD_BRIGHT if ready else (120, 106, 84)
         cx, cy = rect.center
         if key == "attack":
@@ -902,10 +971,6 @@ class HUD:
             pygame.draw.rect(surface, T.COPPER, (cx - 4, cy - 16, 8, 8))
             pygame.draw.circle(surface, (190, 50, 50), (cx, cy + 6), 12)
             pygame.draw.circle(surface, (240, 140, 130), (cx - 4, cy + 3), 3)
-        elif key == "holy_water":
-            pygame.draw.polygon(surface, (210, 220, 250),
-                                [(cx, cy - 16), (cx + 8, cy + 2), (cx, cy + 14), (cx - 8, cy + 2)])
-            pygame.draw.circle(surface, (250, 240, 180), (cx, cy + 1), 2)
         elif icon == "strike":
             pygame.draw.arc(surface, color, (cx - 16, cy - 16, 32, 32), -0.8, 2.6, 3)
             pygame.draw.line(surface, color, (cx - 2, cy + 14), (cx + 12, cy + 6), 3)
@@ -993,10 +1058,12 @@ class HUD:
         else:
             # Every item gets its own 3D model as the shortcut icon; an
             # unknown key still falls back to the generic item mesh.
-            sprite, tint = resolve_shortcut_icon(key)
+            sprite, tint = resolve_shortcut_icon(key, player)
             draw_item_preview(surface, rect, sprite, tint,
                               pygame.time.get_ticks() / 900.0)
             _base, level = split_upgrade(key)
+            if level and player is not None and not player.gear_fully_identified(key):
+                level = 0
             if level:
                 T.text(surface, f"{level:+d}", (rect.right - 1, rect.bottom - 13), 10,
                        UPGRADE_GREEN if level > 0 else (210, 96, 86), bold=True,
@@ -1091,9 +1158,11 @@ class HUD:
         pygame.draw.line(surface, T.GOLD_DIM, (left.x + 12, left.y + 136),
                          (left.right - 12, left.y + 136), 1)
 
-        equipped_upgrade = player.weapon_upgrade()
-        equipped_name = item_name(player.weapon_key)
-        armor_upgrade = player.armor_upgrade()
+        weapon_known = player.gear_fully_identified(player.weapon_key)
+        armor_known = player.gear_fully_identified(player.armor_key)
+        equipped_upgrade = player.weapon_upgrade() if weapon_known else 0
+        equipped_name = item_display_name(player.weapon_key, player)
+        armor_upgrade = player.armor_upgrade() if armor_known else 0
         if not player.shield_key:
             shield_detail = "nincs felszerelve"
         elif player.two_handed:
@@ -1102,35 +1171,53 @@ class HUD:
             shield_detail = protection_text(player.shield_ac_mod(), 0)
             if player.shield_curse():
                 shield_detail += f" · átok -{player.shield_curse()}"
+        waiting = HIDDEN_UPGRADE_TEXT
         equipment = [
-            ("Fegyver", item_display_name(player.weapon_key, player),
-             f"{damage_range_text(player.weapon.dice, equipped_upgrade, player.gear_bonus_total('damage'), player.weapon_curse())} · "
-             f"{player.weapon.windup:.2f}s windup · támadás "
-             f"{player.weapon.hit_bonus + equipped_upgrade - player.weapon_curse() + player.weapon_strength_penalty():+d}",
+            ("Fegyver", equipped_name,
+             (f"{damage_range_text(player.weapon.dice, equipped_upgrade, player.gear_bonus_total('damage'), player.weapon_curse())} · "
+              f"{player.weapon.windup:.2f}s windup · támadás "
+              f"{player.weapon.hit_bonus + equipped_upgrade - player.weapon_curse() + player.weapon_strength_penalty():+d}")
+             if weapon_known else waiting,
              equipped_upgrade),
             ("Páncél", item_display_name(player.armor_key, player)
              if player.armor_key else "—",
-             (protection_text(player.armor_ac_mod(), 0)
-              + (f" · átok -{player.armor_curse()}" if player.armor_curse() else "")
-              + (
-                  f" · STR {player.armor_str_req()}" if player.armor_str_req()
-                  else "") + (
-                  f" ({player.armor_strength_penalty():+d} nehéz)"
-                  if player.armor_strength_penalty() else ""))
-             if player.armor_key else "nincs felszerelve", armor_upgrade),
+             (((protection_text(player.armor_ac_mod(), 0)
+               + (f" · átok -{player.armor_curse()}" if player.armor_curse() else "")
+               + (
+                   f" · STR {player.armor_str_req()}" if player.armor_str_req()
+                   else "") + (
+                   f" ({player.armor_strength_penalty():+d} nehéz)"
+                   if player.armor_strength_penalty() else ""))
+              if armor_known else waiting)
+             if player.armor_key else "nincs felszerelve"), armor_upgrade),
             ("Sisak", item_display_name(player.helm_key, player)
              if player.helm_key else "—",
-             (protection_text(player.helm_ac_mod(), 0)
-              + (f" · átok -{player.helm_curse()}" if player.helm_curse() else ""))
+             ((protection_text(player.helm_ac_mod(), 0)
+               + (f" · átok -{player.helm_curse()}" if player.helm_curse() else ""))
+              if player.gear_fully_identified(player.helm_key) else waiting)
              if player.helm_key else "nincs felszerelve",
-             player.helm_upgrade() if player.helm_key else 0),
+             (player.helm_upgrade() if player.gear_fully_identified(player.helm_key)
+              else 0) if player.helm_key else 0),
             ("Pajzs", item_display_name(player.shield_key, player) if player.shield_key else "—",
-             shield_detail,
-             player.armor_upgrade(player.shield_key) if player.shield_key else 0),
+             (shield_detail if player.gear_fully_identified(player.shield_key)
+              else waiting) if player.shield_key else shield_detail,
+             (player.armor_upgrade(player.shield_key)
+              if player.gear_fully_identified(player.shield_key) else 0)
+             if player.shield_key else 0),
         ]
         y = left.y + 140
-        for slot, name, detail, upgrade in equipment:
-            T.text(surface, slot, (left.x + 14, y), 12, T.GOLD_DIM)
+        equipment_keys = (player.weapon_key, player.armor_key,
+                          player.helm_key, player.shield_key)
+        for eq_index, (slot, name, detail, upgrade) in enumerate(equipment):
+            eq_key = equipment_keys[eq_index] if eq_index < len(equipment_keys) else None
+            cursed_slot = bool(eq_key and is_cursed(eq_key)
+                               and gear_curse_visible(eq_key, player))
+            if cursed_slot:
+                layer = pygame.Surface((left.width - 16, 36), pygame.SRCALPHA)
+                layer.fill((178, 38, 44, 110))
+                surface.blit(layer, (left.x + 8, y - 4))
+            T.text(surface, slot, (left.x + 14, y), 12,
+                   (242, 132, 118) if cursed_slot else T.GOLD_DIM)
             if player.is_kensai and slot in ("Páncél", "Sisak"):
                 # Kensai: a red X on every armour and helmet slot; clicking
                 # the row opens a popup that says why it cannot be worn.
@@ -1147,8 +1234,10 @@ class HUD:
                 y += 40
                 continue
             T.text(surface, name[:24], (left.x + 86, y - 2), 14,
-                   UPGRADE_GREEN if upgrade else T.PARCHMENT)
-            T.text(surface, detail, (left.x + 86, y + 15), 11, T.PARCHMENT_DIM)
+                   (242, 132, 118) if cursed_slot else
+                   (UPGRADE_GREEN if upgrade else T.PARCHMENT))
+            T.text(surface, detail, (left.x + 86, y + 15), 11,
+                   (214, 142, 132) if cursed_slot else T.PARCHMENT_DIM)
             y += 40
 
         # The left column is the hero sheet only: exactly the one weapon, the
@@ -1171,16 +1260,18 @@ class HUD:
                (right.x + 12, right.y + 10), 13, T.GOLD, bold=True)
 
         def upgrade_of(key: str) -> int:
-            return split_upgrade(key)[1]
+            return gear_visible_upgrade(key, player)
 
-        upgraded: list[tuple[str, str]] = []
-        plain: list[tuple[str, str]] = []
+        equipped_keys = {player.weapon_key, player.armor_key,
+                         player.helm_key, player.shield_key}
+        equipped_keys.discard(None)
+        last_upgraded = getattr(player, "last_upgraded_key", None)
+        weapons: list[tuple[str, str]] = []
+        gear_rows: list[tuple[str, str]] = []
         consumables: list[tuple[str, str]] = []
         for weapon_key in player.weapons:
-            if player.item_count(weapon_key) <= 0:
-                continue
-            (upgraded if upgrade_of(weapon_key) else plain).append(
-                ("weapon", weapon_key))
+            if player.item_count(weapon_key) > 0:
+                weapons.append(("weapon", weapon_key))
         for key in sorted(player.inventory):
             if player.item_count(key) <= 0:
                 continue
@@ -1188,115 +1279,108 @@ class HUD:
             if base in ARMORS or base in SHIELDS:
                 kind = ("helm" if is_helm(base) else
                         ("armor" if base in ARMORS else "shield"))
-                (upgraded if upgrade_of(key) else plain).append((kind, key))
+                gear_rows.append((kind, key))
         for key in sorted(player.inventory):
             if player.item_count(key) <= 0:
                 continue
             base = player.gear_base(key)
             if base in CONSUMABLES or (base in KEYS and base != "floor_key"):
                 consumables.append(("consumable" if base in CONSUMABLES else "key", key))
-        for bucket in (upgraded, plain, consumables):
-            bucket.sort(key=lambda pair: (pair[0], upgrade_of(pair[1])), reverse=True)
 
-        # Paging, not scrolling: two item columns per page, a left/right arrow
-        # pair and a page counter.  Only pages that hold items exist, so the
-        # counter never promises an empty page and the right arrow vanishes on
-        # the last one.  The mouse wheel turns pages too.
-        row_h, header_h = 25, 17
-        # The list starts 32 px below the panel top and must stop above the
-        # 30 px arrow strip at its foot; a page can carry all three section
-        # headers, so that many are reserved on every page.
-        list_top, pager_band = 32, 30
-        col_w = (right.width - 26) // 2
-        hovered: tuple[str, str] | None = None
-        sections = (("FEJLESZTETT TÁRGYAK (+1 felett)", upgraded, UPGRADE_GREEN),
-                    ("EGYSZERŰ TÁRGYAK (+0)", plain, T.GOLD_DIM),
-                    ("FOGYÓESZKÖZÖK ÉS KULCSOK", consumables, T.GOLD_DIM))
-        lines: list[tuple[str, object]] = []
-        for title, bucket, color in sections:
-            if not bucket:
-                continue
-            lines.append(("header", (title, color)))
-            for start in range(0, len(bucket), 2):
-                lines.append(("items", bucket[start:start + 2]))
-        per_page = max(1, (right.height - list_top - pager_band
-                           - 3 * header_h) // row_h)
-        pages = max(1, (len(lines) + per_page - 1) // per_page)
+        def gear_order(pair):
+            key = pair[1]
+            return (0 if key == last_upgraded else 1,
+                    0 if key in equipped_keys else 1,
+                    -item_tier(key), split_upgrade(key)[0], key)
+
+        weapons.sort(key=gear_order)
+        gear_rows.sort(key=gear_order)
+        consumables.sort(key=lambda pair: pair[1])
+        entries = weapons + gear_rows + consumables
+
+        # Paging, not scrolling: a 5 x 6 icon grid per page (30 cells), up to
+        # five pages (5 x 30 = 150 slots).  Only pages that hold items exist,
+        # so the counter never promises an empty page.
+        per_page = self.GRID_PER_PAGE
+        pages = max(1, min(self.GRID_MAX_PAGES,
+                           -(-len(entries) // per_page) if entries else 1))
         self.inventory_pages = pages
         self.inventory_page = max(0, min(pages - 1, self.inventory_page))
-        page_lines = lines[self.inventory_page * per_page:
-                           (self.inventory_page + 1) * per_page]
-        cursor_y = right.y + list_top
-        surface.set_clip(right.inflate(-2, -2))
-        for line_kind, payload in page_lines:
-            if line_kind == "header":
-                title, color = payload
-                T.text(surface, title, (right.x + 10, cursor_y + 2), 10, color,
-                       bold=True)
-                cursor_y += header_h
-                continue
-            for col, (kind, key) in enumerate(payload):
-                row = pygame.Rect(right.x + 10 + col * (col_w + 6),
-                                  cursor_y, col_w, row_h - 3)
-                hover = row.collidepoint(mouse_pos)
-                level = upgrade_of(key)
-                base = player.gear_base(key)
-                if kind == "weapon":
-                    entry = WEAPONS[base]
-                    label = item_name(key)
-                    equipped = key == player.weapon_key
-                    swatch = UPGRADE_GREEN if level else entry.color
-                elif kind in ("armor", "shield", "helm"):
-                    entry = (ARMORS if kind in ("armor", "helm") else SHIELDS)[base]
-                    label = item_name(key)
-                    equipped = ((key == player.armor_key) if kind == "armor" else
-                                (key == player.helm_key) if kind == "helm" else
-                                (key == player.shield_key))
-                    swatch = entry.color
-                else:
-                    entry = CONSUMABLES.get(base) or KEYS[base]
-                    label = item_display_name(key, player)
-                    equipped = False
-                    swatch = entry.color
-                count = player.item_count(key)
-                text = f"{label}{' [X]' if equipped else ''} x{count}"
-                self._inventory_row_fill(
-                    surface, row, level, item_unknown_for_player(key, player), hover,
-                    UPGRADE_GREEN if level else
-                    (T.GOLD_BRIGHT if equipped else
-                     (T.GOLD_DIM if hover else (52, 46, 38))),
-                    cursed=is_cursed(key))
-                if kind == "consumable":
-                    pygame.draw.circle(surface, swatch, (row.x + 8, row.centery), 4)
-                else:
-                    pygame.draw.rect(surface, swatch, (row.x + 4, row.y + 5, 4, 13))
-                if player.is_kensai and kind in ("armor", "helm"):
-                    # Armour and helmet rows carry the same red X as the slots.
-                    red = (226, 54, 48)
-                    cx, cy = row.x + 8, row.centery
-                    pygame.draw.line(surface, red, (cx - 4, cy - 4), (cx + 4, cy + 4), 2)
-                    pygame.draw.line(surface, red, (cx - 4, cy + 4), (cx + 4, cy - 4), 2)
-                if T.text_width(text, 11) > row.width - 22:
-                    text = text[:max(4, (row.width - 26) // 6)] + "…"
-                T.text(surface, text, (row.x + 14, row.y + 3), 11,
-                       UPGRADE_GREEN if level else
-                       (T.GOLD_BRIGHT if equipped else T.PARCHMENT))
-                self.inventory_rows.append((row, kind, key, entry.name))
-                if hover:
-                    hovered = (kind, key)
-            cursor_y += row_h
-        surface.set_clip(None)
-        if not lines:
-            T.text(surface, "Üres.", (right.x + 12, right.y + 40), 13, T.PARCHMENT_DIM)
-        elif pages > 1:
-            # Arrows above the bottom edge of the backpack panel.
-            self.inventory_nav += self._draw_pager(
-                surface, mouse_pos, right.centerx, right.bottom - 30,
-                self.inventory_page, pages)
+        page_entries = entries[self.inventory_page * per_page:
+                               (self.inventory_page + 1) * per_page]
+        area = pygame.Rect(right.x + 10, right.y + 34,
+                           right.width - 20, right.height - 34 - 36)
+        cells = self._grid_cells(area)
+        hovered: tuple[str, str] | None = None
+        for index, (kind, key) in enumerate(page_entries):
+            if index >= len(cells):
+                break
+            cell = cells[index]
+            hover = cell.collidepoint(mouse_pos)
+            level = upgrade_of(key)
+            base = player.gear_base(key)
+            equipped = ((key == player.weapon_key) if kind == "weapon" else
+                        (key == player.armor_key) if kind == "armor" else
+                        (key == player.helm_key) if kind == "helm" else
+                        (key == player.shield_key) if kind == "shield" else False)
+            unknown = item_unknown_for_player(key, player)
+            is_gear = kind in ("weapon", "armor", "shield", "helm")
+            self._inventory_row_fill(
+                surface, cell, level, unknown, hover,
+                UPGRADE_GREEN if level else
+                (T.GOLD_BRIGHT if equipped else
+                 (T.GOLD_DIM if hover else (52, 46, 38))),
+                cursed=is_gear and is_cursed(key) and not unknown,
+                blue=is_gear and not unknown and gear_row_blue(key, player))
+            self._grid_icon(surface, kind, key, player, cell)
+            if equipped:
+                T.text(surface, "X", (cell.x + 5, cell.y + 3), 12,
+                       T.GOLD_BRIGHT, bold=True, shadow=False)
+            if level:
+                T.text(surface, f"+{level}", (cell.right - 4, cell.y + 2), 11,
+                       UPGRADE_GREEN, bold=True, align="right", shadow=False)
+            elif (is_gear and is_cursed(key)
+                  and gear_curse_visible(key, player)
+                  and not _gear_fully_identified(key, player)):
+                # A hidden curse shows the red wash and a mark, never -N.
+                T.text(surface, "!", (cell.right - 5, cell.y + 2), 12,
+                       (250, 150, 140), bold=True, align="right", shadow=False)
+            count = player.item_count(key)
+            if count > 1:
+                T.text(surface, f"x{count}", (cell.right - 4, cell.bottom - 15),
+                       11, T.PARCHMENT, bold=True, align="right", shadow=False)
+            if player.is_kensai and kind in ("armor", "helm"):
+                red = (226, 54, 48)
+                cx, cy = cell.x + 12, cell.centery
+                pygame.draw.line(surface, red, (cx - 6, cy - 6), (cx + 6, cy + 6), 2)
+                pygame.draw.line(surface, red, (cx - 6, cy + 6), (cx + 6, cy - 6), 2)
+            entry = None
+            if kind == "weapon":
+                entry = WEAPONS.get(base)
+            elif kind in ("armor", "helm"):
+                entry = ARMORS.get(base)
+            elif kind == "shield":
+                entry = SHIELDS.get(base)
+            else:
+                entry = CONSUMABLES.get(base) or KEYS.get(base)
+            name = entry.name if entry is not None else base
+            self.inventory_rows.append((cell, kind, key, name))
+            if hover:
+                hovered = (kind, key)
+        if not entries:
+            T.text(surface, "Üres.", (right.centerx, right.y + 120), 14,
+                   T.PARCHMENT_DIM, align="center")
+        elif len(entries) > self.GRID_MAX_PAGES * per_page:
+            T.text(surface, "A hátizsák megtelt - a további tárgyak nem férnek el.",
+                   (right.centerx, right.y + 18), 10, (226, 138, 116),
+                   align="center")
+        self.inventory_nav += self._draw_pager(
+            surface, mouse_pos, right.centerx, right.bottom - 28,
+            self.inventory_page, pages)
         if hovered is not None:
             self._item_tooltip(surface, game, mouse_pos, hovered[0], hovered[1])
-        T.text(surface, "Bal klikk: felszerelés · Jobb klikk: eldobás a földre · "
-                        "G: eldobott tárgy eldobása · F: támadás / felvétel · "
+        T.text(surface, "Bal klikk: felszerelés / használat · Jobb klikk: eldobás · "
+                        "Shift+klikk vagy középső klikk: vizsgálat · G: eldobás · "
                         "1-6 hosszan: gyorshely-csere",
                (panel.centerx, panel.bottom - 26), 11, T.PARCHMENT_DIM, align="center")
 
@@ -1372,7 +1456,7 @@ class HUD:
                     self._draw_icon(surface, key, icon_rect, True,
                                     ability.icon if ability is not None else None)
                 else:
-                    sprite, tint = resolve_shortcut_icon(key)
+                    sprite, tint = resolve_shortcut_icon(key, player)
                     draw_item_preview(surface, icon_rect, sprite, tint, 0.0)
             T.text(surface, f"{index + 1}. {label[:11]}", (rect.x + 38, rect.y + 16), 11,
                    T.GOLD_BRIGHT if active else T.PARCHMENT)
@@ -1408,7 +1492,7 @@ class HUD:
             else:
                 label = (f"{item_display_name(key, player)} x{player.item_count(key)}"
                          if key in player.inventory else key)
-                sprite, tint = resolve_shortcut_icon(key)
+                sprite, tint = resolve_shortcut_icon(key, player)
                 draw_item_preview(surface, icon, sprite, tint,
                                   pygame.time.get_ticks() / 900.0)
             T.text(surface, label[:min(30, max(6, (rect.width - 40) // 6))],
@@ -1443,6 +1527,10 @@ class HUD:
         shop = getattr(game.level, "shop", None) if game.level is not None else None
         if player is None or not shop:
             return
+        # Every weapon and armour on the counter is fully identified, plain or
+        # upgraded alike; mark them here too so an early HUD draw can never
+        # show a shop ware as unknown.
+        game.mark_shop_wares_known()
         self.shop_rows = []
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 150))
@@ -1478,155 +1566,143 @@ class HUD:
         self.shop_hover = None
 
         def upgrade_of(key: str) -> int:
-            return split_upgrade(key)[1]
+            return gear_visible_upgrade(key, player)
 
-        # Upgraded wares are their own group above the plain stock, exactly as
-        # in the backpack, so a +2 sword never hides among +0 goods.
+        # Same 5 x 6 paged icon grid as the backpack for both halves of the
+        # counter: buy wares on the left, sellable goods on the right.
         available: list[tuple[int, dict]] = []
-        displayed: list[dict] = []
+        displayed: list[tuple[int, dict]] = []
         for index, entry in enumerate(shop["stock"]):
             if entry.get("sold"):
+                # Second-hand wares the hero sold to the keeper.  They keep
+                # their sold_by_player / cursed flags and stay buyable.
                 if entry.get("display_key"):
-                    displayed.append(entry)
+                    displayed.append((index, entry))
                 continue
             available.append((index, entry))
-        upgraded = [(i, e) for i, e in available if upgrade_of(e["key"])]
-        plain = [(i, e) for i, e in available if not upgrade_of(e["key"])]
-        upgraded.sort(key=lambda pair: -upgrade_of(pair[1]["key"]))
-        step = 18
-        buy_lines: list[tuple] = []
-        for title, bucket, color in (("FEJLESZTETT ÁRUK (+1 felett)", upgraded,
-                                      UPGRADE_GREEN),
-                                     ("EGYSZERŰ ÁRUK (+0)", plain, T.GOLD_DIM)):
-            if not bucket:
-                continue
-            buy_lines.append(("header", title, color))
-            buy_lines.extend(("buy", index, entry) for index, entry in bucket)
-        if displayed:
-            buy_lines.append(("header", "A PULTON (eladva)", T.GOLD_DIM))
-            buy_lines.extend(("sold", entry) for entry in displayed)
-        # Pages, not scrolling: the arrows sit in the list foot and the counter
-        # only ever names pages that exist.
-        self.shop_pages, buy_pages = _paginate_lines(buy_lines, step,
-                                                     left.height - 66)
-        self.shop_page = min(self.shop_page, self.shop_pages - 1)
-        y = left.y + 30
-        surface.set_clip(left.inflate(-2, -2))
-        for line in buy_pages[self.shop_page]:
-            if line[0] == "header":
-                T.text(surface, line[1], (left.x + 12, y), 9, line[2], bold=True)
-                y += 14
-                continue
-            if line[0] == "sold":
-                entry = line[1]
-                key = entry["display_key"]
-                row = pygame.Rect(left.x + 10, y, left.width - 20, step - 2)
-                pygame.draw.rect(surface, (25, 30, 25), row)
-                pygame.draw.rect(surface, (62, 92, 62), row, 1)
-                label = item_display_name(key, player)
-                if T.text_width(label, 11) > row.width - 100:
-                    label = label[:max(6, (row.width - 106) // 6)] + "…"
-                T.text(surface, label, (row.x + 8, row.y + 2), 11,
-                       (146, 186, 146))
-                T.text(surface, "eladva", (row.right - 8, row.y + 2), 10,
-                       (112, 154, 112), align="right")
-                y += step
-                continue
-            _tag, index, entry = line
-            key = entry["key"]
-            price = int(entry["price"])
+        available.sort(key=lambda pair: (
+            -upgrade_of(pair[1]["key"]),
+            -int(curse_level(pair[1]["key"]) > 0), pair[0]))
+        buy_entries = [("buy", index, entry) for index, entry in available]
+        buy_entries += [("resale", index, entry) for index, entry in displayed]
+        buy_per = self.GRID_PER_PAGE
+        self.shop_pages = max(1, min(self.GRID_MAX_PAGES,
+                                     -(-len(buy_entries) // buy_per)
+                                     if buy_entries else 1))
+        self.shop_page = max(0, min(self.shop_pages - 1, self.shop_page))
+        buy_area = pygame.Rect(left.x + 10, left.y + 30,
+                               left.width - 20, left.height - 34 - 36)
+        buy_cells = self._grid_cells(buy_area)
+        for cell_index, (tag, index, entry) in enumerate(
+                buy_entries[self.shop_page * buy_per:
+                            (self.shop_page + 1) * buy_per]):
+            cell = buy_cells[cell_index]
+            key = entry["key"] if tag == "buy" else entry["display_key"]
+            kind = _gear_kind(player, key) or "consumable"
+            hover = cell.collidepoint(mouse_pos)
+            if tag == "buy":
+                price = int(entry["price"])
+            else:
+                price = int(entry.get("display_price") or 0)
+                if price <= 0:
+                    price = int(item_buy_price(key, game.floor))
             affordable = player.gold >= price
-            row = pygame.Rect(left.x + 10, y, left.width - 20, step - 2)
-            hover = row.collidepoint(mouse_pos)
-            pygame.draw.rect(surface, (54, 46, 32) if hover else (30, 26, 21), row)
-            pygame.draw.rect(surface, UPGRADE_GREEN if upgrade_of(key) else
-                             (T.GOLD_BRIGHT if hover else (56, 50, 40)), row, 1)
-            label = item_display_name(key, player)
-            if T.text_width(label, 11) > row.width - 104:
-                label = label[:max(6, (row.width - 110) // 6)] + "…"
-            T.text(surface, label, (row.x + 8, row.y + 2), 11,
-                   (UPGRADE_GREEN if upgrade_of(key) else T.PARCHMENT)
-                   if affordable else (150, 132, 116))
-            T.text(surface, f"{price} arany", (row.right - 8, row.y + 2), 11,
-                   T.GOLD_BRIGHT if affordable else (186, 96, 86), align="right")
-            self.shop_rows.append((row, "buy", index))
+            if tag == "resale":
+                self._inventory_row_fill(
+                    surface, cell, upgrade_of(key), False, hover,
+                    UPGRADE_GREEN if upgrade_of(key) else
+                    (T.GOLD_BRIGHT if hover else (70, 96, 76)),
+                    cursed=bool(entry.get("cursed")) or is_cursed(key))
+            else:
+                self._inventory_row_fill(
+                    surface, cell, upgrade_of(key), False, hover,
+                    UPGRADE_GREEN if upgrade_of(key) else
+                    (T.GOLD_BRIGHT if hover else (56, 50, 40)),
+                    cursed=is_cursed(key) and gear_curse_visible(key, player))
+            self._grid_icon(surface, kind, key, player, cell)
+            if tag == "resale":
+                T.text(surface, "vissza", (cell.x + 4, cell.y + 3), 9,
+                       (150, 196, 156), shadow=False)
+            T.text(surface, f"{price} ar.", (cell.centerx, cell.bottom - 16), 11,
+                   T.GOLD_BRIGHT if affordable else (196, 104, 92),
+                   align="center", shadow=False)
+            self.shop_rows.append((cell, tag, index))
             if hover:
-                self.shop_hover = (_gear_kind(player, key), key,
-                                   "Kattints: vásárlás")
-            y += step
-        surface.set_clip(None)
-        if not buy_lines:
+                self.shop_hover = (
+                    kind, key,
+                    "Bal klikk: visszavásárlás · Jobb klikk: vizsgálat"
+                    if tag == "resale" else
+                    "Bal klikk: vásárlás · Jobb klikk: vizsgálat")
+        if not buy_entries:
             T.text(surface, "Minden elfogyott - gyere vissza később.",
-                   (left.x + 12, left.y + 40), 12, T.PARCHMENT_DIM)
+                   (left.centerx, left.y + 90), 12, T.PARCHMENT_DIM,
+                   align="center")
         self.shop_nav += self._draw_pager(
             surface, mouse_pos, left.centerx, left.bottom - 26,
             self.shop_page, self.shop_pages, tag=("buy",))
 
-        upgraded_sale: list[tuple[str, str]] = []
-        plain_sale: list[tuple[str, str]] = []
+        sell_entries: list[tuple[str, str]] = []
+        worn = {player.weapon_key, player.armor_key,
+                player.helm_key, player.shield_key}
         for key in player.weapons:
             if player.item_count(key) > 0:
-                (upgraded_sale if upgrade_of(key) else plain_sale).append(
-                    ("weapon", key))
+                sell_entries.append(("weapon", key))
         for key in sorted(player.inventory):
             if player.item_count(key) <= 0:
                 continue
             base = player.gear_base(key)
             if base in ARMORS or base in SHIELDS:
+                if any(existing == key for _k, existing in sell_entries):
+                    continue
                 kind = ("helm" if is_helm(base) else
                         ("armor" if base in ARMORS else "shield"))
-                (upgraded_sale if upgrade_of(key) else plain_sale).append((kind, key))
+                sell_entries.append((kind, key))
             elif base in CONSUMABLES or base in KEYS:
-                plain_sale.append(("consumable", key))
-        upgraded_sale.sort(key=lambda pair: -upgrade_of(pair[1]))
-        sell_lines: list[tuple] = []
-        for title, bucket, color in (("FEJLESZTETT (+1 felett)", upgraded_sale,
-                                      UPGRADE_GREEN),
-                                     ("EGYSZERŰ (+0)", plain_sale, T.GOLD_DIM)):
-            if not bucket:
-                continue
-            sell_lines.append(("header", title, color))
-            sell_lines.extend(("sell", kind, key) for kind, key in bucket)
-        self.shop_sell_pages, sell_pages = _paginate_lines(sell_lines, step,
-                                                          right.height - 66)
-        self.shop_sell_page = min(self.shop_sell_page, self.shop_sell_pages - 1)
-        y = right.y + 30
-        surface.set_clip(right.inflate(-2, -2))
-        for line in sell_pages[self.shop_sell_page]:
-            if line[0] == "header":
-                T.text(surface, line[1], (right.x + 12, y), 10, line[2], bold=True)
-                y += 16
-                continue
-            _tag, kind, key = line
+                sell_entries.append(("consumable", key))
+        sell_entries.sort(key=lambda pair: (
+            -upgrade_of(pair[1]), 0 if pair[1] in worn else 1, pair[1]))
+        sell_per = self.GRID_PER_PAGE
+        self.shop_sell_pages = max(1, min(self.GRID_MAX_PAGES,
+                                          -(-len(sell_entries) // sell_per)
+                                          if sell_entries else 1))
+        self.shop_sell_page = max(0, min(self.shop_sell_pages - 1,
+                                         self.shop_sell_page))
+        sell_area = pygame.Rect(right.x + 10, right.y + 30,
+                                right.width - 20, right.height - 34 - 36)
+        sell_cells = self._grid_cells(sell_area)
+        for cell_index, (kind, key) in enumerate(
+                sell_entries[self.shop_sell_page * sell_per:
+                             (self.shop_sell_page + 1) * sell_per]):
+            cell = sell_cells[cell_index]
             count = player.item_count(key)
             equipped = ((key == player.weapon_key and count <= 1)
                         or (key == player.armor_key and count <= 1)
                         or (key == player.helm_key and count <= 1)
                         or (key == player.shield_key and count <= 1))
             price = game._shop_sell_price(key)
-            row = pygame.Rect(right.x + 10, y, right.width - 20, step - 2)
-            hover = row.collidepoint(mouse_pos) and not equipped
-            pygame.draw.rect(surface, (52, 44, 31) if hover else (30, 26, 21), row)
-            pygame.draw.rect(surface, UPGRADE_GREEN if upgrade_of(key) else
-                             (T.GOLD_BRIGHT if hover else (56, 50, 40)), row, 1)
-            label = item_display_name(key, player) + (f" x{count}" if count > 1 else "")
-            if T.text_width(label, 12) > row.width - 94:
-                label = label[:max(6, (row.width - 100) // 7)] + "…"
-            T.text(surface, label, (row.x + 8, row.y + 4), 12,
-                   (120, 110, 100) if equipped else
-                   (UPGRADE_GREEN if upgrade_of(key) else T.PARCHMENT))
+            hover = cell.collidepoint(mouse_pos) and not equipped
+            self._inventory_row_fill(
+                surface, cell, upgrade_of(key), False, hover,
+                UPGRADE_GREEN if upgrade_of(key) else
+                (T.GOLD_BRIGHT if hover else (56, 50, 40)),
+                cursed=is_cursed(key) and gear_curse_visible(key, player))
+            self._grid_icon(surface, kind, key, player, cell)
+            if equipped:
+                T.text(surface, "X", (cell.x + 5, cell.y + 3), 12,
+                       T.GOLD_BRIGHT, bold=True, shadow=False)
             T.text(surface, "viselt" if equipped else f"+{price}",
-                   (row.right - 8, row.y + 4), 12,
-                   (120, 110, 100) if equipped else T.GOLD_BRIGHT, align="right")
+                   (cell.centerx, cell.bottom - 16), 11,
+                   (140, 126, 112) if equipped else T.GOLD_BRIGHT,
+                   align="center", shadow=False)
             if not equipped:
-                self.shop_rows.append((row, "sell", key))
-                if row.collidepoint(mouse_pos):
-                    self.shop_hover = (kind, key, "Kattints: eladás")
-            y += step
-        surface.set_clip(None)
-        if not sell_lines:
+                self.shop_rows.append((cell, "sell", key))
+                if hover:
+                    self.shop_hover = (kind, key,
+                                       "Bal klikk: eladás · Jobb klikk: vizsgálat")
+        if not sell_entries:
             T.text(surface, "Nincs eladható tárgy a hátizsákban.",
-                   (right.x + 12, right.y + 40), 12, T.PARCHMENT_DIM)
+                   (right.centerx, right.y + 90), 12, T.PARCHMENT_DIM,
+                   align="center")
         self.shop_nav += self._draw_pager(
             surface, mouse_pos, right.centerx, right.bottom - 26,
             self.shop_sell_page, self.shop_sell_pages, tag=("sell",))
@@ -1709,80 +1785,96 @@ class HUD:
                 return
             color = entry.color
             title = item_display_name(key, player)
-            description = entry.description
+            description = item_description(key)
             enchant = enchantment_of(key)
-            if enchant is not None and player.knows_enchantment(key):
+            if enchant is not None:
                 description = f"{enchant.name} bűvölet: {enchant.description} {description}"
-            curse = curse_level(key)
+            full = player.gear_fully_identified(key)
+            # The hidden -N curse number is only named after identification;
+            # the red row wash still warns the hero before that.
+            curse = curse_level(key) if full else 0
             if curse:
                 description = (f"Átkozott: -{curse} sebzés, találat és hatótáv. "
                                f"Átoktörő vagy fejlesztési tekercs oldhatja. "
                                + description)
             owned = player.item_count(key)
-            stat_line = (f"{damage_range_text(entry.dice, upgrade, curse=curse)} · "
-                         f"támadás +{entry.hit_bonus + upgrade - curse} · "
-                         f"hatótáv {max(1.0, entry.reach - min(0.2, 0.1 * curse)):.1f}")
-            if owned:
-                stat_line += f" · készlet {owned}"
-            if getattr(entry, "durability", 0):
-                left = player.thrown_uses.get(key, entry.durability)
-                stat_line += f" · tartósság {left}/{entry.durability}"
-            required = int(getattr(entry, "str_req", 0))
-            if required:
-                penalty = player.weapon_strength_penalty(key)
-                stat_line += f" · STR {required}"
-                if penalty:
-                    stat_line += f" ({penalty:+d} találat)"
+            if not full:
+                stat_line = HIDDEN_UPGRADE_TEXT
+                if owned:
+                    stat_line += f" · készlet {owned}"
+            else:
+                hit = entry.hit_bonus + upgrade - curse
+                thac0 = max(1, player.thac0 - player.proficiency_thac0_bonus(key) - hit)
+                stat_line = (f"THAC0 {thac0} · {damage_range_text(entry.dice, upgrade, curse=curse)} · "
+                             f"támadás {hit:+d} · "
+                             f"hatótáv {max(1.0, entry.reach - min(0.2, 0.1 * curse)):.1f}")
+                if owned:
+                    stat_line += f" · készlet {owned}"
+                if getattr(entry, "durability", 0):
+                    left = player.thrown_uses.get(key, entry.durability)
+                    stat_line += f" · tartósság {left}/{entry.durability}"
+                required = int(getattr(entry, "str_req", 0))
+                if required:
+                    penalty = player.weapon_strength_penalty(key)
+                    stat_line += f" · STR {required}"
+                    if penalty:
+                        stat_line += f" ({penalty:+d} találat)"
         elif kind in ("armor", "shield", "helm"):
             entry = (ARMORS if kind in ("armor", "helm") else SHIELDS).get(base)
             if entry is None:
                 return
             color = entry.color
             title = item_display_name(key, player)
-            description = entry.description
+            description = item_description(key)
             enchant = enchantment_of(key)
-            if enchant is not None and player.knows_enchantment(key):
+            if enchant is not None:
                 description = f"{enchant.name} bűvölet: {enchant.description} {description}"
-            curse = curse_level(key)
+            full = player.gear_fully_identified(key)
+            curse = curse_level(key) if full else 0
             if curse:
                 description = (f"Átkozott: -{curse} védelem. Átoktörő vagy "
                                f"fejlesztési tekercs oldhatja. " + description)
             equipped = ((key == player.armor_key) if kind == "armor" else
                         (key == player.helm_key) if kind == "helm" else
                         (key == player.shield_key))
-            if kind == "armor":
-                ac, req = player.armor_ac_mod(key), player.armor_str_req(key)
-            elif kind == "helm":
-                ac, req = player.helm_ac_mod(key), player.helm_str_req(key)
-            else:
-                ac = (int(entry.ac_mod) - min(MAX_UPGRADE, upgrade) + curse)
-                req = max(0, int(entry.str_req) - min(MAX_UPGRADE, upgrade) // 2)
             owned = player.item_count(key)
             status = (("felszerelve" if equipped else "a hátizsákban") if owned
                       else "megvásárolható")
-            stat_line = f"{protection_text(ac, 0)} · "
-            if owned:
-                stat_line += f"készlet {owned} · "
-            stat_line += status
-            if req:
-                stat_line += f" · STR {req}"
-            if kind == "armor" and equipped and player.armor_strength_penalty():
-                stat_line += f" ({player.armor_strength_penalty():+d} AC)"
-            if kind == "helm" and equipped and player.helm_strength_penalty():
-                stat_line += f" ({player.helm_strength_penalty():+d} AC)"
+            if not full:
+                stat_line = HIDDEN_UPGRADE_TEXT
+                if owned:
+                    stat_line += f" · készlet {owned}"
+                stat_line += f" · {status}"
+            else:
+                if kind == "armor":
+                    ac, req = player.armor_ac_mod(key), player.armor_str_req(key)
+                elif kind == "helm":
+                    ac, req = player.helm_ac_mod(key), player.helm_str_req(key)
+                else:
+                    ac = (int(entry.ac_mod) - min(MAX_UPGRADE, upgrade) + curse)
+                    req = max(0, int(entry.str_req) - min(MAX_UPGRADE, upgrade) // 2)
+                stat_line = f"{protection_text(ac, 0)} · "
+                if owned:
+                    stat_line += f"készlet {owned} · "
+                stat_line += status
+                if req:
+                    stat_line += f" · STR {req}"
+                if kind == "armor" and equipped and player.armor_strength_penalty():
+                    stat_line += f" ({player.armor_strength_penalty():+d} AC)"
+                if kind == "helm" and equipped and player.helm_strength_penalty():
+                    stat_line += f" ({player.helm_strength_penalty():+d} AC)"
         else:
             entry = CONSUMABLES.get(base) or KEYS.get(base)
             if entry is None:
                 return
-            color = entry.color
+            color = item_display_color(key, player)
             title = item_display_name(key, player)
-            description = entry.description
+            description = item_description(key)
             if is_potion(key) and not player.knows_item(key):
-                description = ("Ismeretlen ital. Az első korty felfedi a "
-                               "hatását.")
+                description = unknown_potion_description(key, player)
             elif is_scroll(key) and not player.knows_item(key):
-                description = ("Ismeretlen tekercs. Az első felolvasás "
-                               "felfedi a hatását.")
+                description = ("Ismeretlen tekercs. A felirata még nem "
+                               "olvasható, a hatása az első felolvasásig rejtve marad.")
             stat_line = f"Készlet: {player.item_count(key)}"
             upgrade = 0
 
@@ -1806,10 +1898,16 @@ class HUD:
         T.panel(surface, preview, (11, 10, 9), T.GOLD_DIM, 1, inner=False)
         enchant = enchantment_of(key)
         curse = curse_level(key)
-        draw_item_preview(surface, preview.inflate(-8, -8), item_visual(key), color,
+        preview_coat = enchant.color if enchant is not None else None
+        if preview_coat is None and split_upgrade(key)[0] == "whip":
+            from game.render3d.whip import visual_signature
+            signature = visual_signature(key, player)
+            if signature is not None:
+                preview_coat = signature[0]
+        draw_item_preview(surface, preview.inflate(-8, -8), item_visual(key, player), color,
                           pygame.time.get_ticks() / 900.0,
                           relative=split_upgrade(key)[0] in WEAPONS,
-                          enchant=enchant.color if enchant is not None else None)
+                          enchant=preview_coat)
         if enchant is not None or curse:
             # A small badge in the model's bottom-right corner: green/coloured
             # for a blessing, blood red for a curse.
@@ -1860,6 +1958,16 @@ class HUD:
             if player.item_count(key) > 0 and (base in ARMORS or base in SHIELDS):
                 columns[1][1].append((key, "helm" if is_helm(base) else
                                       ("armor" if base in ARMORS else "shield")))
+        last_upgraded = getattr(player, "last_upgraded_key", None)
+        worn = {player.weapon_key, player.armor_key,
+                player.helm_key, player.shield_key}
+        worn.discard(None)
+        for _title, entries in columns:
+            # Worn / equipped pieces always sit at the very top of the grid,
+            # above every carried item, then the last upgraded piece.
+            entries.sort(key=lambda pair: (0 if pair[0] in worn else 1,
+                                           0 if pair[0] == last_upgraded else 1,
+                                           pair[0]))
         col_w = (panel.width - 78) // 2
         revealed = (panel.bottom - 74) - (panel.y + 98)
         per_page = max(1, revealed // 42)
@@ -1877,15 +1985,19 @@ class HUD:
             for key, kind in entries[start:start + per_page]:
                 rect = pygame.Rect(x, y, col_w, 38)
                 hover = rect.collidepoint(mouse_pos)
-                T.panel(surface, rect, (48, 40, 29) if hover else (30, 26, 21),
-                        T.GOLD_BRIGHT if hover else T.GOLD_DIM, 2)
-                level = (player.weapon_upgrade(key) if kind == "weapon"
-                         else player.armor_upgrade(key))
+                is_worn = key in worn
+                T.panel(surface, rect, (66, 52, 30) if is_worn else
+                        ((48, 40, 29) if hover else (30, 26, 21)),
+                        T.GOLD_BRIGHT if (is_worn or hover) else T.GOLD_DIM, 2)
+                level = gear_visible_upgrade(key, player)
                 name = item_display_name(key, player)
-                T.text(surface, name[:26], (rect.x + 10, rect.y + 4), 13,
+                T.text(surface, name[:24], (rect.x + 10, rect.y + 4), 13,
                        UPGRADE_GREEN if level else T.PARCHMENT, bold=True)
+                if is_worn:
+                    T.text(surface, "VISELT", (rect.right - 8, rect.y + 4), 9,
+                           T.GOLD_BRIGHT, bold=True, align="right")
                 base = player.gear_base(key)
-                curse = curse_level(key)
+                curse = curse_level(key) if gear_curse_visible(key, player) else 0
                 if kind == "weapon":
                     weapon = WEAPONS[base]
                     detail = (f"{damage_range_text(weapon.dice, level, curse=curse)} · "
@@ -1959,7 +2071,8 @@ class HUD:
             T.text(surface, name[:44], (rect.x + 12, rect.y + 4), 14,
                    (246, 176, 168), bold=True)
             curse = curse_level(key)
-            base, upgrade = split_upgrade(key)
+            base = split_upgrade(key)[0]
+            upgrade = gear_visible_upgrade(key, player)
             level = max(upgrade, curse)
             if kind == "weapon":
                 entry = WEAPONS[base]
@@ -2083,7 +2196,8 @@ class HUD:
             T.panel(surface, rect, (66, 40, 26) if hover else (42, 30, 22),
                     (232, 158, 96) if hover else (150, 106, 70), 2)
             base = split_upgrade(key)[0]
-            tint = CONSUMABLES[base].color if base in CONSUMABLES else T.PARCHMENT
+            tint = (item_display_color(key, player) if base in CONSUMABLES
+                    else T.PARCHMENT)
             T.text(surface, item_display_name(key, player)[:46],
                    (rect.x + 12, rect.y + 4), 15, tint, bold=True)
             if base == "liquid_flame":
@@ -2286,7 +2400,7 @@ class HUD:
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 170))
         surface.blit(dim, (0, 0))
-        panel = pygame.Rect(LOGICAL_W // 2 - 260, 58, 520, 606)
+        panel = pygame.Rect(LOGICAL_W // 2 - 260, 42, 520, 638)
         T.panel(surface, panel, (29, 25, 20), T.GOLD, 3)
         T.text(surface, "JÁTÉKMENÜ", (panel.centerx, panel.y + 12), 27,
                T.GOLD_BRIGHT, bold=True, align="center")
@@ -2299,10 +2413,12 @@ class HUD:
         camera = game.renderer.camera
         mode_label = "Követő" if getattr(game, "camera_mode", "follow") == "follow" \
             else "Szabad"
+        fullscreen_on = bool(getattr(game, "fullscreen", False))
         entries = (
             ("resume", "Folytatás"),
             ("save_pick", "Mentés — slot választása"),
             ("camera_toggle", f"Kamera mód: {mode_label}"),
+            ("fullscreen_toggle", f"Teljes képernyő: {'Be' if fullscreen_on else 'Ki'}"),
             ("keybinds", "Billentyűkiosztás"),
             ("main_menu", "Főmenü"),
             ("quit_game", "Kilépés a játékból"),
@@ -2323,12 +2439,18 @@ class HUD:
             volume_label = "némítva"
         else:
             volume_label = f"{volume}%"
+        sfx_volume = int(round(float(getattr(game.audio, "sfx_volume", 0.8)) * 100))
+        if getattr(game.audio, "sfx_muted", False):
+            sfx_label = "némítva"
+        else:
+            sfx_label = f"{sfx_volume}%"
         pairs = (
             ("Dőlésszög", "pitch_down", "pitch_up", f"{camera.pitch_deg:.0f}°"),
             ("Kamera zoom", "camzoom_out", "camzoom_in", f"{camera.distance:.1f}"),
             ("Egérérzékenység", "sens_down", "sens_up",
              f"{getattr(game, 'mouse_sensitivity', 1.0):.1f}×"),
             ("Zene hangereje", "volume_down", "volume_up", volume_label),
+            ("Effektek hangereje", "sfx_down", "sfx_up", sfx_label),
         )
         for label, minus, plus, value in pairs:
             row = pygame.Rect(panel.x + 46, y, panel.width - 92, 28)
@@ -2355,6 +2477,18 @@ class HUD:
                        bold=True, align="center")
                 self.game_menu_buttons.append((rect, action))
             y += 34
+        # SFX mute switch: a full-width button below the volume rows.
+        sfx_muted = bool(getattr(game.audio, "sfx_muted", False))
+        mute_rect = pygame.Rect(panel.x + 46, y, panel.width - 92, 26)
+        hover = mute_rect.collidepoint(mouse_pos)
+        T.panel(surface, mute_rect, (56, 44, 29) if hover else (36, 30, 23),
+                T.GOLD_BRIGHT if hover else T.GOLD_DIM, 2)
+        mute_label = "Effektek némítása: BE" if sfx_muted else "Effektek némítása: KI"
+        T.text(surface, mute_label, (mute_rect.centerx, mute_rect.y + 4), 13,
+               (214, 136, 112) if sfx_muted else (T.GOLD_BRIGHT if hover else T.PARCHMENT),
+               bold=True, align="center")
+        self.game_menu_buttons.append((mute_rect, "toggle_sfx_mute"))
+        y += 32
         # The footer keeps a clear gap above the panel's bottom frame: the
         # text is measured, not guessed, so it never hangs over the edge.
         footer = "Esc: vissza a játékba · minden gomb átállítható"
@@ -2567,6 +2701,8 @@ class HUD:
             ("drágább a boltban, és külön sorban jelenik meg.", T.PARCHMENT_DIM),
             ("Minden mentődobás kiírja, mi ellen szólt,", T.PARCHMENT),
             ("és hogy sikerült-e vagy sem.", T.PARCHMENT_DIM),
+            ("Átkozott tárgy felvéve a hátizsákba kerül;", T.PARCHMENT),
+            ("a sújtás és a levételi tilalom felszereléskor lép be.", T.PARCHMENT_DIM),
             ("", T.PARCHMENT),
             ("Veszélyek", T.GOLD),
             ("A víz lemossa a Goo maró nyálkáját", T.PARCHMENT),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import zlib
 
 from game.core.dice_and_rules import (
     BASE_AC,
@@ -40,6 +41,7 @@ from game.data.items import (
     enchantment_of,
     gear_bonuses,
     is_cursed,
+    item_is_equipment,
     proficiency_bonuses,
     proficiency_category,
     split_upgrade,
@@ -48,6 +50,7 @@ from game.data.items import (
     with_curse,
     with_enchantment,
 )
+from game.data.spd_parity import GEAR_ID_MAX_STEPS, GEAR_ID_MIN_STEPS
 
 
 class Player(Entity):
@@ -146,6 +149,9 @@ class Player(Entity):
         self.thrown_uses: dict[str, int] = {}
         # Typed GODMODE cheat: no damage, endless stamina, 999 damage dealt.
         self.godmode = False
+        # NewFloorViewer: absolute invulnerability (even against grim traps
+        # and direct take_damage calls) and free movement over chasms.
+        self.viewer_invulnerable = False
         # Consumable knowledge is per run.  A potion/scroll stays unidentified
         # (unknown colour / rune name) until its first use reveals it.
         # The plain healing draught is common knowledge: every hero starts the
@@ -155,6 +161,21 @@ class Player(Entity):
         # Base keys of gear whose enchantment the hero has discovered by
         # equipping it.  Unknown enchantments hide their name in the backpack.
         self.known_enchantments: set[str] = set()
+        # Gear identification: starter and shop gear is known; every other
+        # weapon/armour stays violet until equipped, then walks 150-300 blocks
+        # before its exact identity is revealed.
+        self.known_gear: set[str] = set()
+        self.equipped_gear_seen: set[str] = set()
+        self.identified_gear: set[str] = set()
+        self.gear_walk: dict[str, float] = {}
+        self.gear_id_thresholds: dict[str, int] = {}
+        self.gear_id_events: list[str] = []
+        # The gear key most recently improved by an Upgrade scroll (or a freed
+        # curse); the backpack shows it first.
+        self.last_upgraded_key: str | None = None
+        # Per-run potion colour and scroll rune shuffle (set on new game).
+        self.potion_colors: dict[str, str] = {}
+        self.scroll_runes: dict[str, str] = {}
         # Why the last equip attempt failed (cursed gear clings to the hero).
         self.last_equip_error = ""
         # What the successful equip did on its own (a shield put on the back).
@@ -196,6 +217,12 @@ class Player(Entity):
             self.inventory.setdefault(self.shield_key, 1)
         if self.helm_key:
             self.inventory.setdefault(self.helm_key, 1)
+        # The starting kit and anything the hero already carries at the start
+        # of the run is known from the first frame.
+        for gear in (self.weapon_key, self.armor_key, self.shield_key,
+                     self.helm_key, *self.weapons, *self.inventory):
+            if item_is_equipment(gear):
+                self.mark_gear_known(gear)
 
     # ------------------------------------------------------------------ gear
     @staticmethod
@@ -306,6 +333,18 @@ class Player(Entity):
         if self.sprinting and base > 0.0 and self.stamina > 0.0:
             return base * self.SPRINT_MULTIPLIER
         return base
+
+    def take_damage(self, amount: int) -> int:
+        """Viewer mode: the hero never loses HP, whatever the source."""
+        if getattr(self, "viewer_invulnerable", False):
+            return 0
+        return super().take_damage(amount)
+
+    def can_move_to(self, level, px: float, py: float) -> bool:
+        """Viewer mode: the hero may walk across chasms without falling."""
+        if getattr(self, "viewer_invulnerable", False):
+            return level.can_stand(px, py, self.radius, allow_chasm=True)
+        return super().can_move_to(level, px, py)
 
     def can_sprint(self) -> bool:
         if self.godmode:
@@ -519,6 +558,8 @@ class Player(Entity):
         # The exact copy is the one being upgraded.  A plain ``sword`` and a
         # ``sword+2`` stay separate stacks and separate rows.
         old_key = key if key in self.inventory else base
+        self._carry_gear_knowledge(key, new_key)
+        self._carry_gear_knowledge(old_key, new_key)
         count = max(1, int(self.inventory.get(old_key, 1)))
         if old_key in self.inventory:
             self.inventory[old_key] = max(0, self.inventory[old_key] - 1)
@@ -528,11 +569,12 @@ class Player(Entity):
                 self.weapons.remove(old_key)
         self.inventory[new_key] = self.inventory.get(new_key, 0) + 1
         if new_key not in self.weapons:
-            self.weapons.append(new_key)
+            self.weapons.insert(0, new_key)
         self.weapon_upgrades[new_key] = level
         self.weapon_upgrades[base] = max(self.weapon_upgrades.get(base, 0), level)
         if self.weapon_key == old_key or (old_key == base and self.weapon_key not in self.weapons):
             self.weapon_key = new_key
+        self.last_upgraded_key = new_key
         return level
 
     def set_weapon_upgrade(self, key: str, level: int) -> int:
@@ -634,6 +676,8 @@ class Player(Entity):
             from game.data.items import with_curse
             new_key = with_curse(new_key, curse)
         old_key = key if key in self.inventory else base
+        self._carry_gear_knowledge(key, new_key)
+        self._carry_gear_knowledge(old_key, new_key)
         if old_key in self.inventory:
             self.inventory[old_key] = max(0, self.inventory[old_key] - 1)
             if self.inventory[old_key] <= 0:
@@ -646,6 +690,7 @@ class Player(Entity):
             self.helm_key = new_key
         if self.shield_key == old_key:
             self.shield_key = new_key
+        self.last_upgraded_key = new_key
         return level
 
     # -------------------------------------------------- weapon requirements
@@ -701,6 +746,10 @@ class Player(Entity):
             return self.weapon.name
         index = self.weapons.index(self.weapon_key) if self.weapon_key in self.weapons else 0
         self.weapon_key = self.weapons[(index + 1) % len(self.weapons)]
+        # Taking a new weapon in hand has the same immediate curse reveal as
+        # equipping it from the backpack.
+        self.reveal_enchantment(self.weapon_key)
+        self.reveal_gear_on_equip(self.weapon_key)
         return self.weapon.name
 
     # ------------------------------------------------------------- inventory
@@ -964,8 +1013,18 @@ class Player(Entity):
         return ""
 
     def stow_shield(self) -> str | None:
-        """Put the worn shield on the back; returns the stowed key."""
+        """Put the worn shield on the back; returns the stowed key.
+
+        A cursed shield clings to the arm: it cannot be stowed until the curse
+        is broken, so ``None`` is returned and ``last_equip_error`` explains
+        why.
+        """
         key = self.shield_key
+        if key and is_cursed(key):
+            self.last_equip_error = (
+                f"{SHIELDS[self.gear_base(key)].name} a kezedhez nőtt – "
+                "az átok nem engedi levenni. Előbb törd meg az átkot.")
+            return None
         if key:
             self.shield_key = None
         return key
@@ -985,6 +1044,81 @@ class Player(Entity):
     def note_consumed(self) -> None:
         """Start the 2 second cooldown after a consumable was used."""
         self.use_cooldown = 2.0
+
+    # --------------------------------------------------- gear identification
+    def init_run_appearances(self, seed) -> None:
+        """Shuffle potion colours and scroll runes for this run."""
+        from game.data.items import build_run_appearances
+        self.potion_colors, self.scroll_runes = build_run_appearances(seed)
+
+    def mark_gear_known(self, key: str) -> None:
+        """Mark a piece as known (starter kit, shop ware or full identification)."""
+        if item_is_equipment(key):
+            self.known_gear.add(key)
+
+    def gear_fully_identified(self, key: str | None) -> bool:
+        if not item_is_equipment(key or ""):
+            return True
+        return key in self.identified_gear or key in self.known_gear
+
+    def gear_id_threshold(self, key: str) -> int:
+        """Stable walked-block threshold for one piece of gear."""
+        if key not in self.gear_id_thresholds:
+            span = GEAR_ID_MAX_STEPS - GEAR_ID_MIN_STEPS + 1
+            h = zlib.crc32(f"{self.hero_class}:{key}".encode("utf-8"))
+            self.gear_id_thresholds[key] = GEAR_ID_MIN_STEPS + int(h % span)
+        return self.gear_id_thresholds[key]
+
+    def reveal_gear_on_equip(self, key: str) -> None:
+        """Equipping a piece reveals its curse (red/blue) and starts its walk."""
+        if not item_is_equipment(key):
+            return
+        self.equipped_gear_seen.add(key)
+        self.gear_walk.setdefault(key, 0.0)
+
+    def _carry_gear_knowledge(self, old_key: str, new_key: str) -> None:
+        """Keep identification state when a piece gets a new exact key.
+
+        A Scroll of Upgrade (or a curse change) rewrites ``sword+1`` into
+        ``sword+2``.  The new key must inherit the old key's known/identified
+        flags, the walked-block progress and the stable threshold, or the
+        backpack would forget every detail right after the upgrade.
+        """
+        if not old_key or not new_key or old_key == new_key:
+            return
+        if not item_is_equipment(new_key):
+            return
+        for bucket in (self.known_gear, self.identified_gear,
+                       self.equipped_gear_seen):
+            if old_key in bucket:
+                bucket.add(new_key)
+        if old_key in self.gear_walk:
+            self.gear_walk[new_key] = max(self.gear_walk.get(new_key, 0.0),
+                                          float(self.gear_walk[old_key]))
+        if old_key in self.gear_id_thresholds:
+            self.gear_id_thresholds.setdefault(
+                new_key, self.gear_id_thresholds[old_key])
+
+    def tick_gear_identification(self, blocks: float) -> None:
+        """Count walked blocks for worn/held gear; identify at the threshold."""
+        if blocks <= 0.0:
+            return
+        for key in {self.weapon_key, self.armor_key, self.helm_key,
+                    self.shield_key}:
+            if not item_is_equipment(key):
+                continue
+            if self.gear_fully_identified(key):
+                continue
+            self.gear_walk[key] = self.gear_walk.get(key, 0.0) + float(blocks)
+            if self.gear_walk[key] >= self.gear_id_threshold(key):
+                self.identified_gear.add(key)
+                self.reveal_enchantment(key)
+                self.gear_id_events.append(key)
+
+    def take_gear_id_events(self) -> list[str]:
+        events = list(self.gear_id_events)
+        self.gear_id_events.clear()
+        return events
 
     def equip(self, key: str) -> str:
         """Equip a piece; returns the equipped key or ``""`` when blocked."""
@@ -1008,6 +1142,7 @@ class Player(Entity):
                         f"{SHIELDS[self.gear_base(stowed)].name}.")
             self.weapon_key = key
             self.reveal_enchantment(key)
+            self.reveal_gear_on_equip(key)
         elif base in ARMORS:
             if ARMORS[base].slot == "helm":
                 self.helm_key = key
@@ -1015,10 +1150,12 @@ class Player(Entity):
                 self.armor_key = key
             self.inventory.setdefault(key, 1)
             self.reveal_enchantment(key)
+            self.reveal_gear_on_equip(key)
         elif base in SHIELDS:
             self.shield_key = key
             self.inventory.setdefault(key, 1)
             self.reveal_enchantment(key)
+            self.reveal_gear_on_equip(key)
         return key
 
     def break_curse(self, key: str) -> tuple[str, int, int] | None:
@@ -1037,6 +1174,7 @@ class Player(Entity):
         enchant = enchantment_of(key)
         if enchant is not None:
             new_key = with_enchantment(new_key, enchant.key)
+        self._carry_gear_knowledge(key, new_key)
         # Move one copy: out of the cursed stack, into the cleansed stack.
         if self.inventory.get(key, 0) > 0:
             self.inventory[key] -= 1
@@ -1047,7 +1185,7 @@ class Player(Entity):
             if key in self.weapons:
                 self.weapons.remove(key)
             if new_key not in self.weapons:
-                self.weapons.append(new_key)
+                self.weapons.insert(0, new_key)
             self.weapon_upgrades[new_key] = level
             if self.weapon_key == key:
                 fallback = next(
@@ -1070,6 +1208,7 @@ class Player(Entity):
                 self.armor_key = fallback
         elif base in SHIELDS and self.shield_key == key:
             self.shield_key = None
+        self.last_upgraded_key = new_key
         return new_key, curse, level
 
     def curse_worn_piece(self, level: int = 1) -> str:
@@ -1083,12 +1222,13 @@ class Player(Entity):
             key = getattr(self, attr, None)
             if not key or is_cursed(key) or self.item_count(key) <= 0:
                 continue
-            cursed = with_curse(key, max(1, min(3, curse_level(key) + level)))
+            cursed = with_curse(key, max(1, level))
             if self.inventory.get(key, 0) > 0:
                 self.inventory[key] -= 1
                 if self.inventory[key] <= 0:
                     self.inventory.pop(key, None)
             self.inventory[cursed] = self.inventory.get(cursed, 0) + 1
+            self._carry_gear_knowledge(key, cursed)
             if attr == "weapon_key":
                 if key in self.weapons:
                     self.weapons.remove(key)
@@ -1097,6 +1237,9 @@ class Player(Entity):
                 self.weapon_upgrades[cursed] = self.weapon_upgrades.get(
                     key, self.weapon_upgrade(key))
             setattr(self, attr, cursed)
+            # The curse just clamped onto worn gear, so its -1/-2/-3 value is
+            # visible at once (worn state, not a backpack pickup).
+            self.reveal_gear_on_equip(cursed)
             return cursed
         # Nothing worn: the trap finds the first weapon or armour in the pack.
         for key in list(self.inventory):
@@ -1108,6 +1251,7 @@ class Player(Entity):
             cursed = with_curse(key, max(1, level))
             count = self.inventory.pop(key)
             self.inventory[cursed] = self.inventory.get(cursed, 0) + count
+            self._carry_gear_knowledge(key, cursed)
             if key in self.weapons:
                 self.weapons.remove(key)
                 if cursed not in self.weapons:

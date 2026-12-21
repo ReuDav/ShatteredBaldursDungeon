@@ -15,8 +15,13 @@ headless SDL driver), and a missing or broken file, must still run the game.
 
 from __future__ import annotations
 
+import io
+import math
+import struct
 import sys
 import threading
+import time
+import wave
 from collections import OrderedDict
 from pathlib import Path
 
@@ -24,6 +29,10 @@ import pygame
 
 MENU_TRACK = "menu_theme.mp3"
 DEFAULT_VOLUME = 0.55
+DEFAULT_SFX_VOLUME = 0.80
+SFX_POOL_SIZE = 16
+SFX_COOLDOWN = 0.035
+SFX_MAX_VOICES = 3
 CROSSFADE_MS = 900
 # Decoded tracks are large (one full song in memory), so only the current and
 # the next one are kept.  The old track survives a cross-fade because its
@@ -68,18 +77,51 @@ def zone_theme_path(zone_key: str) -> Path | None:
     return _audio_dir() / name
 
 
+def sfx_path(name: str) -> Path:
+    """Path of one SFX file in the dedicated asset folder."""
+    safe = str(name or "").strip().lower().replace(" ", "_")
+    return _audio_dir() / "sfx" / f"{safe}.wav"
+
+
+def _synth_fallback_sfx(name: str) -> pygame.mixer.Sound | None:
+    """Short synthetic blip used when an SFX asset file is missing."""
+    seed = sum(ord(ch) for ch in str(name)) % 97
+    base = 240 + seed * 9
+    rate = 22050
+    frames = int(rate * 0.11)
+    data = bytearray()
+    phase = 0.0
+    for i in range(frames):
+        t = i / rate
+        freq = base * (1.0 - 0.45 * i / frames)
+        phase += math.tau * freq / rate
+        sample = math.sin(phase) * 0.32 * math.exp(-t / 0.045)
+        value = int(max(-1.0, min(1.0, sample)) * 30000)
+        data += struct.pack("<hh", value, value)
+    try:
+        return pygame.mixer.Sound(buffer=bytes(data))
+    except (pygame.error, AttributeError):
+        return None
+
+
 class AudioManager:
     """Menu and zone music on two channels, with volume and mute control."""
 
     def __init__(self, volume: float = DEFAULT_VOLUME) -> None:
         self.volume = max(0.0, min(1.0, float(volume)))
         self.muted = False
+        self.sfx_volume = DEFAULT_SFX_VOLUME
+        self.sfx_muted = False
         self.enabled = False
         self.playing_menu = False
         self.current_track: str | None = None
         self.channels: list[pygame.mixer.Channel] = []
+        self.sfx_channels: list[pygame.mixer.Channel] = []
         self._active: pygame.mixer.Channel | None = None
         self._sounds: dict[pygame.mixer.Channel, pygame.mixer.Sound] = {}
+        self._sfx_cache: dict[str, pygame.mixer.Sound | None] = {}
+        self._sfx_last: dict[str, float] = {}
+        self._sfx_channel_key: dict[pygame.mixer.Channel, str] = {}
         try:
             if not pygame.mixer.get_init():
                 # A fresh mixer invalidates Sounds decoded by an earlier one.
@@ -87,15 +129,22 @@ class AudioManager:
                 pygame.mixer.init(frequency=44100, size=-16, channels=2,
                                   buffer=1024)
             count = pygame.mixer.get_num_channels()
+            if count < SFX_POOL_SIZE + 2:
+                pygame.mixer.set_num_channels(SFX_POOL_SIZE + 2)
+                count = pygame.mixer.get_num_channels()
             if count >= 2:
                 # Two channels stay free for the music; game sounds never
                 # steal them.
                 pygame.mixer.set_reserved(2)
                 self.channels = [pygame.mixer.Channel(0),
                                  pygame.mixer.Channel(1)]
+                self.sfx_channels = [
+                    pygame.mixer.Channel(index)
+                    for index in range(2, min(count, 2 + SFX_POOL_SIZE))]
             elif count == 1:
                 self.channels = [pygame.mixer.Channel(0)]
             self._apply_volume()
+            self._apply_sfx_volume()
             self.enabled = True
         except (pygame.error, AttributeError):
             self.enabled = False
@@ -187,12 +236,102 @@ class AudioManager:
     def effective_volume(self) -> float:
         return 0.0 if self.muted else self.volume
 
+    @property
+    def effective_sfx_volume(self) -> float:
+        return 0.0 if self.sfx_muted else self.sfx_volume
+
     def _apply_volume(self) -> None:
         for channel in self.channels:
             try:
                 channel.set_volume(self.effective_volume)
             except pygame.error:
                 pass
+
+    def _apply_sfx_volume(self) -> None:
+        level = self.effective_sfx_volume
+        for channel in self.sfx_channels:
+            try:
+                channel.set_volume(level)
+            except pygame.error:
+                pass
+
+    # ------------------------------------------------------------------
+    # Sound effects: pooled channels, cooldown, polyphony cap, fallback
+    # ------------------------------------------------------------------
+    def _load_sfx(self, name: str) -> pygame.mixer.Sound | None:
+        if name in self._sfx_cache:
+            return self._sfx_cache[name]
+        if not self.enabled:
+            self._sfx_cache[name] = None
+            return None
+        sound = None
+        path = sfx_path(name)
+        if path.exists():
+            try:
+                sound = pygame.mixer.Sound(str(path))
+            except (pygame.error, OSError):
+                sound = None
+        if sound is None:
+            sound = _synth_fallback_sfx(name)
+        self._sfx_cache[name] = sound
+        return sound
+
+    def play_sfx(self, name: str, volume: float = 1.0,
+                 cooldown: float = SFX_COOLDOWN,
+                 max_voices: int = SFX_MAX_VOICES) -> bool:
+        """Play one sound on the SFX pool without touching the music."""
+        if not name:
+            return False
+        key = str(name)
+        now = time.monotonic()
+        last = self._sfx_last.get(key)
+        if last is not None and now - last < cooldown:
+            return False
+        self._sfx_last[key] = now
+        if not self.enabled or not self.sfx_channels:
+            return False
+        level = self.effective_sfx_volume
+        if level <= 0.0:
+            return False
+        sound = self._load_sfx(key)
+        if sound is None:
+            return False
+        # Limit how many copies of the same sound can overlap.
+        active_same = 0
+        free = None
+        for channel in self.sfx_channels:
+            if channel.get_busy():
+                if self._sfx_channel_key.get(channel) == key:
+                    active_same += 1
+            elif free is None:
+                free = channel
+        if active_same >= max(0, int(max_voices)):
+            return False
+        if free is None:
+            return False
+        try:
+            free.set_volume(level * max(0.0, min(1.0, float(volume))))
+            free.play(sound)
+            self._sfx_channel_key[free] = key
+        except pygame.error:
+            return False
+        return True
+
+    def set_sfx_volume(self, value: float) -> None:
+        self.sfx_volume = max(0.0, min(1.0, float(value)))
+        self._apply_sfx_volume()
+
+    def nudge_sfx_volume(self, delta: float) -> float:
+        self.set_sfx_volume(self.sfx_volume + delta)
+        if self.sfx_muted and self.sfx_volume > 0.0:
+            self.sfx_muted = False
+            self._apply_sfx_volume()
+        return self.sfx_volume
+
+    def toggle_sfx_mute(self) -> bool:
+        self.sfx_muted = not self.sfx_muted
+        self._apply_sfx_volume()
+        return self.sfx_muted
 
     def play_menu(self, fade_ms: int = 700) -> None:
         """Start the main-menu theme with ``loop = true`` (endless loop)."""
@@ -260,8 +399,14 @@ class AudioManager:
             except pygame.error:
                 pass
         self._sounds.clear()
+        for channel in self.sfx_channels:
+            try:
+                channel.stop()
+            except pygame.error:
+                pass
+        self._sfx_channel_key.clear()
 
 
-__all__ = ["AudioManager", "menu_theme_path", "zone_theme_path",
-           "MENU_TRACK", "ZONE_TRACKS", "DEFAULT_VOLUME", "CROSSFADE_MS",
-           "SOUND_CACHE_LIMIT"]
+__all__ = ["AudioManager", "menu_theme_path", "zone_theme_path", "sfx_path",
+           "MENU_TRACK", "ZONE_TRACKS", "DEFAULT_VOLUME", "DEFAULT_SFX_VOLUME",
+           "CROSSFADE_MS", "SOUND_CACHE_LIMIT", "SFX_POOL_SIZE"]

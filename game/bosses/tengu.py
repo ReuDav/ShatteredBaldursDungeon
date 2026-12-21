@@ -13,7 +13,7 @@ from game.bosses.base import Boss
 from game.config import TILE
 from game.core.dice_and_rules import Dice
 from game.core.entities import AttackStyle
-from game.core.world import Trap
+from game.core.world import FLOOR, Trap
 
 
 class Tengu(Boss):
@@ -171,11 +171,34 @@ class Tengu(Boss):
     def _activate_traps(self, engine) -> None:
         """Phase two: the floor itself becomes hostile (SPD Tengu style)."""
         player = engine.player
+        level = engine.level
+
+        def plain_floor(x: float, y: float) -> bool:
+            tile_x, tile_y = int(x // TILE), int(y // TILE)
+            if (tile_x, tile_y) in getattr(level, "solid_props", ()):
+                return False
+            tile_at = getattr(level, "tile_at_px", None)
+            if callable(tile_at):
+                return tile_at(x, y) == FLOOR
+            tile_method = getattr(level, "tile", None)
+            if callable(tile_method):
+                return tile_method(tile_x, tile_y) == FLOOR
+            return True
+
         for index in range(3):
             angle = index * math.tau / 3 + 0.5
             tx = player.x + math.cos(angle) * 2.4 * 32
             ty = player.y + math.sin(angle) * 2.4 * 32
-            engine.level.traps.append(
+            # Never put a trap on water, lava or a solid prop: snap to a
+            # plain floor tile first.
+            if not plain_floor(tx, ty):
+                spot = level.snap_to_floor(tx, ty, 8)
+                if spot is None:
+                    continue
+                tx, ty = spot
+                if not plain_floor(tx, ty):
+                    continue
+            level.traps.append(
                 Trap(tx, ty, "spike", "Tengu tőrcsapdája", Dice(2, 6), 14, "physical")
             )
         engine.log.add("Tengu csapdákat aktivál a talajon - figyelj a lábad alá!", "boss")

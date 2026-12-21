@@ -74,12 +74,35 @@ class Camera3D:
         self._right = (1.0, 0.0, 0.0)
         self._up = (0.0, 0.0, 1.0)
         self.render_scale = 1.0
+        self.viewport_w = VIEW_W
+        self.viewport_h = VIEW_H
         self._base_focal = (VIEW_H * 0.5) / math.tan(self.fov * 0.5)
         self._base_center_x = VIEW_W * 0.5
         self._base_center_y = VIEW_H * 0.60
         self._focal = self._base_focal
         self.center_x = self._base_center_x
         self.center_y = self._base_center_y
+
+    def set_viewport(self, width: int, height: int) -> None:
+        """Adapt the frustum and principal point to a new viewport size.
+
+        Wider or taller windows keep the vertical field of view and extend
+        the horizontal coverage instead of adding black bars.  The focal
+        length follows the viewport height so the perspective stays stable.
+        """
+        width = max(320, int(width))
+        height = max(200, int(height))
+        if width == self.viewport_w and height == self.viewport_h:
+            return
+        self.viewport_w = width
+        self.viewport_h = height
+        self._tan_h = self._tan_v * width / height
+        self._base_focal = (height * 0.5) / math.tan(self.fov * 0.5)
+        self._base_center_x = width * 0.5
+        self._base_center_y = height * 0.60
+        self._focal = self._base_focal * self.render_scale
+        self.center_x = self._base_center_x * self.render_scale
+        self.center_y = self._base_center_y * self.render_scale
 
     def set_render_scale(self, scale: float) -> None:
         """Shrink the projected image without changing the field of view.
@@ -98,11 +121,11 @@ class Camera3D:
 
     @property
     def view_w(self) -> int:
-        return max(1, int(VIEW_W * self.render_scale))
+        return max(1, int(self.viewport_w * self.render_scale))
 
     @property
     def view_h(self) -> int:
-        return max(1, int(VIEW_H * self.render_scale))
+        return max(1, int(self.viewport_h * self.render_scale))
 
     # ------------------------------------------------------------------
     @property

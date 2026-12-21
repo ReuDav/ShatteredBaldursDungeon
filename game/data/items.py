@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from game.core.dice_and_rules import Dice
+from game.data import spd_parity as parity
 
 
 @dataclass(frozen=True)
@@ -541,24 +542,32 @@ def weapon_category(key: str | None) -> str:
 
 # ---------------------------------------------------------------------------
 # Weapon proficiency categories (Kensai).  Every weapon in ``WEAPONS`` belongs
-# to exactly one category; the category groups weapons the way Baldur's Gate
-# groups proficiency slots, and an unmapped key lands in "other".
+# to exactly one of the three categories: main (light one-handed) weapons,
+# heavy (two-handed) weapons and ranged weapons (bows, crossbows and every
+# thrown weapon).  There is no separate "special" category.  An unmapped key
+# lands in the main-weapon category so it still gets a valid slot.
 # ---------------------------------------------------------------------------
 PROFICIENCY_MAX = 5
 PROFICIENCY_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("dagger", "Tőr"),
-    ("short_sword", "Rövid kard"),
-    ("long_sword", "Hosszú kard"),
-    ("two_handed_sword", "Kétkezes kard"),
-    ("blunt", "Hajnalcsillag / buzogány / kalapács"),
-    ("axe", "Csatabárd / fejsze"),
-    ("polearm", "Lándzsa / rúdfegyver"),
-    ("bow", "Íj / számszeríj"),
-    ("thrown", "Dobófegyver"),
-    ("whip", "Ostor"),
-    ("other", "Egyéb fegyver"),
+    ("kensai_main", "Kensai Főfegyver"),
+    ("kensai_heavy", "Kensai Nehéz"),
+    ("kensai_ranged", "Kensai Távolsági"),
 )
 PROFICIENCY_NAMES: dict[str, str] = dict(PROFICIENCY_CATEGORIES)
+# Old (pre-3-category) save keys -> new key, so old saves still load.
+LEGACY_PROFICIENCY_KEYS: dict[str, str] = {
+    "dagger": "kensai_main",
+    "short_sword": "kensai_main",
+    "long_sword": "kensai_main",
+    "two_handed_sword": "kensai_heavy",
+    "blunt": "kensai_heavy",
+    "axe": "kensai_heavy",
+    "polearm": "kensai_main",
+    "bow": "kensai_ranged",
+    "thrown": "kensai_ranged",
+    "whip": "kensai_main",
+    "other": "kensai_main",
+}
 # Rank names shown instead of bonus percentages (index = invested points).
 PROFICIENCY_RANKS: tuple[str, ...] = (
     "Kezdő", "Tanonc", "Gyakorlott", "Haladó", "Mester", "Nagymester",
@@ -573,23 +582,22 @@ def proficiency_rank(level: int) -> str:
     return PROFICIENCY_RANKS[index]
 
 _PROFICIENCY_MEMBERS: dict[str, tuple[str, ...]] = {
-    "dagger": ("dagger", "poisoned_dagger", "dirk", "throwing_knife", "kunai"),
-    "short_sword": ("worn_shortsword", "shortsword", "rapier", "scimitar", "sickle",
-                    "sai", "assassins_blade"),
-    "long_sword": ("sword", "bastard_sword", "longsword", "runic_blade", "katana",
-                   "broadsword"),
-    "two_handed_sword": ("greatsword",),
-    "blunt": ("cudgel", "club", "mace", "morning_star", "flail", "war_hammer",
-              "knuckleduster", "stone_gauntlet", "throwing_club", "throwing_hammer",
-              "throwing_stone", "force_cube"),
-    "axe": ("hand_axe", "battle_axe", "greataxe", "pickaxe", "tomahawk"),
-    "polearm": ("spear", "quarterstaff", "glaive", "fishing_spear", "throwing_spear",
-                "javelin", "trident", "dart", "incendiary_dart", "curare_dart",
-                "tipped_dart", "mage_staff", "wand"),
-    "bow": ("bow", "shortbow", "longbow", "composite_longbow", "crossbow",
-            "light_crossbow", "heavy_crossbow", "sling"),
-    "thrown": ("shuriken", "boomerang", "heavy_boomerang", "bolas"),
-    "whip": ("whip",),
+    # Light and one-handed weapons: daggers, short and long blades, one-handed
+    # axes, spears, staves of the main hand, gauntlets and the whip.
+    "kensai_main": ("worn_shortsword", "dagger", "poisoned_dagger", "rapier",
+                    "cudgel", "club", "shortsword", "hand_axe", "spear",
+                    "knuckleduster", "dirk", "sword", "pickaxe", "scimitar",
+                    "sickle", "sai", "whip", "assassins_blade", "stone_gauntlet"),
+    # Two-handed and heavy weapons: greatswords, maces, axes, polearms, the
+    # quarterstaff, the mage staff and the war scythe.
+    "kensai_heavy": ("mage_staff", "quarterstaff", "bastard_sword", "mace",
+                     "morning_star", "longsword", "battle_axe", "flail",
+                     "runic_blade", "katana", "broadsword", "greatsword",
+                     "war_hammer", "glaive", "greataxe", "war_scythe"),
+    # Every ranged weapon: bows, crossbows, sling, wand and all thrown weapons.
+    "kensai_ranged": ("crossbow", "light_crossbow", "heavy_crossbow",
+                      "bow", "shortbow", "longbow", "composite_longbow",
+                      "sling", "wand", *THROWN_WEAPONS),
 }
 
 WEAPON_PROFICIENCY: dict[str, str] = {}
@@ -597,13 +605,13 @@ for _prof_cat, _prof_keys in _PROFICIENCY_MEMBERS.items():
     for _prof_key in _prof_keys:
         WEAPON_PROFICIENCY[_prof_key] = _prof_cat
 for _prof_key in WEAPONS:
-    WEAPON_PROFICIENCY.setdefault(_prof_key, "other")
+    WEAPON_PROFICIENCY.setdefault(_prof_key, "kensai_main")
 
 
 def proficiency_category(key: str | None) -> str:
     """Proficiency category of a weapon key (upgrades/enchants ignored)."""
     base = split_upgrade(str(key or ""))[0]
-    return WEAPON_PROFICIENCY.get(base, "other")
+    return WEAPON_PROFICIENCY.get(base, "kensai_main")
 
 
 def proficiency_bonuses(level: int) -> dict[str, int]:
@@ -768,15 +776,15 @@ CONSUMABLES: dict[str, Consumable] = {
     # only show its colour until the hero drinks the first copy.
     "experience": Consumable(
         "experience", "Tapasztalat itala", "experience", None,
-        "Aranyfényű ital: azonnal tapasztalathoz jutsz, és közelebb kerülsz "
-        "a következő szinthez.", (240, 214, 120)),
+        "Azonnal tapasztalathoz jutsz, és közelebb kerülsz a következő "
+        "szinthez.", (240, 214, 120)),
     "frost": Consumable(
         "frost", "Fagy itala", "frost", None,
         "Jeges pára: a közelben álló ellenfeleket megdermeszti és lassítja.",
         (176, 224, 246)),
     "haste": Consumable(
         "haste", "Sietés itala", "haste", None,
-        "Narancsláng ital: húsz másodpercig sokkal gyorsabban mozogsz.",
+        "Húsz másodpercig sokkal gyorsabban mozogsz.",
         (238, 158, 76)),
     "invisibility": Consumable(
         "invisibility", "Láthatatlanság itala", "invisibility", None,
@@ -810,12 +818,12 @@ CONSUMABLES: dict[str, Consumable] = {
         (132, 180, 84)),
     "corrosive_gas": Consumable(
         "corrosive_gas", "Maró gáz itala", "corrosive_gas", None,
-        "Eldobva sárgászöld maró felhő mar a talajon: bent folyamatos "
-        "savsebzés és maró nyálka, kilépve rövid utóhatás.",
+        "Eldobva maró felhő mar a talajon: bent folyamatos savsebzés és "
+        "maró nyálka, kilépve rövid utóhatás.",
         (163, 230, 53)),
     "might": Consumable(
         "might", "Hatalom elixírje", "might", None,
-        "Sűrű, borostyán színű főzet: állandóan +2 erőt ad.", (218, 160, 74)),
+        "Sűrű főzet: állandóan +2 erőt ad.", (218, 160, 74)),
 
     # --- the scroll rack, each with its own carved rune ------------------
     "identify": Consumable(
@@ -891,11 +899,12 @@ POTION_KEYS: tuple[str, ...] = (
     "antidote", "holy_water", "ward_draught", "ring_ward", "strength_potion",
 )
 
-# Every potion can appear on a floor, but the permanent +1 STR draught is
-# deliberately rare (a boss/floor cache remains the reliable source).
-POTION_SPAWN_WEIGHTS: dict[str, int] = {key: 8 for key in POTION_KEYS}
-POTION_SPAWN_WEIGHTS.update({"strength_potion": 1, "might": 4,
-                             "experience": 5, "purity": 5})
+# SPD 3.3.8 deck parity: Healing 3, Experience 2, Might 2, the rest 1.
+# The permanent +1 STR draught stays a regional limited drop and is replaced
+# out of the random potion batch (see DungeonGenerator._place_loot).
+POTION_SPAWN_WEIGHTS: dict[str, int] = {
+    key: int(parity.POTION_DECK_WEIGHTS.get(key, 1)) for key in POTION_KEYS
+}
 
 
 def weighted_potion_key(rng) -> str:
@@ -909,6 +918,23 @@ SCROLL_KEYS: tuple[str, ...] = (
     "recharging", "challenge", "teleportation", "psionic_blast", "lullaby",
     "mirror_image", "enchantment", "wipe_out", "healing_scroll",
 )
+
+# SPD 3.3.8 scroll deck parity.  The Scroll of Upgrade is a regional limited
+# drop (3 per 5-floor region), so it never enters the random scroll batch.
+SCROLL_SPAWN_WEIGHTS: dict[str, int] = {
+    key: int(parity.SCROLL_DECK_WEIGHTS.get(key, 1)) for key in SCROLL_KEYS
+}
+ROLL_SCROLL_KEYS: tuple[str, ...] = tuple(
+    key for key in SCROLL_KEYS if key != "upgrade_scroll"
+)
+
+
+def weighted_scroll_key(rng) -> str:
+    """Pick one scroll type from the SPD-weighted deck (no upgrade scroll)."""
+    keys = list(ROLL_SCROLL_KEYS)
+    weights = [max(1, int(SCROLL_SPAWN_WEIGHTS.get(key, 1))) for key in keys]
+    return rng.choices(keys, weights=weights, k=1)[0]
+
 
 # Harmful draughts can be hurled at the floor: they shatter into a lingering
 # cloud or a pool of fire that keeps hurting everyone standing in it.
@@ -933,6 +959,20 @@ POTION_COLOR_NAMES: dict[str, str] = {
     "holy_water": "Ezüstfehér",
 }
 
+# Canonical liquid colour of every potion colour name.  A shuffled colour name
+# always resolves through this table to the exact RGB the 3D flask, inventory
+# swatch and tooltip preview use, so the label and the model can never drift
+# apart.
+POTION_COLOR_RGB: dict[str, tuple[int, int, int]] = {
+    POTION_COLOR_NAMES[key]: tuple(CONSUMABLES[key].color)
+    for key in POTION_COLOR_NAMES if key in CONSUMABLES
+}
+
+# Potions whose colour is shuffled per run; the healing draughts and the
+# antidote keep their canonical colour and their dedicated 3D model.
+SHUFFLED_POTION_KEYS: tuple[str, ...] = tuple(
+    key for key in POTION_KEYS if key not in parity.SHUFFLE_FIXED_POTIONS)
+
 # A rune carved on the scroll's 3D mesh.  The name is shown, the effect is not.
 SCROLL_RUNES: dict[str, str] = {
     "identify": "YNGVI", "upgrade_scroll": "RAIDO", "terror": "LAGUZ",
@@ -941,6 +981,9 @@ SCROLL_RUNES: dict[str, str] = {
     "lullaby": "BERKANAN", "mirror_image": "ODAL", "enchantment": "TIWAZ",
     "wipe_out": "SKULL", "healing_scroll": "ALGIZ",
 }
+
+# Inverse of SCROLL_RUNES: which scroll carries a given carved rune.
+SCROLL_BY_RUNE: dict[str, str] = {rune: key for key, rune in SCROLL_RUNES.items()}
 
 # ---------------------------------------------------------------------------
 # Enchantments: rare gear properties, never guaranteed on any drop
@@ -985,26 +1028,90 @@ ENCHANTMENTS: dict[str, Enchantment] = {
 ENCHANT_KEYS: tuple[str, ...] = tuple(ENCHANTMENTS)
 
 
+def item_is_equipment(key: str) -> bool:
+    """True for weapons, armour, shields and helmets."""
+    base = split_upgrade(key)[0]
+    return base in WEAPONS or base in ARMORS or base in SHIELDS
+
+
+def gear_fully_identified(key: str, player) -> bool:
+    """True when the hero knows the exact gear type and its upgrade level."""
+    if not item_is_equipment(key):
+        return True
+    if player is None or not hasattr(player, "identified_gear"):
+        return True
+    known = set(getattr(player, "known_gear", ()))
+    identified = set(getattr(player, "identified_gear", ()))
+    return key in known or key in identified
+
+
+def gear_curse_visible(key: str, player) -> bool:
+    """Curse is known once the piece is worn/held or fully identified."""
+    if player is None or not item_is_equipment(key):
+        return True
+    if gear_fully_identified(key, player):
+        return True
+    seen = set(getattr(player, "equipped_gear_seen", ()))
+    if key in seen:
+        return True
+    # A currently worn/held cursed piece is always revealed immediately, even
+    # in an older save that did not record the seen set yet.
+    return any(getattr(player, attr, None) == key for attr in
+               ("weapon_key", "armor_key", "shield_key", "helm_key"))
+
+
+def gear_visible_upgrade(key: str, player) -> int:
+    """Upgrade level shown to the player (+0 until full identification)."""
+    if not gear_fully_identified(key, player):
+        return 0
+    return split_upgrade(key)[1]
+
+
+def gear_row_blue(key: str, player) -> bool:
+    """True while worn/held gear still hides its level (blue row wash).
+
+    The blue wash marks a piece whose curse is known but whose upgrade level
+    is still being walked out (150-300 blocks).  As soon as the piece is fully
+    identified the wash disappears; an unknown, never-equipped piece stays
+    violet instead.
+    """
+    if player is None or not item_is_equipment(key):
+        return False
+    return gear_curse_visible(key, player) and not gear_fully_identified(key, player)
+
+
 def item_display_name(key: str, player=None) -> str:
-    """Player-facing name: unknown potions/scrolls and hidden enchantments stay secret."""
+    """Player-facing name: unknown items hide only what is not yet known.
+
+    Gear always shows its real name and beneficial enchantment.  The
+    +0/+1/+2/+3 level stays hidden until full identification (150-300 walked
+    blocks, starter kit or shop ware); the curse -1/-2/-3 is revealed as soon
+    as the piece is equipped.  Without a player context gear is treated as
+    unidentified, so no caller can leak an upgrade level by accident.
+    """
     base, upgrade = split_upgrade(key)
     if player is not None and base in POTION_KEYS \
             and base not in getattr(player, "identified_potions", set()):
-        return potion_unknown_name(key)
+        return potion_unknown_name(key, player)
     if player is not None and base in SCROLL_KEYS \
             and base not in getattr(player, "identified_scrolls", set()):
-        return scroll_unknown_name(key)
+        return scroll_unknown_name(key, player)
     name = find_item(base).name
     enchant = enchantment_of(key)
-    knows_enchant = getattr(player, "knows_enchantment", None)
-    if enchant is not None and player is not None \
-            and (knows_enchant is None or not knows_enchant(key)):
-        enchant = None
     label = f"{enchant.name} {name}" if enchant is not None else name
-    curse = curse_level(key)
-    if curse:
-        label = f"{label} (átkozott -{curse})"
-    return f"{label} +{upgrade}" if upgrade else label
+    equipment = item_is_equipment(key)
+    if equipment and player is None:
+        full = False
+    else:
+        full = gear_fully_identified(key, player)
+    # The hidden modifier (-N curse or +N upgrade) is only named once the
+    # piece is fully identified.  An unidentified piece still shows the
+    # red/blue row wash, but its name and tooltip never leak the number.
+    if equipment and full:
+        curse = curse_level(key)
+        if curse:
+            label = f"{label} (átkozott -{curse})"
+    return f"{label} +{upgrade}" if full and upgrade else label
 
 
 def item_unknown_for_player(key: str, player) -> bool:
@@ -1016,6 +1123,12 @@ def item_unknown_for_player(key: str, player) -> bool:
         return True
     if base in SCROLL_KEYS and base not in getattr(player, "identified_scrolls", set()):
         return True
+    if item_is_equipment(key):
+        # Every weapon and piece of armour outside the starter kit and the
+        # shop wares stays violet until the hero equips it once.
+        if not hasattr(player, "equipped_gear_seen"):
+            return False
+        return not gear_curse_visible(key, player)
     knows_enchant = getattr(player, "knows_enchantment", None)
     if enchantment_of(key) is not None and (knows_enchant is None
                                             or not knows_enchant(key)):
@@ -1086,61 +1199,53 @@ def with_enchantment(key: str, enchant_key: str) -> str:
     return with_curse(result, curse) if curse else result
 
 
-# Chance that a generated weapon/armour/shield is cursed.  Curses are rare
-# enough that most runs only meet a handful, yet common enough to matter.
-CURSE_CHANCE = 0.07
+# SPD 3.3.8 parity: every generated weapon and armour has a 30% chance to be
+# cursed (``Weapon.random`` / ``Armor.random``).  The SBD -1..-3 penalty
+# scale stays: -1 is common, -3 is rare.
+CURSE_CHANCE = parity.SPD_WEAPON_CURSE_CHANCE
+
+
+def _is_weapon_key(key: str) -> bool:
+    base, _upgrade = split_upgrade(key)
+    return base in WEAPONS
 
 
 def maybe_curse(key: str, rng, floor: int = 1) -> str:
-    """Rarely mark generated gear as cursed with a 1-3 point penalty.
+    """Mark generated gear cursed with the SPD 30% chance.
 
-    At most one piece per floor is cursed (the same per-floor bookkeeping the
-    enchantment roll uses), so a bad streak cannot fill the whole floor with
-    cursed loot.  The curse level is weighted against the harshest rolls:
-    -1 is the common curse, -3 is rare.
+    The curse strength stays on the SBD -1..-3 scale (60% / 28% / 12%).
     """
     base, _upgrade = split_upgrade(key)
     if base not in WEAPONS and base not in ARMORS and base not in SHIELDS:
         return key
     if is_cursed(key):
         return key
-    floor = max(1, int(floor))
-    if getattr(rng, "_curse_floor", None) != floor:
-        rng._curse_floor = floor
-        rng._curse_count = 0
-    if getattr(rng, "_curse_count", 0) >= 1:
+    chance = (parity.SPD_WEAPON_CURSE_CHANCE if _is_weapon_key(key)
+              else parity.SPD_ARMOR_CURSE_CHANCE)
+    if rng.random() >= chance:
         return key
-    if rng.random() >= CURSE_CHANCE:
-        return key
-    rng._curse_count = 1
     roll = rng.random()
-    level = 1 if roll < 0.60 else (2 if roll < 0.88 else 3)
+    level = 1
+    cumulative = 0.0
+    for value, weight in parity.SPD_CURSE_LEVEL_WEIGHTS:
+        cumulative += weight
+        if roll < cumulative:
+            level = value
+            break
     return with_curse(key, level)
 
 
 def maybe_enchant(key: str, rng, floor: int = 1) -> str:
-    """Rarely enchant a weapon/armour/shield: about ``1 / (level + 10)``.
-
-    Most generated gear stays plain.  The floor number acts as the item's
-    level, so shallow floors are a little richer and the deep halls stingier.
-    """
+    """Enchant generated gear with the SPD chance: 10% weapon, 15% armour."""
     base, _upgrade = split_upgrade(key)
     if base not in WEAPONS and base not in ARMORS and base not in SHIELDS:
         return key
     if enchantment_of(key) is not None:
         return key
-    floor = max(1, int(floor))
-    # Hard cap: a floor can never turn its whole arsenal magical, even by an
-    # unlucky streak.  The budget lives on the floor's RNG instance.
-    if getattr(rng, "_enchant_floor", None) != floor:
-        rng._enchant_floor = floor
-        rng._enchant_count = 0
-    if getattr(rng, "_enchant_count", 0) >= 2:
-        return key
-    chance = 1.0 / (floor + 10)
+    chance = (parity.SPD_WEAPON_ENCHANT_CHANCE if _is_weapon_key(key)
+              else parity.SPD_ARMOR_ENCHANT_CHANCE)
     if rng.random() >= chance:
         return key
-    rng._enchant_count = getattr(rng, "_enchant_count", 0) + 1
     return with_enchantment(key, rng.choice(ENCHANT_KEYS))
 
 
@@ -1152,33 +1257,85 @@ def is_scroll(key: str | None) -> bool:
     return split_upgrade(key or "")[0] in SCROLL_KEYS
 
 
-def potion_unknown_name(key: str) -> str:
+def _run_appearance(key: str, player, attr: str, table: dict[str, str],
+                    default: str) -> str:
+    """Shuffled label of this run, or the canonical table value."""
+    mapping = getattr(player, attr, None) or {}
     base = split_upgrade(key)[0]
-    colour = POTION_COLOR_NAMES.get(base, "Ismeretlen")
+    return mapping.get(base) or table.get(base, default)
+
+
+def potion_color_for(key: str, player=None) -> str:
+    """Colour seen before the potion is known (shuffled per run)."""
+    return _run_appearance(key, player, "potion_colors",
+                           POTION_COLOR_NAMES, "Ismeretlen")
+
+
+def scroll_rune_for(key: str, player=None) -> str:
+    """Rune carved on the scroll (shuffled per run)."""
+    return _run_appearance(key, player, "scroll_runes", SCROLL_RUNES, "?")
+
+
+def potion_color_rgb_for(key: str, player=None) -> tuple[int, int, int]:
+    """Exact RGB of the potion's current (shuffled) colour name."""
+    return POTION_COLOR_RGB.get(potion_color_for(key, player), (220, 180, 90))
+
+
+def item_display_color(key: str, player=None) -> tuple[int, int, int]:
+    """Colour used by every visual surface (3D, swatch, tooltip, icon)."""
+    base = split_upgrade(key)[0]
+    if base in POTION_KEYS:
+        return potion_color_rgb_for(key, player)
+    entry = (WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
+             or CONSUMABLES.get(base) or KEYS.get(base))
+    return tuple(getattr(entry, "color", (200, 180, 120)))
+
+
+def potion_unknown_name(key: str, player=None) -> str:
+    colour = potion_color_for(key, player)
     return f"{colour} színű varázsital"
 
 
-def scroll_unknown_name(key: str) -> str:
-    base = split_upgrade(key)[0]
-    rune = SCROLL_RUNES.get(base, "?")
+def scroll_unknown_name(key: str, player=None) -> str:
+    rune = scroll_rune_for(key, player)
     if rune == "SKULL":
         return "Fekete tekercs vörös koponyajellel"
     return f"Misztikus tekercs – {rune}"
 
 
-def weighted_spawn_count(rng) -> int:
-    """2-7 items per floor, weighted against the larger counts.
+def _shuffled_labels(table: dict[str, str], keys, rng) -> dict[str, str]:
+    """Copy of ``table`` with the labels of ``keys`` permuted by ``rng``."""
+    values = [table[key] for key in keys]
+    rng.shuffle(values)
+    return {**table, **dict(zip(keys, values))}
 
-    2 is the most likely roll, 7 the rarest: the exact opposite of a flat
-    distribution, so most floors are lean and the jackpot floor stands out.
+
+def build_run_appearances(seed) -> tuple[dict[str, str], dict[str, str]]:
+    """Per-run shuffled potion colours and scroll runes (SPD initColors/initLabels).
+
+    Healing potions and the antidote keep their fixed look; every other potion
+    swaps colours and every scroll swaps runes, so a colour or rune never
+    means the same effect in two different runs.
     """
-    roll = rng.random() * 100.0
+    import random
+    rng = random.Random((int(seed) ^ 0x5A17C0DE) & 0xFFFFFFFF)
+    return (_shuffled_labels(POTION_COLOR_NAMES, SHUFFLED_POTION_KEYS, rng),
+            _shuffled_labels(SCROLL_RUNES, SCROLL_KEYS, rng))
+
+
+def weighted_spawn_count(rng) -> int:
+    """SPD 3.3.8 ``RegularLevel.createItems`` roll: 3 / 4 / 5 items.
+
+    ``3 + Random.chances({6, 3, 1})`` gives 60% / 30% / 10% for 3 / 4 / 5.
+    """
+    total = sum(weight for _count, weight in parity.SPD_ITEM_COUNT_WEIGHTS)
+    roll = rng.random() * total
     cumulative = 0.0
-    for count, weight in ((2, 30), (3, 26), (4, 18), (5, 12), (6, 8), (7, 6)):
+    for count, weight in parity.SPD_ITEM_COUNT_WEIGHTS:
         cumulative += weight
         if roll < cumulative:
             return count
-    return 7
+    return parity.SPD_ITEM_COUNT_WEIGHTS[-1][0]
 
 # Floor keys: one per level, opening only that level's locked chest.
 KEYS: dict[str, Consumable] = {
@@ -1235,20 +1392,22 @@ ZONE_LOOT = {
                "spear", "pickaxe", "sickle", "sword", "morning_star",
                "light_crossbow",
                "throwing_knife", "shuriken", "fishing_spear", "tipped_dart",
-               "leather", "studded", "hide", "round_shield", "medium_shield"],
+               "leather", "studded", "hide", "horned_helmet",
+               "round_shield", "medium_shield"],
     "caves": ["small_heal", "heal_potion", "heal_potion", "greater_heal", "antidote",
               "antidote", "meat", "meat", "fruit", "bread", "ration", "rapier",
               "scimitar", "whip", "mace", "sword", "sai", "shortbow", "sling",
               "light_crossbow",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "studded",
-              "chain", "kite", "large_shield"],
+              "chain", "horned_helmet", "kite", "large_shield"],
     "dwarven": ["heal_potion", "greater_heal", "greater_heal", "antidote", "holy_water",
                 "ward_draught", "meat", "bread", "ration", "fruit", "battle_axe",
                 "flail", "runic_blade", "crossbow", "heavy_crossbow", "katana",
                 "broadsword", "longsword",
                 "bastard_sword", "longbow", "assassins_blade", "boomerang",
                 "heavy_boomerang", "throwing_club", "curare_dart", "tomahawk",
-                "scale", "splint", "chain", "kite", "large_shield", "greatshield"],
+                "scale", "splint", "chain", "horned_helmet", "kite",
+                "large_shield", "greatshield"],
     "hell": ["heal_potion", "greater_heal", "greater_heal", "greater_heal", "antidote",
              "holy_water", "healing_scroll", "meat", "fruit", "ration", "bread",
              "greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
@@ -1270,17 +1429,18 @@ GEAR_POOLS = {
                "morning_star", "pickaxe", "sickle", "light_crossbow",
                "throwing_knife", "shuriken",
                "fishing_spear", "tipped_dart",
-               "leather", "studded", "hide", "round_shield", "medium_shield"],
+               "leather", "studded", "hide", "horned_helmet",
+               "round_shield", "medium_shield"],
     "caves": ["sword", "mace", "scimitar", "whip", "sai", "shortbow", "sling",
               "light_crossbow",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "chain",
-              "studded", "kite", "large_shield"],
+              "studded", "horned_helmet", "kite", "large_shield"],
     "dwarven": ["longsword", "battle_axe", "flail", "runic_blade", "crossbow",
                 "heavy_crossbow", "katana",
                 "broadsword", "bastard_sword", "longbow", "assassins_blade",
                 "boomerang", "heavy_boomerang", "throwing_club", "curare_dart",
-                "tomahawk", "scale", "splint", "chain", "kite", "large_shield",
-                "greatshield"],
+                "tomahawk", "scale", "splint", "chain", "horned_helmet", "kite",
+                "large_shield", "greatshield"],
     "hell": ["greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
              "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart",
              "composite_longbow", "plate", "full_plate", "epic_armor", "scale",
@@ -1290,13 +1450,19 @@ GEAR_POOLS = {
               "greatshield"],
 }
 
-# Food keys used by the dungeon generator for its guaranteed hunger-supply
-# drops on every floor and in chests.
+# Food keys used by the dungeon generator for its hunger-supply drops.
 FOOD_KEYS = ("ration", "bread", "meat", "fruit")
 
-# Chance of a weapon dropping already upgraded.  Slightly richer on deeper
-# floors, but always rare: +1 ~10%, +2 ~3%, +3 ~1%.
-UPGRADE_CHANCES = ((1, 0.10), (2, 0.030), (3, 0.010))
+
+def weighted_food_key(rng) -> str:
+    """SPD-weighted food pick: ration 4, bread 2, meat 2, fruit 1."""
+    keys = list(FOOD_KEYS)
+    weights = [max(1, int(parity.FOOD_SPAWN_WEIGHTS.get(key, 1))) for key in keys]
+    return rng.choices(keys, weights=weights, k=1)[0]
+
+# SPD 3.3.8 parity: +0 75%, +1 20%, +2 5% (``Weapon.random``), plus the SBD
+# +3 jackpot at 1% so the drop scale stays +1..+3.
+UPGRADE_CHANCES = parity.SPD_UPGRADE_CHANCES
 
 
 # Hard ceiling of the Scroll of Upgrade.  Weapons and armour share it.
@@ -1358,17 +1524,17 @@ def protection_text(ac_mod: int, upgrade: int = 0, curse: int = 0) -> str:
 
 
 def roll_upgrade(rng, floor: int = 1) -> int:
-    """Roll a pre-upgrade level for a weapon drop (0 = plain)."""
-    depth_bonus = min(0.03, max(0, floor - 1) * 0.0012)
+    """Roll a pre-upgrade level for a drop (0 = plain).
+
+    SPD 3.3.8 parity: +1 20%, +2 5%, +3 1%, plain 74%.  The SPD roll is depth
+    independent, so the old depth bonus is gone.
+    """
     roll = rng.random()
-    if roll < UPGRADE_CHANCES[2][1] + depth_bonus * 0.4:
-        return 3
-    if roll < UPGRADE_CHANCES[2][1] + depth_bonus * 0.4 + \
-            UPGRADE_CHANCES[1][1] + depth_bonus:
-        return 2
-    if roll < UPGRADE_CHANCES[2][1] + depth_bonus * 0.4 + \
-            UPGRADE_CHANCES[1][1] + depth_bonus + UPGRADE_CHANCES[0][1]:
-        return 1
+    cumulative = 0.0
+    for level, chance in UPGRADE_CHANCES:
+        cumulative += chance
+        if roll < cumulative:
+            return level
     return 0
 
 
@@ -1383,59 +1549,85 @@ def gear_drop(key: str, rng, floor: int = 1) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Shop economy
+# Shop economy (Pixel Dungeon price model)
 # ---------------------------------------------------------------------------
-# Prices follow the item's own power, not a flat table: damage dice, reach,
-# armour class and tier decide the base value, then an upgraded piece costs
-# dramatically more.  The merchant buys at a fraction of his own price.
+# Mapping of the Pixel Dungeon / Shattered Pixel Dungeon price rules
+# (https://pixeldungeon.fandom.com/wiki/Item_price,
+#  SPD 3.3.8 Item.value() and Shopkeeper.sellPrice()):
+#
+#   value(gear)  = 20 * 2**(tier - 1)            # tier 1..5 -> 20..320
+#                  * (upgrade + 1) when upgrade > 0
+#                  * 1.5 when a good enchantment is present
+#                  / 2 when cursed
+#   value(consumable/food) = the table below (SBD-only items are mapped to
+#                  the closest Pixel Dungeon value class)
+#   merchant BUY  = value * 5 * (depth // 5 + 1)
+#                  depth 6/11/16/21 -> x10/x15/x20/x25 (the wiki table)
+#   merchant SELL = value  (the full listed value, SPD item.value())
+#
+# Keys and quest items are worth 0 and the merchant never stocks the
+# Scroll of Upgrade or the Potion of Strength.
 _CONSUMABLE_VALUES = {
-    "small_heal": 32, "heal_potion": 78, "greater_heal": 150,
-    "antidote": 48, "holy_water": 58, "ward_draught": 62,
-    "healing_scroll": 96, "strength_potion": 210,
-    "upgrade_scroll": 185, "ankh": 460,
-    "ring_ward": 70, "ration": 18, "meat": 22, "bread": 10, "fruit": 12,
+    # SBD-only draughts mapped onto the PD value classes
+    "small_heal": 20, "heal_potion": 30, "greater_heal": 50,
+    "antidote": 30, "holy_water": 50, "ward_draught": 40,
+    "ring_ward": 50, "healing_scroll": 30,
+    # permanent upgrades (never sold in the shop)
+    "strength_potion": 50, "upgrade_scroll": 50,
+    "experience": 80, "frost": 50, "haste": 40, "invisibility": 40,
+    "levitation": 35, "liquid_flame": 40, "mind_vision": 35,
+    "paralytic_gas": 40, "purity": 50, "toxic_gas": 40,
+    "corrosive_gas": 40, "might": 40,
+    "identify": 30, "terror": 50, "magic_mapping": 25,
+    "remove_curse": 30, "recharging": 40, "challenge": 15,
+    "teleportation": 40, "psionic_blast": 80, "lullaby": 50,
+    "mirror_image": 15, "enchantment": 15, "wipe_out": 80,
+    "ankh": 50,
+    "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
     "floor_key": 0, "diamond_key": 0, "tengu_mask": 0,
 }
 
 
-def _upgrade_multiplier(level: int) -> float:
-    level = max(0, int(level))
-    return 1.0 + 0.62 * level + 0.09 * level * level
+def _gear_base_value(tier: int) -> int:
+    """Pixel Dungeon tier ladder: 20 / 40 / 80 / 160 / 320."""
+    return 20 * (2 ** max(0, min(4, int(tier) - 1)))
 
 
 def item_base_price(key: str) -> int:
-    """Unhaggled value of one item, before the upgrade premium."""
-    base, _level = split_upgrade(key)
+    """Pixel Dungeon value() of one item (upgrade, enchant, curse included)."""
+    clean, curse = split_curse(key)
+    base, level = split_upgrade(clean)
+    value: float
     if base in WEAPONS:
-        weapon = WEAPONS[base]
-        dice_value = weapon.dice.count * (weapon.dice.sides + 1) * 2.4
-        value = 34 + weapon.tier * 52 + dice_value + weapon.dice.bonus * 5
-        value += max(0.0, weapon.reach - 1.6) * 12
-        value += 14 if weapon.ranged else 0
-        value += max(0, weapon.str_req - 10) * 5
-        return int(round(value))
-    if base in ARMORS:
-        armor = ARMORS[base]
-        return int(round(46 + abs(armor.ac_mod) * 42 + armor.tier * 34
-                         + max(0, armor.str_req - 10) * 4))
-    if base in SHIELDS:
-        shield = SHIELDS[base]
-        return int(round(38 + abs(shield.ac_mod) * 46 + shield.tier * 30
-                         + max(0, shield.str_req - 10) * 4))
-    return int(_CONSUMABLE_VALUES.get(base, 20))
+        value = _gear_base_value(WEAPONS[base].tier)
+    elif base in ARMORS:
+        value = _gear_base_value(ARMORS[base].tier)
+    elif base in SHIELDS:
+        value = _gear_base_value(SHIELDS[base].tier)
+    else:
+        value = float(_CONSUMABLE_VALUES.get(base, 20))
+    if base in WEAPONS or base in ARMORS or base in SHIELDS:
+        if enchantment_of(clean) is not None:
+            value *= 1.5
+        if curse > 0:
+            value /= 2.0
+        if level > 0:
+            value *= (level + 1)
+    if value <= 0:
+        return 0
+    return max(1, int(round(value)))
 
 
 def item_buy_price(key: str, floor: int = 1) -> int:
-    """What the merchant charges: base value, depth demand, upgrade premium."""
-    _base, level = split_upgrade(key)
-    depth = 1.0 + max(0, int(floor) - 1) * 0.018
-    price = item_base_price(key) * depth * _upgrade_multiplier(level)
-    return max(1, int(round(price)))
+    """What the merchant charges: value * 5 * (depth // 5 + 1)."""
+    depth = max(1, int(floor))
+    return max(1, int(round(item_base_price(key) * 5 * (depth // 5 + 1))))
 
 
 def item_sell_price(key: str, floor: int = 1) -> int:
-    """What the merchant pays: a fair fraction, upgraded gear still premium."""
-    return max(1, int(round(item_buy_price(key, floor) * 0.42)))
+    """What the merchant pays: the item's Pixel Dungeon value."""
+    value = item_base_price(key)
+    return max(1, value) if value > 0 else 0
 
 
 def find_item(key: str):
@@ -1605,31 +1797,39 @@ _GENERIC_ITEM_MODELS = {
 }
 
 
-def resolve_shortcut_icon(key: str) -> tuple[str, tuple[int, int, int]]:
+def resolve_shortcut_icon(key: str, player=None) -> tuple[str, tuple[int, int, int]]:
     """Sprite and tint for a quick-slot icon.  Never returns an empty icon.
 
     Known items get their own mesh colour; anything unrecognised still gets
     the generic item mesh in the parchment tint, so a slot is never blank.
     """
-    base, _upgrade = split_upgrade(key)
-    entry = (WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
-             or CONSUMABLES.get(base) or KEYS.get(base))
-    color = getattr(entry, "color", (200, 180, 120))
-    return item_visual(key), tuple(color)
+    return item_visual(key, player), item_display_color(key, player)
 
 
-def item_visual(key: str) -> str:
+def item_visual(key: str, player=None) -> str:
     """Which low-poly 3D item model represents this item.
 
     The upgrade suffix is stripped first, so a ``+2`` sword uses the sword mesh
-    and only the tooltip/name carries the green upgrade tag.  Every scroll has
-    its own rune-carved mesh.
+    and only the tooltip/name carries the green upgrade tag.  Shuffle-eligible
+    potions share the tintable flask mesh (their liquid colour comes from the
+    shuffled colour name); the fixed healing draughts and antidote keep their
+    dedicated models.  Scrolls resolve the shuffled rune to that rune's carved
+    mesh so the rune drawn on the parchment matches the shown rune name.
     """
     base, _upgrade = split_upgrade(key)
     try:
         find_item(base)
     except KeyError:
         return "item"
+    if base in SHUFFLED_POTION_KEYS:
+        return "item_potion"
     if base in SCROLL_RUNES:
-        return f"{ITEM_MODEL_PREFIX}scroll_{base}"
+        rune = scroll_rune_for(key, player)
+        return f"{ITEM_MODEL_PREFIX}scroll_{SCROLL_BY_RUNE.get(rune, base)}"
+    if base == "whip":
+        # The whip has three selectable models (A/B/C); every surface asks
+        # item_visual, so one variant flag updates icons, shop, loot, hand and
+        # tooltip together.
+        from game import whip_settings
+        return whip_settings.whip_sprite()
     return f"{ITEM_MODEL_PREFIX}{base}"

@@ -42,7 +42,10 @@ class TestIconCatalog(unittest.TestCase):
     def test_the_levitation_potion_is_present(self):
         entry = self.by_key["levitation"]
         self.assertEqual(entry["category"], "Bájitalok")
-        self.assertTrue(entry["sprite"].endswith("levitation"))
+        # Shuffle-eligible potions share the tintable flask mesh, so their
+        # colour name, tint and model stay matched on every seed.
+        self.assertEqual(entry["sprite"], "item_potion")
+        self.assertEqual(entry["issue"], "")
 
     def test_all_scrolls_share_the_scroll_category(self):
         for key in SCROLL_KEYS:

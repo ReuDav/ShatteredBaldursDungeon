@@ -31,12 +31,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from game.config import TILE
 from game.core.dice_and_rules import BASE_AC, STAT_KEYS
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.player import Player
@@ -44,6 +46,7 @@ from game.core.status import make_effect
 from game.data.classes import hero_class
 from game.data.items import (
     ARMORS,
+    LEGACY_PROFICIENCY_KEYS,
     PROFICIENCY_MAX,
     PROFICIENCY_NAMES,
     SHIELDS,
@@ -306,6 +309,10 @@ class SaveData:
     floor_states: dict[int, dict] = field(default_factory=dict)
     identified_potions: tuple[str, ...] = ()
     identified_scrolls: tuple[str, ...] = ()
+    known_gear: tuple[str, ...] = ()
+    equipped_gear_seen: tuple[str, ...] = ()
+    identified_gear: tuple[str, ...] = ()
+    gear_walk: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     equipped_helm: str | None = None
     # Tengu-mask Harcos path: unspent proficiency points and category levels.
@@ -379,6 +386,12 @@ def serialize_game(game) -> str:
             sorted(getattr(player, "identified_potions", set()))),
         "IDENTIFIED_SCROLLS=" + ",".join(
             sorted(getattr(player, "identified_scrolls", set()))),
+        "GEAR_KNOWN=" + ",".join(sorted(getattr(player, "known_gear", set()))),
+        "GEAR_SEEN=" + ",".join(sorted(getattr(player, "equipped_gear_seen", set()))),
+        "GEAR_IDENTIFIED=" + ",".join(sorted(getattr(player, "identified_gear", set()))),
+        "GEAR_WALK=" + ",".join(
+            f"{key}:{float(value):.1f}" for key, value in
+            sorted((getattr(player, "gear_walk", {}) or {}).items())),
         f"PROFICIENCY_POINTS={int(getattr(player, 'proficiency_points', 0))}",
         "PROFICIENCY=" + ",".join(
             f"{cat}:{int(level)}" for cat, level in sorted(
@@ -457,20 +470,38 @@ def _encode_floor_state(state: dict) -> str:
         ",".join(str(index) for index in state.get("shop_sold", ())),
         backpacks,
         trap_states,
+        # Field 17: exact shelf burn/char state; older saves stop at index 16.
+        ",".join(f"{int(bool(row[0]))}:{int(bool(row[1]))}:"
+                 f"{float(row[2]) if len(row) > 2 else (5.0 if row[0] else 0.0)!r}"
+                 for row in state.get("bookshelves", ())),
+        # Field 18: vegetation burn/char/trampled flags (visual state).
+        ",".join(f"{int(bool(row[0]))}:{int(bool(row[1]))}:"
+                 f"{int(bool(row[2])) if len(row) > 2 else 0}"
+                 for row in state.get("vegetation", ())),
+        # Field 19: player-sold shop resales (index@key@buyback@by_player@cursed);
+        # older saves stop at index 18 and decode with an empty resale list.
+        ",".join(
+            f"{int(row[0])}@{row[1]}@{int(row[2])}@{1 if row[3] else 0}@{1 if row[4] else 0}"
+            for row in state.get("shop_resales", ()) if len(row) >= 5),
     )
     return "FLOOR_STATE=" + ";".join(fields)
 
 
 def _floor_state_lines(game) -> list[str]:
     levels = getattr(game, "levels", None) or {}
+    # A freshly loaded game may not have revisited every saved floor yet.
+    # Keep those saved states; live level snapshots override stale copies.
+    saved = getattr(game, "floor_states", None) or {}
     lines: list[str] = []
-    for floor in sorted(levels):
-        level = levels[floor]
-        try:
-            state = level.snapshot_state()
-        except Exception:  # pragma: no cover - a broken level never blocks a save
-            continue
-        lines.append(_encode_floor_state(state))
+    for floor in sorted(set(saved) | set(levels)):
+        state = saved.get(floor)
+        if floor in levels:
+            try:
+                state = levels[floor].snapshot_state()
+            except Exception:  # pragma: no cover - a broken level never blocks a save
+                pass
+        if state is not None:
+            lines.append(_encode_floor_state(state))
     return lines
 
 
@@ -534,6 +565,36 @@ def _decode_floor_state(payload: str) -> dict | None:
             if name not in ("discovered", "triggered"):
                 continue
             trap_states.append((int(index), name))
+        bookshelves = []
+        for chunk in (parts[17] if len(parts) > 17 else "").split(","):
+            if not chunk:
+                continue
+            burning, charred, remaining = chunk.split(":")
+            seconds = float(remaining)
+            if not (0.0 <= seconds <= 5.0):
+                raise ValueError("invalid shelf burn time")
+            bookshelves.append((int(burning), int(charred), seconds))
+        vegetation = []
+        for chunk in (parts[18] if len(parts) > 18 else "").split(","):
+            if not chunk:
+                continue
+            fields_v = chunk.split(":")
+            vegetation.append((int(fields_v[0]), int(fields_v[1]),
+                               int(fields_v[2]) if len(fields_v) > 2 else 0))
+        shop_resales = []
+        for chunk in (parts[19] if len(parts) > 19 else "").split(","):
+            if not chunk or "@" not in chunk:
+                continue
+            fields_r = chunk.split("@")
+            if len(fields_r) < 5:
+                continue
+            key = fields_r[1]
+            find_item(key)
+            shop_resales.append((
+                int(fields_r[0]), key, int(fields_r[2]),
+                1 if fields_r[3] == "1" else 0,
+                1 if fields_r[4] == "1" else 0,
+            ))
         backpacks = []
         for chunk in (parts[15] if len(parts) > 15 else "").split("|"):
             if "@" not in chunk:
@@ -557,6 +618,9 @@ def _decode_floor_state(payload: str) -> dict | None:
         "items": items, "corpses": corpses, "opened_doors": opened_doors,
         "shop_sold": shop_sold,
         "well_used": well_used, "backpacks": backpacks,
+        **({"bookshelves": bookshelves} if len(parts) > 17 else {}),
+        **({"vegetation": vegetation} if len(parts) > 18 else {}),
+        **({"shop_resales": shop_resales} if len(parts) > 19 else {}),
     }
 
 
@@ -717,7 +781,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
     eq_base, eq_level = split_upgrade(equipped_weapon)
     if eq_base not in WEAPONS:
         equipped_weapon = weapons[0] if weapons else cls.weapon
-        warnings.append("Hiányzó vagy ismeretlen fegyver, az alapfegyvert használjuk.")
+        warnings.append("A mentés fegyvere hiányzik vagy érvénytelen, "
+                        "az alapfegyvert használjuk.")
     else:
         # Older saves stored the upgrade separately: fold it into the key.
         level = max(eq_level, weapon_upgrades.get(upgraded_key(eq_base, eq_level), 0),
@@ -734,7 +799,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
             equipped_armor = ""
         else:
             equipped_armor = cls.armor
-            warnings.append("Hiányzó vagy ismeretlen páncél, az alapvértet használjuk.")
+            warnings.append("A mentés páncélja hiányzik vagy érvénytelen, "
+                            "az alapvértet használjuk.")
     else:
         equipped_armor = _preserve_enchant(equipped_armor,
                                            upgraded_key(armor_base, armor_level))
@@ -788,12 +854,16 @@ def parse_save(text: str, source: str = "") -> SaveData:
         cat, _, level_text = chunk.partition(":")
         cat = cat.strip()
         if cat not in PROFICIENCY_NAMES:
-            warnings.append(f"Ismeretlen fegyver-járatosság kihagyva: {cat}")
-            continue
+            # Old saves used the 11-category table; fold them into the 3 new
+            # categories and keep the higher invested level.
+            cat = LEGACY_PROFICIENCY_KEYS.get(cat, "")
+            if not cat:
+                warnings.append(f"Nem ismert fegyver-járatosság kihagyva: {cat}")
+                continue
         level = max(0, min(PROFICIENCY_MAX,
                            _int(level_text or "0", "PROFICIENCY")))
         if level:
-            weapon_proficiency[cat] = level
+            weapon_proficiency[cat] = max(weapon_proficiency.get(cat, 0), level)
 
     data = SaveData(
         version=version,
@@ -835,6 +905,20 @@ def parse_save(text: str, source: str = "") -> SaveData:
         identified_scrolls=tuple(sorted({
             chunk.strip() for chunk in raw.get("IDENTIFIED_SCROLLS", "").split(",")
             if chunk.strip()})),
+        known_gear=tuple(sorted({
+            chunk.strip() for chunk in raw.get("GEAR_KNOWN", "").split(",")
+            if chunk.strip()})),
+        equipped_gear_seen=tuple(sorted({
+            chunk.strip() for chunk in raw.get("GEAR_SEEN", "").split(",")
+            if chunk.strip()})),
+        identified_gear=tuple(sorted({
+            chunk.strip() for chunk in raw.get("GEAR_IDENTIFIED", "").split(",")
+            if chunk.strip()})),
+        gear_walk={
+            chunk.split(":", 1)[0]: float(chunk.split(":", 1)[1])
+            for chunk in raw.get("GEAR_WALK", "").split(",")
+            if ":" in chunk
+        },
         warnings=warnings,
         equipped_helm=equipped_helm,
         proficiency_points=proficiency_points,
@@ -868,6 +952,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                         "POS_Z", "ACTIVE_EFFECTS", "WEAPONS", "WEAPON_UPGRADES", "EQUIPPED_WEAPON",
                 "EQUIPPED_ARMOR", "EQUIPPED_HELM", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
+                "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -910,6 +995,20 @@ def apply_save(game, data: SaveData) -> None:
     game.load_floor(data.floor, intro=False)
 
     player = game.player
+    player.init_run_appearances(getattr(data, "seed", game.seed))
+    player.known_gear = set(getattr(data, "known_gear", ()))
+    player.equipped_gear_seen = set(getattr(data, "equipped_gear_seen", ()))
+    player.identified_gear = set(getattr(data, "identified_gear", ()))
+    # Wares on the current shop floor are known even in older saves or after
+    # the restored known-gear set replaced the fresh-player markings.
+    game.mark_shop_wares_known()
+    player.gear_walk = {key: float(value) for key, value in
+                        (getattr(data, "gear_walk", {}) or {}).items()}
+    if not player.known_gear:
+        # Older saves predate gear identification: the worn kit is known.
+        for gear in (player.weapon_key, player.armor_key, player.helm_key,
+                     player.shield_key, *player.weapons):
+            player.mark_gear_known(gear)
     player.name = data.name
     player.class_name = data.class_name
     player.class_title = hero_class(data.hero_class).title
@@ -984,9 +1083,14 @@ def apply_save(game, data: SaveData) -> None:
         player.statuses.effects[key] = effect
     game.player.x, game.player.y = data.pos[0], data.pos[1]
     game.player.z = 0.0
-    # A hand-edited save could put the hero inside masonry: snap back to the
-    # walkable surface before rebuilding the field of view.
-    game.level.ensure_on_floor(game.player)
+    # The save container is signed, so a valid file carries the hero's real
+    # position.  Only clearly broken coordinates (outside the map or NaN) are
+    # snapped onto the floor; a saved position is never silently moved just
+    # because a later layout changed the masonry around that tile.
+    px, py = game.player.x, game.player.y
+    if not (math.isfinite(px) and math.isfinite(py)) or px < 0 or py < 0 or \
+            px >= game.level.w * TILE or py >= game.level.h * TILE:
+        game.level.ensure_on_floor(game.player)
     game.level.update_fov(game.player.x, game.player.y, force=True)
     game.renderer.focus(game.player)
     game.elapsed = data.elapsed

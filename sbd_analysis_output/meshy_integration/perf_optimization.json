@@ -1583,6 +1583,534 @@
    "label": "room_vis_full_detail",
    "note": "room 26 start room, FOV/LOS visible-only full-detail Base+Detail; NumPy static batch, packed RGB, precomputed index lists, hero rig cache",
    "timestamp": "2026-12-20 13:51:47"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 519.5,
+   "idle": {
+    "frames": 45,
+    "fps_avg": 89.21,
+    "fps_1pct_low": 69.48,
+    "fps_0p1pct_low": 69.48,
+    "frame_ms_mean": 11.29,
+    "frame_ms_median": 10.98,
+    "frame_ms_p95": 13.03,
+    "frame_ms_p99": 14.39,
+    "frame_ms_max": 14.39,
+    "rounds": 3,
+    "cpu": {
+     "frames": 45,
+     "fps_avg": 266713.6,
+     "fps_1pct_low": 64.0,
+     "fps_0p1pct_low": 64.0,
+     "frame_ms_mean": 11.46,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 15.62
+    },
+    "components_ms_mean": {
+     "update": 0.18,
+     "draw": 10.82,
+     "present": 0.29,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.28,
+     "draw": 13.82,
+     "present": 0.38,
+     "flip": 0.01
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 519.4
+   },
+   "rotate": {
+    "frames": 22,
+    "fps_avg": 47.4,
+    "fps_1pct_low": 40.71,
+    "fps_0p1pct_low": 40.71,
+    "frame_ms_mean": 21.17,
+    "frame_ms_median": 21.21,
+    "frame_ms_p95": 23.35,
+    "frame_ms_p99": 24.56,
+    "frame_ms_max": 24.56,
+    "rounds": 2,
+    "cpu": {
+     "frames": 22,
+     "fps_avg": 52.36,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 21.31,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 20.62,
+     "present": 0.34,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.27,
+     "draw": 24.05,
+     "present": 0.93,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 527.3
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    },
+    "rotate": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 97842.0,
+     "alloc_blocks_per_frame": 2468.0,
+     "traced_peak_mb": 0.49
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 895026.0,
+     "alloc_blocks_per_frame": 22874.0,
+     "traced_peak_mb": 7.56
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "whip_before",
+   "note": "whip refactor baseline",
+   "timestamp": "2026-12-20 22:53:52"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 519.7,
+   "idle": {
+    "frames": 45,
+    "fps_avg": 84.91,
+    "fps_1pct_low": 68.68,
+    "fps_0p1pct_low": 68.68,
+    "frame_ms_mean": 11.87,
+    "frame_ms_median": 11.88,
+    "frame_ms_p95": 12.97,
+    "frame_ms_p99": 14.56,
+    "frame_ms_max": 14.56,
+    "rounds": 3,
+    "cpu": {
+     "frames": 45,
+     "fps_avg": 266713.6,
+     "fps_1pct_low": 64.0,
+     "fps_0p1pct_low": 64.0,
+     "frame_ms_mean": 11.46,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 15.62
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 11.34,
+     "present": 0.32,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.3,
+     "draw": 14.04,
+     "present": 0.6,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 519.4
+   },
+   "rotate": {
+    "frames": 22,
+    "fps_avg": 48.94,
+    "fps_1pct_low": 41.75,
+    "fps_0p1pct_low": 41.75,
+    "frame_ms_mean": 20.54,
+    "frame_ms_median": 20.36,
+    "frame_ms_p95": 22.58,
+    "frame_ms_p99": 23.95,
+    "frame_ms_max": 23.95,
+    "rounds": 2,
+    "cpu": {
+     "frames": 22,
+     "fps_avg": 53.82,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 20.6,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 19.98,
+     "present": 0.35,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.24,
+     "draw": 23.4,
+     "present": 1.01,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 526.5
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    },
+    "rotate": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 97842.0,
+     "alloc_blocks_per_frame": 2468.0,
+     "traced_peak_mb": 0.49
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 895026.0,
+     "alloc_blocks_per_frame": 22874.0,
+     "traced_peak_mb": 7.56
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "whip_after",
+   "note": "whip refactor",
+   "timestamp": "2026-12-20 23:15:45"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 519.7,
+   "idle": {
+    "frames": 45,
+    "fps_avg": 96.91,
+    "fps_1pct_low": 68.69,
+    "fps_0p1pct_low": 68.69,
+    "frame_ms_mean": 10.5,
+    "frame_ms_median": 10.5,
+    "frame_ms_p95": 12.84,
+    "frame_ms_p99": 14.56,
+    "frame_ms_max": 14.56,
+    "rounds": 3,
+    "cpu": {
+     "frames": 45,
+     "fps_avg": 355596.8,
+     "fps_1pct_low": 64.0,
+     "fps_0p1pct_low": 64.0,
+     "frame_ms_mean": 10.07,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 15.62
+    },
+    "components_ms_mean": {
+     "update": 0.17,
+     "draw": 10.01,
+     "present": 0.31,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.29,
+     "draw": 13.97,
+     "present": 0.57,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 519.4
+   },
+   "rotate": {
+    "frames": 22,
+    "fps_avg": 51.09,
+    "fps_1pct_low": 45.56,
+    "fps_0p1pct_low": 45.56,
+    "frame_ms_mean": 19.66,
+    "frame_ms_median": 19.77,
+    "frame_ms_p95": 21.37,
+    "frame_ms_p99": 21.95,
+    "frame_ms_max": 21.95,
+    "rounds": 2,
+    "cpu": {
+     "frames": 22,
+     "fps_avg": 55.27,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 19.89,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.2,
+     "draw": 19.13,
+     "present": 0.32,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.26,
+     "draw": 21.38,
+     "present": 0.37,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 526.3
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    },
+    "rotate": {
+     "polygons": 9082,
+     "polygon_vertices": 33776,
+     "triangles_approx": 15612,
+     "lines": 8,
+     "circles": 10,
+     "rects": 134
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 97842.0,
+     "alloc_blocks_per_frame": 2468.0,
+     "traced_peak_mb": 0.49
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 895026.0,
+     "alloc_blocks_per_frame": 22874.0,
+     "traced_peak_mb": 7.56
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "weapon_pose_after",
+   "note": "weapon grip + detailed animations",
+   "timestamp": "2026-12-20 23:41:44"
+  },
+  {
+   "schema_version": 1,
+   "floor": 26,
+   "seed": 4242,
+   "zone": "final",
+   "static_faces": 247611,
+   "level_size": [
+    60,
+    44
+   ],
+   "rss_mb_start": 519.9,
+   "idle": {
+    "frames": 30,
+    "fps_avg": 95.66,
+    "fps_1pct_low": 77.08,
+    "fps_0p1pct_low": 77.08,
+    "frame_ms_mean": 10.57,
+    "frame_ms_median": 10.51,
+    "frame_ms_p95": 12.87,
+    "frame_ms_p99": 12.97,
+    "frame_ms_max": 12.97,
+    "rounds": 3,
+    "cpu": {
+     "frames": 30,
+     "fps_avg": 333376.0,
+     "fps_1pct_low": 64.0,
+     "fps_0p1pct_low": 64.0,
+     "frame_ms_mean": 10.42,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 15.62,
+     "frame_ms_p99": 15.62,
+     "frame_ms_max": 15.62
+    },
+    "components_ms_mean": {
+     "update": 0.17,
+     "draw": 10.08,
+     "present": 0.31,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.21,
+     "draw": 12.45,
+     "present": 0.37,
+     "flip": 0.01
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 519.6
+   },
+   "rotate": {
+    "frames": 20,
+    "fps_avg": 50.81,
+    "fps_1pct_low": 39.71,
+    "fps_0p1pct_low": 39.71,
+    "frame_ms_mean": 19.9,
+    "frame_ms_median": 19.1,
+    "frame_ms_p95": 24.13,
+    "frame_ms_p99": 25.19,
+    "frame_ms_max": 25.19,
+    "rounds": 2,
+    "cpu": {
+     "frames": 20,
+     "fps_avg": 59.2,
+     "fps_1pct_low": 32.0,
+     "fps_0p1pct_low": 32.0,
+     "frame_ms_mean": 17.97,
+     "frame_ms_median": 15.62,
+     "frame_ms_p95": 31.25,
+     "frame_ms_p99": 31.25,
+     "frame_ms_max": 31.25
+    },
+    "components_ms_mean": {
+     "update": 0.19,
+     "draw": 19.38,
+     "present": 0.32,
+     "flip": 0.01
+    },
+    "components_ms_p99": {
+     "update": 0.25,
+     "draw": 24.64,
+     "present": 0.45,
+     "flip": 0.02
+    },
+    "gc_collections": {
+     "gen0": 0,
+     "gen1": 0,
+     "gen2": 0
+    },
+    "rss_mb_after": 526.9
+   },
+   "draw_calls": {
+    "idle": {
+     "polygons": 9190,
+     "polygon_vertices": 34074,
+     "triangles_approx": 15694,
+     "lines": 8,
+     "circles": 10,
+     "rects": 141
+    },
+    "rotate": {
+     "polygons": 8802,
+     "polygon_vertices": 32690,
+     "triangles_approx": 15086,
+     "lines": 8,
+     "circles": 10,
+     "rects": 141
+    }
+   },
+   "allocations": {
+    "idle": {
+     "alloc_bytes_per_frame": 59188.0,
+     "alloc_blocks_per_frame": 1262.0,
+     "traced_peak_mb": 0.34
+    },
+    "rotate": {
+     "alloc_bytes_per_frame": 879022.0,
+     "alloc_blocks_per_frame": 22749.0,
+     "traced_peak_mb": 7.5
+    }
+   },
+   "gpu_frame_ms": null,
+   "vram_mb": null,
+   "shader_time_ms": null,
+   "gpu_instancing": null,
+   "notes": "GPU-only metrics are N/A: pygame software polygon renderer.",
+   "label": "weapon_fit_after",
+   "note": "hilt annotation + carry calibration",
+   "timestamp": "2026-12-21 00:23:25"
   }
  ]
 }

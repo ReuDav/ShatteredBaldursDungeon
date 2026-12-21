@@ -182,12 +182,26 @@ class TestVaultAndFloorKey(unittest.TestCase):
         for floor in range(1, 27):
             cls.levels[floor] = generator.generate(floor)
 
-    def test_every_floor_has_one_locked_chest_with_an_upgrade_scroll(self):
+    def test_every_floor_has_one_locked_chest_and_regions_carry_three_scrolls(self):
+        from game.core.dungeon_generator import region_quota_plan
         for floor, level in self.levels.items():
             locked = [chest for chest in level.chests if getattr(chest, "locked", False)]
             self.assertEqual(len(locked), 1, f"floor {floor}")
             self.assertEqual(locked[0].key_floor, floor)
-            self.assertIn("upgrade_scroll", locked[0].loot)
+        # SPD parity: exactly 3 Scrolls of Upgrade per 5-floor region (1 on 26).
+        for region in ((1, 5), (6, 10), (11, 15), (16, 20), (21, 25), (26, 26)):
+            total = 0
+            for floor in range(region[0], region[1] + 1):
+                level = self.levels[floor]
+                count = sum(1 for item in level.items
+                            if getattr(item, "key", "") == "upgrade_scroll")
+                count += sum(1 for chest in level.chests
+                             for key in chest.loot if key == "upgrade_scroll")
+                self.assertEqual(count, region_quota_plan(4242, floor)["upgrade_scroll"],
+                                 f"floor {floor}")
+                total += count
+            expected = 1 if region == (26, 26) else 3
+            self.assertEqual(total, expected, f"region {region}")
 
     def test_every_floor_has_its_key_on_the_far_side(self):
         for floor, level in self.levels.items():
@@ -266,9 +280,13 @@ class TestMimic(unittest.TestCase):
                      if getattr(entity, "template_key", "") == "mimic")
         self.assertGreaterEqual(len(mimic.mimic_loot), 2)
         self.assertGreaterEqual(mimic.gold, chest.gold * 2)
+        before = list(level.items)
         game.engine.apply_damage(mimic, 99999, "physical", game.player)
-        dropped = [item.key for item in level.items]
-        self.assertIn("upgrade_scroll", dropped)
+        dropped = [item.key for item in level.items if item not in before]
+        # Ground-only rule: a Mimic never drops an upgrade scroll.  (Other
+        # upgrade scrolls already lying on the ground are allowed.)
+        self.assertNotIn("upgrade_scroll", dropped)
+        self.assertNotIn("strength_potion", dropped)
         self.assertGreaterEqual(len(dropped), 2)
 
     def test_one_percent_roll_decides_the_mimic(self):

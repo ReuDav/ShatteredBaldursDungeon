@@ -70,6 +70,17 @@ class TestGameLoop(unittest.TestCase):
         self.assertFalse(game.paused)
         self.assertEqual(len(game.queued_orders), 0)
 
+    def test_pause_key_can_be_rebound_and_moves_with_the_binding(self):
+        game = self.game
+        self.assertEqual(game.keybinds.key("pause"), pygame.K_SPACE)
+        self.assertTrue(game.keybinds.assign("pause", pygame.K_p))
+        game._on_key(pygame.K_SPACE)
+        self.assertFalse(game.paused)
+        game._on_key(pygame.K_p)
+        self.assertTrue(game.paused)
+        game._on_key(pygame.K_p)
+        self.assertFalse(game.paused)
+
     def test_floor_transition_unlocks_after_boss(self):
         game = self.game
         game.load_floor(5)

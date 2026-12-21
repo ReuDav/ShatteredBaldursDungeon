@@ -1,0 +1,157 @@
+........................................................................ [ 10%]
+........................................................................ [ 21%]
+.................................................................................................................................................................................................................................................................... [ 59%]
+............................................................... [ 68%]
+..................................................................................................................................... [ 87%]
+.................................................................................. [100%]
+================================== FAILURES ===================================
+_ TestLayoutSafetyRules.test_traps_never_on_fluid_tiles (seed=1, floor=1, fluid=3) _
+
+self = <tests.test_dressing_rules.TestLayoutSafetyRules testMethod=test_traps_never_on_fluid_tiles>
+
+    def test_traps_never_on_fluid_tiles(self):
+        for (seed, floor), level in self.levels.items():
+            for trap in level.traps:
+                tx, ty = int(trap.x // TILE), int(trap.y // TILE)
+                with self.subTest(seed=seed, floor=floor, trap=trap.key,
+                                  tile=(tx, ty)):
+                    self.assertNotIn(level.tile(tx, ty),
+                                     (WATER, LAVA, CHASM))
+    
+        fluid_types = {}
+        for (seed, floor), level in self.levels.items():
+            for ty in range(level.h):
+                for tx in range(level.w):
+                    tile = level.tile(tx, ty)
+                    if tile in (WATER, LAVA, CHASM) and tile not in fluid_types:
+                        fluid_types[tile] = (seed, floor, level, tx, ty)
+            if len(fluid_types) == 3:
+                break
+        self.assertEqual(set(fluid_types), {WATER, LAVA, CHASM},
+                         "test levels must contain water, lava and a chasm")
+        for fluid, (seed, floor, level, tx, ty) in fluid_types.items():
+            saved = list(level.traps)
+            try:
+                bad = Trap(x=(tx + 0.5) * TILE, y=(ty + 0.5) * TILE,
+                           key="spike", name="Spike trap",
+                           dice=Dice(1, 4), save_dc=10)
+                floor_tile = next(
+                    ((fx, fy)
+                     for fy in range(1, level.h - 1)
+                     for fx in range(1, level.w - 1)
+                     if level.tile(fx, fy) == FLOOR
+                     and (fx, fy) not in level.solid_props), None)
+                self.assertIsNotNone(floor_tile)
+                keep = Trap(x=(floor_tile[0] + 0.5) * TILE,
+                            y=(floor_tile[1] + 0.5) * TILE,
+                            key="spike", name="Spike trap",
+                            dice=Dice(1, 4), save_dc=10)
+                level.traps.extend([bad, keep])
+                DungeonGenerator._remove_fluid_traps(level)
+                with self.subTest(seed=seed, floor=floor, fluid=fluid):
+>                   self.assertNotIn(bad, level.traps)
+E                   AssertionError: Trap(x=464.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0) unexpectedly found in [Trap(x=1296.0, y=176.0, key='flock', name='Nyájcsapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=12, damage_type='physical', status_key=None, armed=True, revealed=False, effect='flock', power=0, trigger_anim=0.0), Trap(x=1616.0, y=1264.0, key='poison_dart', name='Mérgezett dárda csapda', dice=Dice(count=1, sides=6, bonus=0), save_dc=13, damage_type='poison', status_key='poison', armed=True, revealed=False, effect='poison_dart', power=0, trigger_anim=0.0), Trap(x=1264.0, y=112.0, key='worn_dart', name='Kopott dárda csapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=11, damage_type='physical', status_key=None, armed=True, revealed=False, effect='dart', power=0, trigger_anim=0.0), Trap(x=464.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0), Trap(x=432.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0)]
+
+tests\test_dressing_rules.py:275: AssertionError
+_ TestLayoutSafetyRules.test_traps_never_on_fluid_tiles (seed=1, floor=1, fluid=8) _
+
+self = <tests.test_dressing_rules.TestLayoutSafetyRules testMethod=test_traps_never_on_fluid_tiles>
+
+    def test_traps_never_on_fluid_tiles(self):
+        for (seed, floor), level in self.levels.items():
+            for trap in level.traps:
+                tx, ty = int(trap.x // TILE), int(trap.y // TILE)
+                with self.subTest(seed=seed, floor=floor, trap=trap.key,
+                                  tile=(tx, ty)):
+                    self.assertNotIn(level.tile(tx, ty),
+                                     (WATER, LAVA, CHASM))
+    
+        fluid_types = {}
+        for (seed, floor), level in self.levels.items():
+            for ty in range(level.h):
+                for tx in range(level.w):
+                    tile = level.tile(tx, ty)
+                    if tile in (WATER, LAVA, CHASM) and tile not in fluid_types:
+                        fluid_types[tile] = (seed, floor, level, tx, ty)
+            if len(fluid_types) == 3:
+                break
+        self.assertEqual(set(fluid_types), {WATER, LAVA, CHASM},
+                         "test levels must contain water, lava and a chasm")
+        for fluid, (seed, floor, level, tx, ty) in fluid_types.items():
+            saved = list(level.traps)
+            try:
+                bad = Trap(x=(tx + 0.5) * TILE, y=(ty + 0.5) * TILE,
+                           key="spike", name="Spike trap",
+                           dice=Dice(1, 4), save_dc=10)
+                floor_tile = next(
+                    ((fx, fy)
+                     for fy in range(1, level.h - 1)
+                     for fx in range(1, level.w - 1)
+                     if level.tile(fx, fy) == FLOOR
+                     and (fx, fy) not in level.solid_props), None)
+                self.assertIsNotNone(floor_tile)
+                keep = Trap(x=(floor_tile[0] + 0.5) * TILE,
+                            y=(floor_tile[1] + 0.5) * TILE,
+                            key="spike", name="Spike trap",
+                            dice=Dice(1, 4), save_dc=10)
+                level.traps.extend([bad, keep])
+                DungeonGenerator._remove_fluid_traps(level)
+                with self.subTest(seed=seed, floor=floor, fluid=fluid):
+>                   self.assertNotIn(bad, level.traps)
+E                   AssertionError: Trap(x=528.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0) unexpectedly found in [Trap(x=1296.0, y=176.0, key='flock', name='Nyájcsapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=12, damage_type='physical', status_key=None, armed=True, revealed=False, effect='flock', power=0, trigger_anim=0.0), Trap(x=1616.0, y=1264.0, key='poison_dart', name='Mérgezett dárda csapda', dice=Dice(count=1, sides=6, bonus=0), save_dc=13, damage_type='poison', status_key='poison', armed=True, revealed=False, effect='poison_dart', power=0, trigger_anim=0.0), Trap(x=1264.0, y=112.0, key='worn_dart', name='Kopott dárda csapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=11, damage_type='physical', status_key=None, armed=True, revealed=False, effect='dart', power=0, trigger_anim=0.0), Trap(x=528.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0), Trap(x=432.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0)]
+
+tests\test_dressing_rules.py:275: AssertionError
+_ TestLayoutSafetyRules.test_traps_never_on_fluid_tiles (seed=1, floor=21, fluid=7) _
+
+self = <tests.test_dressing_rules.TestLayoutSafetyRules testMethod=test_traps_never_on_fluid_tiles>
+
+    def test_traps_never_on_fluid_tiles(self):
+        for (seed, floor), level in self.levels.items():
+            for trap in level.traps:
+                tx, ty = int(trap.x // TILE), int(trap.y // TILE)
+                with self.subTest(seed=seed, floor=floor, trap=trap.key,
+                                  tile=(tx, ty)):
+                    self.assertNotIn(level.tile(tx, ty),
+                                     (WATER, LAVA, CHASM))
+    
+        fluid_types = {}
+        for (seed, floor), level in self.levels.items():
+            for ty in range(level.h):
+                for tx in range(level.w):
+                    tile = level.tile(tx, ty)
+                    if tile in (WATER, LAVA, CHASM) and tile not in fluid_types:
+                        fluid_types[tile] = (seed, floor, level, tx, ty)
+            if len(fluid_types) == 3:
+                break
+        self.assertEqual(set(fluid_types), {WATER, LAVA, CHASM},
+                         "test levels must contain water, lava and a chasm")
+        for fluid, (seed, floor, level, tx, ty) in fluid_types.items():
+            saved = list(level.traps)
+            try:
+                bad = Trap(x=(tx + 0.5) * TILE, y=(ty + 0.5) * TILE,
+                           key="spike", name="Spike trap",
+                           dice=Dice(1, 4), save_dc=10)
+                floor_tile = next(
+                    ((fx, fy)
+                     for fy in range(1, level.h - 1)
+                     for fx in range(1, level.w - 1)
+                     if level.tile(fx, fy) == FLOOR
+                     and (fx, fy) not in level.solid_props), None)
+                self.assertIsNotNone(floor_tile)
+                keep = Trap(x=(floor_tile[0] + 0.5) * TILE,
+                            y=(floor_tile[1] + 0.5) * TILE,
+                            key="spike", name="Spike trap",
+                            dice=Dice(1, 4), save_dc=10)
+                level.traps.extend([bad, keep])
+                DungeonGenerator._remove_fluid_traps(level)
+                with self.subTest(seed=seed, floor=floor, fluid=fluid):
+>                   self.assertNotIn(bad, level.traps)
+E                   AssertionError: Trap(x=624.0, y=112.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0) unexpectedly found in [Trap(x=560.0, y=592.0, key='confusion_gas', name='Bódító gáz csapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=13, damage_type='poison', status_key=None, armed=True, revealed=False, effect='confusion', power=0, trigger_anim=0.0), Trap(x=528.0, y=528.0, key='guardian', name='Őrcsapda', dice=Dice(count=1, sides=6, bonus=0), save_dc=13, damage_type='physical', status_key=None, armed=True, revealed=False, effect='guardian', power=0, trigger_anim=0.0), Trap(x=1680.0, y=624.0, key='flock', name='Nyájcsapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=12, damage_type='physical', status_key=None, armed=True, revealed=False, effect='flock', power=0, trigger_anim=0.0), Trap(x=1040.0, y=304.0, key='alarm', name='Riasztócsapda', dice=Dice(count=1, sides=4, bonus=0), save_dc=11, damage_type='physical', status_key=None, armed=True, revealed=False, effect='alarm', power=0, trigger_anim=0.0), Trap(x=528.0, y=944.0, key='grim', name='Kaszás csapda', dice=Dice(count=2, sides=8, bonus=0), save_dc=16, damage_type='necrotic', status_key=None, armed=True, revealed=False, effect='grim', power=0, trigger_anim=0.0), Trap(x=176.0, y=400.0, key='rockfall', name='Kőomlás', dice=Dice(count=3, sides=6, bonus=0), save_dc=14, damage_type='physical', status_key='stun', armed=True, revealed=False, effect='rockfall', power=0, trigger_anim=0.0), Trap(x=176.0, y=336.0, key='corrosive_gas', name='Maró gáz csapda', dice=Dice(count=1, sides=8, bonus=0), save_dc=15, damage_type='acid', status_key='corrosion', armed=True, revealed=False, effect='acid_cloud', power=0, trigger_anim=0.0), Trap(x=144.0, y=368.0, key='disintegration', name='Szétzúzó csapda', dice=Dice(count=3, sides=6, bonus=0), save_dc=16, damage_type='force', status_key=None, armed=True, revealed=False, effect='disintegrate', power=0, trigger_anim=0.0), Trap(x=624.0, y=112.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0), Trap(x=624.0, y=80.0, key='spike', name='Spike trap', dice=Dice(count=1, sides=4, bonus=0), save_dc=10, damage_type='physical', status_key=None, armed=True, revealed=False, effect='damage', power=0, trigger_anim=0.0)]
+
+tests\test_dressing_rules.py:275: AssertionError
+=========================== short test summary info ===========================
+SUBFAILED(seed=1, floor=1, fluid=3) tests/test_dressing_rules.py::TestLayoutSafetyRules::test_traps_never_on_fluid_tiles
+SUBFAILED(seed=1, floor=1, fluid=8) tests/test_dressing_rules.py::TestLayoutSafetyRules::test_traps_never_on_fluid_tiles
+SUBFAILED(seed=1, floor=21, fluid=7) tests/test_dressing_rules.py::TestLayoutSafetyRules::test_traps_never_on_fluid_tiles
+3 failed, 682 passed, 13501 subtests passed in 889.29s (0:14:49)
+PYTEST_EXIT=1

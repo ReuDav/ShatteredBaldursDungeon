@@ -1,0 +1,106 @@
+[ai-audit] 25/1000 seeds (27.9s)
+[ai-audit] 50/1000 seeds (47.4s)
+[ai-audit] 75/1000 seeds (72.2s)
+[ai-audit] 100/1000 seeds (93.1s)
+[ai-audit] 125/1000 seeds (119.9s)
+[ai-audit] 150/1000 seeds (140.5s)
+[ai-audit] 175/1000 seeds (163.9s)
+[ai-audit] 200/1000 seeds (183.7s)
+[ai-audit] 225/1000 seeds (208.2s)
+[ai-audit] 250/1000 seeds (230.2s)
+[ai-audit] 275/1000 seeds (252.1s)
+[ai-audit] 300/1000 seeds (273.1s)
+[ai-audit] 325/1000 seeds (295.6s)
+[ai-audit] 350/1000 seeds (317.2s)
+[ai-audit] 375/1000 seeds (340.1s)
+[ai-audit] 400/1000 seeds (362.9s)
+[ai-audit] 425/1000 seeds (383.7s)
+[ai-audit] 450/1000 seeds (406.3s)
+[ai-audit] 475/1000 seeds (428.2s)
+[ai-audit] 500/1000 seeds (450.1s)
+[ai-audit] 525/1000 seeds (471.0s)
+[ai-audit] 550/1000 seeds (491.7s)
+[ai-audit] 575/1000 seeds (511.6s)
+[ai-audit] 600/1000 seeds (533.2s)
+[ai-audit] 625/1000 seeds (554.0s)
+[ai-audit] 650/1000 seeds (575.8s)
+[ai-audit] 675/1000 seeds (597.3s)
+[ai-audit] 700/1000 seeds (619.0s)
+[ai-audit] 725/1000 seeds (639.0s)
+[ai-audit] 750/1000 seeds (660.6s)
+[ai-audit] 775/1000 seeds (682.3s)
+[ai-audit] 800/1000 seeds (705.1s)
+[ai-audit] 825/1000 seeds (728.7s)
+[ai-audit] 850/1000 seeds (751.7s)
+[ai-audit] 875/1000 seeds (775.0s)
+[ai-audit] 900/1000 seeds (797.4s)
+[ai-audit] 925/1000 seeds (820.6s)
+[ai-audit] 950/1000 seeds (841.6s)
+[ai-audit] 975/1000 seeds (864.8s)
+[ai-audit] 1000/1000 seeds (886.7s)
+{
+  "evidence": {
+    "manifest_path": "sbd_analysis_output\\ai_evidence\\manifest.json",
+    "manifest_log_path": "sbd_analysis_output\\ai_evidence\\manifest.log",
+    "manifest_sha256": "44caacde56d1e88c953eaf3a344da363506a723a017c299e2788c42effd5b624",
+    "images_expected": 26000,
+    "images_processed": 26000,
+    "coverage_ratio": 1.0,
+    "missing_images": 0,
+    "contact_sheets": 1000,
+    "feature_crop_sheets": 1000,
+    "feature_crops": 81037,
+    "failed_depths": 0,
+    "failed_seeds": [],
+    "rates": {
+      "pipe_misaligned": 0.0,
+      "shop_layout_or_stock": 0.0,
+      "forbidden_trap_door_bone": 0.0,
+      "tile_mismatch": 0.0
+    }
+  },
+  "seeds": 1000,
+  "seed_range": [
+    1,
+    1000
+  ],
+  "images_analyzed": 26000,
+  "pipeline": "local heuristic vision + deterministic generator cross-check",
+  "totals": {
+    "images": 26000,
+    "tile_mismatches": 0,
+    "pipe_checked": 7660,
+    "pipe_misaligned": 0,
+    "l_bridges_image": 735,
+    "l_bridges_valid": 735,
+    "l_bridges_expected": 735,
+    "l_bridge_mismatch": 0,
+    "l_bridge_extra_candidates": 473,
+    "enemy_total": 247488,
+    "enemy_corridor": 46996,
+    "enemy_image_mismatch": 0,
+    "grass_floors": 22316,
+    "water_floors": 23213,
+    "corridor_water_tiles": 57950,
+    "corridor_grass_tiles": 58957,
+    "sewer_corridor_floors": 4000,
+    "shop_floors": 4000,
+    "shop_wares": 111032,
+    "shop_edge_violations": 0,
+    "shop_forbidden": 0,
+    "shop_price_violations": 0,
+    "trap_fluid": 0,
+    "door_decor": 0,
+    "bone_room": 0,
+    "marker_mismatches": 0
+  },
+  "sewer_mean_corridor_share": 0.1474,
+  "sewer_max_corridor_share": 0.2412,
+  "enemy_corridor_share": 0.1899,
+  "images_with_water": 23213,
+  "images_with_grass": 22316,
+  "l_bridges_all_valid": true,
+  "structured_rule_violations": 0,
+  "failed_depths": [],
+  "elapsed_seconds": 887.1
+}

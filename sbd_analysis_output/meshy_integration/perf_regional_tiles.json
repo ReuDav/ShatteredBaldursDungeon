@@ -1,0 +1,241 @@
+{
+ "seed": 4242,
+ "runs": {
+  "baseline": {
+   "mode": "baseline",
+   "seed": 4242,
+   "floors": [
+    {
+     "floor": 1,
+     "zone": "sewers",
+     "load_ms": 2.27,
+     "first_draw_ms": 275.43,
+     "total_load_ms": 277.7,
+     "idle_median_ms": 15.46,
+     "rotate_median_ms": 19.96,
+     "static_faces": 9797,
+     "floor_faces": 591,
+     "wall_faces": 1617
+    },
+    {
+     "floor": 6,
+     "zone": "prison",
+     "load_ms": 457.06,
+     "first_draw_ms": 229.09,
+     "total_load_ms": 686.15,
+     "idle_median_ms": 16.8,
+     "rotate_median_ms": 19.94,
+     "static_faces": 7024,
+     "floor_faces": 366,
+     "wall_faces": 1174
+    },
+    {
+     "floor": 11,
+     "zone": "caves",
+     "load_ms": 737.7,
+     "first_draw_ms": 182.57,
+     "total_load_ms": 920.27,
+     "idle_median_ms": 17.66,
+     "rotate_median_ms": 19.73,
+     "static_faces": 10296,
+     "floor_faces": 533,
+     "wall_faces": 1603
+    },
+    {
+     "floor": 16,
+     "zone": "dwarven",
+     "load_ms": 766.21,
+     "first_draw_ms": 277.03,
+     "total_load_ms": 1043.24,
+     "idle_median_ms": 17.31,
+     "rotate_median_ms": 19.56,
+     "static_faces": 13886,
+     "floor_faces": 603,
+     "wall_faces": 1711
+    },
+    {
+     "floor": 21,
+     "zone": "hell",
+     "load_ms": 861.28,
+     "first_draw_ms": 214.05,
+     "total_load_ms": 1075.33,
+     "idle_median_ms": 16.63,
+     "rotate_median_ms": 18.62,
+     "static_faces": 7498,
+     "floor_faces": 582,
+     "wall_faces": 1871
+    },
+    {
+     "floor": 26,
+     "zone": "final",
+     "load_ms": 74.58,
+     "first_draw_ms": 169.63,
+     "total_load_ms": 244.21,
+     "idle_median_ms": 17.27,
+     "rotate_median_ms": 18.06,
+     "static_faces": 7234,
+     "floor_faces": 1388,
+     "wall_faces": 734
+    }
+   ]
+  },
+  "regional": {
+   "mode": "regional",
+   "seed": 4242,
+   "floors": [
+    {
+     "floor": 1,
+     "zone": "sewers",
+     "load_ms": 2.45,
+     "first_draw_ms": 1495.34,
+     "total_load_ms": 1497.79,
+     "idle_median_ms": 34.04,
+     "rotate_median_ms": 74.19,
+     "static_faces": 91983,
+     "floor_faces": 47401,
+     "wall_faces": 31236
+    },
+    {
+     "floor": 6,
+     "zone": "prison",
+     "load_ms": 483.96,
+     "first_draw_ms": 1976.78,
+     "total_load_ms": 2460.74,
+     "idle_median_ms": 40.86,
+     "rotate_median_ms": 89.0,
+     "static_faces": 116657,
+     "floor_faces": 38978,
+     "wall_faces": 67247
+    },
+    {
+     "floor": 11,
+     "zone": "caves",
+     "load_ms": 769.78,
+     "first_draw_ms": 1354.09,
+     "total_load_ms": 2123.87,
+     "idle_median_ms": 28.49,
+     "rotate_median_ms": 52.87,
+     "static_faces": 92143,
+     "floor_faces": 38376,
+     "wall_faces": 42510
+    },
+    {
+     "floor": 16,
+     "zone": "dwarven",
+     "load_ms": 814.75,
+     "first_draw_ms": 1650.88,
+     "total_load_ms": 2465.63,
+     "idle_median_ms": 31.9,
+     "rotate_median_ms": 53.64,
+     "static_faces": 108456,
+     "floor_faces": 53856,
+     "wall_faces": 36299
+    },
+    {
+     "floor": 21,
+     "zone": "hell",
+     "load_ms": 847.49,
+     "first_draw_ms": 2758.17,
+     "total_load_ms": 3605.66,
+     "idle_median_ms": 41.21,
+     "rotate_median_ms": 92.57,
+     "static_faces": 180255,
+     "floor_faces": 87296,
+     "wall_faces": 84623
+    },
+    {
+     "floor": 26,
+     "zone": "final",
+     "load_ms": 88.3,
+     "first_draw_ms": 3354.58,
+     "total_load_ms": 3442.88,
+     "idle_median_ms": 52.6,
+     "rotate_median_ms": 131.92,
+     "static_faces": 247611,
+     "floor_faces": 209704,
+     "wall_faces": 32480
+    }
+   ]
+  }
+ },
+ "summary": {
+  "1": {
+   "zone": "sewers",
+   "load_baseline_ms": 2.27,
+   "load_regional_ms": 2.45,
+   "total_load_baseline_ms": 277.7,
+   "total_load_regional_ms": 1497.79,
+   "idle_baseline_ms": 15.46,
+   "idle_regional_ms": 34.04,
+   "rotate_baseline_ms": 19.96,
+   "rotate_regional_ms": 74.19,
+   "static_faces_baseline": 9797,
+   "static_faces_regional": 91983
+  },
+  "6": {
+   "zone": "prison",
+   "load_baseline_ms": 457.06,
+   "load_regional_ms": 483.96,
+   "total_load_baseline_ms": 686.15,
+   "total_load_regional_ms": 2460.74,
+   "idle_baseline_ms": 16.8,
+   "idle_regional_ms": 40.86,
+   "rotate_baseline_ms": 19.94,
+   "rotate_regional_ms": 89.0,
+   "static_faces_baseline": 7024,
+   "static_faces_regional": 116657
+  },
+  "11": {
+   "zone": "caves",
+   "load_baseline_ms": 737.7,
+   "load_regional_ms": 769.78,
+   "total_load_baseline_ms": 920.27,
+   "total_load_regional_ms": 2123.87,
+   "idle_baseline_ms": 17.66,
+   "idle_regional_ms": 28.49,
+   "rotate_baseline_ms": 19.73,
+   "rotate_regional_ms": 52.87,
+   "static_faces_baseline": 10296,
+   "static_faces_regional": 92143
+  },
+  "16": {
+   "zone": "dwarven",
+   "load_baseline_ms": 766.21,
+   "load_regional_ms": 814.75,
+   "total_load_baseline_ms": 1043.24,
+   "total_load_regional_ms": 2465.63,
+   "idle_baseline_ms": 17.31,
+   "idle_regional_ms": 31.9,
+   "rotate_baseline_ms": 19.56,
+   "rotate_regional_ms": 53.64,
+   "static_faces_baseline": 13886,
+   "static_faces_regional": 108456
+  },
+  "21": {
+   "zone": "hell",
+   "load_baseline_ms": 861.28,
+   "load_regional_ms": 847.49,
+   "total_load_baseline_ms": 1075.33,
+   "total_load_regional_ms": 3605.66,
+   "idle_baseline_ms": 16.63,
+   "idle_regional_ms": 41.21,
+   "rotate_baseline_ms": 18.62,
+   "rotate_regional_ms": 92.57,
+   "static_faces_baseline": 7498,
+   "static_faces_regional": 180255
+  },
+  "26": {
+   "zone": "final",
+   "load_baseline_ms": 74.58,
+   "load_regional_ms": 88.3,
+   "total_load_baseline_ms": 244.21,
+   "total_load_regional_ms": 3442.88,
+   "idle_baseline_ms": 17.27,
+   "idle_regional_ms": 52.6,
+   "rotate_baseline_ms": 18.06,
+   "rotate_regional_ms": 131.92,
+   "static_faces_baseline": 7234,
+   "static_faces_regional": 247611
+  }
+ }
+}

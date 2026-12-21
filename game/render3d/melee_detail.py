@@ -8,7 +8,7 @@ change.
 from game.render3d.geometry import Mesh, box, cylinder
 
 STEMS = ('club', 'cudgel', 'flail', 'mace', 'mage_staff', 'morning_star',
-         'quarterstaff', 'spear', 'war_hammer', 'whip')
+         'quarterstaff', 'spear', 'war_hammer')
 
 
 def _cyl(radius, height, color, z, segments=6):
@@ -47,9 +47,6 @@ def _details(stem):
         # Narrow forged bands bridge the broad front and rear of the head.
         return [('part_3', box(.021, .124, .119, (120, 122, 128), z0=.618)
                  .translated((x, 0, 0))) for x in (-.066, .066)]
-    if stem == 'whip':
-        return [('part_1', _cyl(.023, .026, (183, 156, 20), z))
-                for z in (.064, .182)]
     return []
 
 

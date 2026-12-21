@@ -420,28 +420,49 @@ class MainMenu:
         T.text(surface, f"{camera.pitch_deg:.0f}°", (panel.x + 513, cam_y + 4), 12,
                T.GOLD, align="center")
 
-        # Main-menu music: volume control and mute (the theme loops forever).
+        # Main-menu music and SFX: volume controls and separate mute switches.
         audio = getattr(game, "audio", None)
         volume = int(round(getattr(audio, "volume", 0.55) * 100))
         muted = bool(getattr(audio, "muted", False))
-        music_y = mouse_y + 108
+        music_y = mouse_y + 90
         T.text(surface, "Főmenü zene:", (panel.x + 28, music_y + 4), 12, T.PARCHMENT)
-        quiet = pygame.Rect(panel.x + 168, music_y, 36, 26)
+        quiet = pygame.Rect(panel.x + 138, music_y, 34, 26)
         self._button(surface, quiet, "−", mouse_pos)
         self._hit(quiet, "volume_down")
-        readout = pygame.Rect(quiet.right + 8, music_y, 86, 26)
+        readout = pygame.Rect(quiet.right + 6, music_y, 74, 26)
         T.panel(surface, readout, (22, 19, 16), T.GOLD_DIM, 1, inner=False)
         T.text(surface, "Némítva" if muted else f"{volume}%",
                (readout.centerx, readout.y + 4), 12,
                (200, 120, 100) if muted else T.PARCHMENT, align="center")
-        loud = pygame.Rect(readout.right + 8, music_y, 36, 26)
+        loud = pygame.Rect(readout.right + 6, music_y, 34, 26)
         self._button(surface, loud, "+", mouse_pos)
         self._hit(loud, "volume_up")
-        mute = pygame.Rect(loud.right + 14, music_y, 120, 26)
+        mute = pygame.Rect(loud.right + 10, music_y, 116, 26)
         self._button(surface, mute, "Vissza a hangra" if muted else "Némítás",
                      mouse_pos)
         self._hit(mute, "toggle_mute")
-        T.text(surface, "A főmenü zenéje végtelen looppal szól, a pályán elhalkul.",
+
+        sfx_volume = int(round(getattr(audio, "sfx_volume", 0.80) * 100))
+        sfx_muted = bool(getattr(audio, "sfx_muted", False))
+        sfx_x = panel.x + 566
+        T.text(surface, "Effektek:", (sfx_x, music_y + 4), 12, T.PARCHMENT)
+        s_quiet = pygame.Rect(sfx_x + 72, music_y, 34, 26)
+        self._button(surface, s_quiet, "−", mouse_pos)
+        self._hit(s_quiet, "sfx_down")
+        s_readout = pygame.Rect(s_quiet.right + 6, music_y, 74, 26)
+        T.panel(surface, s_readout, (22, 19, 16), T.GOLD_DIM, 1, inner=False)
+        T.text(surface, "Némítva" if sfx_muted else f"{sfx_volume}%",
+               (s_readout.centerx, s_readout.y + 4), 12,
+               (200, 120, 100) if sfx_muted else T.PARCHMENT, align="center")
+        s_loud = pygame.Rect(s_readout.right + 6, music_y, 34, 26)
+        self._button(surface, s_loud, "+", mouse_pos)
+        self._hit(s_loud, "sfx_up")
+        s_mute = pygame.Rect(s_loud.right + 10, music_y, 120, 26)
+        self._button(surface, s_mute,
+                     "Vissza a hangra" if sfx_muted else "Némítás", mouse_pos)
+        self._hit(s_mute, "toggle_sfx_mute")
+        T.text(surface, "A zene végtelen looppal szól; az effektek külön hangon, "
+                        "csatornapoolozva szólnak.",
                (panel.x + 28, music_y + 32), 10, (128, 118, 98), shadow=False)
 
         buttons = (

@@ -9,6 +9,7 @@ merchant floor, so a lucky layout cannot hide a broken rule.
 """
 
 import os
+import random
 import sys
 import unittest
 
@@ -20,8 +21,12 @@ import pygame  # noqa: E402
 pygame.init()
 
 from game.config import TILE  # noqa: E402
+from game.core.dice_and_rules import Dice  # noqa: E402
 from game.core.dungeon_generator import DungeonGenerator  # noqa: E402
-from game.core.world import DOOR, FLOOR, SOLID, WALL, WALKABLE  # noqa: E402
+from game.core.world import (  # noqa: E402
+    BonePile, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE, SOLID, STATUE,
+    Trap, WALKABLE, WATER, WALL,
+)
 
 SEEDS = (1, 2, 3, 13, 77, 991, 1234, 2024, 4242, 508850)
 FLOORS = (1, 6, 10, 11, 15, 16, 20, 21, 25, 26)
@@ -161,6 +166,217 @@ class TestShopRoomDoor(unittest.TestCase):
                         continue
                     self.assertEqual(level.tile(tx, ty), WALL,
                                      f"ring tile {(tx, ty)} is not a WALL")
+
+
+class TestLayoutSafetyRules(unittest.TestCase):
+    """Focused checks for the new layout, decor and collision rules.
+
+    1. Traps never sit on water, lava or a chasm tile.
+    2. A room holds at most one bone pile.
+    3. No decoration sits on a door or its entry/exit tile.
+    4. Solid floor props block movement and sight like walls.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.levels = levels(FLOORS)
+
+    @staticmethod
+    def _decor_tiles(level):
+        found = {}
+        for tx, ty in level.solid_props:
+            found[(tx, ty)] = "solid_prop"
+        for tx, ty, *_rest in level.barricades:
+            found.setdefault((tx, ty), "barricade")
+        for tx, ty, *_rest in level.decor_props:
+            found.setdefault((tx, ty), "decor_prop")
+        for tx, ty in level.pylons:
+            found.setdefault((tx, ty), "pylon")
+        for tx, ty in level.skull_pillars:
+            found.setdefault((tx, ty), "skull_pillar")
+        for tx, ty in level.altars:
+            found.setdefault((tx, ty), "altar")
+        for tx, ty in level.statues:
+            found.setdefault((tx, ty), "statue")
+        for plant in level.vegetation:
+            found.setdefault((plant.tx, plant.ty), "plant")
+        for tx, ty, _count in level.mushroom_blocks:
+            found.setdefault((tx, ty), "mushroom")
+        if level.throne is not None:
+            found.setdefault(level.throne, "throne")
+        return found
+
+    @staticmethod
+    def _door_tiles(level):
+        protected = set()
+        for ty in range(level.h):
+            for tx in range(level.w):
+                if level.tile(tx, ty) != DOOR:
+                    continue
+                protected.add((tx, ty))
+                up_down = (level.tile(tx, ty - 1) in SOLID
+                           and level.tile(tx, ty + 1) in SOLID)
+                left_right = (level.tile(tx - 1, ty) in SOLID
+                              and level.tile(tx + 1, ty) in SOLID)
+                if up_down and not left_right:
+                    entries = ((tx - 1, ty), (tx + 1, ty))
+                elif left_right and not up_down:
+                    entries = ((tx, ty - 1), (tx, ty + 1))
+                else:
+                    entries = tuple(
+                        (tx + ox, ty + oy)
+                        for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                        if level.tile(tx + ox, ty + oy) not in SOLID)
+                for spot in entries:
+                    if level.in_bounds(*spot):
+                        protected.add(spot)
+        return protected
+
+    def test_traps_never_on_fluid_tiles(self):
+        for (seed, floor), level in self.levels.items():
+            for trap in level.traps:
+                tx, ty = int(trap.x // TILE), int(trap.y // TILE)
+                with self.subTest(seed=seed, floor=floor, trap=trap.key,
+                                  tile=(tx, ty)):
+                    self.assertNotIn(level.tile(tx, ty),
+                                     (WATER, LAVA, CHASM))
+
+        fluid_types = {}
+        for (seed, floor), level in self.levels.items():
+            for ty in range(level.h):
+                for tx in range(level.w):
+                    tile = level.tile(tx, ty)
+                    if tile in (WATER, LAVA, CHASM) and tile not in fluid_types:
+                        fluid_types[tile] = (seed, floor, level, tx, ty)
+            if len(fluid_types) == 3:
+                break
+        self.assertEqual(set(fluid_types), {WATER, LAVA, CHASM},
+                         "test levels must contain water, lava and a chasm")
+        for fluid, (seed, floor, level, tx, ty) in fluid_types.items():
+            saved = list(level.traps)
+            try:
+                bad = Trap(x=(tx + 0.5) * TILE, y=(ty + 0.5) * TILE,
+                           key="spike", name="Spike trap",
+                           dice=Dice(1, 4), save_dc=10)
+                floor_tile = next(
+                    ((fx, fy)
+                     for fy in range(1, level.h - 1)
+                     for fx in range(1, level.w - 1)
+                     if level.tile(fx, fy) == FLOOR
+                     and (fx, fy) not in level.solid_props), None)
+                self.assertIsNotNone(floor_tile)
+                keep = Trap(x=(floor_tile[0] + 0.5) * TILE,
+                            y=(floor_tile[1] + 0.5) * TILE,
+                            key="spike", name="Spike trap",
+                            dice=Dice(1, 4), save_dc=10)
+                level.traps.extend([bad, keep])
+                DungeonGenerator._remove_fluid_traps(level)
+                with self.subTest(seed=seed, floor=floor, fluid=fluid):
+                    # Fluid traps are relocated onto dry FLOOR (never left on
+                    # water/lava/chasm/sludge); the mechanism is preserved.
+                    self.assertIn(bad, level.traps)
+                    self.assertNotIn(
+                        level.tile(int(bad.x // TILE), int(bad.y // TILE)),
+                        (WATER, LAVA, CHASM, SLUDGE))
+                    for trap in level.traps:
+                        self.assertNotIn(
+                            level.tile(int(trap.x // TILE), int(trap.y // TILE)),
+                            (WATER, LAVA, CHASM, SLUDGE))
+                    self.assertIn(keep, level.traps)
+            finally:
+                level.traps[:] = saved
+
+    def test_at_most_one_bone_pile_per_room(self):
+        for (seed, floor), level in self.levels.items():
+            for room in level.rooms:
+                inside = [pile for pile in level.bone_piles
+                          if room.contains(int(pile.x // TILE),
+                                          int(pile.y // TILE))]
+                with self.subTest(seed=seed, floor=floor,
+                                  room=(room.x, room.y)):
+                    self.assertLessEqual(len(inside), 1)
+
+        seed, floor = next(iter(self.levels))
+        level = self.levels[(seed, floor)]
+        saved = list(level.bone_piles)
+        try:
+            room = max(level.rooms, key=lambda r: r.w * r.h)
+            cx = (room.center[0] + 0.5) * TILE
+            cy = (room.center[1] + 0.5) * TILE
+            level.bone_piles.extend([BonePile(x=cx, y=cy),
+                                     BonePile(x=cx, y=cy)])
+            DungeonGenerator(level.seed)._limit_bone_piles(
+                random.Random(7), level)
+            for other in level.rooms:
+                count = sum(1 for pile in level.bone_piles
+                            if other.contains(int(pile.x // TILE),
+                                              int(pile.y // TILE)))
+                self.assertLessEqual(count, 1,
+                                     f"room {(other.x, other.y)} kept {count} piles")
+        finally:
+            level.bone_piles[:] = saved
+
+    def test_no_decoration_on_door_or_entry_tiles(self):
+        for (seed, floor), level in self.levels.items():
+            protected = self._door_tiles(level)
+            decor = self._decor_tiles(level)
+            for spot in sorted(protected):
+                with self.subTest(seed=seed, floor=floor, tile=spot):
+                    self.assertNotIn(spot, decor,
+                                     f"{decor.get(spot)} sits on a door/entry tile")
+                    self.assertNotIn(level.tile(*spot),
+                                     (PILLAR, RUBBLE, STATUE),
+                                     "tile decoration blocks a door entry")
+
+    def test_solid_decor_blocks_movement_and_sight(self):
+        sight_pairs = 0
+        for (seed, floor), level in self.levels.items():
+            for tx, ty, *_rest in level.barricades:
+                self.assertIn((tx, ty), level.solid_props,
+                              "barricade must be a solid prop")
+            for tx, ty, *_rest in level.decor_props:
+                self.assertIn((tx, ty), level.solid_props,
+                              "decor prop must be a solid prop")
+            for tx, ty in level.pylons:
+                self.assertIn((tx, ty), level.solid_props,
+                              "pylon must be a solid prop")
+            for tx, ty in level.skull_pillars:
+                self.assertIn((tx, ty), level.solid_props,
+                              "skull pillar must be a solid prop")
+            if level.throne is not None:
+                self.assertIn(level.throne, level.solid_props,
+                              "throne must be a solid prop")
+
+            for tx, ty in sorted(level.solid_props):
+                cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                with self.subTest(seed=seed, floor=floor, prop=(tx, ty)):
+                    self.assertEqual(level.tile(tx, ty), FLOOR)
+                    self.assertTrue(level.is_solid_tile(tx, ty))
+                    self.assertTrue(level.is_solid_px(cx, cy))
+                    self.assertFalse(level.can_stand(cx, cy, 11))
+                    self.assertLess(level.ground_height(cx, cy), 0.0)
+                    self.assertTrue(level.blocks_sight(tx, ty))
+                    self.assertTrue(level.is_cover(tx, ty))
+
+                for (ax, ay), (bx, by) in (((tx - 1, ty), (tx + 1, ty)),
+                                           ((tx, ty - 1), (tx, ty + 1))):
+                    if not (level.in_bounds(ax, ay)
+                            and level.in_bounds(bx, by)):
+                        continue
+                    if (level.tile(ax, ay) != FLOOR
+                            or level.tile(bx, by) != FLOOR):
+                        continue
+                    if ((ax, ay) in level.solid_props
+                            or (bx, by) in level.solid_props):
+                        continue
+                    self.assertFalse(level.has_los(
+                        ((ax + 0.5) * TILE, (ay + 0.5) * TILE),
+                        ((bx + 0.5) * TILE, (by + 0.5) * TILE)),
+                        "solid decor must block the sight line")
+                    sight_pairs += 1
+                    break
+        self.assertGreater(sight_pairs, 0,
+                           "no open sight-line sample found around a solid prop")
 
 
 if __name__ == "__main__":

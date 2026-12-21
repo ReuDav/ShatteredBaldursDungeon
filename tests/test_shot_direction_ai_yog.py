@@ -112,6 +112,36 @@ class TestShotDirection(unittest.TestCase):
                                              aim=(target.x, target.y)))
         self.assertIsNotNone(player.pending)
 
+    def test_area_abilities_work_backwards_and_targeted_ones_need_facing(self):
+        # Wizard area effects hit enemies behind the hero without turning.
+        level, player, engine = fresh_engine(hero_class="varazslo", seed=17)
+        frost_target = dummy(engine, player.x - 2 * TILE, player.y)
+        chain_target = dummy(engine, player.x - 4 * TILE, player.y + TILE)
+        player.facing = (1.0, 0.0)
+        self.assertTrue(engine.begin_ability("frost_nova"))
+        run_for(engine, 0.6)
+        self.assertLess(frost_target.hp, frost_target.max_hp)
+        self.assertTrue(engine.begin_ability("chain_lightning",
+                                             aim=(chain_target.x, chain_target.y)))
+        run_for(engine, 0.6)
+        self.assertLess(chain_target.hp, chain_target.max_hp)
+
+        # Rogue smoke bomb is also an area effect: no facing needed.
+        level, rogue, rogue_engine = fresh_engine(hero_class="zsivany", seed=19)
+        behind = dummy(rogue_engine, rogue.x - 1.5 * TILE, rogue.y)
+        rogue.facing = (1.0, 0.0)
+        self.assertTrue(rogue_engine.begin_ability("smoke_bomb"))
+        run_for(rogue_engine, 0.3)
+        self.assertTrue(behind.statuses.has("blind"))
+
+        # Targeted strike and projectile abilities still require facing.
+        level, fighter, fighter_engine = fresh_engine(hero_class="harcos", seed=21)
+        close = dummy(fighter_engine, fighter.x - 1.2 * TILE, fighter.y)
+        fighter.facing = (1.0, 0.0)
+        self.assertFalse(fighter_engine.begin_ability("power_strike",
+                                                      aim=(close.x, close.y)))
+        self.assertIsNone(fighter.pending)
+
     def test_enemy_ranged_attack_turns_instead_of_firing_backwards(self):
         level, player, engine = fresh_engine()
         monster = make_monster("cultist", player.x + 3 * TILE, player.y, 1)
@@ -154,6 +184,9 @@ class TestRangedProvocation(unittest.TestCase):
         level, player, engine = fresh_engine(hero_class="varazslo", seed=11)
         goblin = make_monster("goblin", player.x + 10 * TILE, player.y, 1)
         goblin.hp = goblin.max_hp = 500
+        # Idle monsters now patrol; hold this one still during the windup so
+        # the aimed bolt hits, then the wound wakes its AI for the chase.
+        goblin.no_ai = True
         level.entities.append(goblin)
         self.assertGreater(goblin.distance_tiles(player), goblin.aggro_range)
         self.assertFalse(getattr(goblin, "provoked", False))

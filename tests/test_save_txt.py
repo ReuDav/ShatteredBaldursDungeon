@@ -310,6 +310,30 @@ class TestOverlayInput(unittest.TestCase):
         self.assertIn("0 HP", game.toast_text)
 
 
+class TestSandboxedSettings(unittest.TestCase):
+    """The suite must never read or overwrite the developer's settings.json."""
+
+    def test_settings_path_lives_in_the_temporary_test_folder(self):
+        from game.paths import SETTINGS_DIR_ENV, settings_path, user_data_dir
+
+        override = os.environ.get(SETTINGS_DIR_ENV)
+        self.assertTrue(override)
+        self.assertEqual(settings_path().resolve(), (Path(override) / "settings.json").resolve())
+        self.assertNotEqual(settings_path().resolve(),
+                            (user_data_dir() / "settings.json").resolve())
+
+    def test_settings_override_roundtrip_stays_in_the_given_folder(self):
+        from unittest.mock import patch
+
+        from game.paths import SETTINGS_DIR_ENV, load_settings, save_settings, settings_path
+
+        with tempfile.TemporaryDirectory(prefix="doteye-settings-") as tmp:
+            with patch.dict(os.environ, {SETTINGS_DIR_ENV: tmp}):
+                save_settings({"probe": "sandbox"})
+                self.assertEqual(settings_path().resolve(), (Path(tmp) / "settings.json").resolve())
+                self.assertEqual(load_settings(), {"probe": "sandbox"})
+
+
 class TestSandboxedSaveDir(unittest.TestCase):
     """The suite and its save menu must never touch the real ``saves/`` folder."""
 

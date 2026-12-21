@@ -7,7 +7,8 @@ Covers the guarantees the arena pass adds:
   staircases far apart,
 * a minimum size for every boss arena,
 * boss-specific dressing (Goo water, Tengu traps, DM-300 pylons, the throne),
-* merchant wares always 3-5 tiles from the keeper, with a biome floor style.
+* merchant wares line the room edge at least 3 tiles from the keeper, with a
+  biome floor style.
 """
 
 import math
@@ -81,14 +82,25 @@ class BossArenaTest(unittest.TestCase):
                 self.assertIsNotNone(level.shop, f"no shop on floor {floor}")
                 self.assertEqual(level.shop_style, level.zone.key)
                 kx, ky = level.shop["keeper"]
+                room = level.shop_room
+                # Wares sit on the room edge, so the farthest legal spot is
+                # the edge midpoint/corner distance of this room.
+                max_distance = math.hypot(room.w / 2 + 0.5,
+                                          room.h / 2 + 0.5) + 0.6
                 for entry in level.shop["stock"]:
                     dx = entry["x"] - kx
                     dy = entry["y"] - ky
                     distance = math.hypot(dx, dy) / TILE
                     self.assertGreaterEqual(distance, 2.99,
                                             f"ware too close on {floor}/{seed}")
-                    self.assertLessEqual(distance, 5.01,
+                    self.assertLessEqual(distance, max_distance,
                                          f"ware too far on {floor}/{seed}")
+                    tx = int(entry["x"] // TILE)
+                    ty = int(entry["y"] // TILE)
+                    self.assertTrue(
+                        tx in (room.x, room.x + room.w - 1)
+                        or ty in (room.y, room.y + room.h - 1),
+                        f"ware inside the room on {floor}/{seed}")
                 self.assertGreaterEqual(level.shop_room.w, 6)
 
 

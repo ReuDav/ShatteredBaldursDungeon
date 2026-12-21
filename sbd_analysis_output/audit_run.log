@@ -1,0 +1,63 @@
+[audit] 25/1000 seeds (20.9s)
+[audit] 50/1000 seeds (34.8s)
+[audit] 75/1000 seeds (52.4s)
+[audit] 100/1000 seeds (65.9s)
+[audit] 125/1000 seeds (82.9s)
+[audit] 150/1000 seeds (97.9s)
+[audit] 175/1000 seeds (114.7s)
+[audit] 200/1000 seeds (129.5s)
+[audit] 225/1000 seeds (146.2s)
+[audit] 250/1000 seeds (162.1s)
+[audit] 275/1000 seeds (179.4s)
+[audit] 300/1000 seeds (195.5s)
+[audit] 325/1000 seeds (211.4s)
+[audit] 350/1000 seeds (229.2s)
+[audit] 375/1000 seeds (245.1s)
+[audit] 400/1000 seeds (261.6s)
+[audit] 425/1000 seeds (277.5s)
+[audit] 450/1000 seeds (294.6s)
+[audit] 475/1000 seeds (310.3s)
+[audit] 500/1000 seeds (327.2s)
+[audit] 525/1000 seeds (344.9s)
+[audit] 550/1000 seeds (361.7s)
+[audit] 575/1000 seeds (377.5s)
+[audit] 600/1000 seeds (395.1s)
+[audit] 625/1000 seeds (410.6s)
+[audit] 650/1000 seeds (427.7s)
+[audit] 675/1000 seeds (444.2s)
+[audit] 700/1000 seeds (460.5s)
+[audit] 725/1000 seeds (477.5s)
+[audit] 750/1000 seeds (494.4s)
+[audit] 775/1000 seeds (510.7s)
+[audit] 800/1000 seeds (526.9s)
+[audit] 825/1000 seeds (543.4s)
+[audit] 850/1000 seeds (561.3s)
+[audit] 875/1000 seeds (579.1s)
+[audit] 900/1000 seeds (595.5s)
+[audit] 925/1000 seeds (612.5s)
+[audit] 950/1000 seeds (628.7s)
+[audit] 975/1000 seeds (645.2s)
+[audit] 1000/1000 seeds (661.2s)
+{
+  "seeds": 1000,
+  "seed_range": [
+    1,
+    1000
+  ],
+  "floors_generated": 26000,
+  "images_written": 26000,
+  "images_rendered": 26000,
+  "output_root": "sbd_analysis_output\\maps",
+  "violations_total": 0,
+  "violations_by_rule": {},
+  "elapsed_seconds": 661.35,
+  "sewer_metrics": {
+    "floors": 4000,
+    "mean_room_area": 58.31,
+    "mean_corridor_share": 0.1474,
+    "mean_max_straight_corridor": 18.03,
+    "mean_junctions": 625.36,
+    "min_room_area": 39.27,
+    "max_corridor_share": 0.2412
+  }
+}

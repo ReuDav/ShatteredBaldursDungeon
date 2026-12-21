@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import math
+import os
 import random
 import time
 
@@ -32,17 +33,20 @@ from game.data.items import (
     PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
     SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
     is_thrown_weapon,
-    gear_curse_visible,
-    item_base_name, item_category, item_display_name, item_is_equipment, item_name,
-    item_sell_price, split_upgrade, weapon_is_two_handed,
+    gear_curse_visible, gear_row_blue, with_curse,
+    item_base_name, item_buy_price, item_category, item_display_name,
+    item_is_equipment, item_name, item_sell_price, split_upgrade,
+    weapon_is_two_handed,
 )
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
 from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD
+from game.ui.item_examiner import ItemExaminer, examine_kind
 from game.ui.main_menu import MainMenu
 from game.ui.minimap import Minimap
 from game.ui.new_floor_viewer import NewFloorViewer
+from game.ui.sign_popup import SignPopup
 
 
 BOSS_INTROS = {
@@ -67,7 +71,7 @@ def _freeze_gc_once() -> None:
 
 
 class Game:
-    def __init__(self, seed: int | None = None) -> None:
+    def __init__(self, seed: int | None = None, fullscreen: bool = False) -> None:
         # The software renderer allocates many short-lived tuples per frame.
         # With the default (700, 10, 10) thresholds the cyclic GC ran several
         # times per frame and added 50-100 ms pauses.  Raise the thresholds so
@@ -75,13 +79,36 @@ class Game:
         gc.set_threshold(100_000, 30, 30)
         pygame.init()
         pygame.display.set_caption(GAME_TITLE)
-        self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H), pygame.RESIZABLE)
+        self.fullscreen = False
+        self._windowed_size = (WINDOW_W, WINDOW_H)
+        headless = os.environ.get("SDL_VIDEODRIVER", "").lower() == "dummy"
+        if fullscreen and not headless:
+            try:
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                self.fullscreen = True
+            except pygame.error:
+                self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H),
+                                                      pygame.RESIZABLE)
+        else:
+            self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H),
+                                                  pygame.RESIZABLE)
         self.canvas = pygame.Surface((LOGICAL_W, LOGICAL_H))
+        self.ui_layer: pygame.Surface | None = None
+        self.ui_layer_mode = False
+        self.ui_offset = (0, 0)
+        self.ui_scale = (1.0, 1.0)
+        self.canvas_size = (LOGICAL_W, LOGICAL_H)
+        self.view_w = VIEW_W
+        self.view_h = VIEW_H
+        self._cursor_kind = "arrow"
         self.clock = pygame.time.Clock()
 
         self.renderer = Renderer3D()
         self.minimap = Minimap()
         self.hud = HUD()
+        self.sign_popup = SignPopup()
+        self.examiner = ItemExaminer()
+        self._sign_suppressed: set[tuple[int, int]] = set()
         self.menu = MainMenu()
         self.log = CombatLog()
 
@@ -97,6 +124,14 @@ class Game:
         self.audio = AudioManager(music_volume)
         if self._settings.get("music_muted"):
             self.audio.toggle_mute()
+        try:
+            sfx_volume = max(0.0, min(1.0, float(
+                self._settings.get("sfx_volume", 0.80))))
+        except (TypeError, ValueError):
+            sfx_volume = 0.80
+        self.audio.set_sfx_volume(sfx_volume)
+        if self._settings.get("sfx_muted"):
+            self.audio.toggle_sfx_mute()
         try:
             self.mouse_move = max(0, min(2, int(self._settings.get("mouse_move", 2))))
         except (TypeError, ValueError):
@@ -200,7 +235,117 @@ class Game:
         self.show_console = False
         self.console = DevConsole()
         self._console_previous_pause = False
+        if (self._settings.get("fullscreen") and not self.fullscreen
+                and not headless):
+            self._set_fullscreen(True)
+        self._configure_viewport()
+        try:
+            pygame.mouse.set_visible(False)
+        except pygame.error:  # pragma: no cover - headless driver
+            pass
         self.audio.play_menu()
+
+    # ------------------------------------------------------------------
+    # Display: fullscreen, aspect-aware viewport and UI layer
+    # ------------------------------------------------------------------
+    def _set_fullscreen(self, value: bool) -> None:
+        value = bool(value)
+        if value == self.fullscreen:
+            return
+        if value:
+            try:
+                w, h = self.screen.get_size()
+                if not self.fullscreen:
+                    self._windowed_size = (max(WINDOW_W, w), max(WINDOW_H, h))
+                self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            except pygame.error:
+                self.screen = pygame.display.set_mode((WINDOW_W, WINDOW_H),
+                                                      pygame.FULLSCREEN)
+            self.fullscreen = True
+        else:
+            self.screen = pygame.display.set_mode(self._windowed_size,
+                                                  pygame.RESIZABLE)
+            self.fullscreen = False
+        self._configure_viewport()
+        if hasattr(self, "audio"):
+            self.audio.play_sfx("ui_click", 0.5)
+
+    def _toggle_fullscreen(self) -> None:
+        self._set_fullscreen(not self.fullscreen)
+        self.persist_settings()
+
+    def _configure_viewport(self) -> None:
+        """Fit the world to the window aspect without black letterbox bars.
+
+        The camera frustum and UI anchors follow the new size: wide screens
+        get extra world width with a centred 1280-wide HUD, tall screens get
+        extra world height with the HUD stretched to the full screen height.
+        Exact 16:9 keeps the original 1280x720 fast path untouched.
+        """
+        ww, wh = self.screen.get_size()
+        ww, wh = max(1, ww), max(1, wh)
+        aspect = ww / wh
+        base = LOGICAL_W / LOGICAL_H
+        if abs(aspect - base) <= 0.012:
+            self.ui_layer_mode = False
+            self.ui_offset = (0, 0)
+            self.ui_scale = (1.0, 1.0)
+            canvas_w, canvas_h = LOGICAL_W, LOGICAL_H
+            self.view_w, self.view_h = VIEW_W, VIEW_H
+        elif aspect > base:
+            self.ui_layer_mode = True
+            self.view_w = max(LOGICAL_W, int(round(LOGICAL_H * aspect)))
+            self.view_h = VIEW_H
+            canvas_w, canvas_h = self.view_w, LOGICAL_H
+            self.ui_offset = ((self.view_w - LOGICAL_W) // 2, 0)
+            self.ui_scale = (1.0, 1.0)
+        else:
+            self.ui_layer_mode = True
+            canvas_w = LOGICAL_W
+            canvas_h = max(LOGICAL_H, int(round(LOGICAL_W / aspect)))
+            self.view_w = LOGICAL_W
+            self.view_h = max(VIEW_H, canvas_h - HUD_H)
+            self.ui_offset = (0, 0)
+            self.ui_scale = (1.0, LOGICAL_H / float(canvas_h))
+        self.view_w = max(320, int(self.view_w))
+        self.view_h = max(200, int(self.view_h))
+        if self.canvas_size != (canvas_w, canvas_h):
+            self.canvas = pygame.Surface((canvas_w, canvas_h))
+            self.canvas_size = (canvas_w, canvas_h)
+        if self.ui_layer_mode:
+            if self.ui_layer is None or self.ui_layer.get_size() != (LOGICAL_W, LOGICAL_H):
+                self.ui_layer = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
+        self.renderer.camera.set_viewport(self.view_w, self.view_h)
+        self.hud.shop_panel = pygame.Rect(196, 40, 888, 650)
+
+    def _ui_mouse(self, canvas_pos):
+        """Canvas point -> 1280x720 UI coordinate."""
+        cx, cy = canvas_pos
+        if self.ui_layer_mode:
+            if self.ui_scale[1] != 1.0:
+                return cx, cy * self.ui_scale[1]
+            return cx - self.ui_offset[0], cy - self.ui_offset[1]
+        return cx, cy
+
+    def _canvas_from_ui(self, ui_pos):
+        """1280x720 UI coordinate -> canvas point."""
+        ux, uy = ui_pos
+        if self.ui_layer_mode:
+            if self.ui_scale[1] != 1.0:
+                return ux, uy / self.ui_scale[1]
+            return ux + self.ui_offset[0], uy + self.ui_offset[1]
+        return ux, uy
+
+    def _mouse_canvas(self):
+        mx, my = pygame.mouse.get_pos()
+        ww, wh = self.screen.get_size()
+        cw, ch = self.canvas_size
+        return (mx * cw / max(1, ww), my * ch / max(1, wh))
+
+    def _sfx(self, name: str, volume: float = 1.0) -> None:
+        audio = getattr(self, "audio", None)
+        if audio is not None:
+            audio.play_sfx(name, volume)
 
     # ------------------------------------------------------------------
     # New game / floors
@@ -223,6 +368,8 @@ class Game:
         self.player = Player(0, 0, hero_class_key or DEFAULT_CLASS)
         self.player.init_run_appearances(self.seed)
         self._cursed_announced.clear()
+        self.examiner.close()
+        self.sign_popup.reset_run()
         chosen = hero_class(self.player.hero_class)
         self.player.name = "A Mélység Vándora"
         self.player.class_title = chosen.title
@@ -286,6 +433,10 @@ class Game:
         if player is None or not shop:
             return
         for entry in shop.get("stock", ()):
+            # A player's second-hand ware keeps the hero's own knowledge
+            # state; only freshly generated shop wares are identified.
+            if entry.get("sold_by_player"):
+                continue
             player.mark_gear_known(entry.get("key", ""))
 
     def load_floor(self, floor: int, intro: bool = True) -> None:
@@ -304,6 +455,7 @@ class Game:
                 level.apply_state(state)
             self.levels[self.floor] = level
         self.level = level
+        self.examiner.close()
         # Shop wares are known from the start (they are exempt from the violet
         # unidentified state and show their real upgrade level).
         self.mark_shop_wares_known()
@@ -326,10 +478,15 @@ class Game:
             self.level.entities.append(self.player)
         self.engine = CombatEngine(self.level, self.player, self.log,
                                    seed=self.seed * 100 + self.floor)
+        self.engine.audio = self.audio
         self.engine.rules["attack_mode"] = self.attack_mode
         self.queued_orders = []
         self.paused = False
         self.player.attack_cooldown = 0.2
+        self.sign_popup.reset()
+        self._sign_suppressed = set()
+        from game.render3d.decor_placement import plan_regional_signs
+        plan_regional_signs(self.level)
         self.renderer.reset_level()
         self.renderer.focus(self.player)
         self.level.update_fov(self.player.x, self.player.y, force=True)
@@ -402,6 +559,9 @@ class Game:
             "mouse_sensitivity": round(float(self.mouse_sensitivity), 2),
             "music_volume": round(float(self.audio.volume), 3),
             "music_muted": bool(self.audio.muted),
+            "sfx_volume": round(float(self.audio.sfx_volume), 3),
+            "sfx_muted": bool(self.audio.sfx_muted),
+            "fullscreen": bool(self.fullscreen),
         })
         save_settings(data)
         self._settings = data
@@ -452,8 +612,10 @@ class Game:
             elif event.type == pygame.WINDOWFOCUSGAINED:
                 self._window_focused = True
             elif event.type == pygame.VIDEORESIZE:
-                self.screen = pygame.display.set_mode((max(640, event.w), max(400, event.h)),
-                                                      pygame.RESIZABLE)
+                if not self.fullscreen:
+                    self.screen = pygame.display.set_mode(
+                        (max(640, event.w), max(400, event.h)), pygame.RESIZABLE)
+                    self._configure_viewport()
 
     # ------------------------------------------------------------------
     # Camera dragging: middle button always, right button while it is not a
@@ -475,6 +637,7 @@ class Game:
             or self.throw_aim is not None or self.popup is not None
             or self.show_menu or self.show_inventory or self.show_help
             or self.shop_open or self.quick_swap_slot is not None
+            or self.sign_popup.is_open or self.examiner.is_open
             or self.show_console
         )
 
@@ -488,17 +651,23 @@ class Game:
         step = -1 if direction > 0 else 1
         if self.quick_swap_slot is not None:
             self.hud.turn_swap_page(step)
+            self._sfx("ui_page", 0.6)
+            return
+        if self.examiner.is_open:
             return
         if self.show_inventory:
             # The backpack pages instead of scrolling: the wheel turns a page.
             self.hud.turn_inventory_page(step)
+            self._sfx("ui_page", 0.6)
             return
         if self.shop_open:
             side = "sell" if self.mouse_pos[0] > self.hud.shop_panel.centerx else "buy"
             self.hud.turn_shop_page(step, side)
+            self._sfx("ui_page", 0.6)
             return
         if self.upgrade_menu:
             self.hud.turn_upgrade_page(step)
+            self._sfx("ui_page", 0.6)
             return
         if self.curse_menu:
             self.hud.scroll_curses(step)
@@ -550,12 +719,8 @@ class Game:
             self._on_click(pos, button)
 
     def _mouse_logical(self):
-        mx, my = pygame.mouse.get_pos()
-        ww, wh = self.screen.get_size()
-        scale = min(ww / LOGICAL_W, wh / LOGICAL_H) or 1.0
-        ox = (ww - LOGICAL_W * scale) / 2
-        oy = (wh - LOGICAL_H * scale) / 2
-        return ((mx - ox) / scale, (my - oy) / scale)
+        cx, cy = self._mouse_canvas()
+        return self._ui_mouse((cx, cy))
 
     # ------------------------------------------------------------------
     def _bound(self, action: str, key: int) -> bool:
@@ -574,6 +739,15 @@ class Game:
         # NewFloorViewer owns its floor-switching keys; movement and the
         # normal game controls fall through to the regular handler below.
         if self.viewer_active and self.viewer.handle_key(key, char):
+            return
+        # Regional sign tip: Esc closes it and gives the input back.
+        if self.examiner.is_open:
+            if key == pygame.K_ESCAPE or self._bound("menu", key):
+                self.examiner.close()
+            return
+        if self.sign_popup.is_open:
+            if key == pygame.K_ESCAPE or self._bound("menu", key):
+                self.close_sign_popup()
             return
         # Key remapping overlay: capture the next key for the chosen action.
         if self.show_keys:
@@ -797,6 +971,10 @@ class Game:
         if self._bound("interact", key):
             self._interact_nearby()
             return
+        if key == pygame.K_F11 or (key in (pygame.K_RETURN, pygame.K_KP_ENTER)
+                                   and pygame.key.get_mods() & pygame.KMOD_ALT):
+            self._toggle_fullscreen()
+            return
         if self._bound("attack", key):
             self._use_slot("attack")
             return
@@ -830,10 +1008,6 @@ class Game:
                      pygame.K_F8: 15, pygame.K_F9: 20, pygame.K_F10: 26}[key]
             self.load_floor(floor)
             self.log.add(f"DEBUG: ugrás a(z) {floor}. szintre.", "system")
-        elif key == pygame.K_F11 and self.debug:
-            self.attack_mode = "ascending" if self.attack_mode == "thac0" else "thac0"
-            self.engine.rules["attack_mode"] = self.attack_mode
-            self.log.add(f"DEBUG: támadási mód = {self.attack_mode}.", "system")
         elif key == pygame.K_F12 and self.debug:
             for item_key in ("wand", "plate", "kite"):
                 self.player.equip(item_key)
@@ -906,6 +1080,7 @@ class Game:
                     or self.proficiency_menu
                     or self.save_slot_menu is not None
                     or self.shop_open or self.show_keys
+                    or self.sign_popup.is_open or self.examiner.is_open
                     or self.state != "playing")
 
     def _use_quick_slot(self, index: int) -> None:
@@ -990,6 +1165,14 @@ class Game:
                 self.start_new_game(self.player.hero_class if self.player else None)
             elif action == "exit":
                 self.to_main_menu()
+            return
+        if self.examiner.is_open:
+            if self.examiner.hit_close(pos) or not self.examiner.PANEL.collidepoint(pos):
+                self.examiner.close()
+            return
+        if self.sign_popup.is_open:
+            if self.sign_popup.hit_close(pos):
+                self.close_sign_popup()
             return
         if self.throw_aim is not None:
             world = None if self.minimap.rect.collidepoint(pos) \
@@ -1112,6 +1295,7 @@ class Game:
             pager = self.hud.inventory_nav_at(pos)
             if pager:
                 self.hud.turn_inventory_page(pager)
+                self._sfx("ui_page", 0.6)
                 return
             kensai_slot = self.hud.kensai_slot_at(pos)
             if kensai_slot:
@@ -1121,7 +1305,11 @@ class Game:
             row = self.hud.inventory_row_at(pos)
             if row:
                 kind, key = row
-                if button == 3:
+                shift = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+                if button == 2 or (button == 1 and shift):
+                    # Shift+click or middle click opens the item examiner.
+                    self.examine_item(kind, key)
+                elif button == 3:
                     # Right click drops one copy with its own 3D model.
                     self._drop_item(kind, key)
                 elif key == "ankh":
@@ -1138,10 +1326,20 @@ class Game:
             pager = self.hud.shop_nav_at(pos)
             if pager:
                 self.hud.turn_shop_page(pager[1], pager[0])
+                self._sfx("ui_page", 0.6)
                 return
             action = self.hud.shop_row_at(pos)
             if action:
-                if action[0] == "buy":
+                if button == 3:
+                    if action[0] in ("buy", "resale"):
+                        entry = self._shop_entry(action[1])
+                        if entry is not None:
+                            key = (entry["key"] if action[0] == "buy"
+                                   else entry.get("display_key", entry["key"]))
+                            self.examine_item(examine_kind(key), key)
+                    else:
+                        self.examine_item(examine_kind(action[1]), action[1])
+                elif action[0] in ("buy", "resale"):
                     self._shop_buy(action[1])
                 else:
                     self._shop_sell(action[1])
@@ -1162,9 +1360,11 @@ class Game:
 
         top = self.hud.top_button_at(pos)
         if top == "save":
+            self._sfx("ui_click", 0.55)
             self.open_save_slots()
             return
         if top == "menu":
+            self._sfx("ui_click", 0.55)
             self.show_menu = True
             self.paused = True
             return
@@ -1180,15 +1380,23 @@ class Game:
             self._minimap_travel(pos)
             return
 
+        sign = self._sign_at(pos)
+        if sign is not None:
+            self.open_sign(sign)
+            return
+
+        # One click on the shopkeeper opens the counter from anywhere.
+        if self._shop_keeper_at(pos):
+            self._open_shop_counter()
+            return
+
         world = self._world_at(pos)
         if world is None:
             return
         if self._is_move_button(button):
             self._click_move(world)
         else:
-            target = self.engine.nearest_enemy(world[0], world[1], 34)
-            if target is not None and not self.level.is_visible_px(target.x, target.y):
-                target = None
+            target = self._assist_attack_target(pos, world)
             if self.paused:
                 self.queued_orders.append(("attack", target))
                 return
@@ -1241,9 +1449,11 @@ class Game:
             else:
                 self.notify("A szakadék szélére kell állnod, hogy leugorj.")
             return
-        target = self.engine.nearest_enemy(world[0], world[1], 34)
-        if target is not None and not self.level.is_visible_px(target.x, target.y):
-            target = None
+        target = self._assist_attack_target(self.mouse_pos, world, fallback=False)
+        if target is None:
+            target = self.engine.nearest_enemy(world[0], world[1], 34)
+            if target is not None and not self.level.is_visible_px(target.x, target.y):
+                target = None
         if target is not None:
             if self.paused:
                 self.queued_orders.append(("attack", target))
@@ -1281,6 +1491,93 @@ class Game:
             return
 
         self._set_path((world[0], world[1]))
+
+    # ------------------------------------------------------------------
+    # Shop interaction and melee auto-assist
+    # ------------------------------------------------------------------
+    def _shop_keeper_at(self, pos) -> bool:
+        world = self._world_at(pos)
+        if world is None:
+            return False
+        shop = getattr(self.level, "shop", None) if self.level else None
+        if not shop:
+            return False
+        kx, ky = shop["keeper"]
+        return math.hypot(world[0] - kx, world[1] - ky) <= TILE * 1.15
+
+    def _open_shop_counter(self) -> None:
+        level = self.level
+        shop = getattr(level, "shop", None) if level else None
+        if shop is None or self.player is None or self.state != "playing":
+            return
+        self.mark_shop_wares_known()
+        if self.shop_open:
+            return
+        self._clear_path()
+        self.shop_dismissed = False
+        self.shop_open = True
+        self.paused = True
+        self.hud.shop_page = 0
+        self.hud.shop_sell_page = 0
+        self._sfx("ui_click", 0.55)
+        kx, ky = shop["keeper"]
+        self.log.add("A boltos felemeli a lámpását: „Nézz körül, vándor! ”",
+                     "system")
+        self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
+        self.engine.add_floating(kx, ky - 34, "BOLT", (236, 206, 120))
+
+    def _assist_attack_target(self, ui_pos, world, fallback: bool = True):
+        """Pick a comfortable melee target near the cursor or the hero.
+
+        A visible enemy close enough to hit wins even when the cursor misses
+        its tiny body; small creatures get a generous pickup radius.
+        """
+        if self.player is None or self.level is None or self.engine is None:
+            return None
+        hover = self.hover_target
+        if (hover is not None and hover.alive
+                and self.level.is_visible_px(hover.x, hover.y)
+                and self.engine.in_reach(self.player, hover, self.player.attack_style())):
+            return hover
+        style = self.player.attack_style()
+        visible = [e for e in self.engine.all_entities()
+                   if e.team != self.player.team and e.alive
+                   and self.level.is_visible_px(e.x, e.y)]
+        if not visible:
+            return None
+        if getattr(style, "ranged", False):
+            best = None
+            best_d = 44.0
+            for entity in visible:
+                dist = math.hypot(entity.x - world[0], entity.y - world[1])
+                reach = 44.0 + max(0, 16 - int(entity.radius))
+                if dist <= reach and dist <= best_d + max(0, 16 - int(entity.radius)):
+                    if best is None or dist < best_d:
+                        best, best_d = entity, dist
+            return best
+        in_reach = [e for e in visible
+                    if self.engine.in_reach(self.player, e, style)]
+        if not fallback:
+            in_reach = [e for e in in_reach
+                        if math.hypot(e.x - world[0], e.y - world[1]) <= max(
+                            42.0, e.radius + 30.0 + max(0, 12 - e.radius) * 1.5)]
+        # Cursor near a small enemy: a wide body allowance follows the click.
+        for entity in sorted(in_reach,
+                             key=lambda e: math.hypot(e.x - world[0], e.y - world[1])):
+            hit_r = max(30.0, entity.radius + 22.0 + max(0, 12 - entity.radius) * 1.5)
+            if math.hypot(entity.x - world[0], entity.y - world[1]) <= hit_r:
+                return entity
+        if ui_pos is not None:
+            canvas_mouse = self._canvas_from_ui(ui_pos)
+            if canvas_mouse[0] < 0 or canvas_mouse[0] > self.view_w or canvas_mouse[1] > self.view_h:
+                # A click on the wide side strip still counts as a world click.
+                pass
+        if in_reach:
+            # Keyboard attack (1 / attack key) or a click in the enemy's
+            # direction: fall back to the nearest reachable visible enemy.
+            return min(in_reach, key=lambda e: (e.x - self.player.x) ** 2
+                       + (e.y - self.player.y) ** 2)
+        return None
 
     def _set_path(self, destination, interaction=None, marker=None) -> None:
         path = find_path(self.level, self.player.x, self.player.y,
@@ -1354,6 +1651,7 @@ class Game:
             self.engine.add_floating(chest.x, chest.y - 20, "ZÁRVA", (206, 168, 92))
             return
         chest.opened = True
+        self._sfx("chest", 0.9)
         if getattr(chest, "locked", False):
             self.player.keys.discard(key_floor)
             self.player.consume("floor_key")
@@ -1372,6 +1670,7 @@ class Game:
             self._give_item(key)
         if chest.gold:
             self.player.gold += chest.gold
+            self._sfx("gold", 0.85)
         # The summary reports the real name of the loot; gear keeps its
         # identification state, consumables show their true name.
         def loot_label(item_key: str) -> str:
@@ -1470,10 +1769,12 @@ class Game:
         if pile.disturbed:
             return
         pile.disturbed = True
+        self._sfx("bones", 0.9)
         if getattr(pile, "special_key", None):
             self._give_item(pile.special_key)
         if pile.gold:
             self.player.gold += pile.gold
+            self._sfx("gold", 0.8)
         roll = self.engine.rng.random()
         if roll < 0.18:
             wraith = self.engine.spawn_near("wraith", pile.x, pile.y, 1.6)
@@ -1490,10 +1791,12 @@ class Game:
         if getattr(backpack, "opened", False):
             return
         backpack.opened = True
+        self._sfx("item_pickup", 0.8)
         for key in list(backpack.items):
             self._give_item(key)
         if backpack.gold:
             self.player.gold += backpack.gold
+            self._sfx("gold", 0.8)
         count = len(backpack.items)
         backpack.items = []
         self.log.add(f"A zöld hátizsák kiürítve: {count} tárgy és "
@@ -1533,7 +1836,16 @@ class Game:
         player = self.player
         if player is None:
             return False
-        if not player.equip(key):
+        changed = player.equip(key)
+        if changed:
+            base = split_upgrade(key)[0]
+            if base in SHIELDS:
+                self._sfx("shield_on", 0.85)
+            elif base in ARMORS:
+                self._sfx("helm_on" if is_helm(base) else "armor_on", 0.85)
+            else:
+                self._sfx("item_pickup", 0.7)
+        if not changed:
             reason = player.last_equip_error
             self.notify(reason)
             self.log.add(reason, "system")
@@ -1594,8 +1906,10 @@ class Game:
             # model, the AC and the synergies all follow it to the floor.
             if worn_shield:
                 player.stow_shield()
+                self._sfx("shield_off", 0.7)
             else:
                 player.helm_key = None
+                self._sfx("helm_off", 0.7)
         fx, fy = player.facing
         if fx == 0.0 and fy == 0.0:
             fx = 1.0
@@ -1605,6 +1919,11 @@ class Game:
             spot = (player.x, player.y)
         if not player.remove_item(key):
             return False
+        if kind in ("armor", "helm", "shield"):
+            self._sfx({"armor": "armor_off", "helm": "helm_off",
+                       "shield": "shield_off"}[kind], 0.65)
+        else:
+            self._sfx("item_pickup", 0.6)
         self.level.drop_item(key, item_category(key), spot[0], spot[1],
                              dropped=True)
         self.log.add(f"Eldobva a földre: {item_display_name(key, self.player)} "
@@ -1671,7 +1990,7 @@ class Game:
         if log:
             self.log.add("Kiléptél a boltos pultjától.", "system")
 
-    def _update_shop(self) -> None:
+    def _update_shop(self, allow_auto: bool = True) -> None:
         """Walk up to the keeper: the buy/sell window pops up by itself."""
         level = self.level
         if level is None or self.player is None or not self.player.alive:
@@ -1689,16 +2008,13 @@ class Game:
             if self.shop_open:
                 self._close_shop(log=False)
             return
+        if not allow_auto:
+            # One-click-only mode (tests / explicit interaction): proximity
+            # alone never pops up the counter.
+            return
         if self.shop_open or self.shop_dismissed:
             return
-        self.shop_open = True
-        self.paused = True
-        self.hud.shop_page = 0
-        self.hud.shop_sell_page = 0
-        self.log.add("A boltos felemeli a lámpását: „Nézz körül, vándor! ”",
-                     "system")
-        self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
-        self.engine.add_floating(kx, ky - 34, "BOLT", (236, 206, 120))
+        self._open_shop_counter()
 
     # ------------------------------------------------------------------
     # Developer command tab (0 key)
@@ -1788,7 +2104,35 @@ class Game:
 
     def _shop_buy(self, index: int) -> bool:
         entry = self._shop_entry(index)
-        if entry is None or entry.get("sold"):
+        if entry is None:
+            return False
+        if entry.get("display_key") and entry.get("sold_by_player"):
+            # Buy back a second-hand item the hero sold to the keeper.
+            key = entry["display_key"]
+            price = int(entry.get("display_price") or 0)
+            if price <= 0:
+                price = int(item_buy_price(key, self.floor))
+            if self.player.gold < price:
+                self.notify(f"Nincs elég arany: {price} kell, {self.player.gold} van.")
+                self.log.add(f"A boltos a fejét rázza: {price} arany kell.", "system")
+                return False
+            self.player.gold -= price
+            self._give_item(key)
+            entry.pop("display_key", None)
+            entry.pop("display_price", None)
+            entry["sold_by_player"] = False
+            entry["cursed"] = False
+            self._sfx("gold", 0.95)
+            self.log.add(f"Visszavásárolva: {item_display_name(key, self.player)} "
+                         f"({price} arany).", "loot")
+            self.notify(f"Visszavásárolva: {item_display_name(key, self.player)}")
+            return True
+        if entry.get("sold"):
+            return False
+        key = entry["key"]
+        # Defensive rule: the keeper never sells a cursed generated ware.
+        if is_cursed(key):
+            self.notify("A boltos nem árul átkozott tárgyat.")
             return False
         price = int(entry["price"])
         if self.player.gold < price:
@@ -1797,10 +2141,10 @@ class Game:
             return False
         self.player.gold -= price
         entry["sold"] = True
-        key = entry["key"]
         # Wares bought from the merchant are known from the start.
         self.player.mark_gear_known(key)
         self._give_item(key)
+        self._sfx("gold", 0.95)
         self.log.add(f"Megvásárolva: {item_display_name(key, self.player)} "
                      f"({price} arany).", "loot")
         self.notify(f"Megvásárolva: {item_display_name(key, self.player)}")
@@ -1824,15 +2168,35 @@ class Game:
         if not player.remove_item(key):
             return False
         player.gold += price
-        # Put the sold ware out on a pedestal that was emptied by a purchase: a
-        # free stand / counter / shelf slot is exactly what the keeper uses for
-        # his second-hand stock.
+        self._sfx("gold", 0.95)
+        # Put the sold ware into the keeper's second-hand stock.  It keeps its
+        # sold_by_player / cursed flags so it never mixes with generated loot.
+        # Prefer a pedestal emptied by a purchase; if there is none, add a
+        # virtual stock entry that only lives in the paged shop grid.
         shop = getattr(self.level, "shop", None)
         if shop:
-            for entry in shop.get("stock", ()):
+            stock = shop.setdefault("stock", [])
+            buyback_price = int(item_buy_price(key, self.floor))
+            target = None
+            for entry in stock:
                 if entry.get("sold") and not entry.get("display_key"):
-                    entry["display_key"] = key
+                    target = entry
                     break
+            if target is None:
+                target = {
+                    "key": key,
+                    "price": buyback_price,
+                    "sold": True,
+                    "cursed": False,
+                    "sold_by_player": False,
+                    "x": None,
+                    "y": None,
+                }
+                stock.append(target)
+            target["display_key"] = key
+            target["display_price"] = buyback_price
+            target["sold_by_player"] = True
+            target["cursed"] = bool(is_cursed(key))
         self.log.add(f"Eladva: {item_display_name(key, self.player)} "
                      f"(+{price} arany).", "loot")
         self.notify(f"Eladva: {item_display_name(key, self.player)} (+{price} arany)")
@@ -1863,6 +2227,26 @@ class Game:
             self.log.add(f"Éhezés: {damage} sebzés ({player.hp}/{player.max_hp} HP).",
                          "damage")
 
+    def examine_item(self, kind: str | None, key: str) -> None:
+        """Open the fullscreen item sheet for a backpack/counter item."""
+        if self.player is None or self.state != "playing":
+            return
+        if self.player.item_count(key) <= 0:
+            # Shop wares (and player resales) are examinable without owning one.
+            shop = getattr(self.level, "shop", None) if self.level else None
+            offered = False
+            if shop:
+                for entry in shop.get("stock", ()):
+                    if entry.get("display_key") == key:
+                        offered = True
+                        break
+                    if not entry.get("sold") and entry.get("key") == key:
+                        offered = True
+                        break
+            if not offered:
+                return
+        self.examiner.open(kind, key)
+
     def _give_item(self, key: str) -> None:
         """Pick up an item into the backpack.  Gear is never auto-equipped.
 
@@ -1871,6 +2255,7 @@ class Game:
         a better (or worse) drop can never silently replace the hero's kit.
         """
         if key == "diamond_key":
+            self._sfx("key", 0.85)
             self.player.add_item(key)
             self.log.add("Gyémántkulcs került a hátizsákba.", "loot")
             self.notify("Gyémántkulcs felvéve")
@@ -1880,6 +2265,7 @@ class Game:
         if key == "floor_key":
             # The key is remembered by floor, so it only opens this floor's
             # locked chest and nothing on the floors above or below.
+            self._sfx("key", 0.85)
             self.player.add_item(key)
             self.player.keys.add(int(self.floor))
             self.log.add("Egy szintkulcs került a hátizsákba.", "loot")
@@ -1888,6 +2274,7 @@ class Game:
                                      "KULCS", (226, 194, 98))
             return
         if key == "ankh":
+            self._sfx("ankh", 0.95)
             self.player.add_item(key)
             self.log.add("Ankh került a hátizsákba: halálkor egyszer "
                          "visszahozza a vándort.", "loot")
@@ -1896,16 +2283,25 @@ class Game:
                                      "ANKH", (255, 226, 132))
             return
         category = item_category(key)
+        base_key = split_upgrade(key)[0]
+        if category in ("weapon", "armor", "shield", "helm"):
+            self._sfx("item_pickup", 0.75)
+        elif base_key in SCROLL_KEYS or base_key in ("identify", "upgrade_scroll",
+                                                    "remove_curse"):
+            self._sfx("scroll", 0.75)
+        elif base_key in POTION_KEYS:
+            self._sfx("potion", 0.75)
+        else:
+            self._sfx("item_pickup", 0.7)
         label = item_display_name(key, self.player)
         self.player.add_item(key)
-        # Pickup never reveals a curse, upgrade level or plays curse effects:
-        # only equipping and full identification do.
-        if category in ("weapon", "armor", "shield"):
-            self.log.add(f"Hátizsákba került: {label} "
-                         f"(x{self.player.item_count(key)}) - I: felszerelés.", "loot")
-        else:
-            self.log.add(f"Hátizsákba került: {label} "
-                         f"(x{self.player.item_count(key)}).", "loot")
+        # Pickup is always neutral: it never reveals curse or cleanliness and
+        # never marks the piece as seen.  Identification happens on equip or
+        # through the normal identification rules.
+        self.log.add(f"Hátizsákba került: {label} "
+                     f"(x{self.player.item_count(key)}).", "loot")
+        if category in ("weapon", "armor", "shield", "helm"):
+            self.notify(f"Hátizsákba került: {label}")
 
     def _on_cursed_acquired(self, key: str) -> None:
         """A cursed piece clamps onto the hero: smoke, title, flavour line."""
@@ -2005,6 +2401,7 @@ class Game:
                 self.notify("Nem csukhatod be magadra az ajtót - lépj ki előbb.")
                 return True
             level.opened_doors.discard(best)
+            self._sfx("door_close", 0.85)
             level.update_fov(player.x, player.y, force=True)
             self.log.add("Az ajtó becsukódik; a mögötte lévő terem újra rejtve.",
                          "system")
@@ -2013,6 +2410,7 @@ class Game:
                                      (206, 178, 120))
         else:
             level.open_door(*best)
+            self._sfx("door_open", 0.85)
             level.update_fov(player.x, player.y, force=True)
             self.log.add("Az ajtó kinyílik.", "system")
             self.engine.add_floating((best[0] + 0.5) * TILE,
@@ -2091,6 +2489,83 @@ class Game:
         self.paused = getattr(self, "_popup_previous_pause", False)
 
     # ------------------------------------------------------------------
+    # Interactive regional signs: click or walk close to read a regional tip
+    # ------------------------------------------------------------------
+    SIGN_INNER_RADIUS = 1.55 * TILE
+    SIGN_OUTER_RADIUS = 2.35 * TILE
+
+    def open_sign(self, sign: dict) -> None:
+        """Open the tip panel of a sign and freeze the hero behind it."""
+        if self.state != "playing" or self.level is None:
+            return
+        if self.sign_popup.is_open:
+            return
+        self.sign_popup.open(sign, self.level.zone.key)
+        # Hysteresis: this sign stays quiet until the hero leaves its outer
+        # zone, so the boundary can never flicker or reopen the panel.
+        self._sign_suppressed.add((sign["tx"], sign["ty"]))
+        if self.player is not None:
+            self.player.moving = False
+            self.player.sprinting = False
+        self._clear_path()
+
+    def close_sign_popup(self) -> None:
+        """Close the tip panel; the stars fade out and input returns."""
+        self.sign_popup.close()
+
+    def _sign_at(self, pos):
+        """Visible sign under the cursor, or None."""
+        if self.level is None or self.mode != "playing":
+            return None
+        canvas_pos = self._canvas_from_ui(pos)
+        if canvas_pos[1] >= self.view_h:
+            return None
+        signs = getattr(self.level, "signs", None) or ()
+        if not signs:
+            return None
+        camera = self.renderer.camera
+        scale = max(0.001, camera.render_scale)
+        for sign in signs:
+            try:
+                if not self.level.is_visible_px(sign["ax"] * TILE,
+                                               sign["ay"] * TILE):
+                    continue
+            except Exception:
+                pass
+            # Board centre first, then the base: the whole post is clickable.
+            for z, radius in ((0.52, 44.0), (0.16, 34.0)):
+                point = camera.project((sign["ax"], sign["ay"], z))
+                if point is None:
+                    continue
+                sx, sy = point[0] / scale, point[1] / scale
+                if (canvas_pos[0] - sx) ** 2 + (canvas_pos[1] - sy) ** 2 <= radius * radius:
+                    return sign
+        return None
+
+    def _update_signs(self) -> None:
+        """Open a sign when the hero walks into its proximity zone."""
+        if self.level is None or self.player is None or self.sign_popup.is_open:
+            return
+        signs = getattr(self.level, "signs", None) or ()
+        if not signs:
+            return
+        px, py = self.player.x, self.player.y
+        for sign in signs:
+            key = (sign["tx"], sign["ty"])
+            sx, sy = sign["ax"] * TILE, sign["ay"] * TILE
+            distance = math.hypot(sx - px, sy - py)
+            if key in self._sign_suppressed:
+                if distance > self.SIGN_OUTER_RADIUS:
+                    self._sign_suppressed.discard(key)
+                continue
+            if distance > self.SIGN_INNER_RADIUS:
+                continue
+            if not self.level.has_los((px, py), (sx, sy)):
+                continue
+            self.open_sign(sign)
+            return
+
+    # ------------------------------------------------------------------
     # Chasms: jump confirmation and the fall itself
     # ------------------------------------------------------------------
     def _ignores_chasm(self) -> bool:
@@ -2129,6 +2604,7 @@ class Game:
         if player is None or level is None:
             return False
         old_x, old_y = player.x, player.y
+        self._sfx("chasm", 0.95)
         deepest = self.floor >= 26
         target_floor = min(26, self.floor + 1)
         diamond = (not deepest) and self.engine.rng.random() < 0.10
@@ -2334,9 +2810,12 @@ class Game:
 
     # ------------------------------------------------------------------
     def _world_at(self, pos):
-        if self.level is None or self.mode != "playing" or pos[1] >= VIEW_H:
+        if self.level is None or self.mode != "playing":
             return None
-        world = self.renderer.screen_to_world(pos)
+        canvas_pos = self._canvas_from_ui(pos)
+        if canvas_pos[1] >= self.view_h:
+            return None
+        world = self.renderer.screen_to_world(canvas_pos)
         if not (-TILE <= world[0] <= (self.level.w + 1) * TILE and
                 -TILE <= world[1] <= (self.level.h + 1) * TILE):
             return None
@@ -2347,9 +2826,16 @@ class Game:
         if world is None:
             world = (self.player.x, self.player.y)
         if slot == "attack":
-            target = self.hover_target or self.engine.nearest_enemy(world[0], world[1], 44)
-            if target is not None and not self.level.is_visible_px(target.x, target.y):
-                target = None
+            target = self._assist_attack_target(self.mouse_pos, world)
+            if target is None:
+                target = self.hover_target or self.engine.nearest_enemy(world[0], world[1], 44)
+                if target is not None and not self.level.is_visible_px(target.x, target.y):
+                    target = None
+            if target is not None and not self.paused \
+                    and not self.engine.in_reach(self.player, target, self.player.attack_style()):
+                self._set_path((target.x, target.y), ("enemy", target),
+                               (target.x, target.y))
+                return
             self._order_or_attack(target, world)
         elif slot in ("heal_potion", "holy_water", "antidote"):
             if self.paused:
@@ -2381,12 +2867,18 @@ class Game:
                     self.queued_orders.append(("equip", slot))
                 elif base in SHIELDS and slot == self.player.shield_key:
                     # A second click on the worn shield puts it on the back, so
-                    # a two-handed weapon can follow.
+                    # a two-handed weapon can follow.  A cursed shield clings
+                    # to the arm: the removal restriction applies here too.
                     stowed = self.player.stow_shield()
                     if stowed:
+                        self._sfx("shield_off", 0.75)
                         self.log.add(f"Pajzs levenve: {item_display_name(stowed, self.player)}.",
                                      "system")
                         self.notify("Pajzs a hátadon - most már foghatsz kétkezes fegyvert")
+                    elif self.player.last_equip_error:
+                        reason = self.player.last_equip_error
+                        self.notify(reason)
+                        self.log.add(reason, "system")
                 else:
                     self._equip_from_backpack(slot)
             elif self.paused:
@@ -2422,6 +2914,7 @@ class Game:
                 self.notify(reason)
                 self.log.add(reason, "system")
                 return
+            self._sfx("scroll", 0.75)
         if is_throwable_potion(key) and key in self.player.identified_potions:
             # A known harmful draught is only ever thrown.  Activating it from
             # a quick slot or the backpack starts the same floor-targeting
@@ -2874,6 +3367,7 @@ class Game:
     # Menu actions, saving
     # ------------------------------------------------------------------
     def _menu_action(self, action: str, payload=None) -> None:
+        self._sfx("ui_click", 0.5)
         if action == "new":
             self.menu.state = "classes"
             self.menu.message = ""
@@ -2922,6 +3416,17 @@ class Game:
         elif action == "toggle_mute":
             self.audio.toggle_mute()
             self.persist_settings()
+        elif action in ("sfx_down", "sfx_up"):
+            delta = -0.1 if action == "sfx_down" else 0.1
+            self.audio.nudge_sfx_volume(delta)
+            self.persist_settings()
+            self._sfx("ui_page", 0.6)
+        elif action == "toggle_sfx_mute":
+            self.audio.toggle_sfx_mute()
+            self.persist_settings()
+            self._sfx("ui_click", 0.6)
+        elif action == "fullscreen_toggle":
+            self._toggle_fullscreen()
         elif action == "main_menu":
             self.to_main_menu()
         elif action == "quit_game":
@@ -3093,6 +3598,10 @@ class Game:
         self.show_help = False
         self.paused = False
         self.popup = None
+        self.sign_popup.reset()
+        self.sign_popup.reset_run()
+        self.examiner.close()
+        self._sign_suppressed = set()
         self.quit_confirm = False
         self.upgrade_menu = False
         self.curse_menu = False
@@ -3114,6 +3623,8 @@ class Game:
         if self.mode == "menu":
             self.menu.update(dt)
             return
+        # Star sparkles keep animating and fading even while the panel is up.
+        self.sign_popup.update(dt)
         if self.viewer_active:
             self.viewer.tick(dt)
         self._tick_quick_hold()
@@ -3128,6 +3639,12 @@ class Game:
         self._update_hover()
         if self.popup is not None:
             # Dialogue freezes the hero: no walking in place behind the panel.
+            if self.player is not None:
+                self.player.moving = False
+                self.player.sprinting = False
+            return
+        if self.sign_popup.is_open:
+            # The sign panel freezes the hero until X or Esc closes it.
             if self.player is not None:
                 self.player.moving = False
                 self.player.sprinting = False
@@ -3163,6 +3680,7 @@ class Game:
         self._move_player(dt)
         self._track_gear_steps()
         self._auto_open_chests()
+        self._update_signs()
         self._update_well()
         self._update_shop()
         self.engine.update(dt)
@@ -3227,19 +3745,20 @@ class Game:
                 return
         except pygame.error:  # pragma: no cover - headless video driver
             return
-        mx, my = self.mouse_pos
-        if not (-4.0 <= mx <= VIEW_W + 4.0 and -4.0 <= my <= VIEW_H + 4.0):
+        mx, my = self._mouse_canvas()
+        view_w, view_h = float(self.view_w), float(self.view_h)
+        if not (-4.0 <= mx <= view_w + 4.0 and -4.0 <= my <= view_h + 4.0):
             return
         margin = self.EDGE_PAN_MARGIN
         side = forward = 0.0
         if mx < margin:
             side = -(1.0 - max(0.0, mx) / margin)
-        elif mx > VIEW_W - margin:
-            side = 1.0 - max(0.0, VIEW_W - mx) / margin
+        elif mx > view_w - margin:
+            side = 1.0 - max(0.0, view_w - mx) / margin
         if my < margin:
             forward = 1.0 - max(0.0, my) / margin
-        elif my > VIEW_H - margin:
-            forward = -(1.0 - max(0.0, VIEW_H - my) / margin)
+        elif my > view_h - margin:
+            forward = -(1.0 - max(0.0, view_h - my) / margin)
         if not side and not forward:
             return
         camera = self.renderer.camera
@@ -3398,12 +3917,153 @@ class Game:
         if target is not None and self.level.is_visible_px(target.x, target.y):
             self.hover_target = target
 
+    def _begin_ui_surface(self):
+        if not self.ui_layer_mode:
+            return self.canvas
+        layer = self.ui_layer
+        layer.fill((0, 0, 0, 0))
+        return layer
+
+    def _finish_ui_surface(self, ui) -> None:
+        if not self.ui_layer_mode or ui is self.canvas:
+            return
+        if self.ui_scale[1] != 1.0:
+            scaled = pygame.transform.smoothscale(
+                ui, (LOGICAL_W, self.canvas.get_height()))
+            self.canvas.blit(scaled, (0, 0))
+            return
+        ux, uy = self.ui_offset
+        if ux > 0:
+            # Wide screens: the world reaches both edges; the HUD stays a
+            # centred 1280-wide band and its side strips use the HUD tone.
+            hud_color = (26, 22, 18)
+            cw, ch = self.canvas.get_size()
+            self.canvas.fill(hud_color, (0, VIEW_H, ux, ch - VIEW_H))
+            self.canvas.fill(hud_color,
+                             (ux + LOGICAL_W, VIEW_H, cw - ux - LOGICAL_W,
+                              ch - VIEW_H))
+        self.canvas.blit(ui, (ux, uy))
+
+    # ------------------------------------------------------------------
+    # Dynamic custom cursor
+    # ------------------------------------------------------------------
+    def _cursor_state(self):
+        if self.mode != "playing" or self.state != "playing":
+            return "arrow"
+        if self.modal_active():
+            return "arrow"
+        cx, cy = self._mouse_canvas()
+        view_w, view_h = float(self.view_w), float(self.view_h)
+        if not (0.0 <= cx <= view_w and 0.0 <= cy <= view_h):
+            return "arrow"
+        if self._can_drag_camera() and self._drag is None:
+            margin = min(30.0, float(self.EDGE_PAN_MARGIN))
+            dx = -1 if cx < margin else (1 if cx > view_w - margin else 0)
+            dy = -1 if cy < margin else (1 if cy > view_h - margin else 0)
+            if dx or dy:
+                return ("pan", dx, dy)
+        hover = self.hover_target
+        if hover is not None and hover.alive and self.level is not None \
+                and self.level.is_visible_px(hover.x, hover.y):
+            return "enemy"
+        ui_pos = self._ui_mouse((cx, cy))
+        world = self._world_at(ui_pos)
+        if world is None:
+            return "arrow"
+        if self._shop_keeper_at(ui_pos):
+            return "pointer"
+        if self._sign_at(ui_pos) is not None:
+            return "pointer"
+        if self.level.tile_at_px(world[0], world[1]) == CHASM:
+            return "pointer"
+        for chest in self.level.chests:
+            if not chest.opened and math.hypot(chest.x - world[0],
+                                               chest.y - world[1]) < 36:
+                return "pointer"
+        for pile in self.level.bone_piles:
+            if not pile.disturbed and math.hypot(pile.x - world[0],
+                                                 pile.y - world[1]) < 36:
+                return "pointer"
+        for backpack in getattr(self.level, "backpacks", ()):
+            if not backpack.opened and math.hypot(backpack.x - world[0],
+                                                  backpack.y - world[1]) < 36:
+                return "pointer"
+        for item in self.level.items:
+            if math.hypot(item.x - world[0], item.y - world[1]) < 28:
+                return "pointer"
+        return "arrow"
+
+    def _draw_cursor(self) -> None:
+        state = self._cursor_kind
+        cx, cy = self._mouse_canvas()
+        x, y = int(cx), int(cy)
+        dark = (16, 13, 11)
+        if isinstance(state, tuple) and state and state[0] == "pan":
+            dx, dy = state[1], state[2]
+            length = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / length, dy / length
+            px, py = -uy, ux
+            tip = (x + ux * 16, y + uy * 16)
+            back1 = (x - ux * 9 + px * 8, y - uy * 9 + py * 8)
+            inner = (x - ux * 3, y - uy * 3)
+            back2 = (x - ux * 9 - px * 8, y - uy * 9 - py * 8)
+            poly = [tip, back1, inner, back2]
+            pygame.draw.polygon(self.canvas, dark,
+                                [(int(px_ + 1), int(py_ + 1)) for px_, py_ in poly])
+            pygame.draw.polygon(self.canvas, (244, 226, 166), poly)
+            pygame.draw.polygon(self.canvas, dark, poly, 1)
+            return
+        if state == "enemy":
+            # Slightly red sword cursor pointing up-left.
+            blade = [(x + 2, y + 2), (x + 15, y + 15), (x + 12, y + 19),
+                     (x - 1, y + 6)]
+            edge = [(x + 2, y + 2), (x + 15, y + 15), (x + 17, y + 17),
+                    (x + 16, y + 20), (x + 12, y + 21), (x - 2, y + 7)]
+            pygame.draw.polygon(self.canvas, dark,
+                                [(px_ + 1, py_ + 1) for px_, py_ in edge])
+            pygame.draw.polygon(self.canvas, (226, 64, 62), edge)
+            pygame.draw.polygon(self.canvas, (255, 142, 128), blade)
+            pygame.draw.line(self.canvas, (150, 32, 34),
+                             (x + 3, y + 3), (x + 15, y + 15), 1)
+            guard_a = (x + 10, y + 20)
+            guard_b = (x + 20, y + 10)
+            pygame.draw.line(self.canvas, dark, guard_a, guard_b, 4)
+            pygame.draw.line(self.canvas, (206, 170, 112), guard_a, guard_b, 2)
+            pygame.draw.line(self.canvas, dark, (x + 16, y + 16), (x + 22, y + 22), 4)
+            pygame.draw.line(self.canvas, (126, 82, 48), (x + 16, y + 16),
+                             (x + 22, y + 22), 2)
+            return
+        if state == "pointer":
+            # Pointing hand / pointer over interactive objects.
+            hand = [(x + 4, y + 1), (x + 7, y + 1), (x + 9, y + 8),
+                    (x + 12, y + 7), (x + 15, y + 9), (x + 18, y + 13),
+                    (x + 18, y + 20), (x + 14, y + 24), (x + 6, y + 24),
+                    (x + 2, y + 19), (x + 2, y + 14), (x + 4, y + 11)]
+            shadow = [(px_ + 1, py_ + 1) for px_, py_ in hand]
+            pygame.draw.polygon(self.canvas, dark, shadow)
+            pygame.draw.polygon(self.canvas, (240, 222, 176), hand)
+            pygame.draw.polygon(self.canvas, dark, hand, 1)
+            pygame.draw.line(self.canvas, (132, 102, 62),
+                             (x + 4, y + 15), (x + 8, y + 20), 1)
+            return
+        # Default arrow (UI, overlays and plain world clicks).
+        arrow = [(x, y), (x, y + 20), (x + 5, y + 15), (x + 9, y + 23),
+                 (x + 12, y + 21), (x + 8, y + 14), (x + 15, y + 14)]
+        pygame.draw.polygon(self.canvas, dark,
+                            [(px_ + 1, py_ + 1) for px_, py_ in arrow])
+        pygame.draw.polygon(self.canvas, (244, 230, 190), arrow)
+        pygame.draw.polygon(self.canvas, dark, arrow, 1)
+
     def draw(self) -> None:
         self.canvas.fill((7, 7, 8))
+        ui = self._begin_ui_surface()
         if self.mode == "menu" or self.level is None or self.player is None:
-            self.menu.draw(self.canvas, self, self.mouse_pos)
+            self.menu.draw(ui, self, self.mouse_pos)
             if self.quit_confirm:
-                self.hud.draw_quit_confirm(self.canvas, self, self.mouse_pos)
+                self.hud.draw_quit_confirm(ui, self, self.mouse_pos)
+            self._finish_ui_surface(ui)
+            self._cursor_kind = "arrow"
+            self._draw_cursor()
             return
         hover = self.hover_target if self.state == "playing" else None
         if hover is not None and not self.level.is_visible_px(hover.x, hover.y):
@@ -3422,30 +4082,30 @@ class Game:
             from game.ui.level_up_star import draw_level_up_stars
             draw_level_up_stars(self.canvas, self.level, self.engine,
                                 self.renderer.camera)
-        self.minimap.draw(self.canvas, self.level, self.player,
+        self.minimap.draw(ui, self.level, self.player,
                           top_right=(VIEW_W - 16, 12), marker=marker)
-        self.hud.draw(self.canvas, self, self.mouse_pos)
+        self.hud.draw(ui, self, self.mouse_pos)
+        self.sign_popup.draw(ui, self.mouse_pos,
+                             self.renderer.camera, self.level)
+        self.examiner.draw(ui, self, self.mouse_pos)
         if self.viewer_active:
-            self.viewer.draw(self.canvas, self)
+            self.viewer.draw(ui, self)
+        self._finish_ui_surface(ui)
+        self._cursor_kind = self._cursor_state()
+        self._draw_cursor()
 
     def present(self) -> None:
         ww, wh = self.screen.get_size()
-        scale = min(ww / LOGICAL_W, wh / LOGICAL_H)
-        width = int(LOGICAL_W * scale)
-        height = int(LOGICAL_H * scale)
-        ox = (ww - width) // 2
-        oy = (wh - height) // 2
-        if width > 0 and height > 0:
-            # At the default 1280x720 window the logical canvas is already the
-            # screen: blit directly instead of running smoothscale every frame.
-            if width == ww and height == wh:
-                # The canvas covers every pixel, so the black letterbox fill is
-                # a wasted full-screen clear.
-                self.screen.blit(self.canvas, (0, 0))
-                return
-            self.screen.fill((0, 0, 0))
-            scaled = pygame.transform.smoothscale(self.canvas, (width, height))
-            self.screen.blit(scaled, (ox, oy))
+        cw, ch = self.canvas.get_size()
+        if cw <= 0 or ch <= 0 or ww <= 0 or wh <= 0:
+            return
+        # The canvas always has the window's aspect (configured on resize and
+        # fullscreen), so the scaled canvas covers every pixel: no black bars.
+        if cw == ww and ch == wh:
+            self.screen.blit(self.canvas, (0, 0))
+            return
+        scaled = pygame.transform.smoothscale(self.canvas, (ww, wh))
+        self.screen.blit(scaled, (0, 0))
 
 
 def main() -> int:  # pragma: no cover - thin wrapper

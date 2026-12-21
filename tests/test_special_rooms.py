@@ -1,7 +1,7 @@
 """Special and hidden rooms: every type appears and decorates its room.
 
 The type window walks ``SPECIAL_ROOM_TYPES`` with depth, so one full run sees
-all eighteen types.  The checks below prove that each recorded room really
+all nineteen types.  The checks below prove that each recorded room really
 carries the decoration its type promises, and that the layout is seed-driven.
 """
 
@@ -18,7 +18,7 @@ from game.config import TILE  # noqa: E402
 from game.core.dungeon_generator import (  # noqa: E402
     DungeonGenerator, SPECIAL_ROOM_TYPES,
 )
-from game.core.world import WATER  # noqa: E402
+from game.core.world import CHASM, WATER  # noqa: E402
 from game.data.items import FOOD_KEYS, is_potion  # noqa: E402
 
 
@@ -82,7 +82,7 @@ class TestSpecialRooms(unittest.TestCase):
             seen.update(level.special_rooms)
             self.assertLessEqual(len(level.special_rooms), 3, level.floor)
         self.assertEqual(seen, set(SPECIAL_ROOM_TYPES))
-        self.assertEqual(len(seen), 18)
+        self.assertEqual(len(seen), len(SPECIAL_ROOM_TYPES))
 
     def test_each_type_decorates_its_room(self):
         def water(level, room):
@@ -120,6 +120,9 @@ class TestSpecialRooms(unittest.TestCase):
                                              for veg in level.vegetation),
             "platform": lambda level, room: any(room.contains(tx, ty)
                                                 for tx, ty, _step in level.dais),
+            "water_bridge": lambda level, room: water(level, room) and any(
+                level.tile(tx, ty) == CHASM
+                for tx, ty in self._floor_tiles(level, room)),
         }
         self.assertEqual(set(checks), set(SPECIAL_ROOM_TYPES))
         for level in self.levels:
@@ -129,6 +132,26 @@ class TestSpecialRooms(unittest.TestCase):
                     self.assertTrue(checks[key](level, room), key)
 
     # --- safety ------------------------------------------------------
+    def test_special_rooms_have_no_random_monsters(self):
+        """Only the room's own spawns (aquarium piranhas) may live there."""
+        for seed in (4242, 77, 991, 5):
+            generator = DungeonGenerator(seed)
+            for floor in range(1, 27):
+                level = (self.levels[floor - 1] if seed == self.seed
+                         else generator.generate(floor))
+                for key, room in level.special_rooms.items():
+                    for entity in level.entities:
+                        if getattr(entity, "team", "") != "enemy":
+                            continue
+                        tx, ty = int(entity.x // TILE), int(entity.y // TILE)
+                        if not room.contains(tx, ty):
+                            continue
+                        with self.subTest(seed=seed, floor=floor, room=key,
+                                          monster=getattr(entity, "template_key", "")):
+                            self.assertEqual(key, "aquarium")
+                            self.assertEqual(getattr(entity, "template_key", ""),
+                                             "piranha")
+
     def test_special_rooms_never_take_a_protected_room(self):
         for level in self.levels:
             # ``library_room`` is deliberately not protected: a library room

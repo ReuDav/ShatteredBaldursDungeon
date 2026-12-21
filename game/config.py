@@ -17,6 +17,11 @@ FPS = 60
 
 TILE = 32
 
+# Whip model variant to show everywhere: "A" (classic braided leather),
+# "B" (reinforced steel/chain-tipped) or "C" (segmented dual-strand).
+# The SBD_WHIP_VARIANT environment variable overrides it for A/B comparison.
+WHIP_VARIANT = "A"
+
 # Yog-Dzewa's final-boss model is deliberately compact.  The circular hitbox
 # matches the visible mesh at this scale: 0.65 * 1.262 tiles * 32 = 26.25 px.
 YOG_MODEL_SCALE = 0.65

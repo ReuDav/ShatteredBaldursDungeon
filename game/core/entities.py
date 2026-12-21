@@ -104,6 +104,13 @@ class Entity:
         self.pending: PendingAttack | None = None
         self.facing = (1.0, 0.0)
         self.moving = False
+        # Attack animation timeline: windup (pending) -> strike/snap -> recovery.
+        # ``attack_anim_elapsed`` runs from 0 to ``attack_anim_total`` and lets
+        # the renderer show a real lunge/lean/recovery instead of a static pose.
+        self.attack_anim_elapsed = -1.0
+        self.attack_anim_windup = 0.0
+        self.attack_anim_total = 0.0
+        self.attack_anim_kind = "melee"
         self.alive = True
         self.last_hit_time = -99.0
         self.flat_dr = 0
@@ -169,6 +176,18 @@ class Entity:
         return 1.0
 
     # --- movement ------------------------------------------------------------
+    @property
+    def is_aquatic(self) -> bool:
+        """True for water-bound creatures (piranhas): they stay on water."""
+        return "aquatic" in getattr(self, "traits", ())
+
+    def can_move_to(self, level, px: float, py: float) -> bool:
+        """True when this entity's footprint may occupy ``(px, py)``."""
+        if self.is_aquatic:
+            return level.can_swim(px, py, self.radius)
+        return level.can_stand(px, py, self.radius,
+                               allow_chasm=self.statuses.has("levitate"))
+
     def move(self, level, dx: float, dy: float, dt: float) -> bool:
         if dx == 0 and dy == 0:
             self.moving = False
@@ -179,16 +198,19 @@ class Entity:
         speed = self.speed * self.speed_multiplier
         if level.is_water(self.x, self.y):
             speed *= 0.78          # wading through the sewers costs time
+        elif level.tile_at_px(self.x, self.y) == 10:  # SLUDGE
+            from game.core.world import SLUDGE_SPEED_FACTOR
+            speed *= SLUDGE_SPEED_FACTOR  # sticky muck slows every step
         step = speed * TILE * dt
         moved = False
-        # A levitating hero may glide over a chasm instead of falling in.
-        allow_chasm = self.statuses.has("levitate")
+        # A levitating hero may glide over a chasm instead of falling in;
+        # aquatic creatures are confined to water tiles.
         nx = self.x + dx * step
-        if level.can_stand(nx, self.y, self.radius, allow_chasm=allow_chasm):
+        if self.can_move_to(level, nx, self.y):
             self.x = nx
             moved = True
         ny = self.y + dy * step
-        if level.can_stand(self.x, ny, self.radius, allow_chasm=allow_chasm):
+        if self.can_move_to(level, self.x, ny):
             self.y = ny
             moved = True
         self.moving = moved

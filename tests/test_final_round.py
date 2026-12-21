@@ -196,10 +196,14 @@ class TestDM300Crystals(unittest.TestCase):
 
 
 class TestResaleDisplay(unittest.TestCase):
-    def test_sold_item_is_put_out_on_a_freed_pedestal(self):
-        game = Game(seed=51)
-        game.start_new_game("harcos", seed=51)
+    def _shop_game(self, seed=51):
+        game = Game(seed=seed)
+        game.start_new_game("harcos", seed=seed)
         game.load_floor(6)
+        return game
+
+    def test_sold_item_is_put_out_on_a_freed_pedestal(self):
+        game = self._shop_game(51)
         shop = game.level.shop
         self.assertIsNotNone(shop)
         # Buy one ware to free its pedestal, then sell something back.
@@ -212,6 +216,77 @@ class TestResaleDisplay(unittest.TestCase):
         displays = [row.get("display_key") for row in shop["stock"]
                     if row.get("sold")]
         self.assertIn("bread", displays)
+        row = next(row for row in shop["stock"]
+                   if row.get("display_key") == "bread")
+        self.assertTrue(row.get("sold_by_player"))
+        self.assertFalse(row.get("cursed"))
+        self.assertGreater(row.get("display_price", 0), 0)
+
+    def test_player_sold_cursed_item_is_listed_flagged_and_survives_save(self):
+        from game.core import save_txt
+        from game.data.items import is_cursed, with_curse
+        game = self._shop_game(51)
+        shop = game.level.shop
+        cursed = with_curse("longsword", 2)
+        game.player.add_item(cursed, 1)
+        # No prior purchase: the cursed sale still enters the shop list.
+        self.assertTrue(game._shop_sell(cursed))
+        entry = next((row for row in shop["stock"]
+                      if row.get("display_key") == cursed), None)
+        self.assertIsNotNone(entry)
+        self.assertTrue(entry.get("sold_by_player"))
+        self.assertTrue(entry.get("cursed"))
+        self.assertTrue(is_cursed(entry["display_key"]))
+        # The 5 x 6 paged shop grid shows the resale as its own row.
+        game.player.x, game.player.y = shop["keeper"]
+        game._update_shop()
+        self.assertTrue(game.shop_open)
+        game.draw()
+        # Player-sold wares follow the generated stock; turn to the last page
+        # of the paged 5 x 6 grid so the resale is in view.
+        game.hud.shop_page = game.hud.shop_pages - 1
+        game.draw()
+        resale_rows = [payload for _rect, tag, payload in game.hud.shop_rows
+                       if tag == "resale"]
+        self.assertTrue(resale_rows)
+        self.assertLessEqual(len(game.hud.shop_rows) // 2, game.hud.GRID_PER_PAGE * 2)
+        game._close_shop(log=False)
+        # Floor snapshot/apply keeps the sold_by_player / cursed distinction.
+        state = game.level.snapshot_state()
+        fresh = DungeonGenerator(seed=51).generate(6)
+        fresh.apply_state(state)
+        fresh_entry = next(row for row in fresh.shop["stock"]
+                           if row.get("display_key") == cursed)
+        self.assertTrue(fresh_entry.get("sold_by_player"))
+        self.assertTrue(fresh_entry.get("cursed"))
+        # Save-text roundtrip carries field 19; old 19-field saves still decode.
+        payload = save_txt._encode_floor_state(state).split("=", 1)[1]
+        decoded = save_txt._decode_floor_state(payload)
+        self.assertIsNotNone(decoded)
+        restored = [row for row in decoded["shop_resales"] if row[1] == cursed]
+        self.assertEqual(len(restored), 1)
+        self.assertEqual((restored[0][3], restored[0][4]), (1, 1))
+        legacy = ";".join(payload.split(";")[:19])
+        self.assertIsNotNone(save_txt._decode_floor_state(legacy))
+
+    def test_player_sold_item_can_be_bought_back(self):
+        from game.data.items import with_curse
+        game = self._shop_game(52)
+        shop = game.level.shop
+        cursed = with_curse("dagger", 2)
+        game.player.add_item(cursed, 1)
+        game.player.gold = 10000
+        self.assertTrue(game._shop_sell(cursed))
+        entry = next(row for row in shop["stock"]
+                     if row.get("display_key") == cursed)
+        index = next(i for i, row in enumerate(shop["stock"]) if row is entry)
+        price = int(entry["display_price"])
+        gold = game.player.gold
+        self.assertTrue(game._shop_buy(index))
+        self.assertEqual(game.player.gold, gold - price)
+        self.assertEqual(game.player.item_count(cursed), 1)
+        self.assertNotIn("display_key", entry)
+        self.assertFalse(entry.get("sold_by_player"))
 
 
 if __name__ == "__main__":

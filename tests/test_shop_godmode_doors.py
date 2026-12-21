@@ -273,12 +273,21 @@ class TestShopRoom(unittest.TestCase):
         keys = [entry["key"] for entry in shop["stock"]]
         self.assertGreaterEqual(len(set(keys)), 14)
         for wanted in ("heal_potion", "antidote", "bread", "meat", "fruit",
-                       "ration", "upgrade_scroll"):
+                       "ration"):
             self.assertIn(wanted, keys)
+        # The upgrade scroll and strength potion are never sold.
+        self.assertNotIn("upgrade_scroll", keys)
+        self.assertNotIn("strength_potion", keys)
         self.assertTrue(any(key in WEAPONS for key in keys))
+        # Stock is capped by the room edge and every ware sits on that edge.
+        edge_capacity = 2 * (room.w + room.h) - 4
+        self.assertLessEqual(len(shop["stock"]), edge_capacity)
         for entry in shop["stock"]:
-            self.assertTrue(room.contains(int(entry["x"] // TILE),
-                                          int(entry["y"] // TILE)))
+            tx = int(entry["x"] // TILE)
+            ty = int(entry["y"] // TILE)
+            self.assertTrue(room.contains(tx, ty))
+            self.assertTrue(tx in (room.x, room.x + room.w - 1)
+                            or ty in (room.y, room.y + room.h - 1))
             self.assertGreater(entry["price"], 0)
 
     def test_shop_room_is_reachable_from_the_stairs(self):

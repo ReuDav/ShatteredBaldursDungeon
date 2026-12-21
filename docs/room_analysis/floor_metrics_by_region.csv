@@ -1,0 +1,133 @@
+group,metric,mean,median,p90,max,min
+Sewers,open_ratio,0.27,0.28,0.32,0.49,0.13
+Sewers,walkable_share,0.26,0.28,0.31,0.48,0.13
+Sewers,wall_share,0.73,0.72,0.84,0.87,0.51
+Sewers,floor_wall_ratio,0.37,0.38,0.46,0.94,0.15
+Sewers,plain_floor_share,0.18,0.19,0.23,0.4,0.06
+Sewers,separator_wall_density,0.16,0.17,0.18,0.21,0.07
+Sewers,inner_wall_share,0.71,0.69,0.82,0.86,0.47
+Sewers,corridor_share_open,0.16,0.15,0.22,0.37,0.02
+Sewers,corridor_share_total,0.04,0.04,0.05,0.08,0.0
+Sewers,corridor_tiles,106.52,107.0,138.0,205.0,9.0
+Sewers,corridor_segments,4.79,5.0,7.0,14.0,1.0
+Sewers,room_count,10.52,11.0,13.0,13.0,6.0
+Sewers,room_tiles_share,0.23,0.24,0.28,0.47,0.12
+Sewers,pillar_count,6.29,6.0,9.0,19.0,0.0
+Sewers,pillar_density_per_1000,2.38,2.27,3.41,7.2,0.0
+Sewers,water_share_total,0.07,0.07,0.09,0.12,0.03
+Sewers,chasm_share_total,0.01,0.01,0.01,0.02,0.0
+Sewers,avg_room_exits,1.38,1.36,1.6,2.25,1.0
+Sewers,multi_exit_room_share,0.05,0.0,0.15,0.4,0.0
+Sewers,max_room_area,100.69,80.0,195.0,195.0,48.0
+Sewers,max_nonboss_room_area,68.3,72.0,80.0,180.0,25.0
+Sewers,open_hall_count,0.66,0.0,2.0,8.0,0.0
+Prison,open_ratio,0.21,0.2,0.24,0.44,0.14
+Prison,walkable_share,0.2,0.2,0.24,0.42,0.14
+Prison,wall_share,0.79,0.8,0.83,0.86,0.56
+Prison,floor_wall_ratio,0.26,0.25,0.31,0.75,0.16
+Prison,plain_floor_share,0.16,0.16,0.19,0.34,0.09
+Prison,separator_wall_density,0.15,0.15,0.18,0.22,0.06
+Prison,inner_wall_share,0.77,0.78,0.81,0.85,0.53
+Prison,corridor_share_open,0.31,0.33,0.39,0.48,0.04
+Prison,corridor_share_total,0.06,0.07,0.09,0.11,0.01
+Prison,corridor_tiles,169.05,178.0,227.0,297.0,15.0
+Prison,corridor_segments,2.68,3.0,4.0,9.0,1.0
+Prison,room_count,10.67,11.0,13.0,14.0,6.0
+Prison,room_tiles_share,0.14,0.14,0.17,0.38,0.11
+Prison,pillar_count,1.93,0.0,8.0,18.0,0.0
+Prison,pillar_density_per_1000,0.73,0.0,3.03,6.82,0.0
+Prison,water_share_total,0.04,0.05,0.06,0.1,0.0
+Prison,chasm_share_total,0.0,0.0,0.01,0.04,0.0
+Prison,avg_room_exits,1.17,1.17,1.33,1.88,1.0
+Prison,multi_exit_room_share,0.01,0.0,0.08,0.29,0.0
+Prison,max_room_area,82.91,42.0,225.0,225.0,30.0
+Prison,max_nonboss_room_area,44.65,30.0,88.0,88.0,25.0
+Prison,open_hall_count,0.11,0.0,0.0,7.0,0.0
+Caves,open_ratio,0.26,0.26,0.29,0.47,0.19
+Caves,walkable_share,0.24,0.24,0.27,0.44,0.17
+Caves,wall_share,0.74,0.74,0.77,0.81,0.53
+Caves,floor_wall_ratio,0.33,0.32,0.38,0.84,0.2
+Caves,plain_floor_share,0.2,0.19,0.23,0.37,0.12
+Caves,separator_wall_density,0.18,0.19,0.21,0.25,0.09
+Caves,inner_wall_share,0.72,0.72,0.75,0.8,0.49
+Caves,corridor_share_open,0.33,0.37,0.42,0.5,0.04
+Caves,corridor_share_total,0.08,0.09,0.11,0.15,0.01
+Caves,corridor_tiles,222.62,242.0,294.0,387.0,27.0
+Caves,corridor_segments,3.04,3.0,5.0,16.0,1.0
+Caves,room_count,14.44,15.0,17.0,20.0,8.0
+Caves,room_tiles_share,0.17,0.16,0.22,0.43,0.13
+Caves,pillar_count,1.77,0.0,8.0,23.0,0.0
+Caves,pillar_density_per_1000,0.67,0.0,3.03,8.71,0.0
+Caves,water_share_total,0.05,0.05,0.06,0.1,0.0
+Caves,chasm_share_total,0.01,0.01,0.02,0.05,0.0
+Caves,avg_room_exits,1.17,1.13,1.33,2.0,1.0
+Caves,multi_exit_room_share,0.01,0.0,0.06,0.31,0.0
+Caves,max_room_area,107.19,42.0,361.0,361.0,25.0
+Caves,max_nonboss_room_area,42.54,30.0,88.0,88.0,25.0
+Caves,open_hall_count,0.03,0.0,0.0,5.0,0.0
+City,open_ratio,0.24,0.24,0.27,0.43,0.18
+City,walkable_share,0.24,0.23,0.26,0.42,0.17
+City,wall_share,0.76,0.76,0.78,0.82,0.57
+City,floor_wall_ratio,0.31,0.3,0.36,0.74,0.21
+City,plain_floor_share,0.2,0.2,0.23,0.37,0.13
+City,separator_wall_density,0.17,0.18,0.2,0.23,0.08
+City,inner_wall_share,0.74,0.74,0.77,0.8,0.53
+City,corridor_share_open,0.34,0.37,0.43,0.5,0.05
+City,corridor_share_total,0.08,0.09,0.11,0.14,0.01
+City,corridor_tiles,213.93,230.0,279.0,364.0,29.0
+City,corridor_segments,2.94,3.0,5.0,13.0,1.0
+City,room_count,13.7,15.0,16.0,18.0,8.0
+City,room_tiles_share,0.16,0.15,0.19,0.39,0.13
+City,pillar_count,3.41,0.0,16.0,21.0,0.0
+City,pillar_density_per_1000,1.29,0.0,6.06,7.95,0.0
+City,water_share_total,0.03,0.04,0.05,0.11,0.0
+City,chasm_share_total,0.01,0.01,0.01,0.03,0.0
+City,avg_room_exits,1.16,1.13,1.33,1.8,1.0
+City,multi_exit_room_share,0.01,0.0,0.07,0.3,0.0
+City,max_room_area,93.21,42.0,289.0,289.0,25.0
+City,max_nonboss_room_area,42.72,30.0,88.0,88.0,25.0
+City,open_hall_count,0.09,0.0,0.0,10.0,0.0
+Halls,open_ratio,0.27,0.26,0.29,0.47,0.2
+Halls,walkable_share,0.26,0.25,0.28,0.47,0.19
+Halls,wall_share,0.73,0.74,0.76,0.8,0.53
+Halls,floor_wall_ratio,0.36,0.34,0.4,0.88,0.23
+Halls,plain_floor_share,0.22,0.21,0.24,0.42,0.15
+Halls,separator_wall_density,0.2,0.2,0.21,0.25,0.15
+Halls,inner_wall_share,0.71,0.71,0.74,0.79,0.49
+Halls,corridor_share_open,0.37,0.38,0.42,0.51,0.04
+Halls,corridor_share_total,0.1,0.1,0.12,0.15,0.02
+Halls,corridor_tiles,258.36,261.0,306.0,409.0,44.0
+Halls,corridor_segments,3.03,3.0,5.0,16.0,1.0
+Halls,room_count,16.67,17.0,17.0,19.0,16.0
+Halls,room_tiles_share,0.17,0.16,0.18,0.42,0.15
+Halls,pillar_count,0.18,0.0,0.0,24.0,0.0
+Halls,pillar_density_per_1000,0.07,0.0,0.0,9.09,0.0
+Halls,water_share_total,0.03,0.03,0.04,0.1,0.01
+Halls,chasm_share_total,0.01,0.01,0.01,0.03,0.0
+Halls,avg_room_exits,1.15,1.12,1.28,2.0,1.0
+Halls,multi_exit_room_share,0.01,0.0,0.06,0.31,0.0
+Halls,max_room_area,40.79,30.0,88.0,88.0,25.0
+Halls,max_nonboss_room_area,40.79,30.0,88.0,88.0,25.0
+Halls,open_hall_count,0.08,0.0,0.0,11.0,0.0
+Final (26),open_ratio,0.57,0.57,0.57,0.57,0.57
+Final (26),walkable_share,0.57,0.57,0.57,0.57,0.57
+Final (26),wall_share,0.43,0.43,0.43,0.43,0.43
+Final (26),floor_wall_ratio,1.32,1.32,1.32,1.32,1.32
+Final (26),plain_floor_share,0.53,0.53,0.53,0.54,0.51
+Final (26),separator_wall_density,0.08,0.08,0.08,0.08,0.08
+Final (26),inner_wall_share,0.38,0.38,0.38,0.38,0.38
+Final (26),corridor_share_open,0.0,0.0,0.0,0.0,0.0
+Final (26),corridor_share_total,0.0,0.0,0.0,0.0,0.0
+Final (26),corridor_tiles,6.0,6.0,6.0,6.0,6.0
+Final (26),corridor_segments,4.0,4.0,4.0,4.0,4.0
+Final (26),room_count,5.0,5.0,5.0,5.0,5.0
+Final (26),room_tiles_share,0.57,0.57,0.57,0.57,0.57
+Final (26),pillar_count,0.0,0.0,0.0,0.0,0.0
+Final (26),pillar_density_per_1000,0.0,0.0,0.0,0.0,0.0
+Final (26),water_share_total,0.0,0.0,0.0,0.0,0.0
+Final (26),chasm_share_total,0.0,0.0,0.0,0.0,0.0
+Final (26),avg_room_exits,1.6,1.6,1.6,1.6,1.6
+Final (26),multi_exit_room_share,0.2,0.2,0.2,0.2,0.2
+Final (26),max_room_area,1320.0,1320.0,1320.0,1320.0,1320.0
+Final (26),max_nonboss_room_area,0.0,0.0,0.0,0.0,0.0
+Final (26),open_hall_count,0.0,0.0,0.0,0.0,0.0

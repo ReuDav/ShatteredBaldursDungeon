@@ -134,9 +134,15 @@ class TestChasms(unittest.TestCase):
     def test_clicking_a_chasm_asks_before_jumping(self):
         game = Game(seed=5)
         game.start_new_game("harcos", seed=5)
-        game.level.tiles[5][5] = CHASM
-        game.level.tiles[5][6] = CHASM
-        game._click_move(((5 + 0.5) * TILE, (5 + 0.5) * TILE))
+        ptx = int(game.player.x // TILE)
+        pty = int(game.player.y // TILE)
+        game.level.tiles[pty][ptx + 1] = CHASM
+        # A distant chasm click must not open the jump popup.
+        game.level.tiles[1][1] = CHASM
+        game._click_move(((1 + 0.5) * TILE, (1 + 0.5) * TILE))
+        self.assertIsNone(game.popup)
+        # A chasm directly beside the hero does ask for confirmation.
+        game._click_move(((ptx + 1 + 0.5) * TILE, (pty + 0.5) * TILE))
         self.assertIsNotNone(game.popup)
         self.assertEqual(game.popup["title"], "Szakadék")
         self.assertEqual([b[0] for b in game.popup["buttons"]], ["igen", "megse"])

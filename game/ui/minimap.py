@@ -14,7 +14,7 @@ import math
 import pygame
 
 from game.config import TILE
-from game.core.world import DOOR, FLOOR, LAVA, PILLAR, STAIRS, STATUE, WATER
+from game.core.world import DOOR, FLOOR, LAVA, PILLAR, SLUDGE, STAIRS, STATUE, WATER
 from game.ui import theme as T
 
 STAIRS_DOWN_COLOR = (242, 190, 86)
@@ -93,6 +93,8 @@ class Minimap:
                     color = (40, 76, 82)
                 elif tile == LAVA:
                     color = (140, 56, 30)
+                elif tile == SLUDGE:
+                    color = (112, 116, 52)
                 elif tile == PILLAR:
                     color = (96, 90, 76)
                 elif tile == STATUE:
@@ -121,7 +123,9 @@ class Minimap:
             # Only creatures currently in line of sight: remembered positions
             # would leak enemy rings through the fog of war.  Mind Vision is
             # the deliberate exception: for its duration every living enemy
-            # pulses on the map, even behind a wall.
+            # pulses on the map, even behind a wall.  A newly respawned enemy
+            # therefore stays off the explored minimap until the hero sees it
+            # (or casts Mind Vision).
             seen = (int(entity.x // 32), int(entity.y // 32)) in level.visible
             if not seen and not mind_vision:
                 continue

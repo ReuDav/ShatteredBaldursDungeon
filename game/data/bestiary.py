@@ -66,7 +66,7 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                               44, (156, 72, 140), traits=("demon",), fire_immune=True, scale=0.95),
     "piranha": MonsterTemplate("piranha", "Vérszomjas pirája", "piranha", 18, 9, 20, 3.1, Dice(1, 4, 1), 0.18, 0.8, 1.0,
                                14, (104, 150, 176), status_key="bleed",
-                               traits=("beast", "aquatic"), scale=0.85),
+                               traits=("beast", "aquatic"), loot=("meat",), scale=0.85),
     # --- prison -----------------------------------------------------------
     "skeleton": MonsterTemplate("skeleton", "Csontváz őrjárőr", "skeleton", 28, 7, 19, 2.4, Dice(1, 8, 1), 0.35, 1.2, 1.4,
                                 28, (200, 195, 175), traits=("undead", "skeleton")),
@@ -377,6 +377,10 @@ def maybe_rare_variant(monster: Monster, rng, chance: float = 0.02) -> Monster:
         monster.attack = replace(monster.attack, dice=variant.dice,
                                  hit_bonus=monster.attack.hit_bonus + 1)
     monster.loot = [variant.drop]
+    if getattr(monster, "template_key", "") == "piranha" and \
+            "meat" not in monster.loot:
+        # Every piranha, rare or not, leaves cooked meat (plus its rare drop).
+        monster.loot.append("meat")
     monster.scale *= 1.08
     monster.rare_variant = True
     return monster

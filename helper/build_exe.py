@@ -12,9 +12,21 @@ Logs
 Usage
 -----
     python helper/build_exe.py                 # GUI
-    python helper/build_exe.py --build         # headless build
+    python helper/build_exe.py --build         # headless build of the game
+    python helper/build_exe.py --build --target new_floor
+                                               # ShatteredNewFloorViewer
+    python helper/build_exe.py --build --target weapon_fit
+                                               # weapon_fit_harness test exe
+    python helper/build_exe.py --build --target all
+                                               # every target, incl. new_floor
     python helper/build_exe.py --check         # verify the toolchain only
     python main.py --build-exe                 # same headless build
+
+Targets
+-------
+game, floor, new_floor (ShatteredNewFloorViewer), item, entity, icon,
+weapon_fit (weapon_fit_harness), editor.
+``all`` builds every target, including ``new_floor`` and ``weapon_fit``.
 
 Build on the OS you target: PyInstaller does not cross-compile.
 """
@@ -35,9 +47,11 @@ from pathlib import Path
 
 APP_NAME = "ShatteredBaldursDungeon"
 FLOOR_VIEWER_NAME = "ShatteredFloorViewer"
+NEW_FLOOR_VIEWER_NAME = "ShatteredNewFloorViewer"
 ITEM_VIEWER_NAME = "ShatteredItemViewer"
 ENTITY_VIEWER_NAME = "ShatteredEntityViewer"
 ICON_VIEWER_NAME = "icon_viewer"
+WEAPON_FIT_NAME = "weapon_fit_harness"
 
 # target -> (entry script, executable name, bundle assets, extra hidden import)
 BUILD_TARGETS = {
@@ -46,12 +60,16 @@ BUILD_TARGETS = {
                "helper.model_editor"),
     "floor": ("helper/floor_viewer_main.py", FLOOR_VIEWER_NAME, True,
               "helper.seed_map_viewer"),
+    "new_floor": ("helper/new_floor_viewer_main.py", NEW_FLOOR_VIEWER_NAME,
+                  True, "game.ui.new_floor_viewer"),
     "item": ("helper/item_viewer_main.py", ITEM_VIEWER_NAME, True,
              "helper.item_viewer"),
     "entity": ("helper/entity_viewer_main.py", ENTITY_VIEWER_NAME, True,
                "helper.entity_viewer"),
     "icon": ("helper/icon_viewer_main.py", ICON_VIEWER_NAME, True,
              "helper.icon_viewer"),
+    "weapon_fit": ("helper/weapon_fit_harness_main.py", WEAPON_FIT_NAME, False,
+                   ""),
 }
 
 
@@ -255,7 +273,9 @@ class BuildGUI:
         ok, message = check_toolchain()
         self.append(message if ok else "FIGYELEM: " + message)
         self.append("A build a projekt gyökerébe írja a futtatható fájlt, "
-                    "a build.log és az error.log mellé.")
+                    "a build.log és az error.log mellé. Parancssorból: "
+                    "--build --target new_floor (ShatteredNewFloorViewer); "
+                    "--target all minden célt épít, a new_floor-t is.")
 
     def append(self, text: str) -> None:
         self.log.insert("end", text + "\n")
@@ -343,9 +363,13 @@ def main(argv=None) -> int:
     parser.add_argument("--no-gui", action="store_true", help="never open the GUI")
     parser.add_argument("--name", default=None)
     parser.add_argument("--target",
-                        choices=("game", "floor", "item", "entity", "icon",
-                                 "editor", "all"),
-                        default="game", help="which executable to build")
+                        choices=("game", "floor", "new_floor", "item", "entity",
+                                 "icon", "editor", "weapon_fit", "all"),
+                        default="game",
+                        help="which executable to build: game, floor, new_floor "
+                             "(ShatteredNewFloorViewer), item, entity, icon, "
+                             "editor, weapon_fit (weapon_fit_harness), or all "
+                             "(includes new_floor and weapon_fit)")
     parser.add_argument("--console", action="store_true",
                         help="keep a console window in the built game")
     parser.add_argument("--onedir", action="store_true",
@@ -356,7 +380,8 @@ def main(argv=None) -> int:
         print(message)
         return 0 if ok else 1
     if args.build or args.no_gui:
-        targets = (["game", "floor", "item", "entity", "icon", "editor"]
+        targets = (["game", "floor", "new_floor", "item", "entity", "icon",
+                    "weapon_fit", "editor"]
                    if args.target == "all" else [args.target])
         if args.name:
             # A custom name only makes sense for a single game build.

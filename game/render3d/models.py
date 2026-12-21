@@ -106,13 +106,16 @@ def _build_player(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_player_class(color: Color, accent: Color | None = None,
-                        kind: str = "harcos") -> Mesh:
+                        kind: str = "harcos", has_helm: bool = False) -> Mesh:
     accent = accent or (66, 72, 100)
     mesh = _humanoid(color, accent, skin=SKIN, height=1.02)
     mesh.add(sphere(0.155, 0.15, 0.14, SKIN, segments=8, rings=5, z0=0.96))
     if kind == "varazslo":
         mesh.add(cone(0.34, 0.95, accent, segments=12, z0=0.16))
-        mesh.add(cone(0.30, 0.46, shade(accent, 1.15), segments=10, z0=1.02))
+        if not has_helm:
+            # The purple wizard hat hides under a worn helmet and returns as
+            # soon as the helmet comes off.
+            mesh.add(cone(0.30, 0.46, shade(accent, 1.15), segments=10, z0=1.02))
         mesh.add(box(0.045, 0.045, 1.35, WOOD, z0=0.0), offset=(0.34, 0.04, 0.0))
         mesh.add(sphere(0.10, 0.10, 0.10, (240, 170, 90), segments=7, rings=4,
                         z0=1.28), offset=(0.34, 0.04, 0.0))
@@ -585,7 +588,12 @@ def build_player_geared(sprite: str, color: Color, accent: Color | None = None,
     if cached is not None:
         return cached
     mesh = Mesh()
-    mesh.add(build_model(sprite, color, accent))
+    if sprite == "player_varazslo" and helm_key:
+        # The class hat is part of the base mesh, so build the wizard without
+        # it when a helmet is worn: the purple hat disappears, the helmet shows.
+        mesh.add(_build_player_class(color, accent, "varazslo", has_helm=True))
+    else:
+        mesh.add(build_model(sprite, color, accent))
     helm = _helm_builder(helm_key)
     if helm is not None:
         mesh.add(helm(), offset=(0.0, 0.0, 0.90))
@@ -4245,6 +4253,44 @@ def light_anchor(entity) -> tuple[float, float, float]:
 _PARTS_CACHE: dict[tuple, dict[str, tuple[Mesh, tuple[float, float, float]]]] = {}
 _HAND_CACHE: dict[tuple[str, Color], Mesh] = {}
 
+# One-handed weapons use the long-standing rig scale.  Two-handed weapons are
+# built larger and a little thicker so their weight reads beside a one-handed
+# blade of the same family.
+_ONE_HANDED_HELD_SCALE = 0.62
+TWO_HANDED_HELD_SCALE = 0.78
+_TWO_HAND_ROBUST = (1.08, 1.10)
+
+# (main palm, second palm) heights on the ground model of each heavy melee
+# weapon that needs both hands.  Both values are in model units before the rig
+# scale, so the held mesh keeps its grip length and the renderer can put the
+# left hand on the lower grip while the right hand holds the main one.
+_TWO_HAND_GRIPS = {
+    "greatsword": (0.225, 0.075),
+    "broadsword": (0.160, 0.055),
+    "battle_axe": (0.245, 0.085),
+    "war_hammer": (0.265, 0.095),
+    "greataxe": (0.285, 0.095),
+    "glaive": (0.420, 0.185),
+    "war_scythe": (0.400, 0.165),
+    "quarterstaff": (0.450, 0.230),
+}
+
+
+def two_handed_grip_delta(weapon_key: str | None) -> float | None:
+    """Local z of the second hand on a held two-handed weapon, or None.
+
+    The held mesh has its main grip at the origin and points up along +Z, so
+    the lower grip sits at a negative z.  Bows and crossbows also need both
+    hands by the shield rule, but their own held pose stays unchanged.
+    """
+    stem, _upgrade = split_upgrade(str(weapon_key or ""))
+    if stem not in _TWO_HAND_GRIPS:
+        return None
+    # The off-hand grip height has one shared source in weapon_pose so the
+    # main game and the weapon-fit harness always agree.
+    from game.render3d.weapon_pose import off_hand_grip_z
+    return off_hand_grip_z(stem)
+
 
 # Palm height on each weapon's own haft (model units, before the 0.62 rig
 # scale).  Swords are gripped just above the guard; polearms and hafts lower.
@@ -4272,7 +4318,7 @@ _GRIP_HEIGHTS.update({
 })
 
 
-def _hero_head(kind: str) -> Mesh:
+def _hero_head(kind: str, has_helm: bool = False) -> Mesh:
     mesh = Mesh()
     mesh.add(box(0.085, 0.085, 0.075, shade(SKIN, 0.85), z0=0.855))
     mesh.add(sphere(0.145, 0.138, 0.128, SKIN, segments=8, rings=4, z0=0.90))
@@ -4282,10 +4328,11 @@ def _hero_head(kind: str) -> Mesh:
     mesh.add(box(0.045, 0.022, 0.018, (150, 112, 84), z0=0.965),
              offset=(0.0, -0.132, 0.0))
     if kind == "varazslo":
-        mesh.add(cone(0.30, 0.42, (52, 44, 84), segments=10, z0=1.02))
-        mesh.add(box(0.62, 0.62, 0.035, (44, 38, 72), z0=1.02))
-        mesh.add(sphere(0.032, 0.020, 0.032, (236, 208, 140), segments=5,
-                        rings=3, z0=1.06), offset=(0.0, -0.14, 0.0))
+        if not has_helm:
+            mesh.add(cone(0.30, 0.42, (52, 44, 84), segments=10, z0=1.02))
+            mesh.add(box(0.62, 0.62, 0.035, (44, 38, 72), z0=1.02))
+            mesh.add(sphere(0.032, 0.020, 0.032, (236, 208, 140), segments=5,
+                            rings=3, z0=1.06), offset=(0.0, -0.14, 0.0))
     elif kind == "koborlo":
         mesh.add(cone(0.19, 0.24, (58, 76, 46), segments=8, z0=1.00))
         mesh.add(box(0.34, 0.30, 0.03, (72, 92, 56), z0=1.01))
@@ -4369,7 +4416,7 @@ def build_player_parts(sprite: str, color: Color, accent: Color | None = None,
     accent = accent or (66, 72, 100)
     parts: dict[str, tuple[Mesh, tuple[float, float, float]]] = {}
     parts["torso"] = (_hero_torso(kind, color, accent, armor_key), (0.0, 0.0, 0.0))
-    head = _hero_head(kind)
+    head = _hero_head(kind, has_helm=bool(helm_key))
     helm = _helm_builder(helm_key)
     if helm is not None:
         head.add(helm(), offset=(0.0, 0.0, 0.90))
@@ -4394,8 +4441,10 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
 
     Ground models are built standing on z = 0 with the haft rising from the
     floor.  A hand does not hold a weapon by its pommel: the mesh is shifted
-    down by the point on the haft the palm closes around, then tilted a few
-    degrees outward so the blade clears the forearm during a swing.
+    down by the point on the haft the palm closes around.  The renderer adds
+    the carry/attack tilt around that palm point, so the grip stays exactly in
+    the hand in every pose.  Two-handed weapons are built at a larger, thicker
+    rig scale and keep both grip points on the haft.
     """
     key = (str(weapon_key), tuple(color))
     cached = _HAND_CACHE.get(key)
@@ -4411,39 +4460,41 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
         builder = _BUILDERS.get(item_visual(weapon_key))
         mesh = builder(tuple(color), None) if builder is not None else \
             _build_item_weapon(tuple(color))
-        mesh = mesh.scaled(0.62)
-        if stem in FLAT_WEAPONS:
-            # A rock, a star or a boomerang has no pommel to close around: the
-            # palm takes it under its middle, and it keeps the flat pose it
-            # was drawn and thrown in instead of being stood up like a blade.
-            mesh = mesh.translated((0.0, 0.0, -0.02))
-            mesh = mesh.rotated_x(math.radians(-16.0))
-            mesh = mesh.rotated_y(0.35)
-            mesh = mesh.translated((0.03, -0.02, 0.03))
+        if stem in _TWO_HAND_GRIPS:
+            main_grip, _second_grip = _TWO_HAND_GRIPS[stem]
+            scale = TWO_HANDED_HELD_SCALE
+            robust_x, robust_y = _TWO_HAND_ROBUST
+            mesh = mesh.scaled(scale * robust_x, scale * robust_y, scale)
+            mesh = mesh.translated((0.0, 0.0, -main_grip * scale))
         else:
-            # Where the palm closes on the haft, in the model's own units.
-            # Relief models measure it from the sprite itself (the pommel end
-            # of the art); hand-built models carry the grip their geometry was
-            # laid out around.
-            sprite_grip = (grip_height(sprite_height(stem))
-                           if stem in RELIEF_WEAPONS else None)
-            grip = sprite_grip if sprite_grip is not None else \
-                _GRIP_HEIGHTS.get(stem, 0.075)
-            mesh = mesh.translated((0.0, 0.0, -grip * 0.62))
-            # The blade stands a little over 70 degrees above the floor and
-            # leans forward (toward the rig's -Y) in a ready stance, not back
-            # across the shoulder.  The rotation happens around the grip
-            # origin, so the haft stays exactly in the palm instead of
-            # floating near the forearm.
-            mesh = mesh.rotated_x(math.radians(20.0))
-            mesh = mesh.rotated_y(0.12)
-            mesh = mesh.translated((0.032, -0.018, 0.0))
+            mesh = mesh.scaled(_ONE_HANDED_HELD_SCALE)
+            if stem in FLAT_WEAPONS:
+                # A rock, a star or a boomerang has no pommel to close around:
+                # the palm takes it under its middle, and it keeps the flat
+                # pose it was drawn and thrown in instead of being stood up
+                # like a blade.
+                mesh = mesh.translated((0.0, 0.0, -0.02))
+                mesh = mesh.rotated_x(math.radians(-16.0))
+                mesh = mesh.rotated_y(0.35)
+                mesh = mesh.translated((0.03, -0.02, 0.03))
+            else:
+                # Where the palm closes on the haft, in the model's own units.
+                # Relief models measure it from the sprite itself (the pommel
+                # end of the art); hand-built models carry the grip their
+                # geometry was laid out around.
+                sprite_grip = (grip_height(sprite_height(stem))
+                               if stem in RELIEF_WEAPONS else None)
+                grip = sprite_grip if sprite_grip is not None else \
+                    _GRIP_HEIGHTS.get(stem, 0.075)
+                mesh = mesh.translated(
+                    (0.0, 0.0, -grip * _ONE_HANDED_HELD_SCALE))
     _HAND_CACHE[key] = mesh
     return mesh
 
 
 __all__ = ["build_model", "has_model", "build_player_geared", "build_player_parts",
-           "build_weapon_in_hand", "build_tall_grass", "model_for_entity",
+           "build_weapon_in_hand", "two_handed_grip_delta",
+           "TWO_HANDED_HELD_SCALE", "build_tall_grass", "model_for_entity",
            "light_anchor", "BLADE_MODELS", "BOW_MODELS", "COMPACT_HAND_MODELS",
            "HAFTED_MODELS", "POLE_MODELS", "RELIEF_WEAPONS", "THROWN_MODELS",
            "SKIN", "BONE",
@@ -4453,4 +4504,10 @@ __all__ = ["build_model", "has_model", "build_player_geared", "build_player_part
 # and build_weapon_in_hand, so it runs last.
 from game.render3d.weapons_ranged import install as _install_ranged
 _install_ranged(sys.modules[__name__])
+
+# Three selectable whip variants (LOD0 + LOD1); registered last so no legacy
+# melee fitting wraps them.
+from game.render3d.whip import install as _install_whip
+_install_whip(sys.modules[__name__])
+del _install_whip
 del _install_ranged

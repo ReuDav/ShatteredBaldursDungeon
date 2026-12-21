@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import deque
 from dataclasses import dataclass, field, replace
 
 from game.config import TILE
@@ -30,13 +31,17 @@ from game.core.dice_and_rules import (
 from game.core.entities import AttackStyle, Entity, PendingAttack
 from game.core.pathfinding import find_path
 from game.core.status import make_effect
-from game.core.world import CHASM, DOOR, Corpse, GroundItem, HazardField, LAVA, WATER
-from game.data.bestiary import make_monster
+from game.core.world import (
+    CHASM, CHASM_TILES, DOOR, FLOOR, SLUDGE, SLUDGE_AGGRO_FACTOR, SOLID, Corpse,
+    GroundItem, HazardField, LAVA, WATER, WATER_TILES,
+)
+from game.data import spd_parity as parity
+from game.data.bestiary import TEMPLATES, make_monster
 from game.data.items import (
     ARMORS, CONSUMABLES, POTION_KEYS, SCROLL_KEYS, SHIELDS, WEAPONS, ZONE_LOOT,
     enchantment_of, find_item, is_cursed, is_throwable_potion,
-    is_thrown_weapon, item_category, item_display_name, item_name,
-    ranged_ammo_model, split_upgrade,
+    is_thrown_weapon, item_category, item_display_color, item_display_name,
+    item_name, ranged_ammo_model, split_upgrade,
 )
 from game.data.traps import trap_color
 from game.data.zones import zone_for
@@ -212,6 +217,7 @@ class CombatEngine:
         self.level = level
         self.player = player
         self.log = log
+        self.audio = None
         self.roller = DiceRoller(seed)
         self.rng = random.Random(seed)
         self.time = 0.0
@@ -240,6 +246,8 @@ class CombatEngine:
         # Golden rain around an Ankh revival (pure visual).
         self.ankh_rain_timer = 0.0
         self.ankh_rain_pos = (0.0, 0.0)
+        # SPD respawn clock: 50 turns, stops at region boss level + 3.
+        self.respawn_timer = 0.0
         # Cached once per tick: the up-stairs room is a safe pocket where
         # ordinary monsters neither enter nor attack (boss floors excepted).
         self._refuge = False
@@ -290,9 +298,51 @@ class CombatEngine:
 
     @staticmethod
     def in_reach(attacker: Entity, target: Entity, style: AttackStyle) -> bool:
-        """Melee reach measured to the target's body, not its centre."""
-        reach_px = style.reach * TILE + target.radius
+        """Melee reach measured to the target's body, not its centre.
+
+        The hero gets a small target-selection allowance, with a minimum
+        body radius, so tiny enemies (rats, bats, flies) are comfortable to
+        hit without pixel-precise hovering.  Monster reach is unchanged.
+        """
+        if getattr(attacker, "is_player", False):
+            reach_px = style.reach * TILE + max(target.radius, 16) + 8
+        else:
+            reach_px = style.reach * TILE + target.radius
         return attacker.distance_to(target) <= reach_px
+
+    # --- sound effects -------------------------------------------------------
+    def _sfx(self, name: str, volume: float = 1.0) -> None:
+        audio = self.audio
+        if audio is not None:
+            audio.play_sfx(name, volume)
+
+    @staticmethod
+    def _enemy_sound_key(entity: Entity) -> str:
+        key = getattr(entity, "template_key", "") or ""
+        if key:
+            return str(key)
+        sprite = getattr(entity, "sprite", "")
+        aliases = {"yog": "yog_dzewa", "fist_earth": "yog_dzewa",
+                   "fist_fire": "yog_dzewa", "fist_dark": "yog_dzewa",
+                   "fist_hunger": "yog_dzewa"}
+        return aliases.get(sprite, sprite or "humanoid")
+
+    def _enemy_sfx(self, entity: Entity, suffix: str, volume: float = 1.0) -> None:
+        self._sfx(f"enemy_{self._enemy_sound_key(entity)}_{suffix}", volume)
+
+    def _enemy_detect(self, monster: Entity) -> None:
+        if getattr(monster, "_detect_played", False):
+            return
+        monster._detect_played = True
+        self._enemy_sfx(monster, "detect", 0.75)
+
+    def _player_weapon_sfx(self, suffix: str, weapon_key: str | None = None,
+                           volume: float = 1.0) -> None:
+        from game.render3d.weapon_pose import weapon_family
+        if weapon_key is None:
+            weapon_key = getattr(self.player, "weapon_key", None)
+        family = weapon_family(weapon_key) if weapon_key else "unarmed"
+        self._sfx(f"weapon_{family}_{suffix}", volume)
 
     # --- main loop -----------------------------------------------------------
     def update(self, dt: float) -> None:
@@ -312,6 +362,7 @@ class CombatEngine:
         self._update_necromancers(dt)
         self._update_necro_visuals(dt)
         self._update_demon_spawner(dt)
+        self._update_respawns(dt)
         self._update_floating(dt)
         self._update_visuals(dt)
         self._update_ground_effects(dt)
@@ -343,7 +394,9 @@ class CombatEngine:
                 if entity.z < 0:
                     entity.z = 0.0
                 continue
-            if entity.z >= 0.0 and self.level.can_stand(entity.x, entity.y, entity.radius):
+            allowed = WATER_TILES if "aquatic" in getattr(entity, "traits", ()) else None
+            if entity.z >= 0.0 and self.level.can_stand(entity.x, entity.y,
+                                                        entity.radius, allowed=allowed):
                 continue
             was_pending = entity.pending is not None
             self.level.ensure_on_floor(entity)
@@ -493,7 +546,7 @@ class CombatEngine:
         # key keeps its remaining hits while it lies on the floor.
         player.thrown_uses.setdefault(key, max(1, int(weapon.durability or 1)))
         style = AttackStyle(
-            name=item_name(key),
+            name=item_display_name(key, player),
             dice=player.upgraded_dice(key),
             windup=0.0,
             cooldown=0.45,
@@ -509,8 +562,8 @@ class CombatEngine:
         player.attack_cooldown = max(player.attack_cooldown, 0.35)
         self.add_burst(player.x, player.y, weapon.color, life=0.45, radius=1.1)
         self.add_floating(player.x, player.y - 30, "ELDOBVA", weapon.color)
-        self.log.add(f"Eldobtad: {item_name(key)} - a saját modellje repül a cél felé.",
-                     "combat")
+        self.log.add(f"Eldobtad: {item_display_name(key, player)} - a saját "
+                     "modellje repül a cél felé.", "combat")
         return True
 
     def _land_thrown_weapon(self, projectile: Projectile, x: float, y: float) -> None:
@@ -521,7 +574,7 @@ class CombatEngine:
         if getattr(self.player, "godmode", False):
             # God Mode: the thrown weapon neither wears down nor drops.
             return
-        name = item_name(key)
+        name = item_display_name(key, self.player)
         if projectile.thrown_hit:
             player = self.player
             remaining = player.thrown_uses.get(key)
@@ -707,6 +760,10 @@ class CombatEngine:
                 entity.attack_cooldown = max(0.0, entity.attack_cooldown - dt)
                 for key in list(entity.cooldowns):
                     entity.cooldowns[key] = max(0.0, entity.cooldowns[key] - dt)
+            if entity.attack_anim_elapsed >= 0.0:
+                entity.attack_anim_elapsed += dt
+                if entity.attack_anim_elapsed >= entity.attack_anim_total:
+                    entity.attack_anim_elapsed = -1.0
 
             if entity.is_player:
                 for healed in entity.tick_heal_queue(dt):
@@ -827,6 +884,7 @@ class CombatEngine:
             kind="weapon",
         )
         player.attack_cooldown = style.cooldown
+        self._player_weapon_sfx("attack", volume=0.9)
         return True
 
     def begin_ability(self, key: str, aim: tuple[float, float] | None = None,
@@ -856,7 +914,9 @@ class CombatEngine:
                     return False
         if aim is None:
             aim = (player.x + player.facing[0] * 80, player.y + player.facing[1] * 80)
-        if ability.kind in ("projectile", "trap", "chain", "mark", "strike") \
+        # Only targeted/directed abilities need the hero to face the target;
+        # area effects (nova, smoke, chain lightning) work in any direction.
+        if ability.kind in ("projectile", "trap", "mark", "strike") \
                 and not self.aim_in_front(player, aim):
             self._reject_backward_shot(player)
             return False
@@ -973,6 +1033,18 @@ class CombatEngine:
             self.log.add(f"Felismerted: {item.name}.", "magic")
             self.add_floating(player.x, player.y - 34, "FELISMERVE",
                               (236, 224, 150))
+        if key in SCROLL_KEYS or item.kind in ("identify", "remove_curse"):
+            self._sfx("scroll", 0.85)
+        elif key in POTION_KEYS or item.kind in ("heal", "antidote", "holy",
+                                                  "ward", "strength", "might",
+                                                  "experience", "frost", "haste",
+                                                  "invisibility", "levitation",
+                                                  "mind_vision", "purity",
+                                                  "terror", "recharging",
+                                                  "challenge"):
+            self._sfx("potion", 0.85)
+        elif item.kind == "food":
+            self._sfx("potion", 0.7)
         if was_unknown_harmful:
             self._drink_unknown_harmful(key, player)
             return True
@@ -1260,11 +1332,12 @@ class CombatEngine:
             self.log.add(f"{item.name}: a fegyvered +3 sebzést kap 20 mp-re.",
                          "magic")
         if key in POTION_KEYS:
-            # Every draught answers with its own colour: a rising ring and a
-            # short shower of particles, on top of its specific status halo.
-            self.add_burst(player.x, player.y, item.color, life=0.8, radius=1.7)
+            # Every draught answers with its current shuffled colour: a rising
+            # ring and a short shower of particles, on top of its status halo.
+            colour = item_display_color(key, player)
+            self.add_burst(player.x, player.y, colour, life=0.8, radius=1.7)
             self.add_floating(player.x, player.y - 36, item.name.upper(),
-                              item.color)
+                              colour)
         return True
 
     def destroy_corpse(self) -> bool:
@@ -1294,6 +1367,10 @@ class CombatEngine:
                 self.fire_projectile(attacker, pending.style, aim,
                                      label=pending.style.name, ammo_key=ammo)
                 self._play_windup_effect(attacker, pending.style)
+                if getattr(attacker, "is_player", False):
+                    pass
+                else:
+                    self._enemy_sfx(attacker, "attack", 0.85)
             else:
                 target = pending.target
                 if target is not None and target.alive and \
@@ -1553,6 +1630,12 @@ class CombatEngine:
         # God Mode: a hero blow always lands, so no enemy can dodge it.
         forced_hit = bool(getattr(attacker, "is_player", False)
                           and getattr(attacker, "godmode", False))
+        if result.hit or forced_hit:
+            if attacker.is_player:
+                weapon_key = getattr(self.player, "weapon_key", None)
+                self._player_weapon_sfx("hit", weapon_key, 0.95)
+            else:
+                self._enemy_sfx(attacker, "attack", 0.6)
         if not result.hit and not forced_hit:
             if target.is_player and getattr(target, "active_shield_key", None):
                 # A raised shield turns the blow: name the save the player sees.
@@ -1728,6 +1811,8 @@ class CombatEngine:
             ammo_key=ammo_key,
         )
         self.projectiles.append(projectile)
+        if getattr(attacker, "is_player", False):
+            self._player_weapon_sfx("attack", volume=0.85)
         return True
 
     # --- projectiles ---------------------------------------------------------
@@ -1782,6 +1867,8 @@ class CombatEngine:
             resist_pct=target.resist_pct,
         )
         self.log.add(f"{projectile.label}: {damage.describe()} ({target.name}).", "damage")
+        if getattr(projectile.source, "is_player", False):
+            self._player_weapon_sfx("hit", volume=0.9)
         self.apply_damage(target, damage.final, projectile.damage_type, projectile.source, show=True)
         self.add_floating(target.x, target.y - 26, f"-{damage.final}", (240, 140, 70))
         if projectile.status_key:
@@ -1977,7 +2064,9 @@ class CombatEngine:
             self.damage_dealt += 999
             if show:
                 self.add_floating(target.x, target.y - 40, "999", (255, 236, 150))
+            self._enemy_sfx(target, "hurt", 0.9)
             if not target.alive:
+                self._enemy_sfx(target, "death", 1.0)
                 self._on_death(target, source)
             return 999
         if getattr(target, "fire_immune", False) and damage_type in ("fire", "burn"):
@@ -2004,7 +2093,11 @@ class CombatEngine:
             self.add_floating(target.x, target.y - 40, "PAJZS", (150, 220, 240))
         if dealt == 0 and show:
             self.log.add(f"{target.name} ellenállt a sebzésnek.", "damage")
+        if dealt > 0 and not target.is_player:
+            self._enemy_sfx(target, "hurt", 0.85)
         if not target.alive:
+            if not target.is_player:
+                self._enemy_sfx(target, "death", 1.0)
             self._on_death(target, source)
         return dealt
 
@@ -2034,7 +2127,6 @@ class CombatEngine:
             # label at each marker make the change obvious.
             for sx, sy in (self.level.stairs_up, self.level.stairs):
                 self.add_burst(sx, sy, (255, 226, 150), life=1.4, radius=2.6)
-                self.add_floating(sx, sy - 30, "LÉPCSŐ", (240, 212, 150))
             handler = getattr(target, "on_death", None)
             if callable(handler):
                 handler(self)
@@ -2063,6 +2155,7 @@ class CombatEngine:
         # Loot
         if target.gold:
             self.player.gold += target.gold
+            self._sfx("gold", 0.85)
             self.log.add(f"+{target.gold} arany.", "loot")
         drop = self.level.snap_to_floor(target.x, target.y, 8) or (target.x, target.y)
         # Elementals leave a draught of their own element half the time.
@@ -2079,22 +2172,26 @@ class CombatEngine:
                          f"{item_display_name(elemental_drop, self.player)}.", "loot")
             self.add_floating(target.x, target.y - 34, "ITAL",
                               CONSUMABLES[elemental_drop].color)
-        # A Mimic pays better than the chest it pretended to be, and always
-        # leaves a Scroll of Upgrade among the loot.
+        # A Mimic pays better than the chest it pretended to be.  The Scroll
+        # of Upgrade and the Potion of Strength are ground-only: a Mimic never
+        # carries them.
         mimic_loot = getattr(target, "mimic_loot", None)
         if mimic_loot is not None:
             for key in mimic_loot:
+                if key in ("upgrade_scroll", "strength_potion"):
+                    continue
                 self.level.drop_item(key, item_category(key), drop[0], drop[1])
                 self.log.add(f"A Mimic gyomrából: {item_display_name(key, self.player)}.", "loot")
-            self.level.drop_item("upgrade_scroll", "consumable", drop[0], drop[1])
-            self.log.add("A Mimic zsákmánya jobb a ládáénál: Fejlesztési tekercs is "
-                         "kihullik belőle.", "loot")
-            self.add_floating(target.x, target.y - 30, "FEJLESZTÉSI TEKERCS",
-                              (132, 214, 132))
             return
         for key in target.loot:
             self.level.drop_item(key, item_category(key), drop[0], drop[1])
             self.log.add(f"{target.name} elejtette: {item_display_name(key, self.player)}.", "loot")
+        # Every piranha yields cooked meat, regardless of variant/elite status.
+        if getattr(target, "template_key", "") == "piranha" and \
+                "meat" not in target.loot:
+            self.level.drop_item("meat", item_category("meat"), drop[0], drop[1])
+            self.log.add(f"{target.name} elejtette: "
+                         f"{item_display_name('meat', self.player)}.", "loot")
         if self.roller.chance(0.16):
             key = self.rng.choice(ZONE_LOOT[zone_for(self.level.floor).key])
             self.level.drop_item(key, item_category(key), drop[0], drop[1])
@@ -2145,6 +2242,14 @@ class CombatEngine:
             target=target, aim=(target.x, target.y), kind="weapon",
         )
         attacker.attack_cooldown = style.cooldown
+        windup = max(0.05, float(style.windup))
+        recovery = 0.20 if style.ranged else 0.30
+        attacker.attack_anim_elapsed = 0.0
+        attacker.attack_anim_windup = windup
+        attacker.attack_anim_total = windup + recovery
+        attacker.attack_anim_kind = "ranged" if style.ranged else "melee"
+        if not getattr(attacker, "is_player", False):
+            self._enemy_sfx(attacker, "attack", 0.85)
 
     # --- facing / provocation helpers ---------------------------------------
     @staticmethod
@@ -2177,9 +2282,7 @@ class CombatEngine:
         return True
 
     def _reject_backward_shot(self, attacker: Entity) -> None:
-        self.log.add("Hátrafelé nem tudsz lőni - fordulj a cél felé.", "combat")
-        self.add_floating(attacker.x, attacker.y - 32, "HÁTRAFELÉ NEM",
-                          (230, 170, 120))
+        self.log.add("Hátrafelé nem tudsz lőni.", "combat")
 
     def _provoke(self, target: Entity, source: Entity | None) -> None:
         """Alert an enemy hit by the hero and keep it hunting the hero."""
@@ -2188,10 +2291,13 @@ class CombatEngine:
             return
         if source is None or getattr(source, "team", None) != self.player.team:
             return
+        was_provoked = bool(getattr(target, "provoked", False))
         target.aggro = True
         target.provoked = True
         if hasattr(target, "alerted"):
             target.alerted = True
+        if not was_provoked:
+            self._enemy_detect(target)
         if hasattr(target, "no_ai") and \
                 getattr(target, "ai_kind", "melee") != "stationary":
             # A passive ranged boss (Tengu) wakes up when wounded.
@@ -2247,7 +2353,7 @@ class CombatEngine:
                 if room.contains(tx, ty):
                     continue
                 px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
-                if not level.can_stand(px, py, monster.radius):
+                if not monster.can_move_to(level, px, py):
                     continue
                 dist = (px - monster.x) ** 2 + (py - monster.y) ** 2
                 if best is None or dist < best[0]:
@@ -2280,7 +2386,7 @@ class CombatEngine:
             step = probe * index / checks
             nx = monster.x + ux * step
             ny = monster.y + uy * step
-            if not self.level.can_stand(nx, ny, monster.radius):
+            if not monster.can_move_to(self.level, nx, ny):
                 return False
             tx = int(nx // TILE)
             ty = int(ny // TILE)
@@ -2288,6 +2394,10 @@ class CombatEngine:
                 # Do not cut the corner between two diagonal chasm blocks.
                 if self.level.tile(tx, prev_ty) == CHASM or \
                         self.level.tile(prev_tx, ty) == CHASM:
+                    return False
+                if monster.is_aquatic and (
+                        self.level.tile(tx, prev_ty) != WATER or
+                        self.level.tile(prev_tx, ty) != WATER):
                     return False
             prev_tx, prev_ty = tx, ty
         return True
@@ -2341,7 +2451,8 @@ class CombatEngine:
         if stale:
             path = find_path(self.level, monster.x, monster.y, tx, ty,
                              monster.radius, allow_chasm=False,
-                             allow_chasm_fallback=False)
+                             allow_chasm_fallback=False,
+                             allowed=WATER_TILES if monster.is_aquatic else None)
             monster.ai_path = path
             monster.ai_path_goal = (tx, ty)
             monster.ai_path_time = now
@@ -2371,7 +2482,7 @@ class CombatEngine:
         return tile in getattr(self.level, "vegetation_blocks", set())
 
     def _vegetation_hides_player(self, monster: Entity) -> bool:
-        """30% concealment, unless the creature shares the exact grass tile.
+        """SPD high grass: 55% concealment unless the creature shares the tile.
 
         Walking into the hero's own grass block is a direct contact, so it
         always notices him; that is the counter-play to camping in the reeds.
@@ -2382,11 +2493,40 @@ class CombatEngine:
         player_tile = (int(self.player.x // TILE), int(self.player.y // TILE))
         if monster_tile == player_tile:
             return False
-        return self.rng.random() < 0.30
+        return self.rng.random() < parity.HIGH_GRASS_CONCEALMENT
+
+    def _search_for_hidden_player(self, monster: Entity) -> None:
+        """Lost the hero (grass/LOS): walk to the last spot, then search around.
+
+        After reaching the last known point the searcher picks a new heading
+        (perpendicular first, then the opposite way) so it can change direction
+        instead of freezing on the spot.
+        """
+        player = self.player
+        last = getattr(monster, "last_seen", None) or (player.x, player.y)
+        now = self.time
+        switch_at = float(getattr(monster, "search_switch_at", 0.0))
+        direction = getattr(monster, "search_dir", None)
+        if direction is None and math.hypot(last[0] - monster.x,
+                                           last[1] - monster.y) > 1.4 * TILE:
+            direction = self._safe_direction(monster, last[0] - monster.x,
+                                             last[1] - monster.y)
+        if direction is None or now >= switch_at:
+            base = math.atan2(last[1] - monster.y, last[0] - monster.x)
+            count = int(getattr(monster, "search_lost_count", 0))
+            if count % 2 == 0:
+                angle = base + self.rng.choice((math.pi / 2, -math.pi / 2))
+            else:
+                angle = base + math.pi + self.rng.uniform(-0.45, 0.45)
+            direction = (math.cos(angle), math.sin(angle))
+            monster.search_lost_count = count + 1
+        monster.search_dir = direction
+        monster.search_switch_at = now + self.rng.uniform(1.6, 3.2)
+        monster.ai_dir = self._safe_direction(monster, direction[0], direction[1])
 
     def _monster_doors(self, monster: Entity) -> None:
         """Let ordinary monsters open (and occasionally close) nearby doors."""
-        if getattr(monster, "is_boss", False):
+        if getattr(monster, "is_boss", False) or monster.is_aquatic:
             return
         level = self.level
         tx, ty = int(monster.x // TILE), int(monster.y // TILE)
@@ -2403,9 +2543,11 @@ class CombatEngine:
                     continue
                 if self.rng.random() < 0.03:
                     level.opened_doors.discard((nx, ny))
+                    self._sfx("door_close", 0.35)
                     level.update_fov(self.player.x, self.player.y, force=True)
             elif self.rng.random() < 0.35:
                 level.open_door(nx, ny)
+                self._sfx("door_open", 0.4)
                 level.update_fov(self.player.x, self.player.y, force=True)
 
     def _wander_step(self, monster: Entity, dt: float) -> None:
@@ -2416,8 +2558,15 @@ class CombatEngine:
         """
         if monster.ai_kind == "stationary" or self._in_refuge_tile(monster.x, monster.y):
             return
+        # Piranhas hold their pool while the hero stands on dry land.
+        if monster.is_aquatic and not self.level.is_water(self.player.x,
+                                                        self.player.y):
+            return
         monster.wander_timer = float(getattr(monster, "wander_timer", 0.0)) - dt
         target = getattr(monster, "wander_target", None)
+        if target is not None and monster.is_aquatic and \
+                not self.level.can_swim(target[0], target[1], monster.radius):
+            target = monster.wander_target = None
         if target is not None:
             dx = target[0] - monster.x
             dy = target[1] - monster.y
@@ -2433,20 +2582,82 @@ class CombatEngine:
         # closed leaf open, and now and then pull one shut behind them.  Bosses
         # never touch a door.  This runs on the wander clock, not every frame.
         self._monster_doors(monster)
-        if self.rng.random() < 0.42:
+        if self.rng.random() < 0.32:
             return  # stand and listen
         home = getattr(monster, "home", None) or (monster.x, monster.y)
+        # Patrol: pick a reachable target up to ~12 tiles from home.  Some
+        # picks prefer corridor/open tiles outside every room, so idle
+        # monsters walk passages and plazas instead of clustering in rooms.
+        if not getattr(monster, "is_boss", False):
+            target = self._patrol_target(monster, home)
+            if target is not None:
+                monster.wander_target = target
+                return
+        radius = 2.5 if getattr(monster, "is_boss", False) else 5.5
         for _ in range(10):
             angle = self.rng.uniform(0, math.tau)
-            distance = self.rng.uniform(1.5, 5.5) * TILE
+            distance = self.rng.uniform(1.5, radius) * TILE
             nx = home[0] + math.cos(angle) * distance
             ny = home[1] + math.sin(angle) * distance
             if self._in_refuge_tile(nx, ny):
                 continue
-            if not self.level.can_stand(nx, ny, monster.radius):
+            if not monster.can_move_to(self.level, nx, ny):
                 continue
             monster.wander_target = (nx, ny)
             return
+
+    def _patrol_target(self, monster: Entity, home: tuple[float, float]):
+        """A reachable patrol tile, favoring corridors/open space."""
+        level = self.level
+        hx, hy = int(home[0] // TILE), int(home[1] // TILE)
+        start = (int(monster.x // TILE), int(monster.y // TILE))
+        if not level.in_bounds(*start):
+            return None
+        rooms_tiles = {(tx, ty) for room in level.rooms
+                       for ty in range(room.y, room.y + room.h)
+                       for tx in range(room.x, room.x + room.w)}
+        corridor: list[tuple[int, int]] = []
+        anywhere: list[tuple[int, int]] = []
+        seen = {start}
+        frontier = [start]
+        max_nodes = 420
+        for _depth in range(14):
+            next_frontier = []
+            for tx, ty in frontier:
+                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = tx + ox, ty + oy
+                    if (nx, ny) in seen or len(seen) >= max_nodes:
+                        continue
+                    if not level.in_bounds(nx, ny):
+                        continue
+                    tile = level.tile(nx, ny)
+                    if tile in (0, 9, 5, 6, 8):  # WALL/PILLAR/STATUE/RUBBLE/CHASM
+                        continue
+                    if (nx, ny) in level.solid_props:
+                        continue
+                    if tile == 2 and (nx, ny) not in level.opened_doors:
+                        continue
+                    seen.add((nx, ny))
+                    next_frontier.append((nx, ny))
+                    if self._in_refuge_tile((nx + 0.5) * TILE,
+                                            (ny + 0.5) * TILE):
+                        continue
+                    home_gap = abs(nx - hx) + abs(ny - hy)
+                    if 2 <= home_gap <= 13:
+                        anywhere.append((nx, ny))
+                        if (nx, ny) not in rooms_tiles:
+                            corridor.append((nx, ny))
+            frontier = next_frontier
+            if not frontier or len(seen) >= max_nodes:
+                break
+        pool = corridor if corridor and self.rng.random() < 0.60 else anywhere
+        if not pool:
+            return None
+        tx, ty = self.rng.choice(pool)
+        px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+        if not monster.can_move_to(level, px, py):
+            return None
+        return px, py
 
     def _update_monster_ai(self, dt: float) -> None:
         """Throttled monster AI with roaming and a safe up-stairs chamber.
@@ -2527,6 +2738,9 @@ class CombatEngine:
                 monster, "is_boss", False):
             monster.ai_dir = None
             return
+        if monster.is_aquatic:
+            self._aquatic_decide(monster, style, dist, provoked)
+            return
         if monster.ai_kind == "stationary":
             if monster.attack_cooldown <= 0 and dist <= style.reach and \
                     self.level.has_los((monster.x, monster.y), (player.x, player.y)):
@@ -2536,27 +2750,56 @@ class CombatEngine:
                 else:
                     self.begin_attack(monster, player, style)
             return
+        is_boss = getattr(monster, "is_boss", False)
+        monster_tile = (int(monster.x // TILE), int(monster.y // TILE))
+        player_tile = (int(player.x // TILE), int(player.y // TILE))
+        in_grass = (not is_boss) and self._player_in_tall_grass() and \
+            monster_tile != player_tile
+        # Grass makes the hero harder to notice: outside a reduced detection
+        # range an unaware enemy simply does not spot him.
+        if in_grass and not provoked and \
+                dist > monster.aggro_range * parity.HIGH_GRASS_AGGRO_FACTOR:
+            return
+        # Sewer sludge muffles scent and sound: the muck hides the hero.
+        in_sludge = (not is_boss) and self.level.tile_at_px(
+            player.x, player.y) == SLUDGE and monster_tile != player_tile
+        if in_sludge and not provoked and \
+                dist > monster.aggro_range * SLUDGE_AGGRO_FACTOR:
+            return
         if not provoked and dist > monster.aggro_range:
             return
-        # Tall grass is its own concealment rule: 30%, separate from the cave
-        # mushrooms' 20%, and beaten by sharing the hero's exact tile.  A
-        # provoked enemy already knows where the hero is and keeps hunting.
-        if not provoked and not getattr(monster, "is_boss", False) and \
-                self._vegetation_hides_player(monster):
-            monster.ai_dir = None
+        # SPD high grass: 55% concealment, beaten by sharing the exact tile.
+        hidden_in_grass = (not is_boss) and self._vegetation_hides_player(monster)
+        if hidden_in_grass:
+            if not provoked:
+                monster.ai_dir = None
+                return
+            # The hero slipped into the grass: lose the trail, walk to the last
+            # known spot and search onward (sometimes turning the other way).
+            self._search_for_hidden_player(monster)
             return
         # Dense cave mushroom clusters hide the hero: standing in one has a
         # 20% chance that a monster simply fails to notice him.
-        if not provoked and not getattr(monster, "is_boss", False) and \
+        if not provoked and not is_boss and \
                 self._player_hidden_in_mushrooms() and self.rng.random() < 0.20:
             monster.ai_dir = None
             return
         has_los = self.level.has_los((monster.x, monster.y), (player.x, player.y))
+        if provoked and in_grass and not has_los:
+            self._search_for_hidden_player(monster)
+            return
         # A creature cannot target what it cannot see, but a provoked enemy
         # follows around walls and chasms until it can attack again.
         if not has_los and not provoked:
             monster.ai_dir = None
             return
+        if has_los and dist <= monster.aggro_range:
+            self._enemy_detect(monster)
+        if has_los:
+            monster.last_seen = (player.x, player.y)
+            monster.search_dir = None
+            monster.search_switch_at = 0.0
+            monster.search_lost_count = 0
         if getattr(monster, "template_key", "") == "necromancer":
             if monster.attack_cooldown > 0:
                 return
@@ -2604,6 +2847,45 @@ class CombatEngine:
                     self.begin_attack(monster, player, style)
             else:
                 monster.ai_dir = self._chase_direction(monster, player.x, player.y)
+
+    def _aquatic_decide(self, monster: Entity, style: AttackStyle, dist: float,
+                        provoked: bool) -> None:
+        """Piranha AI: water-only pursuit, 1-tile bite, never chase onto land.
+
+        The fish may bite a hero standing on the shore next to its water tile
+        (one tile reach), but its movement is restricted to water by Entity
+        and pathfinding.  If the hero leaves the water - even after hitting
+        the piranha with a ranged attack, ability or potion - it returns to
+        its home water tile instead of following.
+        """
+        player = self.player
+        monster.ai_dir = None
+        has_los = self.level.has_los((monster.x, monster.y),
+                                     (player.x, player.y))
+        # One-block attack reach, inclusive: bite an adjacent target only.
+        if monster.attack_cooldown <= 0 and dist <= style.reach + 1e-6 and has_los:
+            self.begin_attack(monster, player, style)
+            return
+        player_wet = self.level.is_water(player.x, player.y)
+        if player_wet and has_los and (provoked or dist <= monster.aggro_range):
+            if not provoked and self._vegetation_hides_player(monster):
+                return
+            if not provoked and self._player_hidden_in_mushrooms() and \
+                    self.rng.random() < 0.20:
+                return
+            direction = self._chase_direction(monster, player.x, player.y)
+            if direction is not None:
+                monster.ai_dir = direction
+            return
+        # Hero is on dry land (or out of sight/range): never leave water.
+        home = getattr(monster, "home", None)
+        if home is not None and self.level.is_water(home[0], home[1]) and \
+                math.hypot(home[0] - monster.x, home[1] - monster.y) > 0.65 * TILE:
+            direction = self._chase_direction(monster, home[0], home[1])
+            if direction is not None:
+                monster.ai_dir = direction
+                return
+        monster.ai_dir = None
 
     def _update_succubi(self, dt: float) -> None:
         """Blink to a hero 3-6 tiles away, then try to charm him.
@@ -2745,14 +3027,25 @@ class CombatEngine:
 
     def _summon_spot(self, monster: Entity) -> tuple[float, float] | None:
         """A walkable tile 1-4 tiles from the necromancer, nearest first."""
-        for _ in range(24):
-            angle = self.rng.uniform(0, math.tau)
-            distance = self.rng.uniform(1.0, 4.0) * TILE
-            nx = monster.x + math.cos(angle) * distance
-            ny = monster.y + math.sin(angle) * distance
-            if self.level.can_stand(nx, ny, 11):
-                return nx, ny
-        return None
+        cx = int(monster.x // TILE)
+        cy = int(monster.y // TILE)
+        candidates: list[tuple[float, float, float]] = []
+        for oy in range(-4, 5):
+            for ox in range(-4, 5):
+                if ox == 0 and oy == 0:
+                    continue
+                px = (cx + ox + 0.5) * TILE
+                py = (cy + oy + 0.5) * TILE
+                dist = math.hypot(px - monster.x, py - monster.y)
+                if dist > 4.0 * TILE or dist < 0.5 * TILE:
+                    continue
+                if self.level.can_stand(px, py, 11):
+                    candidates.append((dist, px, py))
+        if not candidates:
+            return None
+        candidates.sort()
+        _dist, px, py = candidates[0]
+        return px, py
 
     def _update_necro_visuals(self, dt: float) -> None:
         for beam in list(self.heal_beams):
@@ -2809,26 +3102,195 @@ class CombatEngine:
         self.log.add("A vörös kapu lüktet: új démoni harcos lép ki a csarnokba.",
                      "boss")
 
+    # --- SPD slow respawn ----------------------------------------------------
+    def _room_graph(self) -> dict[int, set[int]]:
+        """Real room adjacency through doors and corridors.
+
+        Two rooms are neighbours only when a walkable route leaves one room,
+        travels through non-room tiles (doors/corridors) and enters the other
+        without crossing a third room.  The old gap heuristic broke on the
+        wall-ringed layouts and hid valid respawn rooms from the graph.
+        """
+        level = self.level
+        rooms = list(getattr(level, "rooms", ()))
+        if not rooms:
+            return {}
+        owner: dict[tuple[int, int], int] = {}
+        for index, room in enumerate(rooms):
+            for ty in range(room.y, room.y + room.h):
+                for tx in range(room.x, room.x + room.w):
+                    if level.in_bounds(tx, ty):
+                        owner.setdefault((tx, ty), index)
+        # A tile can be crossed on foot or through a door.  Solid obstacles and
+        # chasms stop the route; water/lava are allowed so garden rooms link.
+        blocked = SOLID | CHASM_TILES
+        adjacency: dict[int, set[int]] = {i: set() for i in range(len(rooms))}
+        for index, room in enumerate(rooms):
+            seeds = []
+            for ty in range(room.y, room.y + room.h):
+                for tx in range(room.x, room.x + room.w):
+                    if (level.in_bounds(tx, ty) and level.tile(tx, ty) not in blocked
+                            and (tx, ty) not in getattr(level, "solid_props", ())):
+                        seeds.append((tx, ty))
+            visited = set(seeds)
+            queue = deque(seeds)
+            while queue:
+                tx, ty = queue.popleft()
+                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = tx + ox, ty + oy
+                    if not level.in_bounds(nx, ny) or (nx, ny) in visited:
+                        continue
+                    other = owner.get((nx, ny))
+                    if other is not None:
+                        if other != index:
+                            adjacency[index].add(other)
+                            adjacency[other].add(index)
+                        continue
+                    if (level.tile(nx, ny) in blocked
+                            or (nx, ny) in getattr(level, "solid_props", ())):
+                        continue
+                    visited.add((nx, ny))
+                    queue.append((nx, ny))
+        return adjacency
+
+    def _room_graph_distances(self) -> dict[int, int]:
+        """Room-graph distance from the room the hero currently occupies."""
+        rooms = list(getattr(self.level, "rooms", ()))
+        if not rooms:
+            return {}
+        player = self.player
+        ptx, pty = int(player.x // TILE), int(player.y // TILE)
+        start = 0
+        best = math.inf
+        for index, room in enumerate(rooms):
+            if room.contains(ptx, pty):
+                start = index
+                best = 0
+                break
+            dx = max(room.x - ptx, 0, ptx - (room.x + room.w - 1))
+            dy = max(room.y - pty, 0, pty - (room.y + room.h - 1))
+            if dx + dy < best:
+                start, best = index, dx + dy
+        adjacency = self._room_graph()
+        distance = {start: 0}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            for neighbor in adjacency.get(current, ()):
+                if neighbor not in distance:
+                    distance[neighbor] = distance[current] + 1
+                    queue.append(neighbor)
+        return distance
+
+    def _respawn_spot(self) -> tuple[float, float] | None:
+        """At least 2 rooms away, 12+ tiles away, outside the hero's sight.
+
+        Never relax the two-room rule: if no room is far enough, the spawn
+        simply waits for a later cooldown tick instead of appearing too close.
+        """
+        level = self.level
+        player = self.player
+        rooms = list(getattr(level, "rooms", ()))
+        if not rooms:
+            return None
+        distances = self._room_graph_distances()
+        shop = getattr(level, "shop_room", None)
+        candidates = [index for index, dist in distances.items()
+                      if dist >= parity.SPD_RESPAWN_MIN_ROOM_HOPS
+                      and rooms[index] is not shop]
+        if not candidates:
+            return None
+        for _ in range(80):
+            room = rooms[self.rng.choice(candidates)]
+            tx = self.rng.randint(room.x + 1, room.x + max(1, room.w - 2))
+            ty = self.rng.randint(room.y + 1, room.y + max(1, room.h - 2))
+            if level.tile(tx, ty) != FLOOR:
+                continue
+            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if not level.can_stand(px, py, 11):
+                continue
+            if math.hypot(px - player.x, py - player.y) < \
+                    parity.SPD_RESPAWN_MIN_DISTANCE * TILE:
+                continue
+            if (tx, ty) in level.visible:
+                continue
+            if self._in_refuge_tile(px, py):
+                continue
+            if any(o.alive and math.hypot(o.x - px, o.y - py) < 26.0
+                   for o in level.entities):
+                continue
+            return px, py
+        return None
+
+    def _update_respawns(self, dt: float) -> None:
+        """SPD MobSpawner: slow replenishment until boss level + 3.
+
+        * cooldown = SPD ``TIME_TO_RESPAWN`` = 50 turns;
+        * only while the hero is below the region boss level + 3 (sewers 8,
+          prison 13, caves 18, dwarven 23, hell 28);
+        * at most ``mobLimit() = 3 + depth%5 + Random.Int(3)`` living enemies;
+        * the new monster spawns at least 2 rooms / 12 tiles away, outside the
+          hero's sight, so it only appears on the minimap once seen.
+        """
+        level = self.level
+        if getattr(level, "boss_floor", False):
+            return
+        if self.player.level >= parity.respawn_max_hero_level(level.floor):
+            return
+        self.respawn_timer += dt
+        if self.respawn_timer < parity.SPD_RESPAWN_COOLDOWN:
+            return
+        self.respawn_timer = 0.0
+        living = sum(1 for entity in level.entities
+                     if entity.alive and entity is not self.player
+                     and getattr(entity, "team", None) == "enemy"
+                     and not getattr(entity, "is_boss", False))
+        limit = parity.spd_mob_limit(level.floor, self.rng.randint(0, 2))
+        if living >= limit:
+            return
+        spot = self._respawn_spot()
+        if spot is None:
+            return
+        key = parity.weighted_monster_key(self.rng, level.floor)
+        monster = make_monster(key, spot[0], spot[1], level.floor)
+        monster.x, monster.y = spot
+        monster.z = 0.0
+        monster.home = spot
+        monster.uid = level.next_uid
+        level.next_uid += 1
+        monster.respawned = True
+        level.entities.append(monster)
+
     # --- spawning helpers ----------------------------------------------------
     def spawn_monster(self, key: str, x: float, y: float, *, elite: bool = False):
         monster = make_monster(key, x, y, self.level.floor, elite=elite)
+        if monster.is_aquatic and not self.level.can_swim(
+                monster.x, monster.y, monster.radius):
+            spot = self.level.snap_to_floor(monster.x, monster.y,
+                                           monster.radius, max_ring=20,
+                                           allowed=WATER_TILES)
+            if spot is None:
+                return None
+            monster.x, monster.y = spot
+        if monster.is_aquatic and getattr(monster, "home", None) is None:
+            monster.home = (monster.x, monster.y)
         monster.summoned = True
         self.level.ensure_on_floor(monster)
         self.level.entities.append(monster)
         return monster
 
     def spawn_near(self, key: str, x: float, y: float, radius_tiles: float = 2.0, *, elite: bool = False):
+        template = TEMPLATES.get(key)
+        aquatic = bool(template and "aquatic" in template.traits)
         for _ in range(30):
             angle = self.rng.uniform(0, math.tau)
             distance = self.rng.uniform(1.0, radius_tiles) * TILE
             nx, ny = x + math.cos(angle) * distance, y + math.sin(angle) * distance
-            if self.level.can_stand(nx, ny, 11):
+            ok = (self.level.can_swim(nx, ny, 11) if aquatic
+                  else self.level.can_stand(nx, ny, 11))
+            if ok:
                 return self.spawn_monster(key, nx, ny, elite=elite)
-        monster = make_monster(key, x, y, self.level.floor, elite=elite)
-        monster.summoned = True
-        self.level.ensure_on_floor(monster)
-        self.level.entities.append(monster)
-        return monster
+        return self.spawn_monster(key, x, y, elite=elite)
 
     def spawn_entity(self, entity: Entity) -> Entity:
         self.level.entities.append(entity)
@@ -2852,6 +3314,7 @@ class CombatEngine:
         trap.armed = False
         trap.revealed = True
         trap.trigger_anim = 0.75
+        self._sfx("trap", 0.95)
         self.log.add(f"Csapda! {trap.name} aktiválódott.", "combat")
         player = self.player
         color = trap_color(trap.key)

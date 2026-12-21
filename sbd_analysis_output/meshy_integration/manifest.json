@@ -1,0 +1,2466 @@
+{
+ "copied_builders": [
+  {
+   "game_file": "game/render3d/meshy_sewers_tiles.py",
+   "source": "dungeon-tiles-pilot/sewers_tile_pilot.py",
+   "sha256_source": "cb61f3682693912c2d1659e02b77fb3b1ddf5b6d517917ddd9fce54e52f6ec8e",
+   "sha256_game": "cb61f3682693912c2d1659e02b77fb3b1ddf5b6d517917ddd9fce54e52f6ec8e",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_sewers_wall.py",
+   "source": "dungeon-tiles-pilot/sewers_wall_water_pilot-v4.py",
+   "sha256_source": "37dfdd4f8c5ac8e23fadaef8f2f23fff54e822b502bb03979502b66ffc8d0f0e",
+   "sha256_game": "37dfdd4f8c5ac8e23fadaef8f2f23fff54e822b502bb03979502b66ffc8d0f0e",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_prison_tiles.py",
+   "source": "dungeon-tiles-pilot/prison/prison_tiles.py",
+   "sha256_source": "85eb9bb4a2e453e41746754e4d6533c2d592bf21cd405698e1c11afebf9bbfce",
+   "sha256_game": "85eb9bb4a2e453e41746754e4d6533c2d592bf21cd405698e1c11afebf9bbfce",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_cave_tiles.py",
+   "source": "dungeon-tiles-pilot/caves/cave_tiles.py",
+   "sha256_source": "daf12c6ab4542050a07df8d292796abfdf0a8dab0d094023a5ced5f06946f359",
+   "sha256_game": "daf12c6ab4542050a07df8d292796abfdf0a8dab0d094023a5ced5f06946f359",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_city_tiles.py",
+   "source": "dungeon-tiles-pilot/city/v2/city_tiles_v2.py",
+   "sha256_source": "54736228eabef713e8941f6a2f35bdf201e125a8f288eb548ef1448e9750e151",
+   "sha256_game": "54736228eabef713e8941f6a2f35bdf201e125a8f288eb548ef1448e9750e151",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_halls_tiles.py",
+   "source": "dungeon-tiles-pilot/halls/halls_tiles.py",
+   "sha256_source": "d9c70cef2b95975c94d0feb9dbf500f733983e79cc3fee1b63246e07d516cb90",
+   "sha256_game": "d9c70cef2b95975c94d0feb9dbf500f733983e79cc3fee1b63246e07d516cb90",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_decorated_floors.py",
+   "source": "dungeon-tiles-pilot/decorated-floors-v4/decorated_floors.py",
+   "sha256_source": "4e9c393b5407cdb0254e71eed432f931ccfd2b1f85f80242b49fbacd97b03389",
+   "sha256_game": "4e9c393b5407cdb0254e71eed432f931ccfd2b1f85f80242b49fbacd97b03389",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_doors.py",
+   "source": "dungeon-tiles-pilot/regional-doors/regional_doors.py",
+   "sha256_source": "ab8dffbceb99b82dc65d6ed4ada4afa9a7911aaaf2f6aa8558f69f84402be4af",
+   "sha256_game": "ab8dffbceb99b82dc65d6ed4ada4afa9a7911aaaf2f6aa8558f69f84402be4af",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_barricades.py",
+   "source": "dungeon-tiles-pilot/regional-barricades/regional_barricades.py",
+   "sha256_source": "21d02988ec3a6de44dab5ff0c83f93c7c8a146febd9227def480023e11022ae5",
+   "sha256_game": "21d02988ec3a6de44dab5ff0c83f93c7c8a146febd9227def480023e11022ae5",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_tall_vegetation.py",
+   "source": "dungeon-tiles-pilot/regional-tall-vegetation/regional_tall_vegetation.py",
+   "sha256_source": "b331da1af2104a2b36ab41a1384a1565cebbb6f6236d2f1d95e6b4236d47266d",
+   "sha256_game": "b331da1af2104a2b36ab41a1384a1565cebbb6f6236d2f1d95e6b4236d47266d",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_trampled.py",
+   "source": "dungeon-tiles-pilot/regional-trampled-vegetation/trampled_prototype.py",
+   "sha256_source": "2c3050a4ab7163ae69509f01107af844b202b9ed40c72eab07bea961073b402d",
+   "sha256_game": "2c3050a4ab7163ae69509f01107af844b202b9ed40c72eab07bea961073b402d",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_ash.py",
+   "source": "dungeon-tiles-pilot/regional-ash-v2/regional_ash.py",
+   "sha256_source": "1fe01ad0075b9828a5fc9c231e86292014720a88e0bc0fc3fe78d4590ceac6e3",
+   "sha256_game": "1fe01ad0075b9828a5fc9c231e86292014720a88e0bc0fc3fe78d4590ceac6e3",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/bookshelf_pilot_v2.py",
+   "source": "dungeon-tiles-pilot/dwarven_bookshelf_pilot-v2.py",
+   "sha256_source": "8e7b751ef407d2237564c2c7afe07d09d1fe597bec652a27c10d1cba2d319b6f",
+   "sha256_game": "8e7b751ef407d2237564c2c7afe07d09d1fe597bec652a27c10d1cba2d319b6f",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_stairs.py",
+   "source": "dungeon-tiles-pilot/regional-stairs/delivery/regional_stairs.py",
+   "sha256_source": "6e4455144ebec2240b3c4958d3f02b1fdd61f3961d49d9518c80c4a35777ded6",
+   "sha256_game": "6e4455144ebec2240b3c4958d3f02b1fdd61f3961d49d9518c80c4a35777ded6",
+   "identical": true
+  },
+  {
+   "game_file": "game/render3d/meshy_signs.py",
+   "source": "dungeon-tiles-pilot/regional-signs/regional_signs.py",
+   "sha256_source": "a0c2fb61db80bf96a9b278b03fa213761f09a96578e002b789eb1072d4770eda",
+   "sha256_game": "a0c2fb61db80bf96a9b278b03fa213761f09a96578e002b789eb1072d4770eda",
+   "identical": true
+  }
+ ],
+ "game_new_or_changed_assets": [
+  {
+   "path": "game/render3d/regional_assets.py",
+   "sha256": "bee7795f3d00805089fc48b8f2833394486d71d3226628f11c26c68c5503f0b5"
+  },
+  {
+   "path": "game/render3d/renderer3d.py",
+   "sha256": "d935449a76672e200c50af9cd1739fd2b0321302f25b56c28e53e9522311b8c3"
+  },
+  {
+   "path": "game/render3d/overrides.py",
+   "sha256": "0aa6ab6b7107300594e4cd66d5a6012f3b6f5f2105fab6374c94b099799e3ecd"
+  },
+  {
+   "path": "game/core/world.py",
+   "sha256": "ac4ed1f6e0a9dfda95ba064c9659b443c00e64a4694625b5986f224a5477db71"
+  },
+  {
+   "path": "game/core/save_txt.py",
+   "sha256": "e0e3b5f152ef33981997e015705159aa2734e4cb19624cbeaa0f3ae4c75f7adf"
+  },
+  {
+   "path": "game/core/dungeon_generator.py",
+   "sha256": "1aa2248525eb114033cc44738bce3866a8e69ef7fa3cc97f8177a0d632e78dd5"
+  },
+  {
+   "path": "game/render3d/decor_placement.py",
+   "sha256": "ff422c4659bb1dc39fa71effdf7bf640a57a42a4cf41c9b95d000792eca82f34"
+  },
+  {
+   "path": "tests/test_meshy_asset_integration.py",
+   "sha256": "52074fca4993e0b77a8cf3d96665690ae3e129962d9acc9f0c46ad7a81364180"
+  }
+ ],
+ "source_material_count": 464,
+ "source_material": [
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-ash-integration/README.md",
+   "bytes": 4832,
+   "sha256": "6eb22c03cbd63ea76810aea802de26b279eb361ec0c49f8a08a0bed542b8b037"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-ash-integration/bookshelf-ash.patch",
+   "bytes": 10129,
+   "sha256": "2a2eef39346e0f3f11f8b064a1287dbab389127d59d3cbad164909e79000c6c0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-ash-integration/test_bookshelf_ash.py",
+   "bytes": 15009,
+   "sha256": "5c4738c086a5934de05346bd08e594a6a36982e786e0c71df4de286691f85671"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/README.md",
+   "bytes": 7917,
+   "sha256": "c651797c1eec369455ef8020a649b9ed60cc0b44c3e366e349181c84b47109bd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/bookshelf-render.patch",
+   "bytes": 16586,
+   "sha256": "3509c9594e693a7dbf522fd447653db6f191b67f8d376e1890478fe19f3d5f19"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/generalt-t0.png",
+   "bytes": 122011,
+   "sha256": "a394a493d9b735bdfd606ec9cb7cc96fbb5cc33e1baf6a9933b3f36b40d8150b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/generalt-t5.png",
+   "bytes": 117561,
+   "sha256": "16aa6c281682169fff55ae4fd83a6352d081b61416b90c1ec378a281bb066418"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/jatek-t0.png",
+   "bytes": 116294,
+   "sha256": "6a43117fd68b7233722624ed5faaab4865d3c98d4f9a6f96a10591a0ea2b1e17"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/jatek-t1.png",
+   "bytes": 116057,
+   "sha256": "186ad98fd5a3de07132ebb46ae39c34463d28130ab41e8482f4e2010e2ac1fc0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/jatek-t5.png",
+   "bytes": 111802,
+   "sha256": "56bc0971b15045827eec880e406b5c534274b116671b672524a7d362da01a1bb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/bookshelf-render-integration/test_render_integration.py",
+   "bytes": 11772,
+   "sha256": "f53f3d19566983bfea21be3a2bfda585804495e5dd1361989d00a1525cc59ae2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/caves/cave_tiles.py",
+   "bytes": 3865,
+   "sha256": "daf12c6ab4542050a07df8d292796abfdf0a8dab0d094023a5ced5f06946f359"
+  },
+  {
+   "path": "dungeon-tiles-pilot/city/v2/city_tiles_v2.py",
+   "bytes": 8049,
+   "sha256": "54736228eabef713e8941f6a2f35bdf201e125a8f288eb548ef1448e9750e151"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-floors-v4/decorated_floors.py",
+   "bytes": 498948,
+   "sha256": "4e9c393b5407cdb0254e71eed432f931ccfd2b1f85f80242b49fbacd97b03389"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_caves.py",
+   "bytes": 3865,
+   "sha256": "daf12c6ab4542050a07df8d292796abfdf0a8dab0d094023a5ced5f06946f359"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_city.py",
+   "bytes": 8049,
+   "sha256": "54736228eabef713e8941f6a2f35bdf201e125a8f288eb548ef1448e9750e151"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_halls.py",
+   "bytes": 7649,
+   "sha256": "d9c70cef2b95975c94d0feb9dbf500f733983e79cc3fee1b63246e07d516cb90"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_prison.py",
+   "bytes": 8256,
+   "sha256": "85eb9bb4a2e453e41746754e4d6533c2d592bf21cd405698e1c11afebf9bbfce"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_sewers.py",
+   "bytes": 4237,
+   "sha256": "37dfdd4f8c5ac8e23fadaef8f2f23fff54e822b502bb03979502b66ffc8d0f0e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/base_sewers_floor.py",
+   "bytes": 6309,
+   "sha256": "cb61f3682693912c2d1659e02b77fb3b1ddf5b6d517917ddd9fce54e52f6ec8e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/build_decorated.py",
+   "bytes": 7787,
+   "sha256": "73b845182b0da95d04ed2c5b04e1985a2affd67125e1f667064616f6f43f846f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves-decorated-in-game-fixed.png",
+   "bytes": 240807,
+   "sha256": "c54cc665091d01d240c3e6bac16e79b5c958a83acff1b3cc8d50c33d4acdf216"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves-decorated-in-game.png",
+   "bytes": 241558,
+   "sha256": "36b072ad28a76e426d590e3604cb3bff741149f865bfcf3c7d6af79334dad8c4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v1-fixed.glb",
+   "bytes": 89424,
+   "sha256": "f68c2d36af98c0c60b2af649c790a9d6bf92357258e028fd7451c3093be89eeb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v1.glb",
+   "bytes": 94688,
+   "sha256": "9dc862f0d485871833d5526031d2f40efd87aee1978bec65663bbe4b54887e5a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v2-fixed.glb",
+   "bytes": 78192,
+   "sha256": "bedafc565f0b738c8998a3b1d1abe01017cadbd2addfdce219f0fe6d8768bdc8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v2.glb",
+   "bytes": 83456,
+   "sha256": "ecaa0ac08b60093e4188272ea36331303b8188d0101e0e2f8ba66f133bf7df4b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v3-fixed.glb",
+   "bytes": 89472,
+   "sha256": "a4901681293df23764b843fca1e9a5ac31a631297cef693faac75afd1bd22537"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/caves_decorated_v3.glb",
+   "bytes": 94176,
+   "sha256": "80940db3c6366b82f95e9d2d875bb3d67f2477fb38ea38a8097cf079295ee917"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city-decorated-in-game-fixed.png",
+   "bytes": 181973,
+   "sha256": "1d5fd0dedbf509fd66d2ce7db0617e48203b34ee265f6a79c7cf9cea075cabff"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city-decorated-in-game.png",
+   "bytes": 182527,
+   "sha256": "caea321da4a784c8152733d737445ee02928b6e6318e347f79a473f887673345"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v1-fixed.glb",
+   "bytes": 45572,
+   "sha256": "4c01ace528419f45e68567001f3e0b3b72652824292974fad7f839ec50ba734f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v1.glb",
+   "bytes": 52320,
+   "sha256": "3914f9bee2602d993908ddc58f4b76693ba1a39952b6942d7576f5ec13ea2907"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v2-fixed.glb",
+   "bytes": 45900,
+   "sha256": "6cd51e1a9d852c463cc04c124281b3d7999b998200ed6569a2d1f1c4b8c1922e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v2.glb",
+   "bytes": 52256,
+   "sha256": "83561b21963d529622ad704778f45b4d0885a7dd1f1a9aed191d3e8236f709db"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v3-fixed.glb",
+   "bytes": 46236,
+   "sha256": "cc414837f5d895a1241882dda82c4b2533d1b323e698e5b61b8558ebf4028055"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/city_decorated_v3.glb",
+   "bytes": 53404,
+   "sha256": "0b9e0339b0cd3ae83d246dbb5579837e45aec9c912bb8ace069482a7e97fb589"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/decorated_walls.py",
+   "bytes": 1319,
+   "sha256": "1d75aa16a5269118cc5a6fdd1dbef75756d8b7ec3aa76cd6d457710c3faa1aa5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls-decorated-in-game-fixed.png",
+   "bytes": 257425,
+   "sha256": "e41e4e86b8909777e686664a4ce0d36e2f3c78ac70bc1c86e8092377e3b9cfbd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls-decorated-in-game.png",
+   "bytes": 256954,
+   "sha256": "284c0ce7c92add9b35dc1043723a71324f68bf5aab8c66f515fb47a5501c0042"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v1-fixed.glb",
+   "bytes": 84028,
+   "sha256": "257037412d11215f83eb1b17332ab4b3b49cb9a5fb14c3ac20920b0ebb88b273"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v1.glb",
+   "bytes": 95452,
+   "sha256": "8304e07cc316a9a3e27ae5a43bfb1bcd9e9c0f51ca51fa60d4718817799e6fca"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v2-fixed.glb",
+   "bytes": 59772,
+   "sha256": "0d4f8c211834dcca00da2416e7de9a5a67b7c90d5bfcefdf5125b765c19ff29b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v2.glb",
+   "bytes": 79260,
+   "sha256": "266ee8d63fd7425b26b8d37f47cc6201b0333cdf2cd1922b6220f7de2ea236dc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v3-fixed.glb",
+   "bytes": 89036,
+   "sha256": "256f2a5afd9b0df07787c4e7d23f2e3174413032e15fa8410a5a0ce1a0a7841a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/halls_decorated_v3.glb",
+   "bytes": 102252,
+   "sha256": "44c1fe403d7693b2f2e56d2c8d9ddb55e6cdd6d98071d24cb1226edc7e9bd056"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/native_meshes.json",
+   "bytes": 4066532,
+   "sha256": "d82bd426e85aef6b491e6c50feafc8b2e068f1aaac523d8e2a9d3dde93ef38e6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/native_meshes_grouped-fixed.json",
+   "bytes": 3818487,
+   "sha256": "c551028f54965c9500e02d7c444e12955a7dde651b8e93d5fc288e9423d263dc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/native_meshes_grouped-fixed2.json",
+   "bytes": 3818489,
+   "sha256": "d5d021fac6496dc84bdf57368fcc8acf5a4415e33431f0583d29f8c8ccc14e17"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/native_meshes_grouped.json",
+   "bytes": 4099342,
+   "sha256": "2dbdabdffc0b1845a41238ac9c95cf9e23dad04bf57f8669dcd795e873cbed2f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/preview_in_game.py",
+   "bytes": 3854,
+   "sha256": "813ee4e914372cf01db074d19f2b95ea3cbe1cc172fe0a27bd19e389a51bb198"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison-decorated-in-game-fixed.png",
+   "bytes": 299311,
+   "sha256": "07fa4dc424b69048b133145211938fb803f05435d0ecc6fa51e39e7f150fa881"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison-decorated-in-game.png",
+   "bytes": 299036,
+   "sha256": "42649cb74515ddbfe881cf0f6643ec8cda7ea510b8a999135803af85507e16f4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v1-fixed.glb",
+   "bytes": 142340,
+   "sha256": "856915d552802cfe2e2a14b12928415154d26acae659225a7262c9e0cddf39eb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v1.glb",
+   "bytes": 154632,
+   "sha256": "9283c5ee778c1ae50c484d66f5f89114ed4e47b30d3f036bb5b0d872da24e434"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v2-fixed.glb",
+   "bytes": 133460,
+   "sha256": "c8aec6103637530b38f8b73fbe9802e430d08c7b96833d6d9eb75ab7f30af909"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v2.glb",
+   "bytes": 145612,
+   "sha256": "0c2b8962a2c90f19eaa90e01f5303b73d4b3e84f57eb33813bba1ba937a60be6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v3-fixed.glb",
+   "bytes": 142532,
+   "sha256": "542d943cb2c89a19b70f57e18bd2e89740ac93749b0ed19b86abe24731378fd1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/prison_decorated_v3.glb",
+   "bytes": 156532,
+   "sha256": "4297e1ebe9f00e35a5606ba2df8e854b5206d8e103bdc27bc1dd350fdad9ef77"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/ref_caves.png",
+   "bytes": 308,
+   "sha256": "758cb9e233092f1e6ed27a75a7dc706d54bcdbb7d9ffe21558b50e345df0fca2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/ref_city.png",
+   "bytes": 302,
+   "sha256": "d75ef085f2b67b140a59e392e50f21a1cd355ff2f9d03af1366b5cf1e9fb1f67"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/ref_halls.png",
+   "bytes": 224,
+   "sha256": "01848bcb45bdb70a9f691a7ccdcbe3c7b48db8c13a1c65e555ece69b0689777b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/ref_prison.png",
+   "bytes": 490,
+   "sha256": "88bfd359fad50aaf3e6272be4d14d90de11db1047ddc1367abc1843eb701e60a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/ref_sewers.png",
+   "bytes": 434,
+   "sha256": "9e37ab27a666989cdf87739f0c8c051e7e4098997b2fb0bc64abaff17ce2284e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers-decorated-in-game-fixed.png",
+   "bytes": 243632,
+   "sha256": "647c442156c1f7d17c2609e7df6d7fcbaac7c4775cc8ee1a9117dd29eb02c558"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers-decorated-in-game.png",
+   "bytes": 243744,
+   "sha256": "fe67a08cc72caaf9d8b56656a1e4fcb412028cc763aec66391daa381b66beac0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v1-fixed.glb",
+   "bytes": 74256,
+   "sha256": "ee4a284e9af444dc58eb40de8fdf1213e718ad2641f5bf8f2e1be8ff34e1cced"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v1.glb",
+   "bytes": 76356,
+   "sha256": "ce170f6d55a2a3ac3e93ad98513a69870321d0be6f9851ed0919d73e93870c83"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v2-fixed.glb",
+   "bytes": 70612,
+   "sha256": "78d7a6e7019e77fa00c2249ed0ef7f72d7ca56e61ebf77fca63d022a13e6b3c2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v2.glb",
+   "bytes": 73384,
+   "sha256": "dec296d12e7a5e9f069d829d99b894cb16cfde3e5aee03c3960e565e2b35896d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v3-fixed.glb",
+   "bytes": 68452,
+   "sha256": "834c395cfd99bb7f9b67d88af66c009a874628d471a4e8113b51da7c0b98dd5a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v3-fixed2.glb",
+   "bytes": 68452,
+   "sha256": "6de9c3709353f3ef403297603d2df770d5c12bd960387e10afcb0acffa611d95"
+  },
+  {
+   "path": "dungeon-tiles-pilot/decorated-walls/sewers_decorated_v3.glb",
+   "bytes": 72344,
+   "sha256": "2f402002ad2451926bec28183c936e4dc4f988aa89388b33f917847cd1ae5156"
+  },
+  {
+   "path": "dungeon-tiles-pilot/dwarven_bookshelf_pilot-v2.py",
+   "bytes": 5363,
+   "sha256": "8e7b751ef407d2237564c2c7afe07d09d1fe597bec652a27c10d1cba2d319b6f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/BLOCKED-floor-candidate.patch",
+   "bytes": 539773,
+   "sha256": "ffc1a7d0eaac431f5dab04bd9eed817efada3c0ff85d410b4cb5c57849a8173b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/README.md",
+   "bytes": 8857,
+   "sha256": "c3416f0f3804e75e58b5c417b77c0cf27a7aff8fdf45e4164c304c083945619f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_decorated_floor_v1.glb",
+   "bytes": 12544,
+   "sha256": "35e9e8c647ba5c5ef642ec41657ffac38d1b74016082430203ef8ebc0d8a607d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_decorated_floor_v2.glb",
+   "bytes": 14204,
+   "sha256": "96f20bb083eedd9ac83d5b53292710ebe3615102dc5f4df560f7849369578fa8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_decorated_floor_v3.glb",
+   "bytes": 12768,
+   "sha256": "2d85ffedb65b6c17cf7d36aaff319ad7af0ae6fb55e43b6d1f71bf642921fd96"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_floor_v1.glb",
+   "bytes": 5320,
+   "sha256": "8d7c4e613305d441727a189b7b71dcba5b8d1737646f1d8fdb97549ca4917fd3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_floor_v2.glb",
+   "bytes": 5316,
+   "sha256": "a2b1923ef3ee7ff7f04a5bc3419216bd6a68b56ce2f71dc71a43223914f63a21"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/caves_floor_v3.glb",
+   "bytes": 5320,
+   "sha256": "6d40447a284eba4d032515b2edcfe91b169c647495b83e9c64ee2802924f4998"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_decorated_floor_v1.glb",
+   "bytes": 10960,
+   "sha256": "a2797910c83fabda7aa2f2da32eacaf8102a3aee9a2d305328b756b4da478f9b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_decorated_floor_v2.glb",
+   "bytes": 10600,
+   "sha256": "4870d1e0d35cc1a7fe3b89acfc5f6c039f75a77506b2b6d6ac877772d9db04da"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_decorated_floor_v3.glb",
+   "bytes": 10360,
+   "sha256": "dc14ff212a53fe6490ad99e32259db40d072594e3a48c98b46742e1bbdcf92f0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_floor_v1.glb",
+   "bytes": 7000,
+   "sha256": "0237a981721c757f365e72d8dc84ad94df3a440ddbaadabeb0b490557a731bf4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_floor_v2.glb",
+   "bytes": 7000,
+   "sha256": "9fb9abe38dede774c043132844b7b94e20bc63b9e8a5b6621dc7d9b4dc0ed45a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/city_floor_v3.glb",
+   "bytes": 7000,
+   "sha256": "20ca57f87a58eb15a10bccc3a876ed8fbca3c508c41850c9a2beb118c42d6ef0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_decorated_floor_v1.glb",
+   "bytes": 17324,
+   "sha256": "ae2255ac5e75914e9029ec5f1a59a5dc8fb0f67c88ed4c7b45c694fe1c257f54"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_decorated_floor_v2.glb",
+   "bytes": 18404,
+   "sha256": "4530ea2265afc7470704ee5ae06e1de87f569ad6e3ddc5457ce68065312f9b3f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_decorated_floor_v3.glb",
+   "bytes": 19364,
+   "sha256": "bd962fd209c43f6d2a4562fc2faea514b69c6272223d6e6c0ad684b02ffcfd62"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_floor_v1.glb",
+   "bytes": 14924,
+   "sha256": "8747d5f2a77766842e9c7f3044f652bb71d189f427e19b63bc4c8ef2c55c3fcd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_floor_v2.glb",
+   "bytes": 15404,
+   "sha256": "c1a9adfdc1a0f44ca0effcd11ed91bad26b62d8dfffe547f47ec4a3c5bb4d658"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/halls_floor_v3.glb",
+   "bytes": 15404,
+   "sha256": "2af2609a3c400818e808795d521b02978b63b4434a3c9878ccb29449ea243eb9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_decorated_floor_v1.glb",
+   "bytes": 19124,
+   "sha256": "8d67c36956043f00be8172fea1db477a373c3193eb98f407c585a4b32ede9d33"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_decorated_floor_v2.glb",
+   "bytes": 19964,
+   "sha256": "cdc8cec9590f7d6d73e0023f67ace4b6898ee06fe94fd7719aa1ba561bb53455"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_decorated_floor_v3.glb",
+   "bytes": 18284,
+   "sha256": "84eadba02b2bca22d54d88dce1ade20d3e67cf9df62f6125bebf0a81524efc7f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_floor_v1.glb",
+   "bytes": 13360,
+   "sha256": "f21aac1177cb818a93db72cb3399959666e0d929161799b75f7ca560aac4331a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_floor_v2.glb",
+   "bytes": 14564,
+   "sha256": "7f505c60f09c4f9a7ce8bfdbfe5fd411997491bf95ec2c331e48e0c26959a6b3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/prison_floor_v3.glb",
+   "bytes": 13360,
+   "sha256": "03effac1fb81e7841c01990d0354408b7a523153a80a243e63c7b905f343e248"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_decorated_floor_v1.glb",
+   "bytes": 15544,
+   "sha256": "cb46014c387e6f2c19194884c190c2987b619ee7a20877aa07d49b45e52157d9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_decorated_floor_v2.glb",
+   "bytes": 14584,
+   "sha256": "5065d72310f94728e47531fcca15b4c217aaa08b0ca3fc1e95965d464339a720"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_decorated_floor_v3.glb",
+   "bytes": 14584,
+   "sha256": "6abc06db4e43f03f017e51fc8bc15b1d39d37cd89676095b9c1ffeb890ee5e3d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_floor_v1.glb",
+   "bytes": 10016,
+   "sha256": "5b9fd2fc2528849dfe4d80d2a574f62e0bef3728764a2bc9c9b5af4f5a19c37c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_floor_v2.glb",
+   "bytes": 9056,
+   "sha256": "e9ecef0ace78f27191540cd5165fcff6686e11e80b4d261b281e3ee171dcdfcb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/assets/sewers_floor_v3.glb",
+   "bytes": 10256,
+   "sha256": "6ef855d93ca98dc19ec3e20cabb6c5147e535bc507b3593a0105db8db2bec20e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/audit.json",
+   "bytes": 26103,
+   "sha256": "28514e92124ae70090630c69040d26dac3798d603936545d8d9243b81c3e1e33"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/audit_and_benchmark.py",
+   "bytes": 7847,
+   "sha256": "73e71f156b28d5d8aa55eccec16d459111823ccf5d2649013cee60f4ec668b9c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-caves.png",
+   "bytes": 198268,
+   "sha256": "fb05dc5cb27d52ff7b2a26eb20db87bb9d2369ab70fbf985cec35c58b36236b2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-dwarven.png",
+   "bytes": 163296,
+   "sha256": "97b9047cbb5b1f3b422dffd4dafed677bcd348c572b46b21132942e1b04051e4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-hell.png",
+   "bytes": 160381,
+   "sha256": "f5d226f52bf189c5f8230fec5de4cdd6e0e9a5a66bfb4451b9c0867404693058"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-legacy-dwarven.png",
+   "bytes": 150781,
+   "sha256": "c2c75c2260ed59239fab66b3fd689cbf5662179b77af60951eeb9ec15a12d7d3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-legacy-sewers.png",
+   "bytes": 112301,
+   "sha256": "f26512d8cd85c75ec6d0e9f7d7f19a2c26b6c53e51de4441679f7aa7ad836daf"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-prison.png",
+   "bytes": 197792,
+   "sha256": "b95f558cea7ee524543395bc86c6ef06070818a49ed3e7b07ee29e59864aac5a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup-sewers.png",
+   "bytes": 148004,
+   "sha256": "1a2c605ad49e4e36f3a19c72ebb2abece0edf0dce483c325b0131983d16b0e40"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/closeup_probe.py",
+   "bytes": 2366,
+   "sha256": "1e0d693436fbb03794bd4ba6bf268e96ba222a73a9fcbb3f48dfb39aecaf8023"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/export_assets.py",
+   "bytes": 1693,
+   "sha256": "4ad2baab5377d99ed416f0ad5f3034aea1b13c950d76372db7cdc8199776aa87"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/__init__.py",
+   "bytes": 69,
+   "sha256": "0d62da49ff0966294a155727980c87c319b82d86593f5bf2d009bf7c7f3c9905"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/caves.py",
+   "bytes": 3865,
+   "sha256": "daf12c6ab4542050a07df8d292796abfdf0a8dab0d094023a5ced5f06946f359"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/city.py",
+   "bytes": 8049,
+   "sha256": "54736228eabef713e8941f6a2f35bdf201e125a8f288eb548ef1448e9750e151"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/decorated.py",
+   "bytes": 498948,
+   "sha256": "4e9c393b5407cdb0254e71eed432f931ccfd2b1f85f80242b49fbacd97b03389"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/halls.py",
+   "bytes": 7649,
+   "sha256": "d9c70cef2b95975c94d0feb9dbf500f733983e79cc3fee1b63246e07d516cb90"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/prison.py",
+   "bytes": 8256,
+   "sha256": "85eb9bb4a2e453e41746754e4d6533c2d592bf21cd405698e1c11afebf9bbfce"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/floor_sources/sewers.py",
+   "bytes": 6309,
+   "sha256": "cb61f3682693912c2d1659e02b77fb3b1ddf5b6d517917ddd9fce54e52f6ec8e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/regional_floor.py",
+   "bytes": 3567,
+   "sha256": "f9b56ab556645bb5c91ef0649de6644182b61c40b793cd55dc3f97258678af3d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/game/render3d/renderer3d.py",
+   "bytes": 162161,
+   "sha256": "035c97f291efd6cab064b6d816713eb5fe3c498670808a3f42335df060791e00"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/glb-verification-results.json",
+   "bytes": 6314,
+   "sha256": "4606d71ce69eb6e4e10cf62eea8f5a88baab0f4e80f42553d4cd8becc5656fc0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/natural-caves.png",
+   "bytes": 114115,
+   "sha256": "9bb39221ee189217750efa1a50b4b12e5c446c2c67d5a0e1cbf11c61c28ef629"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/natural-dwarven.png",
+   "bytes": 102307,
+   "sha256": "db10cf55d5f81c1a89ecaee773d8cf4163de1f1281c70f485b46e83526c66563"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/natural-hell.png",
+   "bytes": 119524,
+   "sha256": "731712f78ac97932c4aea6928e6ed4d5c1b9c45d5c4467334cce820c402542c9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/natural-prison.png",
+   "bytes": 113973,
+   "sha256": "2efc81a6c752106fde06e05877d728beeb3b8201135d2397bc451d79e9027636"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/natural-sewers.png",
+   "bytes": 121502,
+   "sha256": "6e0bdf828c48960cfd2beaed79c5eda532dd625f50099b3fe687b028e05e386b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/projected-face-results.json",
+   "bytes": 1708,
+   "sha256": "daacff23a686671d3cc27142443275444a11c608d64ecef1bf4eb8a7db545e56"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/projected_face_probe.py",
+   "bytes": 2159,
+   "sha256": "8efd1b19f9ee78b4df91e6d41f30a59935fd6b5684a4be421d76308c273d7d02"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/recovery-results.json",
+   "bytes": 7490,
+   "sha256": "845f87e92fab3e0774103b0dc4e532c672e5cb1d91775cc7b52c042ae245bb5c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/recovery_checks.py",
+   "bytes": 4703,
+   "sha256": "4e82e3e263f833806d1d97ade9609647a73d05e524c43f601ce0d32ac31c4bd0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/floor-refactor/verify_glbs.py",
+   "bytes": 1947,
+   "sha256": "e29cca62589442827e9fdd759fc8be6922543c4bc1892a5d162be36285ba755d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/halls/halls_tiles.py",
+   "bytes": 7649,
+   "sha256": "d9c70cef2b95975c94d0feb9dbf500f733983e79cc3fee1b63246e07d516cb90"
+  },
+  {
+   "path": "dungeon-tiles-pilot/indas-dungeon-koncepcio-v2.png",
+   "bytes": 933944,
+   "sha256": "2c505a50501b5978846288c81ec4acbac0fbf2b84161f73c9dc5e01c11a85c04"
+  },
+  {
+   "path": "dungeon-tiles-pilot/prison/prison_tiles.py",
+   "bytes": 8256,
+   "sha256": "85eb9bb4a2e453e41746754e4d6533c2d592bf21cd405698e1c11afebf9bbfce"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/regional_ash.py",
+   "bytes": 2653,
+   "sha256": "1fe01ad0075b9828a5fc9c231e86292014720a88e0bc0fc3fe78d4590ceac6e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/caves_ash_v1.glb",
+   "bytes": 11520,
+   "sha256": "386c169cdb9e79c8e29769af0a5ec8c746e1f08504abcc12159d52051830bdda"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/caves_ash_v2.glb",
+   "bytes": 11516,
+   "sha256": "d376656165d5eaa26b5c804d9085a1954faf19247979687c3505fc8b525bff0e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/caves_ash_v3.glb",
+   "bytes": 11516,
+   "sha256": "fb6d35cc7958ff82273a057baf72f76d607abee64f4e7b3d9cefb0172f753814"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/city_ash_v1.glb",
+   "bytes": 11520,
+   "sha256": "06434dffdfd984acd687d9f312743f19c5231dc51385d67823715b9996fc69e6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/city_ash_v2.glb",
+   "bytes": 11516,
+   "sha256": "6f1c384c576cb7169a5e78218ccdfcce2cc82a04ce61dd8b4e89c1bf18d133a0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/city_ash_v3.glb",
+   "bytes": 11516,
+   "sha256": "771bc5938300363da0f1610e49d556f8aad32644a7aed81f510e996b5e40232d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/halls_ash_v1.glb",
+   "bytes": 11520,
+   "sha256": "4ce8a53e80533d5bbdc588774b0311f6b81e4615fd3621674d4f467b8475f454"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/halls_ash_v2.glb",
+   "bytes": 11516,
+   "sha256": "f911d734b57de2cd70ba7d72b3117d4a229fd4edf8b69214801646212870f863"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/halls_ash_v3.glb",
+   "bytes": 11516,
+   "sha256": "5d00ab7e364c8ff137c53287d1611c4e38a99f1c1ae45461cc08b1450aca06af"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/prison_ash_v1.glb",
+   "bytes": 11520,
+   "sha256": "2e7d9b75529199a5e6eb93a20053a05a9bc3e5f0e0231a3c08bb2629e5f50609"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/prison_ash_v2.glb",
+   "bytes": 11516,
+   "sha256": "56e6205332c168497fd98d895d92059dbd71ecb87d9d3236c3b62fc953ebac54"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/prison_ash_v3.glb",
+   "bytes": 11516,
+   "sha256": "43b66c33f5b99513be6f0d2d9de33bd6305fa43ebd921cea41b86b4ab761f495"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/regional_ash.py",
+   "bytes": 2653,
+   "sha256": "1fe01ad0075b9828a5fc9c231e86292014720a88e0bc0fc3fe78d4590ceac6e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/regional_ash_overview.glb",
+   "bytes": 56300,
+   "sha256": "eae35b883a0cff3796aaeb31b70fd7990d9d9e3f4dc2710aa2fef9674b8a907f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/screenshots/caves-ash-floor-11.png",
+   "bytes": 112671,
+   "sha256": "324d20575f01c2e97b3dcc652ee798cb586443c0a48274b80d007b03f28ec2c1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/screenshots/city-ash-floor-16.png",
+   "bytes": 117330,
+   "sha256": "0f885759ce0fe0b7036590b9ed483f2edb8d02ce178c838b824b75178669efbb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/screenshots/halls-ash-floor-21.png",
+   "bytes": 114582,
+   "sha256": "ebea151edd19828b3d6c941b05519b30612f6453dc85f8e7df126af7d679339c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/screenshots/prison-ash-floor-06.png",
+   "bytes": 118529,
+   "sha256": "98f482b2a1a6122cc703e184c85ceea95d0525af401e4705f96d5d040d4bf3f0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/screenshots/sewers-ash-floor-01.png",
+   "bytes": 115818,
+   "sha256": "46aa74d733c1243fff273e3eebeaa74570da69d6c60427ab12e89112006cb02f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/sewers_ash_v1.glb",
+   "bytes": 11520,
+   "sha256": "ab75dedeb01ffb07c423566861c3699e398b6ca7449e4d8d651e85d9b6d1a6e9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/sewers_ash_v2.glb",
+   "bytes": 11516,
+   "sha256": "633e597493c90b9596029efca0843e47614fa0ff44fea50e010386fbdb8f1a44"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-ash-v2/sewers_ash_v3.glb",
+   "bytes": 11516,
+   "sha256": "bd9de740f5fafe747da8da1476a95e6ff09c7ef4e574f93ff07ee2228ad67d73"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/regional_barricades.py",
+   "bytes": 2470,
+   "sha256": "21d02988ec3a6de44dab5ff0c83f93c7c8a146febd9227def480023e11022ae5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/JELENTES.md",
+   "bytes": 6419,
+   "sha256": "c48b04e41861d294d0cefb90a53d62e3c964a301fec87bff549d0624753a6ed1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/audit.json",
+   "bytes": 143960,
+   "sha256": "79c471581cb71bd0b5886c2b6aea8ed280906caa6eeb03f68f3d342cba005db9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/build_and_audit.py",
+   "bytes": 3233,
+   "sha256": "61b68a9390058d1fcb23522b50da1f01e447b68e75a764ebf247f210a6e9c1ba"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/caves_barricade_v1.glb",
+   "bytes": 4656,
+   "sha256": "1d561ed133ce40294b376eddcc0d7b23c32924428bb02a847e14bf9974abcd8d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/caves_barricade_v2.glb",
+   "bytes": 4656,
+   "sha256": "4abbcc383e115dc92fcc87ad9e03ef87172e6221a6ac134691260fc09474d497"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/caves_barricade_v3.glb",
+   "bytes": 4656,
+   "sha256": "a828210ca9fbc5faf66f05c328c18b461f40699cc2e371a3b292a857a722ddc8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/city_barricade_v1.glb",
+   "bytes": 4656,
+   "sha256": "4fa0a059a54c51836ccb50c5c4ef9cc4dbe4b7ab5c10f43550b576a602364d54"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/city_barricade_v2.glb",
+   "bytes": 4656,
+   "sha256": "4d9b3db9a6d9b70283113d99278266190dd8346990d96c5e1a3de4973719e6eb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/city_barricade_v3.glb",
+   "bytes": 4656,
+   "sha256": "b5ae0d3626140aa7c9d74ad3017776684eef4647edad306e51dec1908063ac9b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/halls_barricade_v1.glb",
+   "bytes": 4656,
+   "sha256": "1f10776d071e2676c917a82d5ea49933e9078cd8283c3026243ae0b2856589a1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/halls_barricade_v2.glb",
+   "bytes": 4656,
+   "sha256": "6e80fe76a3ae80e523216dbff1ee973774427deee68c9690c56cc4509f9d55c8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/halls_barricade_v3.glb",
+   "bytes": 4656,
+   "sha256": "c501268a7b70a4144b5dba2258c55a0920de93a0b020df689106643ca20f008d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/prison_barricade_v1.glb",
+   "bytes": 4656,
+   "sha256": "df5d657279ecb78c219316f904203c5e3d6208b51517dc5982503c906ed78453"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/prison_barricade_v2.glb",
+   "bytes": 4656,
+   "sha256": "94ce298d4bea93b4c457d7791594468271202a2d0f330235cdf7cfee73390491"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/prison_barricade_v3.glb",
+   "bytes": 4656,
+   "sha256": "63ca3f72e7df0ee104ba4e2ab5751db553dea6430d973dbbc70d8b75a00fe5df"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/regional_barricades.py",
+   "bytes": 2470,
+   "sha256": "21d02988ec3a6de44dab5ff0c83f93c7c8a146febd9227def480023e11022ae5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/regional_barricades_overview.glb",
+   "bytes": 14192,
+   "sha256": "2d827fc88892d582c9271108e635619843665e2db757e100bad2bf9748b295a6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot-caves.png",
+   "bytes": 118716,
+   "sha256": "d28a8f3ad08901c4b33f709651a00aa29b3aece96063f2082e650050c41487bd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot-city.png",
+   "bytes": 112111,
+   "sha256": "5fd7c32e5cdf41beba4b92896f88a16e332b835e09fd8867d8da736c7354c5cd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot-halls.png",
+   "bytes": 115020,
+   "sha256": "727ce3fc337c6c91f5e5a5e3b3aebf48bdf1bad05774b4055d8fec5b02eaa2e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot-prison.png",
+   "bytes": 110648,
+   "sha256": "0daffb2ef3c1443dc02a9d9d181807f62a53914c78fd04871afa25ce0f0394a7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot-sewers.png",
+   "bytes": 107041,
+   "sha256": "191e26e30cfc60ce2bca5092ffe17cb4123cb4b254e3dd1ffd355443a9b2e0e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/screenshot_probe.py",
+   "bytes": 2734,
+   "sha256": "5e2367627b7cfa0482a1dee40dbbc22a3203e3561647b5847ae20505f220e66b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/sewers_barricade_v1.glb",
+   "bytes": 4656,
+   "sha256": "44465f7588845721f59b8f01e573f351838f695587c844c465ca7f3f901a7b42"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/sewers_barricade_v2.glb",
+   "bytes": 4656,
+   "sha256": "66bb23c5c173ad15f232860b5766e131bee6b07ae5410b0d7e5dddfffafda154"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-barricades/sewers_barricade_v3.glb",
+   "bytes": 4656,
+   "sha256": "2377f39f91519c14cfa59229b4018e7c3528a64a4733fcaad19a7e5182a447ca"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/regional_doors.py",
+   "bytes": 6696,
+   "sha256": "ab8dffbceb99b82dc65d6ed4ada4afa9a7911aaaf2f6aa8558f69f84402be4af"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/audit.json",
+   "bytes": 15971,
+   "sha256": "97bb16205f22757ef1db89b7e2510ef273f985ea2d336a922315062b3a0d1863"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_closed_v1.glb",
+   "bytes": 12816,
+   "sha256": "ebbcbcc8ac21328d0639c8705d362f81639ec0cbb52cbcf158296acc25662ebb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_closed_v2.glb",
+   "bytes": 12816,
+   "sha256": "8678240092265d5a869445686f5cc736a3d7c76ec6af7bbc50f70465adabdfbb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_closed_v3.glb",
+   "bytes": 13696,
+   "sha256": "302b171f8579a648282a131b213e2dc7fd0615b434af9a2d518f4f991b7ae373"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_locked_v1.glb",
+   "bytes": 15456,
+   "sha256": "644394f616875a52986f21add093902c3ccec017f9b52b0a9d18395340655216"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_locked_v2.glb",
+   "bytes": 15456,
+   "sha256": "9be9ddfc3bc1b02109081080d66f2b3ae052c9c9d15bbf8c141845e62693a9db"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_locked_v3.glb",
+   "bytes": 16340,
+   "sha256": "a96cb8c3f8b99324fed1afe9ff4834eaba43e22cf7905847a7035be8ec707f5d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_open_v1.glb",
+   "bytes": 15016,
+   "sha256": "f520a1b7ea84aa777fa07f3afed007fa89858abf4c242268a0b34dbbbe655cd1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_open_v2.glb",
+   "bytes": 15016,
+   "sha256": "351d642466f4d0c21bf28b1b97d3932a1654ed2d2ba1ab7f7e4fef8522f86ea8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/caves_open_v3.glb",
+   "bytes": 15896,
+   "sha256": "d68ee7d68652585087f0e2993dcacb5992e6ce17bf1d03bfce5884bc9ebf5155"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/check_doors.py",
+   "bytes": 3583,
+   "sha256": "135c06b40a309eb182b88549d97feb1ecb2e08ba0e2e8143f504a1dc1379f26b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_closed_v1.glb",
+   "bytes": 14136,
+   "sha256": "c32eb62b1c23482e9d92e077d1014eb36a4118ff27caf0d4caad1f4deaf0e9ee"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_closed_v2.glb",
+   "bytes": 14136,
+   "sha256": "88a03bf08d6bc89dd06c84b6f405f8c882bf97a6a79e2a845f30dd97f2aba6ac"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_closed_v3.glb",
+   "bytes": 15016,
+   "sha256": "a9b1f5cd05e722fe4d5ca4843dccc02431a47b76864e988ef197f08e2eeb33fe"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_locked_v1.glb",
+   "bytes": 16780,
+   "sha256": "c8e14e45f7a357fb0d882c4d1f5640d53282a8acc7fbae400b481c9b0d178939"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_locked_v2.glb",
+   "bytes": 16780,
+   "sha256": "d60fb52fb7c5a0258d2f13e4daca2bbf0024e82e8d101ac3e6793eabd5d5240c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_locked_v3.glb",
+   "bytes": 17660,
+   "sha256": "b0e36cd855fa9f8a00940b10c2420ca2648bba223a60c1a07de4e414c8dcac5c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_open_v1.glb",
+   "bytes": 16336,
+   "sha256": "714cd62e2fe165c53804af0b70bcea5cbaf87aa456ccbac22737e7312b5f80c6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_open_v2.glb",
+   "bytes": 16336,
+   "sha256": "5b8391d3da08bd67587a96cea22458bff93f27e4074da3b66248fa8bb557af8f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/city_open_v3.glb",
+   "bytes": 17216,
+   "sha256": "ee2ba6d7b2fa0ead315b5a03208badb237f2fe8657e38df94123293b474b28b9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/game_screenshots.py",
+   "bytes": 3158,
+   "sha256": "9b8d42618124a0e06e06379ce6847716df5c30b019688870bc4c8caa677f33b2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/game_state_test.py",
+   "bytes": 3241,
+   "sha256": "6699358e5930c190d83b857050db35c81b5795140504234764c5d6f725dde424"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_closed_v1.glb",
+   "bytes": 13256,
+   "sha256": "c27f7ead7e6c2e68bfbe985107d1906a7a2ea6965ed701fb34c716d1d31515b7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_closed_v2.glb",
+   "bytes": 13256,
+   "sha256": "acd0879b6591c7e17e64424e7e1c74518433b8ead4449afaac02224877cea46b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_closed_v3.glb",
+   "bytes": 14136,
+   "sha256": "47410e3c4e5658e06ff8efc55723bc7088542a89ff8d86f1e9bc2640c89dcd84"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_locked_v1.glb",
+   "bytes": 15900,
+   "sha256": "b09732bc0042a37d3dd2e013e3933c343815494a32e5ef06c0408ed43bf19803"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_locked_v2.glb",
+   "bytes": 15900,
+   "sha256": "0ed6a30327b197e4dd9087b5339f1848b69ec03fb5c2e86aec41cff3413c48a8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_locked_v3.glb",
+   "bytes": 16780,
+   "sha256": "8691b35453180bb2b682b6c2ce290ea7a7cc41fdcf741905d4e1a5af0cb25c24"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_open_v1.glb",
+   "bytes": 15456,
+   "sha256": "d90354dfa79a0d6553df5f6c6d388de25f47debf39e915af53c8e170fda08015"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_open_v2.glb",
+   "bytes": 15456,
+   "sha256": "67aae6f7f23fc1edd980b92c1b4ee25e0fc15eff13bfdecfaa4df0d250e9a437"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/halls_open_v3.glb",
+   "bytes": 16336,
+   "sha256": "33b1882a216b54989af4b03efb26dfe13f55549a711dc51c55c2a73cdb3b8a59"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/performance.json",
+   "bytes": 725,
+   "sha256": "702cd0e81b60af3ed82ad595d651eb6a26e03c722f7f3497fd9fc497341d4e50"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/performance_probe.py",
+   "bytes": 2795,
+   "sha256": "a69b715ec511917aece0f5f94f1552cacd7d17f02dee02e13d0b59ab309830a3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_closed_v1.glb",
+   "bytes": 13256,
+   "sha256": "446add03727439d8b9fc3a131ee5fa837536057417d38d59e7737c6f7155b253"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_closed_v2.glb",
+   "bytes": 13256,
+   "sha256": "0768054e28c5e9fe0001119fc613756b5ad5ff5ecac1275f230bd370d6593816"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_closed_v3.glb",
+   "bytes": 14136,
+   "sha256": "3e8c2ec25a801417f7ac00e1d72441abfcbcfcdedce733c80d4e96fa459e9892"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_locked_v1.glb",
+   "bytes": 15900,
+   "sha256": "a73a244524fd9e7e9f90fde75906460c8df8f4b22af7fccd77b157e5eb7f5250"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_locked_v2.glb",
+   "bytes": 15900,
+   "sha256": "b57275d9e790ba4a2a548c47840e58aa2bc4329f5297af39241659f8b8877e19"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_locked_v3.glb",
+   "bytes": 16780,
+   "sha256": "30f5c498aa9af55910c59d5908e31a9900bfa7f4afd47b90abc6e56c57338a8c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_open_v1.glb",
+   "bytes": 15456,
+   "sha256": "8e2a03036da7c00611abc14cb53413e0aa0ac9d851c770eecd326b2ce3bfc9ff"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_open_v2.glb",
+   "bytes": 15456,
+   "sha256": "b6eb5e593d3de5832c8f10e83a2004d397f2ec455d27ee9174a9758a3fba5148"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/prison_open_v3.glb",
+   "bytes": 16336,
+   "sha256": "481aaf645514b476e8dad2c8ed0bfb1b7af2b537eaed7937864b5958440a75ea"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/regional_doors.py",
+   "bytes": 6696,
+   "sha256": "ab8dffbceb99b82dc65d6ed4ada4afa9a7911aaaf2f6aa8558f69f84402be4af"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/regional_doors_overview.glb",
+   "bytes": 499976,
+   "sha256": "4dde987f1f8c28943c1a44e7d11072ff65d205d32cefb074d23cd719b4308e49"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/caves-doors-floor-11.png",
+   "bytes": 113300,
+   "sha256": "3a74a8ddd53ee2022a645ba45e314ad37171053afc1c65908d3bb4414978ddd9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/city-doors-floor-16.png",
+   "bytes": 120030,
+   "sha256": "cc462d4840f688ecf62c1d56917b2d82d26dbc95fa91eb6421aca66bfcd35808"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/halls-doors-floor-21.png",
+   "bytes": 115091,
+   "sha256": "d3ea527860c6e6a0ca7ac10a91cc71b3e13f355f4b4ffae4fbea6e994a0e1822"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/prison-doors-floor-06.png",
+   "bytes": 121852,
+   "sha256": "777f137673df1ecfb66afc7a0255c32f85e902e8be6ffaa74ea2be168d007a81"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/sewers-doors-floor-01.png",
+   "bytes": 118920,
+   "sha256": "92cdb7e012439fb74c7825b48bd75dbd6e784a037bb84e51d5e03aab3c0bfa7d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/state-test-closed.png",
+   "bytes": 97867,
+   "sha256": "6b8e6bfe2d532b56e403523a41154de062ae4c943419a116a52ab124b6997723"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/screenshots/state-test-open.png",
+   "bytes": 98582,
+   "sha256": "42c361b02feab204ed6cff065b915f740df143ae227857fefaec0f8fdb270e6c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_closed_v1.glb",
+   "bytes": 12816,
+   "sha256": "1512a5f567a95cbce7b50cbba518f63bc96ee889c63371e8cf9f7783f9fda578"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_closed_v2.glb",
+   "bytes": 12816,
+   "sha256": "4fbfb697ca95fbdc02384d3e8d363e8dbd667fa6a1afcd518aa87086289dc595"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_closed_v3.glb",
+   "bytes": 13696,
+   "sha256": "c94227505fc655a875393e13eb506047ce3cae7630150f2673fb811f000be4e5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_locked_v1.glb",
+   "bytes": 15456,
+   "sha256": "84912db0267f4a651f91d885e874a7a1713882b3fbc9b39d286c1529db735a9a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_locked_v2.glb",
+   "bytes": 15456,
+   "sha256": "541942090be2a03fc698e98e250c4e34fc7abc639311c45e4680c6fd9bee8e90"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_locked_v3.glb",
+   "bytes": 16340,
+   "sha256": "3ae526f006fbb00fbcc7b250cf977962b28778fd551c924c512183a48cb74296"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_open_v1.glb",
+   "bytes": 15016,
+   "sha256": "41f5fa1add4dae547f9317d2111a667662b30f688f8642e1e923614c6aacd918"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_open_v2.glb",
+   "bytes": 15016,
+   "sha256": "0979cdedea21c5690d8216fa094ff131acdb60f944ae84e30bd573eafa9c5dc0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/sewers_open_v3.glb",
+   "bytes": 15896,
+   "sha256": "935b339352c31474e3b4286372542918c3faa65a1bfb235aa1189354b2d6df48"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-doors/state-test.json",
+   "bytes": 376,
+   "sha256": "2abfe4a0029259a0c6b471419827e7dda7377d1e414798fc3728356fb4e9ea8c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/caves_sign_v1.glb",
+   "bytes": 7100,
+   "sha256": "4a05f0e6511fada54e25273e38d6a15bece6536f0b20053b954aa6b2a067f940"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/caves_sign_v2.glb",
+   "bytes": 7100,
+   "sha256": "ea356bb13130cd75ab10541726b07f05de4157581d21c24d5c8bd8f2b9e52298"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/caves_sign_v3.glb",
+   "bytes": 7100,
+   "sha256": "075db52aa17eba77e2c206b7d7a23f265ae037f51f9e71208accc07f8d9209df"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/city_sign_v1.glb",
+   "bytes": 7100,
+   "sha256": "ff23bf5d633c11b26b5a7c5b551cacbf44c9aa7e8c77d39c1d046eb1234a76e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/city_sign_v2.glb",
+   "bytes": 7100,
+   "sha256": "593629b902bf958304693730102abbdf47e8779e2dad704f552421fab8af4cfd"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/city_sign_v3.glb",
+   "bytes": 7100,
+   "sha256": "33f77eba73e25d3bed15df45a5634842cd7af9267f1220152bf93ca9c0ec1953"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/halls_sign_v1.glb",
+   "bytes": 7540,
+   "sha256": "266b94bfefdcfbed6e6122307b8f10cbc7436ec9e11c8687933ff93b26c0664d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/halls_sign_v2.glb",
+   "bytes": 7540,
+   "sha256": "aac4591b9ef9c33ecafb90fc2d764c557db9c1fa67edf0c6f59a15abf2a04ff2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/halls_sign_v3.glb",
+   "bytes": 7540,
+   "sha256": "238c9bdad32e7ce5e7a304d19047ad4275a14545689ddf71d05ffad8ebe0e333"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/prison_sign_v1.glb",
+   "bytes": 7100,
+   "sha256": "11efe5ba7306c20b338abfd1d2b4ddc525177fc1439423eed8bd28bad2e519ee"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/prison_sign_v2.glb",
+   "bytes": 7100,
+   "sha256": "5e2bef99c715cf5e2558fd7a0a9e8cd92b4495e7f83606ebb531f719736a8dc3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/prison_sign_v3.glb",
+   "bytes": 7100,
+   "sha256": "a88a3120f02f29112bb6fa49c80e50496678bca9fae1c137d4c7cb9552330f04"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/regional_signs.py",
+   "bytes": 3579,
+   "sha256": "a0c2fb61db80bf96a9b278b03fa213761f09a96578e002b789eb1072d4770eda"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/regional_signs_overview.glb",
+   "bytes": 49696,
+   "sha256": "76296375ca58ea93968f817e7d098982ca198737941fcdd130f098812bbf5270"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots-v2/caves-signs-floor-11.png",
+   "bytes": 113167,
+   "sha256": "7dff2cb082902f0c0b549f42a46c34364baba44c40221c5bdb5c101e251596f6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots-v2/city-signs-floor-16.png",
+   "bytes": 118328,
+   "sha256": "06d2551e4cb6a1f17269f0e323f1cc9cbc1cdb75d7a7fe888b9b6ba56f3c7b01"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots-v2/halls-signs-floor-21.png",
+   "bytes": 115246,
+   "sha256": "8c8be5176f2ca3feecd5dd1a5c33683e8c4f312bca2ee1f4610004e105f6d5c2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots-v2/prison-signs-floor-06.png",
+   "bytes": 119657,
+   "sha256": "0fbc4b1fbc84ab15dbadbe5390afadd31c33842f1588d23e7658a428fa671973"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots-v2/sewers-signs-floor-01.png",
+   "bytes": 116223,
+   "sha256": "e853bdf8b19f7a0f4c4851f64d4895182d5206824c2e2a8cea62cafbbe0930c9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots/caves-signs-floor-11.png",
+   "bytes": 113167,
+   "sha256": "7dff2cb082902f0c0b549f42a46c34364baba44c40221c5bdb5c101e251596f6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots/city-signs-floor-16.png",
+   "bytes": 119284,
+   "sha256": "bdd8c5656b423104655abad3e877181f9e538d7c94a6b3bcfecec266a07d6538"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots/halls-signs-floor-21.png",
+   "bytes": 115246,
+   "sha256": "8c8be5176f2ca3feecd5dd1a5c33683e8c4f312bca2ee1f4610004e105f6d5c2"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots/prison-signs-floor-06.png",
+   "bytes": 118973,
+   "sha256": "5082eab65ca9a2f1db714b523197c107bd5b99d8c8b9e99fb67ad93a8e58fc05"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/screenshots/sewers-signs-floor-01.png",
+   "bytes": 116223,
+   "sha256": "e853bdf8b19f7a0f4c4851f64d4895182d5206824c2e2a8cea62cafbbe0930c9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/sewers_sign_v1.glb",
+   "bytes": 7100,
+   "sha256": "3305c0c07f7138420c6364d59fcb5fff17c8e91a9623de79ae71149eba0745df"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/sewers_sign_v2.glb",
+   "bytes": 7100,
+   "sha256": "aef39eb5cefdb318b50f8b89d314d05a58b230194858c729b44d8c55822ccfb7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/sewers_sign_v3.glb",
+   "bytes": 7100,
+   "sha256": "bb0ba6f05eec77e4806576e9555c391702ebf4e8cff538b6baff523b32c81b18"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/README.md",
+   "bytes": 4745,
+   "sha256": "89b9b5eea33825a88423f4f859ba9b97ed41e0b1654bb63f0f49e4b9cb600289"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/audit.json",
+   "bytes": 294544,
+   "sha256": "c1602b2dd276157e9bf5959193c00b21135d10f9cc50ccf005a7a81322393a62"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/audit.py",
+   "bytes": 2977,
+   "sha256": "8df67280fad08bd676c42a02df44aa6f7a0a66388dee8e2d219e175b3528edb4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_down_v1.glb",
+   "bytes": 16008,
+   "sha256": "baf14244786a2f0dad37ded63ee074081bb853b873b2715ebdecca44c0fe906c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_down_v2.glb",
+   "bytes": 16008,
+   "sha256": "88fd7d1d07bd1d8cdef2313f190549bffae17b18c02f14942507cac20904d634"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_down_v3.glb",
+   "bytes": 16008,
+   "sha256": "c23b80f64a33ac4daac66696a669cd82358158ade40f89ea4066c763f27ef1e1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_up_v1.glb",
+   "bytes": 12132,
+   "sha256": "1e06ec62b84f9d54e6d80672ec6407ac312529ca77aec2ed857b689033e77f92"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_up_v2.glb",
+   "bytes": 12132,
+   "sha256": "2e2b08ce4f4770979934f741b7acd9033567ca46e26345d6f7bd9f0a0d6ef13a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/caves_up_v3.glb",
+   "bytes": 12132,
+   "sha256": "7297363e05c8e977f81a073d02220faf1dfc85383d9256f278da0eef96bb9755"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_down_v1.glb",
+   "bytes": 16364,
+   "sha256": "1359a531fe067e4d77fe440a36a72a5b4a136804b4851e146c65cc6415cfceb6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_down_v2.glb",
+   "bytes": 16364,
+   "sha256": "6c91e80833af461ed656ff7ea2e0d84174bc61d2ab859ebbb0dd54bca491ab80"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_down_v3.glb",
+   "bytes": 16364,
+   "sha256": "76cd9fb6097389d6d1ac5598430b3c2a1231ca76f994cc400b28a9f03bd9abf6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_up_v1.glb",
+   "bytes": 12820,
+   "sha256": "7f33c386a6d841b23c56a8b3800a62c63836bb2f7ec6e56fe7be478ae5716855"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_up_v2.glb",
+   "bytes": 12820,
+   "sha256": "22401b0a780cf3112ea282f981ae23f79867121ff8771f7dd5ca28c5a57a55ad"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/city_up_v3.glb",
+   "bytes": 12820,
+   "sha256": "1953d44da1db58f396a634bcbcd69638370a2b70a2f08817bb544e285edd0ecb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_down_v1.glb",
+   "bytes": 16360,
+   "sha256": "3e04bceca4f2d9e609a59e6ec7191490587cdfb0477bad10dae5a5a099751e85"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_down_v2.glb",
+   "bytes": 16360,
+   "sha256": "0aca3863a95a49ba38e9e5de0907f7d539b2e7d09423561320e5bf11b219010f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_down_v3.glb",
+   "bytes": 16360,
+   "sha256": "66d4d0f1b119bfb954ca4539c95b51d4b8ffb7e735e89d59d2d75f3b311df5b8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_up_v1.glb",
+   "bytes": 12820,
+   "sha256": "abc87f863d0d58f843abf8acbd6cfa168d9ec7807f017f055c00d86d65ec17f1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_up_v2.glb",
+   "bytes": 12820,
+   "sha256": "7c05c7da9e12f381dfaba16d2e26780c42ca0224f8181a79029a5a2de90259ca"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/halls_up_v3.glb",
+   "bytes": 12820,
+   "sha256": "bdfc699f4bb4553ec9923a86e7976a1fa2b73918991a9b9915e37e0054586fe0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_down_v1.glb",
+   "bytes": 16364,
+   "sha256": "08389369d4abda7238627ae677f18a245c0cb810f847be672949ee72d685963e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_down_v2.glb",
+   "bytes": 16364,
+   "sha256": "aded6927ca1f30911fa1df5bc8355550fa4890f5531dcdfb7295852050793d9a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_down_v3.glb",
+   "bytes": 16364,
+   "sha256": "4a223aa7d5ffdf3c94665ce9feded3d5034af5d528f0e0528349cc6c18f65ea9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_up_v1.glb",
+   "bytes": 12820,
+   "sha256": "a70b340d6c84afc66c65c43c2e81dfa1d552810d85658faa561d1e9256902e62"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_up_v2.glb",
+   "bytes": 12820,
+   "sha256": "1f0d6626f2b2c922d4ceac923106730a76fc0337d5b3f2c72a1fc0be86094554"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/prison_up_v3.glb",
+   "bytes": 12820,
+   "sha256": "14c45e8564b44527bc2940477742df5d2fd8e8d1475b19ef9982eaad5f426f56"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/regional_stairs.py",
+   "bytes": 8193,
+   "sha256": "6e4455144ebec2240b3c4958d3f02b1fdd61f3961d49d9518c80c4a35777ded6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/regional_stairs_overview.glb",
+   "bytes": 192528,
+   "sha256": "878a36ac3785c0f42eec6368e64f410e4138304747d525412b268228619b4731"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-baseline-sewers-down-no-floor-cut.png",
+   "bytes": 117390,
+   "sha256": "2ba491a25d2a92ad17667bd032289e74adeb7cab6349580e25f209af47beaa6d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-caves-down.png",
+   "bytes": 110618,
+   "sha256": "7edcc8d9f7482322ff8b5dbcab96f85ac35ef68769c8703a2c86e5ea5c7fc754"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-caves-up.png",
+   "bytes": 108208,
+   "sha256": "c176e5d689dc668259f758d665f9099ced81b5544d0b49716aec7e3f928d283f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-city-down.png",
+   "bytes": 110891,
+   "sha256": "461fe0dad773aa7c42709cf02c572bb5a2bc9897f46f4585fb06192058410ba4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-city-up.png",
+   "bytes": 119330,
+   "sha256": "52066a99c9a5c5a56b7beb02e746626d54d024da9f461ddfd06711debc62f42e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-halls-down.png",
+   "bytes": 109692,
+   "sha256": "e6bbe4af05fb50b75575ddd8e61b5878f72a2e18e72ee0472841411074d21c47"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-halls-up.png",
+   "bytes": 109204,
+   "sha256": "e2446aec74780e89e80cee429b83f02f933148706c42ff23f74a107b296751da"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-prison-down.png",
+   "bytes": 120555,
+   "sha256": "46e72e9c27edf0a0e2fb144ab1c65253f42165dd5a8daa1c3b38f73d82f65134"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-prison-up.png",
+   "bytes": 117596,
+   "sha256": "c98505eb54cf46ebf7c2e19c10867b9b1de44cb3ce16c7051f05da5b1d0dad1e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-sewers-down.png",
+   "bytes": 118808,
+   "sha256": "197cb9f22162c2e00961f43e1b653da597f05f763a8495db4f15ee81fd925fb6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot-sewers-up.png",
+   "bytes": 113912,
+   "sha256": "d570e62779eb6d555efab3ee2403bae3fe136eef1521100c109e6c071868ff1e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/screenshot_probe.py",
+   "bytes": 2591,
+   "sha256": "1088865f8d7b41cce07726a01768a68bfd73333c872d65072a27828619d3e8c9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_down_v1.glb",
+   "bytes": 16364,
+   "sha256": "5b0b19f7ce3a8cf6e141e47290b65ffc4db7be1fbb8f878d62c5cf5d0c29a5c7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_down_v2.glb",
+   "bytes": 16364,
+   "sha256": "aa27c12b7d68cac14875fcd62ba1569a026357d9f1be08865581a75c8fc1283d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_down_v3.glb",
+   "bytes": 16364,
+   "sha256": "9fd47659cf289f31ef9a67d5c91a119b28a4f550a283600bbeca489aefe7643b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_up_v1.glb",
+   "bytes": 12820,
+   "sha256": "20f7ff5d16015e066408ba526ce4df38dd45a5f3586e6092bc51aee23bd319c4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_up_v2.glb",
+   "bytes": 12820,
+   "sha256": "74baf82fda5f98d9164208f86296700cacfa29243abcb04dc7c128394e06135b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/sewers_up_v3.glb",
+   "bytes": 12820,
+   "sha256": "833a96ea859f4827c96889abe0d10f6930f7bd15b2c73222703c7326e742e154"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/regional_tall_vegetation.py",
+   "bytes": 2284,
+   "sha256": "b331da1af2104a2b36ab41a1384a1565cebbb6f6236d2f1d95e6b4236d47266d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/JELENTES.md",
+   "bytes": 9186,
+   "sha256": "973e10295c3b6d8e8794b24a17df60d589f94a2c6d07a9e6d6073846fbd662e7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/audit.json",
+   "bytes": 15459,
+   "sha256": "22e8e5fe692cc3d494ca464728f8543e0bf25734522b86e3e2210bfdd3bd880b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/build_and_audit.py",
+   "bytes": 3935,
+   "sha256": "4954b83d42cdd5f082343014043c5749527b9d0033c555724f7da88b8cc6c93e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/caves_tall_vegetation_v1.glb",
+   "bytes": 6648,
+   "sha256": "9c9597ec90b287c27d0f06259b1e5bceadd8f9e16517e5db8b94dcddb1cc59e7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/caves_tall_vegetation_v2.glb",
+   "bytes": 6648,
+   "sha256": "847ecae2c6fad78410550d7bb6630d4e7ff7fa69b8b9e08c0bc05d659bd1ace4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/caves_tall_vegetation_v3.glb",
+   "bytes": 6648,
+   "sha256": "0eb365f231263955c2706eca9f160e4c4bea1e36046261bab3af7c43acf0832c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/city_tall_vegetation_v1.glb",
+   "bytes": 6648,
+   "sha256": "4f7adcbae604dc6f7b5a6276f634e64c5724abd188e07d6dcaae7e210917d492"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/city_tall_vegetation_v2.glb",
+   "bytes": 6648,
+   "sha256": "661a99251e121b560e0153112b5f2d3264c625e37c27f6dbe819d8412501d154"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/city_tall_vegetation_v3.glb",
+   "bytes": 6648,
+   "sha256": "a8a79f9d69419f47ef5e340fc64ca88e5d35434ee65631209a7971531f554065"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/cpu_probe.py",
+   "bytes": 2010,
+   "sha256": "8501c30f5dfbbf1a5b1cf08f00d9b9409d36e579b2a327f7ff3e49626dd2fc8f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/halls_tall_vegetation_v1.glb",
+   "bytes": 6648,
+   "sha256": "a862df41b94b0b5b6dade1619faee7380b8bb9f66e3c0ad9ec63fa3f70685df5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/halls_tall_vegetation_v2.glb",
+   "bytes": 6648,
+   "sha256": "758f680d45f1463a8abe6b90e3609c816820f04cab0c8500608a70846b53b0a0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/halls_tall_vegetation_v3.glb",
+   "bytes": 6648,
+   "sha256": "ac1ba3534fd9a07f6a74647ca3035bb88bfba7c3e7290c89422d04b750ca52e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/prison_tall_vegetation_v1.glb",
+   "bytes": 6648,
+   "sha256": "4ebd5ac51c0dff08ba08562123909c466ec98e8ae84099df6786581b42c08770"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/prison_tall_vegetation_v2.glb",
+   "bytes": 6648,
+   "sha256": "738f4a95ddf82d4d453018bb85193e62214cae5347cda547eb1f2dee82779a3f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/prison_tall_vegetation_v3.glb",
+   "bytes": 6648,
+   "sha256": "4f7e801b6fe76102fd85439083c75c745ffbcfb325171e2a61bdfce3dc68c09c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/dungeon-tiles/01-User-blog-TheDarkoko-Pro-as-heck-guide-to-Sniper-Pixel-Dungeon-Wiki-Fandom-6b469549.png",
+   "bytes": 6209,
+   "sha256": "d416a626168fa8dacc0520357965839dd3b8d3c03045172bd05d4b79a6231df8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/dungeon-tiles/02-Pixel-Art-Dungeon-created-on-Craiyon-5cbe8ece.png",
+   "bytes": 484094,
+   "sha256": "c5a85f69cf9eca8979349d3a45d0bf0227aeef9c085bbdbe73313154c08d79ed"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/dungeon-tiles/03-User-blog-TheDarkoko-Pro-as-heck-guide-to-Sniper-Pixel-Dungeon-Wiki-Fandom-67b46bf0.png",
+   "bytes": 5987,
+   "sha256": "18071c8496b8a6489028375daddc01708f1db5c90d32796460cc2f52f298a056"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/dungeon-tiles/05-Rpg-Maker-Tileset-created-on-Craiyon-4718c1ce.png",
+   "bytes": 804459,
+   "sha256": "7f94bd402458a65b4efe1762da39763d72f105f40a6ed4a0e497ca00cb36c67b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/dungeon-tiles/06-Pixel-Art-Dungeon-created-on-Craiyon-f8568066.png",
+   "bytes": 639976,
+   "sha256": "a2a44e71c258005062880b5466f2085d5a62b0776f2cbc331fde0494a67c6750"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-caves/01-long-grass,-grass-9313128-PNG-a66813b8.png",
+   "bytes": 379610,
+   "sha256": "852ddbc0c34e14b9f43b7a1e9e17c0d4983c427973ee10881f41c74dccd51c75"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-caves/02-Long-Grass-PNG,-Vector,-PSD,-and-Clipart-With-Transparent-Background-for-Free-Do-a4983897.png",
+   "bytes": 40470,
+   "sha256": "7a1c767b947a5e8e5f9b66d5c1e0fa346e40901c7e24f9394d31ae2a549f1b0b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-city/01-long-grass,-grass-9313128-PNG-d2e461ce.png",
+   "bytes": 273505,
+   "sha256": "386d29a1f6359993bb81f56681bb3a6fd9a6291a8f1bf20e119b3ad1f25d89e4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-prison/01-Long-Grass-Grass,-Long-Grass,-Grass,-Grass-Border-PNG-Transparent-Image-and-Clip-70e22289.png",
+   "bytes": 1409900,
+   "sha256": "22c3d679577cbf1c995766cfedfff40caa687de983c4120103ebb955e1ea99f0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-prison/03-Long-Grass-PNG,-Vector,-PSD,-and-Clipart-With-Transparent-Background-for-Free-Do-0258684f.png",
+   "bytes": 40470,
+   "sha256": "7a1c767b947a5e8e5f9b66d5c1e0fa346e40901c7e24f9394d31ae2a549f1b0b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/references/search-sewers/03-Long-Grass-PNG,-Vector,-PSD,-and-Clipart-With-Transparent-Background-for-Free-Do-4a3d8660.png",
+   "bytes": 40470,
+   "sha256": "7a1c767b947a5e8e5f9b66d5c1e0fa346e40901c7e24f9394d31ae2a549f1b0b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/regional_tall_vegetation.py",
+   "bytes": 2284,
+   "sha256": "b331da1af2104a2b36ab41a1384a1565cebbb6f6236d2f1d95e6b4236d47266d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/regional_tall_vegetation_overview.glb",
+   "bytes": 18180,
+   "sha256": "c088ad4e095d80f66cfbabb18b0d9d62a872819aca8b173221376aee2dcddf95"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-caves-v2.png",
+   "bytes": 121383,
+   "sha256": "819777e3eccf22a8507e3902bfae955388adc5bf3acc92a3b506c3b5ecbe3af5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-caves-v3.png",
+   "bytes": 119216,
+   "sha256": "f9c659bf8d4607df96cd47ef2fb8065d379458673894e5b718e903d2f9da5d01"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-caves.png",
+   "bytes": 121178,
+   "sha256": "b004cebda1fc84843e0f550139693f02ab32e87be38cb9a0ceed71c550242095"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-city-v2.png",
+   "bytes": 120200,
+   "sha256": "f4419300d0e0ec30eaaf9a1e94c0c35124d47f0cba02ba0e6571da2a585fe7e3"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-city-v3.png",
+   "bytes": 119558,
+   "sha256": "78166039295a2b405b3fc40e452cc9bdc82ca219e6107b47200d2af63de4dc55"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-city.png",
+   "bytes": 121145,
+   "sha256": "a5edeeca86aa9844a2086acff205c56789f595015768561017c077006551b9f6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-halls-v2.png",
+   "bytes": 124944,
+   "sha256": "5ac7d2bcfd424b26f3e31a6b27a2ba235c7867b85d10ef547246de5b9d2d6669"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-halls-v3.png",
+   "bytes": 113895,
+   "sha256": "ad1c392ee5b7561046e48879d1e148e28298129023a1c1755b53174e29a0f710"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-halls.png",
+   "bytes": 118186,
+   "sha256": "1c2c3e72e76f42e8b33ad1fac343d5cd33efd6bf4bae2182100b070d109cd1f1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-prison-v2.png",
+   "bytes": 114555,
+   "sha256": "37e2c688af23823108dd55fc3cee37123953ef1a5c43cfcc01d2f1e946113648"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-prison-v3.png",
+   "bytes": 111287,
+   "sha256": "eb93d3c4ab912a686188f98b90b295c4b1f149210a52a6db29d41113b79b3eda"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-prison.png",
+   "bytes": 113543,
+   "sha256": "0ca3d897db87f7cd4c48e03c9737ba88a5945122415cb055a448dd3c07fe2f9d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-sewers-v2.png",
+   "bytes": 111179,
+   "sha256": "2f3c05ba03526e117b99430493857e701c44c9e725bba4efed5df7b839810061"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-sewers-v3.png",
+   "bytes": 105844,
+   "sha256": "30aac63ffdc1cf25dd6d90b806f66ba5fea9507f044d2a41fff5d768db7ce701"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot-sewers.png",
+   "bytes": 108544,
+   "sha256": "6d3d59b549d1d75f01ff069456121b1928223f77b012b701fec5c128cc24b0d4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/screenshot_probe.py",
+   "bytes": 3052,
+   "sha256": "793fd2173bcccdb9446f9e18b85ff76cd2438e96e436582fc9677b3f1fb0eebc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/sewers_tall_vegetation_v1.glb",
+   "bytes": 6648,
+   "sha256": "e0d56cf4101d7b03d5eb5ab476e3e18055f954ddb84c562474907e57d22bd8ab"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/sewers_tall_vegetation_v2.glb",
+   "bytes": 6648,
+   "sha256": "cd30738fc6f320da96fa060ad32feeed67376dee393b880a787cfc5f48e2f281"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-tall-vegetation/sewers_tall_vegetation_v3.glb",
+   "bytes": 6648,
+   "sha256": "7d140446d43dd83ea10885023a3d390466e3fb90dec04d87ee576b06ed466cf5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/trampled_prototype.py",
+   "bytes": 2281,
+   "sha256": "2c3050a4ab7163ae69509f01107af844b202b9ed40c72eab07bea961073b402d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/README.md",
+   "bytes": 7605,
+   "sha256": "58995d35992bcf0287b27d36fa773de416948c19dcb81959d4d408cf725ca70d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/build_draft.py",
+   "bytes": 8340,
+   "sha256": "789d89de8df779b4279318b8160d7652015e28fe095c25ac4680eb4f0a474076"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/caves_trampled_v1.glb",
+   "bytes": 6236,
+   "sha256": "0b172cc131ac30885c604bff37b17756d23711528edaa67ff9d5247b59e12179"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/caves_trampled_v2.glb",
+   "bytes": 6236,
+   "sha256": "2bbe1eb4467ac1cde00f098d9133d6087c78fd2b0b9aabeb856f9831d19d8987"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/caves_trampled_v3.glb",
+   "bytes": 6236,
+   "sha256": "bc972d8a06b2b9aef5a44b1d5f48c3cfc2d0035fba3ec1157f5c091b80a0396a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/city_trampled_v1.glb",
+   "bytes": 6236,
+   "sha256": "923fbedb5a80f7bad695a5dbcce678caad0ca3212ce58edb9a789ada52c3147b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/city_trampled_v2.glb",
+   "bytes": 6232,
+   "sha256": "9136a0152fe22d4593e0da6c14438ac116aef14cf8c391323e23b3669e62c816"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/city_trampled_v3.glb",
+   "bytes": 6236,
+   "sha256": "38186f64d307026c288ae11b41e2a5332012d2f49119450e48151a05d304539e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/halls_trampled_v1.glb",
+   "bytes": 6232,
+   "sha256": "081e756371607d495bf8a0078782ceed55cf0c72d3a359a6acb052cb04a3ca4b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/halls_trampled_v2.glb",
+   "bytes": 6232,
+   "sha256": "a1ca6353fd4c1a69c246843be498adb90f53469e1a6c2eb99fad8ffd48d5e7c4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/halls_trampled_v3.glb",
+   "bytes": 6232,
+   "sha256": "c3692b67df8d59597597e8335d60ad1b4d0dcc77c4f0754e1dbbafa95f85a980"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/prison_trampled_v1.glb",
+   "bytes": 6232,
+   "sha256": "9bd28cf9183a748a3d403bbd82a81edfce3a2d62dc773e40207eb4949318cd99"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/prison_trampled_v2.glb",
+   "bytes": 6236,
+   "sha256": "6f281ac08eff0049b3a04c376c75e466c866a178c278f33accf392781b55fc3d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/prison_trampled_v3.glb",
+   "bytes": 6236,
+   "sha256": "20c2660b48b41caae56a1f0fc629f67286babdf3f98dbfaa224815882dddee1f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/sewers_trampled_v1.glb",
+   "bytes": 6236,
+   "sha256": "910d9cb0de6eeb7ca6b072baf56aafd59c0182e22276129fbb79373a5cb74287"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/sewers_trampled_v2.glb",
+   "bytes": 6232,
+   "sha256": "1643f9ed827654c73859f1103a492cd9e1dae7bcf2ee87f8f89b465dc114b435"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/glb/sewers_trampled_v3.glb",
+   "bytes": 6236,
+   "sha256": "32f9ba31e343d33bc6b3d2a725850c01407890ce0815d5130b2555b9877987f0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/metrics.json",
+   "bytes": 19807,
+   "sha256": "ab439e36f8598e84a7b319eb86fa8bf72bbe800ff59ada79b2770bad6ec02891"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/mockups/caves_staged_camera.png",
+   "bytes": 25228,
+   "sha256": "dfca58070e098429c25150180ee7a25f19d4f2dbd02b21dc4593852b05d2f653"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/mockups/city_staged_camera.png",
+   "bytes": 24954,
+   "sha256": "f4b3587c14d456c9bd2755c272595330240e43853a4ad35aa2ba17b49ba8c317"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/mockups/halls_staged_camera.png",
+   "bytes": 23864,
+   "sha256": "8dd677df62d060e1a02943e8523f0c1a08b55ae18cf9606da7e3441ad8a6f7cc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/mockups/prison_staged_camera.png",
+   "bytes": 25227,
+   "sha256": "086367b04c8083d69367946e0e4ebcb33a92446714e33d53f84d1ec92b64280a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/mockups/sewers_staged_camera.png",
+   "bytes": 24957,
+   "sha256": "a0a5ca6fb39f290434ae89912aebb06861f5a54c0947b251f9e2f9dd803fa9be"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/overview.glb",
+   "bytes": 68396,
+   "sha256": "a2282e19b5fa95bfdf18f68f7b1fbe9b72a3ce9f4f9aff3c4de23878e59c99be"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/README.md",
+   "bytes": 1716,
+   "sha256": "287f66b944a8dd7b8284d837ae940ee9d07d825a8068457d5ee8b73d2009fda0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/caves-floor-11.png",
+   "bytes": 117807,
+   "sha256": "8c4fd36c1721b29910af63ce07b8d457c16ba51d80cfa53dd224bfc54ee7e431"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/city-floor-16.png",
+   "bytes": 117514,
+   "sha256": "7eb154e28696da3739b93f248594a44103013c23e7356004cab77e8c14fd3404"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/halls-floor-22.png",
+   "bytes": 113727,
+   "sha256": "9e0064d30486608c7b4671805277122c711fcacde1b0347e2d7f4824590c3d3e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/prison-floor-06.png",
+   "bytes": 109732,
+   "sha256": "50a20dc48a13bd4ee802a397d5915865d49becbfd8d57b2f6f89581c6d98c106"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/pygame-staged/sewers-floor-01.png",
+   "bytes": 105264,
+   "sha256": "64bd160f6565bc8c00087fd99216146247503e2de1b4272a91794287c9138323"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/atlas_candidate_grass.png",
+   "bytes": 6341,
+   "sha256": "27a1e239fadc6b93b24648b9980b1c9886c597f788d478a80b0d3f7d04001d89"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/caves/01-4-beautiful-Abandoned-Dungeon-Backgrounds-Assets-Pixelart-Pixel-Art-sprite-Cave-070ac564.png",
+   "bytes": 208260,
+   "sha256": "e1bc30ce04e757ba880b7d299d7906c125ff50d4a89200573517c2b5a66b2921"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/caves/02-Lovecraft-Pixel-Dungeon-Pixel-Dungeon-Wiki-Fandom-864140d9.png",
+   "bytes": 1613,
+   "sha256": "f8863876179fcb06a2d77d152e5334469cbe59dd7e8072ac1fcdb20d17dd65e0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/city/01-Grass-on-carpet-r-PixelDungeon-40afe5fd.png",
+   "bytes": 93778,
+   "sha256": "b8f2d4059e43713800bcb031c1929f79cfcecd3f4273743e4ee17ffbd8d2136d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/halls/01-Grass-on-carpet-r-PixelDungeon-4b5b481e.png",
+   "bytes": 60752,
+   "sha256": "5d529a4e0e7a3f78969c5e7d2f31284443167dcd4ebb02ec60e4b1cfe568edd9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/prison/01-Shattered-Pixel-Shattered-Pixel-Dungeon's-pris-Gamedev-Mastodon-5066b7c6.png",
+   "bytes": 58800,
+   "sha256": "baead193363a2b8f46a9c4d8e483dbf77328faca1b8eb924eb89774f6fcb1085"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/prison/02-Pixel-Fantasy-Castle-Prison-by-Szadi-art-5fb72cf7.png",
+   "bytes": 20336,
+   "sha256": "6753c26544f13fb69d0170d0e920c2588774d7c525cdb4a8d99975ca4cb6be6b"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/sewers/01-Online-pixel-dungeon-r-PixelDungeon-e8aab865.png",
+   "bytes": 73597,
+   "sha256": "ec30a3c1db9f3c6d7373eeea7ef8e3277745e073338df55d8ce24bac01aefd1f"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/tiles/01-Watabou-Pixel-Dungeon-Wiki-Fandom-1311de1b.png",
+   "bytes": 3416,
+   "sha256": "269ee34941f56ffab7f8b711e33fa605e3a8b5a9f2fb72544183da581a5706c7"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/tiles/02-Pixel-Dungeon-graphics-by-Watabou-OpenGameArt-org-4d497a20.png",
+   "bytes": 266646,
+   "sha256": "1c1f878083a9863c6a4039f372742e7e60a1fd4685bcd1e1e166f69904527d19"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/tiles/03-Pixel-Dungeon-graphics-by-Watabou-OpenGameArt-org-62ee24a3.png",
+   "bytes": 283437,
+   "sha256": "f890762a4bf516f19ef3ecee330732bf480cb93b8d5dd0ddb12fda91b8ffb339"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/tiles/04-Watabou-vs-AI-Battle-Maps-Which-Fits-Your-Table-4546f1fe.png",
+   "bytes": 662929,
+   "sha256": "b0b169047e63f68402f217efe91ad89597f1d56c5efc9e6117f37232fdb16c3e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/references/tiles/atlas-top-enlarged.png",
+   "bytes": 116248,
+   "sha256": "938badcf38c3d42a217787ede747ee2f099ccb72b644d0e4b5c5a5979d0b03f0"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-trampled-vegetation/trampled_prototype.py",
+   "bytes": 2281,
+   "sha256": "2c3050a4ab7163ae69509f01107af844b202b9ed40c72eab07bea961073b402d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/README.md",
+   "bytes": 7061,
+   "sha256": "207b34b236c5b18c39e6e5f639ed3be2273c7de23b55dd0e1080b1b91b5bd07e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/normal-fov-water.png",
+   "bytes": 20938,
+   "sha256": "96c2f884d269cb75bff0f28b6a0d1dcd614d08e70d4193fe68de6df333e9dbdb"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/river-v3.patch",
+   "bytes": 8105,
+   "sha256": "e2fdef833f547039f1ca9853b21a64050176bda428771849fceadb07a24b3121"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/test-results.json",
+   "bytes": 160550,
+   "sha256": "5b881f16fe909a4bf64f1dc449f3d0a8bae97112df296cbf2f5d7826405776f5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/test_boss_boundary_v3.py",
+   "bytes": 4288,
+   "sha256": "7710645ff1cbc0581c29867c31f182d9cffa2a7566902a43eb40af3ffdd38402"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/test_floor26_v2_compat.py",
+   "bytes": 1477,
+   "sha256": "8d7d078708d91db5cddd8f93f06c5df90f641bd761a250ffbc31ee3ec5419784"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/test_render_fov.py",
+   "bytes": 5083,
+   "sha256": "9498ca563fcc2b0214a943c85fa75e5abdff35e9a7f3b63669258e79c8b1191d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/river-integration/v3/test_river_v3.py",
+   "bytes": 10186,
+   "sha256": "3a3d9f9c05d3d11849f50235c39b42de545f5886b1f63557bf2b251c34d2970c"
+  },
+  {
+   "path": "dungeon-tiles-pilot/sewers_tile_pilot.py",
+   "bytes": 6309,
+   "sha256": "cb61f3682693912c2d1659e02b77fb3b1ddf5b6d517917ddd9fce54e52f6ec8e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/sewers_wall_water_pilot-v4.py",
+   "bytes": 4237,
+   "sha256": "37dfdd4f8c5ac8e23fadaef8f2f23fff54e822b502bb03979502b66ffc8d0f0e"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/AUDIT.md",
+   "bytes": 7592,
+   "sha256": "0ec62c24358293b9928c467e4874a17435bae0df66fa4e394a4a29aeb734dfa8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/caves-staged-v2.png",
+   "bytes": 188792,
+   "sha256": "a52bca1955902bef7477ee0f2608966fe30352b4efaabbf2b95530c32a16c403"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/caves-staged-v3.png",
+   "bytes": 188785,
+   "sha256": "0f6c1d798a8b36d6c150946e8bf75b8e57e4689bff7082a8972669c68ea37cb6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/caves-staged.png",
+   "bytes": 92320,
+   "sha256": "dabbdaa3650b4daa9d0e214d05ba015e1d7371ba6524712c27c0f50fc8a94418"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/check_projected_faces.py",
+   "bytes": 2316,
+   "sha256": "2d7c331dc7e962b44df2795a7458948f672593b82fe566baa52420b7a64731a9"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/check_seams.py",
+   "bytes": 2168,
+   "sha256": "6f68ecd58da5e96534dd805ade7400304eb2aa658a61ab4d22884ccfb8244864"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/city-staged-v2.png",
+   "bytes": 160910,
+   "sha256": "9b95adc65c987d79a210cc07aa58ee75a73f004f02d6896b6c603b53d9268692"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/city-staged-v3.png",
+   "bytes": 160900,
+   "sha256": "1a49b9be0a8c3405d658c37936469515292ba366a3dfc1df4b7511435d830d59"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/city-staged.png",
+   "bytes": 127631,
+   "sha256": "16f3121a94af9ebc11583974d7ddbd360824f7b8a90775b29c70ae38180e8ad5"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/extract_existing.py",
+   "bytes": 1896,
+   "sha256": "60a7a648f53f0164a8d5f7d7a00a44c8e59e29262602dd7c593d4f98eeeeb421"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/halls-staged-v2.png",
+   "bytes": 181504,
+   "sha256": "5fe92a35d4bc5234dd534b1e9ee6678a15b96c41755ddb5ca68db73637324260"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/halls-staged-v3.png",
+   "bytes": 181568,
+   "sha256": "b9f221ba87622b306b753d01bce42cde71a36b0e967e664e93b25d2301f73fee"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/halls-staged.png",
+   "bytes": 159925,
+   "sha256": "5c4a16ae76193a69e4651560b2250bd0bb55133aa1ae588c5c26653f523b36db"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/make_patch.py",
+   "bytes": 844,
+   "sha256": "3dcb4c0e6aa3a68d8996c7914e660745ffffb045cf424a4d6a7f0f0b4b7ffe94"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/prison-staged-v2.png",
+   "bytes": 183795,
+   "sha256": "dc6e14acf6357c909f2e2b55359f48242824bf07c745bc6d327d6fd7ffcd6f8d"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/prison-staged-v3.png",
+   "bytes": 183790,
+   "sha256": "10cc5e37d6041f83a311e4601435249eb1c6867a5c6cda83e9da92165ef877dc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/prison-staged.png",
+   "bytes": 158534,
+   "sha256": "4b271c379868e4023be4e9c185b5403d7f7ed67c80766b722e495189a7b9d3e4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/projected-faces.json",
+   "bytes": 5507,
+   "sha256": "f3f9dcc1f15b36807124dfbf152545706b950aa0ad6ba0ab881287601af51741"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/run_checks.py",
+   "bytes": 7139,
+   "sha256": "21575073f68e7fa77f55b4eaad30c243bb293e34a8295d9d17038f65a9a15e13"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/seam-results-v2.json",
+   "bytes": 19374,
+   "sha256": "02228f65b611b22fbd3f0781567be9422da17ad0a36e6bdd886e87cd75003fef"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/seam-results.json",
+   "bytes": 19458,
+   "sha256": "fdb35af5e3f10363b668b6a78a570b4bd659a2f32058dcb18033daae7c2effe4"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/sewers-baseline-v2.png",
+   "bytes": 111059,
+   "sha256": "d45be9e23ea510de90e26a7735efc75c67d98bd7f5968638e89b3bd50f8691cc"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/sewers-baseline-v3.png",
+   "bytes": 111039,
+   "sha256": "1a0895a59df55fc3ed8b67d5a0ddcc96fd7e735c48b370283f9099fc2761bfde"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/sewers-staged-v2.png",
+   "bytes": 161419,
+   "sha256": "f44c487986fb6507ea571a858ba57a3bf60eb248ec592e32158ef041e13d7753"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/sewers-staged-v3.png",
+   "bytes": 154896,
+   "sha256": "d9bd192c0e7120cac859846a62c6e13354c59729806f6a68fac6a835dc83739a"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/sewers-staged.png",
+   "bytes": 140800,
+   "sha256": "9379261d3705e0c7f91f79c22c797ebaed869f0d2e0af15d82f0e2b754f8b3e1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/test-results-v2.json",
+   "bytes": 18592,
+   "sha256": "a8c46023feca0fe21f02c3662fb3f66df694ab579b9256165fa0b84d52158c12"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/test-results-v3.json",
+   "bytes": 18588,
+   "sha256": "28656179a158525d6b5dd148eec88da3d7f227ada77885a7952fecb8fc3cb6aa"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/test-results.json",
+   "bytes": 13513,
+   "sha256": "3048b0f98343de2ce854fc675bd895d33a3f23f7feeaf22bf0d4ee37a5175308"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/wall-renderer.patch",
+   "bytes": 557,
+   "sha256": "cb50c183a7cf73f37efb1e10dd2f6f89fb84e0dc29ca1ae3fb87b1247e9998a8"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/wall_meshes.json",
+   "bytes": 4597668,
+   "sha256": "b4f0607ab86f7e2b23fcd712757222eaa1640cfe657b155b4c38a630d71aba98"
+  },
+  {
+   "path": "dungeon-tiles-pilot/wall-refactor/wall_refactor.py",
+   "bytes": 2341,
+   "sha256": "7a79b3fdcf0971d643297ce8d66ca5af587ea3d23a38cb8788cbeb01593d46d1"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-stairs/delivery/regional_stairs.py",
+   "bytes": 8193,
+   "sha256": "6e4455144ebec2240b3c4958d3f02b1fdd61f3961d49d9518c80c4a35777ded6"
+  },
+  {
+   "path": "dungeon-tiles-pilot/regional-signs/regional_signs.py",
+   "bytes": 3579,
+   "sha256": "a0c2fb61db80bf96a9b278b03fa213761f09a96578e002b789eb1072d4770eda"
+  }
+ ]
+}

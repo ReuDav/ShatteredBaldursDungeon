@@ -17,6 +17,7 @@ from pathlib import Path
 
 APP_DIR_NAME = "dungeon-of-the-eye"
 SAVE_DIR_ENV = "DOTEYE_SAVE_DIR"
+SETTINGS_DIR_ENV = "DOTEYE_SETTINGS_DIR"
 
 
 def user_data_dir() -> Path:
@@ -40,7 +41,25 @@ def project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _override_dir(env_name: str) -> Path | None:
+    """Return (and create) the folder named by an environment override."""
+    override = os.environ.get(env_name, "").strip()
+    if not override:
+        return None
+    path = Path(override).expanduser()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def settings_path() -> Path:
+    """Path of ``settings.json``, optionally redirected for tests.
+
+    ``DOTEYE_SETTINGS_DIR`` points the file at a throwaway folder, which the
+    test suite sets so no test can read or overwrite real settings.
+    """
+    override = _override_dir(SETTINGS_DIR_ENV)
+    if override is not None:
+        return override / "settings.json"
     return user_data_dir() / "settings.json"
 
 
@@ -52,11 +71,9 @@ def save_dir() -> Path:
     slots.  A read-only installation falls back to the per-user data directory
     instead of failing the save.
     """
-    override = os.environ.get(SAVE_DIR_ENV, "").strip()
-    if override:
-        path = Path(override).expanduser()
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+    override = _override_dir(SAVE_DIR_ENV)
+    if override is not None:
+        return override
     path = project_root() / "saves"
     try:
         path.mkdir(parents=True, exist_ok=True)

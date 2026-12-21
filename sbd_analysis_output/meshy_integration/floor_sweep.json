@@ -1,0 +1,188 @@
+{
+ "seed": 4242,
+ "floors": [
+  {
+   "floor": 1,
+   "zone": "sewers",
+   "static_faces": 96995,
+   "min_floor_faces": 73,
+   "min_wall_faces": 55
+  },
+  {
+   "floor": 2,
+   "zone": "sewers",
+   "static_faces": 91008,
+   "min_floor_faces": 73,
+   "min_wall_faces": 55
+  },
+  {
+   "floor": 3,
+   "zone": "sewers",
+   "static_faces": 93514,
+   "min_floor_faces": 73,
+   "min_wall_faces": 55
+  },
+  {
+   "floor": 4,
+   "zone": "sewers",
+   "static_faces": 87002,
+   "min_floor_faces": 73,
+   "min_wall_faces": 55
+  },
+  {
+   "floor": 5,
+   "zone": "sewers",
+   "static_faces": 55784,
+   "min_floor_faces": 73,
+   "min_wall_faces": 55
+  },
+  {
+   "floor": 6,
+   "zone": "prison",
+   "static_faces": 119931,
+   "min_floor_faces": 103,
+   "min_wall_faces": 159
+  },
+  {
+   "floor": 7,
+   "zone": "prison",
+   "static_faces": 126706,
+   "min_floor_faces": 103,
+   "min_wall_faces": 159
+  },
+  {
+   "floor": 8,
+   "zone": "prison",
+   "static_faces": 161633,
+   "min_floor_faces": 103,
+   "min_wall_faces": 159
+  },
+  {
+   "floor": 9,
+   "zone": "prison",
+   "static_faces": 146442,
+   "min_floor_faces": 103,
+   "min_wall_faces": 159
+  },
+  {
+   "floor": 10,
+   "zone": "prison",
+   "static_faces": 83362,
+   "min_floor_faces": 103,
+   "min_wall_faces": 159
+  },
+  {
+   "floor": 11,
+   "zone": "caves",
+   "static_faces": 98563,
+   "min_floor_faces": 72,
+   "min_wall_faces": 74
+  },
+  {
+   "floor": 12,
+   "zone": "caves",
+   "static_faces": 108094,
+   "min_floor_faces": 72,
+   "min_wall_faces": 74
+  },
+  {
+   "floor": 13,
+   "zone": "caves",
+   "static_faces": 116943,
+   "min_floor_faces": 72,
+   "min_wall_faces": 74
+  },
+  {
+   "floor": 14,
+   "zone": "caves",
+   "static_faces": 105215,
+   "min_floor_faces": 72,
+   "min_wall_faces": 74
+  },
+  {
+   "floor": 15,
+   "zone": "caves",
+   "static_faces": 101215,
+   "min_floor_faces": 72,
+   "min_wall_faces": 74
+  },
+  {
+   "floor": 16,
+   "zone": "dwarven",
+   "static_faces": 88174,
+   "min_floor_faces": 50,
+   "min_wall_faces": 61
+  },
+  {
+   "floor": 17,
+   "zone": "dwarven",
+   "static_faces": 72745,
+   "min_floor_faces": 50,
+   "min_wall_faces": 61
+  },
+  {
+   "floor": 18,
+   "zone": "dwarven",
+   "static_faces": 72203,
+   "min_floor_faces": 50,
+   "min_wall_faces": 61
+  },
+  {
+   "floor": 19,
+   "zone": "dwarven",
+   "static_faces": 74705,
+   "min_floor_faces": 50,
+   "min_wall_faces": 61
+  },
+  {
+   "floor": 20,
+   "zone": "dwarven",
+   "static_faces": 68179,
+   "min_floor_faces": 50,
+   "min_wall_faces": 61
+  },
+  {
+   "floor": 21,
+   "zone": "hell",
+   "static_faces": 183887,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  },
+  {
+   "floor": 22,
+   "zone": "hell",
+   "static_faces": 171911,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  },
+  {
+   "floor": 23,
+   "zone": "hell",
+   "static_faces": 150098,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  },
+  {
+   "floor": 24,
+   "zone": "hell",
+   "static_faces": 174929,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  },
+  {
+   "floor": 25,
+   "zone": "hell",
+   "static_faces": 179248,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  },
+  {
+   "floor": 26,
+   "zone": "final",
+   "static_faces": 254092,
+   "min_floor_faces": 132,
+   "min_wall_faces": 113
+  }
+ ],
+ "failures": []
+}

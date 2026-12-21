@@ -19,9 +19,10 @@ from game.config import TILE
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.world import DOOR, Chest, FLOOR, WALL
 from game.data.bestiary import make_mimic
+from game.core.player import Player
 from game.data.items import (
-    ARMORS, SHIELDS, WEAPONS, gear_drop, item_category, item_name, item_sell_price,
-    item_visual, split_upgrade,
+    ARMORS, SHIELDS, WEAPONS, gear_drop, item_category, item_display_name,
+    item_name, item_sell_price, item_visual, split_upgrade,
 )
 from game.game import Game
 from game.render3d.camera import Camera3D, MAX_DISTANCE, MIN_DISTANCE
@@ -68,11 +69,11 @@ class TestCloseCamera(unittest.TestCase):
 
 
 class TestMimicSpawn(unittest.TestCase):
-    def test_about_one_percent_of_chests_are_flagged(self):
+    def test_spd_one_in_twenty_chests_are_flagged(self):
+        # SPD 3.3.8 parity: the base Mimic chance is 1/20 (5%) per generated
+        # chest.  The locked floor-key chest and the diamond chest are never
+        # mimics, so the overall rate stays slightly below 5%.
         flagged = total = 0
-        # The generated chests now include the diamond-vault chest and the
-        # more numerous rooms, so the sample is larger; twelve seeds keep the
-        # 1% check stable against a single unlucky draw.
         for seed in (31337, 4242, 77, 991, 5050, 808, 13, 2024, 64, 777, 1024, 55):
             generator = DungeonGenerator(seed=seed)
             for floor in range(1, 27):
@@ -81,8 +82,8 @@ class TestMimicSpawn(unittest.TestCase):
                 flagged += sum(1 for chest in level.chests if chest.mimic)
         self.assertGreater(total, 400)
         rate = flagged / total
-        self.assertGreater(rate, 0.003)
-        self.assertLess(rate, 0.025)
+        self.assertGreater(rate, 0.025)
+        self.assertLess(rate, 0.09)
 
     def test_mimic_appears_exactly_on_the_chest_position(self):
         game = Game(seed=8)
@@ -99,7 +100,7 @@ class TestMimicSpawn(unittest.TestCase):
         self.assertTrue(chest.consumed)
         self.assertFalse(chest.loot)
 
-    def test_mimic_is_deep_scaled_and_drops_the_upgrade_scroll(self):
+    def test_mimic_is_deep_scaled_and_drops_no_ground_only_item(self):
         shallow = make_mimic(0, 0, 1)
         deep = make_mimic(0, 0, 20)
         self.assertGreater(deep.max_hp, shallow.max_hp)
@@ -121,26 +122,41 @@ class TestMimicSpawn(unittest.TestCase):
                      if getattr(entity, "template_key", "") == "mimic")
         game.engine.apply_damage(mimic, 99999, "physical", game.player)
         keys = [item.key for item in level.items]
-        self.assertIn("upgrade_scroll", keys)
+        # Ground-only rule: no Mimic may drop an upgrade scroll or strength
+        # potion.  Its richer loot is other consumables and gear.
+        self.assertNotIn("upgrade_scroll", keys)
+        self.assertNotIn("strength_potion", keys)
         self.assertGreaterEqual(len(keys), 4)
 
 
 class TestStrengthPotions(unittest.TestCase):
-    def test_three_per_boss_floor_two_behind_the_key_lock(self):
-        for floor in (5, 10, 15, 20, 25):
-            level = DungeonGenerator(seed=4242).generate(floor)
-            locked = [chest for chest in level.chests if chest.locked][0]
-            in_chest = [key for key in locked.loot if key == "strength_potion"]
-            on_floor = [item for item in level.items if item.key == "strength_potion"]
-            self.assertEqual(len(in_chest), 2, f"floor {floor}")
-            self.assertEqual(len(on_floor), 1, f"floor {floor}")
-            self.assertEqual(len(in_chest) + len(on_floor), 3)
+    def test_exactly_two_strength_potions_per_five_floor_region(self):
+        # SPD parity (Dungeon.LimitedDrops.posNeeded): 2 Potions of Strength
+        # per 5-floor region, spread over two floors of the region.
+        from game.core.dungeon_generator import region_quota_plan
+        generator = DungeonGenerator(seed=4242)
+        for region in ((1, 5), (6, 10), (11, 15), (16, 20), (21, 25)):
+            total = 0
+            for floor in range(region[0], region[1] + 1):
+                level = generator.generate(floor)
+                on_floor = [item for item in level.items
+                            if item.key == "strength_potion"]
+                in_chests = sum(1 for chest in level.chests
+                                for key in chest.loot if key == "strength_potion")
+                self.assertEqual(in_chests, 0, f"floor {floor}")
+                self.assertEqual(len(on_floor),
+                                 region_quota_plan(4242, floor)["strength_potion"],
+                                 f"floor {floor}")
+                total += len(on_floor)
+            self.assertEqual(total, 2, f"region {region}")
 
-    def test_non_boss_cycle_floors_do_not_get_the_cache(self):
-        for floor in (1, 2, 3, 6, 7, 11, 26):
+    def test_strength_draught_never_hides_behind_the_key_lock(self):
+        for floor in (1, 2, 3, 5, 6, 7, 11, 26):
             level = DungeonGenerator(seed=4242).generate(floor)
             locked = [chest for chest in level.chests if chest.locked][0]
             self.assertNotIn("strength_potion", locked.loot, f"floor {floor}")
+        level = DungeonGenerator(seed=4242).generate(26)
+        self.assertFalse(any(item.key == "strength_potion" for item in level.items))
 
 
 class TestPreUpgradedWeapons(unittest.TestCase):
@@ -382,6 +398,149 @@ class TestShop(unittest.TestCase):
         fresh.apply_state(state)
         self.assertTrue(fresh.shop["stock"][0]["sold"])
         self.assertFalse(fresh.shop["stock"][1]["sold"])
+
+
+class TestGearIdentificationAndUpgradeTop(unittest.TestCase):
+    def test_identifying_text_is_gone_and_gear_id_range_is_150_300(self):
+        from game.ui import hud
+        from game.data.spd_parity import GEAR_ID_MIN_STEPS, GEAR_ID_MAX_STEPS
+        self.assertFalse(hasattr(hud, "IDENTIFYING_TEXT"))
+        self.assertEqual((GEAR_ID_MIN_STEPS, GEAR_ID_MAX_STEPS), (150, 300))
+        player = Player(0, 0, "harcos")
+        key = "longsword+2"
+        player.add_item(key, 1)
+        self.assertTrue(player.equip(key))
+        threshold = player.gear_id_threshold(key)
+        self.assertGreaterEqual(threshold, 150)
+        self.assertLessEqual(threshold, 300)
+        self.assertNotIn("+2", item_display_name(key, player))
+        player.tick_gear_identification(149)
+        self.assertFalse(player.gear_fully_identified(key))
+        player.tick_gear_identification(threshold - 149)
+        self.assertTrue(player.gear_fully_identified(key))
+        self.assertIn("+2", item_display_name(key, player))
+
+    def test_cursed_and_plain_gear_are_identified_after_150_to_300_steps(self):
+        from game.data.items import gear_visible_upgrade, with_curse
+        from game.data.spd_parity import GEAR_ID_MIN_STEPS, GEAR_ID_MAX_STEPS
+        cases = (("longsword+2", "leather+1"),
+                 (with_curse("sword+1", 2), with_curse("leather+1", 1)))
+        for weapon_key, armor_key in cases:
+            player = Player(0, 0, "harcos")
+            player.add_item(weapon_key, 1)
+            player.add_item(armor_key, 1)
+            self.assertEqual(player.equip(weapon_key), weapon_key)
+            self.assertEqual(player.equip(armor_key), armor_key)
+            for key in (weapon_key, armor_key):
+                self.assertFalse(player.gear_fully_identified(key))
+                threshold = player.gear_id_threshold(key)
+                self.assertGreaterEqual(threshold, GEAR_ID_MIN_STEPS)
+                self.assertLessEqual(threshold, GEAR_ID_MAX_STEPS)
+            player.tick_gear_identification(GEAR_ID_MAX_STEPS)
+            for key in (weapon_key, armor_key):
+                self.assertTrue(player.gear_fully_identified(key))
+                self.assertEqual(gear_visible_upgrade(key, player),
+                                 split_upgrade(key)[1])
+                self.assertIn(f"+{split_upgrade(key)[1]}",
+                              item_display_name(key, player))
+
+    def test_blue_background_disappears_after_full_identification(self):
+        import pygame
+        from game.data.items import gear_row_blue
+        from game.ui.hud import HUD
+        player = Player(0, 0, "harcos")
+        key = "longsword+2"
+        player.add_item(key, 1)
+        self.assertTrue(player.equip(key))
+
+        def sample():
+            surface = pygame.Surface((160, 24))
+            surface.fill((0, 0, 0))
+            HUD._inventory_row_fill(
+                surface, pygame.Rect(0, 0, 160, 24), 0, False, False, None,
+                cursed=False, blue=gear_row_blue(key, player))
+            return surface.get_at((40, 10))[:3]
+
+        before = sample()
+        self.assertGreater(before[2], before[0], "worn gear starts with blue wash")
+        player.tick_gear_identification(player.gear_id_threshold(key))
+        self.assertTrue(player.gear_fully_identified(key))
+        after = sample()
+        self.assertLess(after[2], 60, "identified gear must lose the blue wash")
+        self.assertLessEqual(after[2], after[0])
+
+    def test_scroll_of_upgrade_keeps_every_weapon_detail(self):
+        from game.data.items import (
+            enchantment_of, gear_visible_upgrade, with_curse,
+            with_enchantment,
+        )
+        game = Game(seed=41)
+        game.start_new_game("harcos", seed=41)
+        player = game.player
+        old = with_enchantment("longsword+2", "blazing")
+        player.add_item(old, 1)
+        self.assertEqual(player.equip(old), old)
+        player.tick_gear_identification(300)
+        self.assertTrue(player.gear_fully_identified(old))
+        before_name = item_display_name(old, player)
+        before_walk = player.gear_walk.get(old, 0.0)
+        before_threshold = player.gear_id_threshold(old)
+        player.add_item("upgrade_scroll", 1)
+        game._apply_upgrade(("weapon", old))
+        new = player.last_upgraded_key
+        self.assertEqual(new, with_enchantment("longsword+3", "blazing"))
+        self.assertEqual(player.weapon_key, new)
+        self.assertEqual(player.weapon_upgrade(new), 3)
+        self.assertEqual(enchantment_of(new).key, "blazing")
+        self.assertTrue(player.gear_fully_identified(new))
+        self.assertEqual(gear_visible_upgrade(new, player), 3)
+        after_name = item_display_name(new, player)
+        self.assertIn("+3", after_name)
+        self.assertIn("Lángoló", after_name)
+        self.assertEqual(after_name, before_name.replace("+2", "+3"))
+        self.assertEqual(player.gear_walk.get(new, 0.0), before_walk)
+        self.assertEqual(player.gear_id_threshold(new), before_threshold)
+        self.assertEqual(player.gear_walk.get(new), player.gear_walk.get(new))
+        # A cursed weapon keeps its curse, enchantment and known state too.
+        cursed = with_curse(with_enchantment("sword+1", "shocking"), 2)
+        player.add_item(cursed, 1)
+        player.equip(cursed)
+        player.tick_gear_identification(300)
+        level = player.upgrade_weapon(cursed)
+        upgraded = player.last_upgraded_key
+        self.assertEqual(level, 2)
+        self.assertEqual(upgraded, with_curse(with_enchantment("sword+2", "shocking"), 2))
+        self.assertEqual(enchantment_of(upgraded).key, "shocking")
+        self.assertTrue(player.gear_fully_identified(upgraded))
+        self.assertIn("+2", item_display_name(upgraded, player))
+        self.assertIn("átkozott -2", item_display_name(upgraded, player))
+        # Armour upgraded by the scroll keeps its known state and full name.
+        armor = player.armor_key
+        before_armor = item_display_name(armor, player)
+        player.add_item("upgrade_scroll", 1)
+        game._apply_upgrade(("armor", armor))
+        new_armor = player.last_upgraded_key
+        self.assertEqual(player.armor_key, new_armor)
+        self.assertTrue(player.gear_fully_identified(new_armor))
+        self.assertIn("+1", item_display_name(new_armor, player))
+        self.assertEqual(item_display_name(new_armor, player),
+                         before_armor.replace("+", "+1") if "+" in before_armor
+                         else before_armor + " +1")
+
+    def test_last_upgraded_item_is_the_first_backpack_row(self):
+        game = Game(seed=31)
+        game.start_new_game("harcos", seed=31)
+        player = game.player
+        player.add_item("dagger+1", 1)
+        player.add_item("upgrade_scroll", 1)
+        game._apply_upgrade(("weapon", player.weapon_key))
+        upgraded = player.last_upgraded_key
+        self.assertTrue(upgraded)
+        game.show_inventory = True
+        game.draw()
+        weapon_keys = [key for _row, kind, key, _name in game.hud.inventory_rows
+                       if kind == "weapon"]
+        self.assertEqual(weapon_keys[0], upgraded)
 
 
 if __name__ == "__main__":

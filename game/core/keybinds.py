@@ -87,6 +87,30 @@ class Keybinds:
                     if value in MODIFIER_KEYS and action != SPRINT_ACTION:
                         continue  # keep the default instead of a dead binding
                     self.map[action] = value
+        self._repair_duplicate_keys()
+
+    def _repair_duplicate_keys(self) -> None:
+        """Resolve duplicate keys from older or hand-edited saved bindings.
+
+        The action whose default owns a key keeps it; the other owners return
+        to their defaults.  Valid swaps have no duplicates and stay untouched.
+        A reset can collide with another custom binding, so repeat until every
+        key has one owner.
+        """
+        while True:
+            owners: dict[int, list[str]] = {}
+            for action, key in self.map.items():
+                owners.setdefault(key, []).append(action)
+            conflicts = {key: actions for key, actions in owners.items()
+                         if len(actions) > 1}
+            if not conflicts:
+                return
+            for key, actions in conflicts.items():
+                keeper = next((action for action in actions
+                               if DEFAULT_BINDINGS[action] == key), actions[0])
+                for action in actions:
+                    if action != keeper:
+                        self.map[action] = DEFAULT_BINDINGS[action]
 
     def key(self, action: str) -> int | None:
         return self.map.get(action)

@@ -32,7 +32,7 @@ valamint HUD- és játékmenü-mentés van.
 ### Követelmények
 
 * Python **3.10+** (tesztelt: 3.13.14)
-* `pygame >= 2.5` (a `requirements.txt` tartalmazza)
+* `pygame >= 2.5` és `numpy >= 1.24` (a `requirements.txt` tartalmazza)
 * Linux vagy Windows, egér + billentyűzet
 
 ### Telepítés és indítás
@@ -75,21 +75,25 @@ python -m pip install pyinstaller
 python helper/build_exe.py           # Tkinter felület
 python helper/build_exe.py --check   # eszközök ellenőrzése
 python helper/build_exe.py --build   # ugyanaz headless módban
-python helper/build_exe.py --build --target floor   # ShatteredFloorViewer
-python helper/build_exe.py --build --target item    # ShatteredItemViewer
-python helper/build_exe.py --build --target entity  # ShatteredEntityViewer
-python helper/build_exe.py --build --target icon    # icon_viewer
-python helper/build_exe.py --build --target all     # mind az öt exe
+python helper/build_exe.py --build --target floor     # ShatteredFloorViewer
+python helper/build_exe.py --build --target new_floor # ShatteredNewFloorViewer
+python helper/build_exe.py --build --target weapon_fit # weapon_fit_harness
+python helper/build_exe.py --build --target item      # ShatteredItemViewer
+python helper/build_exe.py --build --target entity    # ShatteredEntityViewer
+python helper/build_exe.py --build --target icon      # icon_viewer
+python helper/build_exe.py --build --target editor    # ShatteredModelEditor
+python helper/build_exe.py --build --target all       # minden exe (a new_floor is része)
 python main.py --build-exe           # a játék belépési pontjáról
-python main.py --build-viewers       # mind az öt exe (target all)
+python main.py --build-viewers       # minden exe (target all)
 ```
 
-Az öt futtatható fájl mindig a **projekt gyökerébe** kerül:
+A futtatható fájlok mindig a **projekt gyökerébe** kerülnek:
 `ShatteredBaldursDungeon(.exe)`, `ShatteredFloorViewer(.exe)`,
-`ShatteredItemViewer(.exe)`, `ShatteredEntityViewer(.exe)` és
-`icon_viewer(.exe)`. A játék és a
+`ShatteredNewFloorViewer(.exe)`, `ShatteredItemViewer(.exe)`,
+`ShatteredEntityViewer(.exe)`, `icon_viewer(.exe)`,
+`weapon_fit_harness(.exe)` és `ShatteredModelEditor(.exe)`. A játék és a
 szintnéző `build.log`/`error.log`,
-a három néző a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
+a többi néző és az editor a saját `build_<név>.log` / `error_<név>.log` fájlját írja.
 
 A builder **egyfájlos** futtathatót ír a **projekt gyökerébe**
 (`ShatteredBaldursDungeon.exe`, Linuxon `ShatteredBaldursDungeon`), a teljes
@@ -138,6 +142,14 @@ zene és a portrék Windows és Linux exportban is elérhetők legyenek; a ját�
 futásidőben a `sys._MEIPASS` alatt keresi őket. Portré vagy MP3 nélkül is
 elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
 
+**Build módok:** a kiadási (release) build a `python helper/build_exe.py --build`
+parancs: egyfájlos, ablakos (`--windowed`), `--clean --noconfirm`, a `tkinter`
+és az `unittest` modulok kizárva, a teljes `assets/` mappával. Hibakereséshez a
+`python helper/build_exe.py --build --console` konzolablakos változatot készít.
+A kimenet mindig a gyökér `ShatteredBaldursDungeon.exe`; a részletek a
+`build.log`-ban vannak, és a build nem hagy teszt- vagy átmeneti fájlokat a
+projektben (a PyInstaller munkakönyvtára a `build/pyinstaller/` alatt van).
+
 ### Külön 26 szintes néző, tárgynéző, ellenségnéző és ikonnéző (`helper/`)
 
 - **`ShatteredFloorViewer`** (`helper/seed_map_viewer.py`,
@@ -145,6 +157,18 @@ elindul: ilyenkor a procedurális portré, illetve néma főmenü jelenik meg.
   futtathatóként; mind az **1–26. szint** bejárható, szabad kamerával, élő
   ellenségmozgással és `Space` szünettel. Indítás forrásból:
   `python main.py --floor-viewer` vagy `python helper/seed_map_viewer.py`.
+- **`ShatteredNewFloorViewer`** (`helper/new_floor_viewer_main.py`,
+  `game/ui/new_floor_viewer.py`): interaktív, mind a **26 szintet** bejáró
+  néző irányítható hőssel. A hős a normál játék gombjaival mozog, a lépcsőn
+  és kattintással is közlekedik. A néző végtelen staminát és teljes
+  sebezhetetlenséget ad (szörnyek, csapdák, grim csapda, szakadék, méreg és
+  éhség ellen). Szintváltás: `[` / `]` (előző / következő), `Home` / `End`
+  (1. / 26. szint), `J` + szint száma + `Enter` (ugrás), `H` (súgó), `Esc`
+  (menü). Indítás forrásból:
+  `python main.py --new-floor-viewer --seed 4242 --depth 12`; headless
+  füstteszt: `python main.py --new-floor-viewer --smoke-test` vagy
+  `ShatteredNewFloorViewer.exe --smoke-test --seed 4242 --depth 12`. Build:
+  `python helper/build_exe.py --build --target new_floor`.
 - **`ShatteredItemViewer`** (`helper/item_viewer.py`): **minden tárgy**
   (fegyverek, páncélok, pajzsok, dobófegyverek, italok, tekercsek, kulcsok,
   ételek, csapdák) valódi 3D mesh-e, középre igazítva. Bal egérgomb + húzás:
@@ -236,6 +260,9 @@ tölthető be.
   * Windows: `%APPDATA%\DungeonOfTheEye\settings.json`
   * Linux: `$XDG_DATA_HOME/dungeon-of-the-eye/settings.json`
     (alapból `~/.local/share/dungeon-of-the-eye/settings.json`)
+  * A `DOTEYE_SETTINGS_DIR` környezeti változó másik mappába irányítja a
+    `settings.json`-t; a fejlesztői tesztcsomag ideiglenes mappára állítja,
+    így nem olvassa és nem írja felül a fejlesztői beállításokat.
 * Nincs Windows-only API, `.exe`-függőség vagy külső szerver.
 * Csak `pygame` + Python standard könyvtár.
 
@@ -378,6 +405,90 @@ tölthető be.
   modelljén a viselt páncélréteg (vászon/szegecs/pikkely) is megjelenik.
 - **Pajzsok:** *Kis pajzs* (−1), *Kerek pajzs* (−2, STR 10), *Sárkánypajzs*
   (−2, STR 12), *Nagy pajzs* (−4, STR 15).
+
+### Fegyver kézpozíciók és támadási animációk
+
+- **Közös kéz-konvenció:** minden fegyver markolata a hős jobb tenyérének
+  középpontjában ül (`PALM_ANCHOR = (0, 0, 0)` a kéz-térben), a penge/hegy a
+  helyi `+Z` tengelyen felfelé mutat, és a kéz gyenge előre (`-Y`) valamint
+  kifelé (`+X`) döntéssel tartja, így nem fordul el 90/180 fokkal és nem vág
+  a törzsbe. A kétkezes fegyverek alsó markolatpontja a bal tenyérben van (IK).
+- **Családonkénti kalibráció** (`game/render3d/weapon_pose.py`): `whip`,
+  `dagger`, `sword`, `two_handed_sword`, `axe`, `blunt`, `fist`,
+  `polearm`, `sweep_polearm`, `staff`, `thrown`, `bow`, `crossbow`, `unarmed`.
+  A tartási dőlés, a helyreállási idő és a támadás ívei családonként eltérnek.
+- **Négyfázisú támadás:** minden fegyver `windup` → `snap/release` →
+  `follow-through` (rövid `hit-stop`-pal) → `recovery` fázisokon megy át.
+  A `pending` támadás a windup + snap ideje alatt fut (a találat a snap
+  végén történik), a follow-through és a recovery a találat után is
+  lejátszódik; minden póz előre kiszámolt érték, nem hoz létre Mesh-et.
+  - *Ostor (A – Fonott bőr ostor):* markolat-pivot + 7 szegmensű lánc,
+    fáziseltolt hullám, ostorcsattanás a snap végén, visszahullámzó recovery.
+  - *Tőr/kés:* gyors, alacsony döfés előre, minimális recovery.
+  - *Egykezes kard:* széles átlós vágás csuklófordítással a végén.
+  - *Kétkezes kard/pallos:* magasabb windup, nehéz ív, kifejezett
+    follow-through és hosszabb, súlyozott recovery.
+  - *Fejsze:* magasra emelt él, lefelé irányuló, súlypont-vezérelt vágás.
+  - *Buzogány/kalapács:* hátra-felfelé húzás, rövid vertikális ütés
+    impact-visszarúgással.
+  - *Lándzsa:* lineáris döfés; *alabárd/hosszúbot:* söprő félköríves vágás.
+  - *Dobófegyverek:* fül mellé húzás, éles előre-csapás, kéz-visszacsapás.
+  - *Íj/számszeríj:* húrfeszítés + célzás, kioldás enyhe visszarúgással.
+  - *Varázspálca/bot:* felemelés és csukló-körzés, majd irányított lökés.
+  - *Puszta kéz/vasököl:* rövid váll-rotáció, gyors egyenes/horogütés.
+- **Ellenőrző nézet:** `python helper/render_weapon_pose_sheet.py` – mind a 63
+  fegyverhez öt pózt (idle, windup, strike, follow, recovery) renderel a
+  `docs/weapon_pose/sheet_1.png` … `sheet_4.png` lapokra, és a
+  `docs/weapon_pose/grip_report.txt` fájlba írja a családot, anchor-t,
+  tengelyt, dőlést, recovery-időt és a kéz-térbeli Z-tartományt.
+- **Ostor variánsok:** az alapértelmezett a **Variáns A – Fonott bőr ostor**
+  (`WHIP_VARIANT = "A"` a `game/config.py`-ban, vagy `SBD_WHIP_VARIANT` env,
+  illetve `whip_settings.set_whip_variant("A"/"B"/"C")`). A váltás egyszerre
+  frissíti az inventory/bolt/Fejlesztés tekercs/gyorssáv ikonját, a kézben
+  tartott modellt, a földi lootot, a tooltipet és a BG illusztrációt.
+
+### Fegyver-illesztés teszt (`weapon_fit_harness`)
+
+Külön teszt-futtatható a fegyverek kézbe illesztésének és támadásainak
+automatizált és vizuális ellenőrzésére. Nem nyitja meg és nem írja felül a
+normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a közös
+`weapon_pose` kalibrációt, a négyfázisú animációkat és az alapértelmezett
+**1. ostor-variánst (A – Fonott bőr ostor)** használja.
+
+- **Build:** `python helper/build_exe.py --build --target weapon_fit` →
+  `weapon_fit_harness.exe` a projekt gyökerében. Forrásból:
+  `python helper/weapon_fit_harness.py --gui` vagy `python main.py --weapon-fit`.
+- **Módok:** `weapon_fit_harness.exe` (GUI), `--analyze` (teljes riport),
+  `--smoke-test` (headless ellenőrzés), `--gui --weapon whip --variant A`,
+  `--capture kép.png --weapon whip --phase snap`.
+- **Nyél-annotáció** (`game/render3d/weapon_pose.py`): minden fegyverhez
+  explicit `grip_bounds` (`z_min`, `z_max`, `tolerance`, `whole`) és
+  `hilt_segments` (`palm_body` / `handle` / `main_grip` + `off_hand_grip` /
+  `bow_grip`) tartozik a kézben tartott modell helyi `+Z` tengelye mentén,
+  valamint `anchor`, `axis`, `forward`, `tilt`, `carry_arm_pitch` és
+  `off_hand_grip_z`. A markolat fölötti kéz-ujj sáv (8 cm) és a
+  `GRIP_WRAP_M` (3,5 cm) ráhagyás része a nyél-zónának; a lapos dobóeszközök,
+  az ökölfegyverek és a hosszúbot teljes teste tenyér-érintkező (`whole`).
+- **Metszésdetektor** (`helper/weapon_fit_harness.py`): a teszt-bábu valódi
+  kar/kéz modelljéhez tartozó kapszula- és gömb-kolliderek (alkar, csukló,
+  kéz, váll) ellen vizsgálja a fegyver sűrű felületi mintáit (csúcsok,
+  felosztott élek, lapközéppontok) az `idle` és a teljes támadásidővonal
+  (`windup → snap/release → hit-stop → follow-through → recovery`) minden
+  fázisában, az ostornál a lánc minden szegmensével. Ha egy nyél-zónán kívüli
+  pont `GRIP_TOLERANCE_M = 12 mm`-nél mélyebben hatol a kolliderbe, az
+  önsebzés: a bábu teszt-HP-je csökken, és a napló rögzíti a `weapon_id`,
+  `variant`, `phase`, `t_norm`, `penetration_depth`, `contact_point`,
+  `contact_normal`, `hand_bone` mezőket.
+- **Vizuális debug nézet:** zöld henger = nyél-zóna, kék gyűrűk = kolliderek,
+  piros pont + nyíl = nem-nyél metszés és kontakt-normál, piros villanás +
+  csökkenő HP-sáv. Kezelés: `Space` szünet, `N`/`P` következő/előző fegyver,
+  `R` újrafuttatás, `1` idle, `2` windup, `3` snap/release, `4` follow-through,
+  `V` ostor variáns (A/B/C), `F5` riport, egérhúzás forgatás, görgő nagyítás.
+- **Riport:** `weapon_fit_report.json`, `weapon_fit_report.csv` és
+  `weapon_fit_report.txt` a futtatható fájl (forrásból a projekt gyökér)
+  mellé; a JSON az összes fegyver sorát, a `collisions` naplót és az
+  előtte/utána értékeket tartalmazza (a kiinduló kalibráció mérése a
+  `BASELINE_BEFORE` táblában van rögzítve).
 
 ### Boltoszoba (6., 11., 16. és 21. szint)
 
@@ -618,7 +729,7 @@ tesztelhető és később más rendererrel is használható.
 ```
 main.py                    belépési pont, CLI (--seed, --smoke-test)
 run.sh / run.bat           platform indítók
-requirements.txt           pygame
+requirements.txt           pygame, numpy
 
 game/
 ├── config.py              felbontás, HUD méretek, billentyűk, alap szabályok
@@ -900,6 +1011,14 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   ablakban a bal oldali felszerelési listán minden birtokolt páncél és pajzs
   kiválasztható, a jobb oldali hátizsákban `[X]` jelzi a viselt darabot, a
   lecserélt felszerelés `xN`-ként megmarad.
+* **Átkozott tárgy felvétele és levétele:** a felvett átkozott felszerelés a
+  hátizsákba kerül, és a sora azonnal piros lesz (a `-N` mérték továbbra is
+  csak teljes azonosítás után látszik). Az átok büntetése (THAC0, sebzés, AC)
+  és a levételi korlátozás csak **felszereléskor** lép életbe: viselve nem
+  vehető le, nem cserélhető és nem dobható el, amíg Átoktörő tekercs (vagy
+  33% eséllyel Fejlesztési tekercs) fel nem oldja. A hátizsákban lévő átkozott
+  példány simán eldobható. Átoktöréskor a `-N` büntetés `+N` fejlesztéssé
+  válik, és a tárgy visszakerül a hátizsákba.
 * **3D páncélréteg:** a karakter modellje a viselt páncélhoz (vászon, bőr,
   szegecselt, lánc, pikkely, lemez) és pajzshoz igazodó réteget kap;
   páncélcsere/levétel után a sziluett a következő képkockán azonnal visszaáll
@@ -1234,8 +1353,12 @@ python -m unittest discover -s tests -t .
   alkaron, a földön álló modell pedig a pereménél érinti a padlót (nem a láb
   alatt, nem a padló alatt).
 * **kézben tartott fegyverek**: fegyvertípusonkénti markolatmagasság
-  (`_GRIP_HEIGHTS`) és 8°-os kifelé döntés; a penge a tenyérből indul, nem a
-  könyökből, és a támadás ívében sem csúszik a karba.
+  (`_GRIP_HEIGHTS`) és családonkénti hordási dőlés (előre és kifelé); a penge a
+  tenyérből indul, nem a könyökből, és a támadás ívében sem csúszik a karba.
+  A kétkezes fegyverek nagyobbak (0,78-as rig-skála, vastagabb test), és a hős
+  mindkét kezével a markolaton tartja őket: a bal kéz az alsó markolaton van,
+  a karok pedig minden pózban (állás, járás, rohanás, támadás, Kai) a fogáson
+  maradnak.
 * **vállpáncélok**: a vászon ruha kivételével minden páncél (köpeny, bőr,
   szegecselt, lánc, pikkely, lemez) háromrétegű, tagolt vállvasat és szegecset
   kap a hős rigjén.
@@ -1270,9 +1393,12 @@ python -m unittest discover -s tests -t .
 * **levendula színű varázsital**: ismeretlen nevű ital, de a 3D modellje
   kardos emberre hasonlító figura (nem üveg); a többi ital klasszikus
   nyakas-dugós fiola, a folyadék színére színezve.
-* **viewerek**: a 26 szintes `ShatteredFloorViewer`, a minden tárgyat mutató
+* **viewerek**: a 26 szintes `ShatteredFloorViewer`, az interaktív
+  `ShatteredNewFloorViewer` (irányítható hős, végtelen stamina,
+  sebezhetetlenség, szintugrás), a minden tárgyat mutató
   `ShatteredItemViewer` és a minden ellenséget, bosst és NPC-t mutató
-  `ShatteredEntityViewer` külön exe-ként is fordítható (`--target all`).
+  `ShatteredEntityViewer` külön exe-ként is fordítható (`--target all`, ami
+  a `new_floor` célt is tartalmazza).
 * **seed viewer**: mind a 26 szint legenerálható, a galéria lapozható, a
   szabad kamera falakon át lát, a `find_anomalies` elkapja a lépcsőre tett
   díszt, a rossz ajtótájolást, a keret nélküli ajtót, az elérhetetlen

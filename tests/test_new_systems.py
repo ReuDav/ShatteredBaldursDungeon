@@ -282,6 +282,21 @@ class TestThreeSlotsAndKeybinds(unittest.TestCase):
         self.assertEqual(binds.key("inventory"), pygame.K_p)
         self.assertNotEqual(binds.key("pause"), pygame.K_p)
 
+    def test_saved_duplicate_bindings_keep_interact_and_repair_camera(self):
+        # Old settings could save E for both Interact and Camera right.
+        binds = Keybinds({"interact": pygame.K_e,
+                          "camera_right": pygame.K_e})
+        self.assertEqual(binds.key("interact"), pygame.K_e)
+        self.assertEqual(binds.key("camera_right"), pygame.K_PERIOD)
+        values = list(binds.to_dict().values())
+        self.assertEqual(len(values), len(set(values)))
+
+    def test_saved_swapped_bindings_roundtrip_without_change(self):
+        binds = Keybinds()
+        binds.assign("pause", pygame.K_i)  # swaps with inventory's key
+        restored = Keybinds(binds.to_dict())
+        self.assertEqual(restored.to_dict(), binds.to_dict())
+
     def test_menu_settings_rebinds_key(self):
         game = Game(seed=3)
         game.draw()

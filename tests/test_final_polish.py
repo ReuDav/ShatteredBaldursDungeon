@@ -329,7 +329,9 @@ class TestInGameKeybinds(unittest.TestCase):
         game._menu_action("keybinds")
         self.assertTrue(game.show_keys)
         game._capture_action = "pause"
-        game._on_key(pygame.K_p)
+        # Keep the capture from changing the shared test settings for later tests.
+        with patch.object(game, "persist_settings"):
+            game._on_key(pygame.K_p)
         self.assertEqual(game.keybinds.key("pause"), pygame.K_p)
         self.assertIsNone(game._capture_action)
 

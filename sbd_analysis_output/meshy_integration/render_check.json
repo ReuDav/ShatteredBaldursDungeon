@@ -1,0 +1,116 @@
+{
+ "1": {
+  "zone": "sewers",
+  "floor_tiles": 591,
+  "min_floor_faces": 73,
+  "wall_tiles": 465,
+  "min_wall_faces": 55,
+  "static_faces": 96995,
+  "kinds": {
+   "floor": 52413,
+   "wall": 31236,
+   "grass": 7182,
+   "sewer_barrel": 1670,
+   "plant": 648,
+   "vine": 600,
+   "door_open": 490,
+   "door": 415
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor01_sewers.png"
+ },
+ "6": {
+  "zone": "prison",
+  "floor_tiles": 366,
+  "min_floor_faces": 103,
+  "wall_tiles": 322,
+  "min_wall_faces": 159,
+  "static_faces": 119931,
+  "kinds": {
+   "wall": 67247,
+   "floor": 42252,
+   "grass": 6048,
+   "skeleton_hang": 1116,
+   "door_open": 495,
+   "grate": 480,
+   "door": 420,
+   "hanging_cage": 346
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor06_prison.png"
+ },
+ "11": {
+  "zone": "caves",
+  "floor_tiles": 533,
+  "min_floor_faces": 72,
+  "wall_tiles": 447,
+  "min_wall_faces": 74,
+  "static_faces": 98563,
+  "kinds": {
+   "floor": 44796,
+   "wall": 42510,
+   "grass": 3654,
+   "mushroom": 1550,
+   "ore": 1410,
+   "stalagmite": 927,
+   "stalactite": 660,
+   "vine": 600
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor11_caves.png"
+ },
+ "16": {
+  "zone": "dwarven",
+  "floor_tiles": 603,
+  "min_floor_faces": 50,
+  "wall_tiles": 491,
+  "min_wall_faces": 61,
+  "static_faces": 88174,
+  "kinds": {
+   "wall": 36299,
+   "floor": 33574,
+   "grass": 8694,
+   "plant": 1584,
+   "bookshelf": 1227,
+   "carpet": 1101,
+   "vine": 900,
+   "statue": 669
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor16_dwarven.png"
+ },
+ "21": {
+  "zone": "hell",
+  "floor_tiles": 582,
+  "min_floor_faces": 132,
+  "wall_tiles": 507,
+  "min_wall_faces": 113,
+  "static_faces": 183887,
+  "kinds": {
+   "floor": 90928,
+   "wall": 84623,
+   "grass": 3276,
+   "ritual_banner": 656,
+   "vine": 600,
+   "flaming_brazier": 594,
+   "door_open": 495,
+   "torch": 437
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor21_hell.png"
+ },
+ "26": {
+  "zone": "final",
+  "floor_tiles": 1388,
+  "min_floor_faces": 132,
+  "wall_tiles": 218,
+  "min_wall_faces": 113,
+  "static_faces": 254092,
+  "kinds": {
+   "floor": 216185,
+   "wall": 32480,
+   "candle_cluster": 1728,
+   "skull_pillar": 1576,
+   "vine": 600,
+   "yog_shrine": 521,
+   "dais": 280,
+   "sign": 225
+  },
+  "screenshot": "C:\\Users\\reuco\\.config\\freebuff-desktop\\local-projects\\7153f2df-cc75-4bbe-89b0-1da40c2b825e\\sbd_analysis_output\\meshy_integration\\screens\\floor26_final.png"
+ }
+}

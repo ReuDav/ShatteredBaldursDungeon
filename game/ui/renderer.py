@@ -16,7 +16,7 @@ import pygame
 
 from game.config import TILE, VIEW_W, VIEW_H
 from game.core.world import (
-    DOOR, FLOOR, LAVA, PILLAR, RUBBLE, STAIRS, WALL, WATER,
+    DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE, STAIRS, WALL, WATER,
 )
 from game.data.items import find_item
 from game.ui import theme as T
@@ -105,6 +105,8 @@ class WorldRenderer:
                     self._draw_water(surface, rect, zone, tx, ty, time, visible)
                 elif tile == LAVA:
                     self._draw_lava(surface, rect, zone, time, visible)
+                elif tile == SLUDGE:
+                    self._draw_sludge(surface, rect, zone, tx, ty, visible)
                 elif tile == STAIRS:
                     pygame.draw.rect(surface, _shade(zone.floor, 0.85), rect)
                     self._draw_stairs(surface, rect, visible)
@@ -149,7 +151,7 @@ class WorldRenderer:
             pygame.draw.line(surface, _shade(base, 0.78), (rect.x + 16, rect.y + 13),
                              (rect.x + 16, rect.y + 30), 1)
         below = level.tile(tx, ty + 1)
-        if below == FLOOR or below == WATER:
+        if below == FLOOR or below == WATER or below == SLUDGE:
             pygame.draw.line(surface, _shade(zone.wall, 0.45),
                              (rect.x, rect.y + TILE - 3), (rect.right, rect.y + TILE - 3), 3)
 
@@ -162,6 +164,24 @@ class WorldRenderer:
                          (rect.x + 20, rect.y + 12 + glow % 5), 1)
         pygame.draw.line(surface, _shade(line_color, 0.8), (rect.x + 12, rect.y + 22),
                          (rect.x + 28, rect.y + 22), 1)
+
+    def _draw_sludge(self, surface, rect, zone, tx, ty, visible) -> None:
+        """Olive / yellow-green sewer muck: four tile variants and bubbles."""
+        variants = ((128, 132, 52), (118, 126, 46), (142, 140, 60),
+                    (108, 116, 44))
+        base = variants[(tx * 7 + ty * 13) % len(variants)]
+        if not visible:
+            base = _shade(base, 0.5)
+        pygame.draw.rect(surface, base, rect)
+        h = (tx * 73856093) ^ (ty * 19349663)
+        gloss = _shade(base, 1.18)
+        pygame.draw.circle(surface, gloss, (rect.x + 8 + h % 7,
+                                            rect.y + 9 + (h >> 3) % 8), 3)
+        pygame.draw.circle(surface, gloss, (rect.x + 20,
+                                            rect.y + 20 + h % 5), 2)
+        if h % 3 == 0:
+            pygame.draw.circle(surface, _shade(base, 0.72),
+                               (rect.x + 14, rect.y + 15), 2)
 
     def _draw_lava(self, surface, rect, zone, time, visible) -> None:
         pulse = int(20 + 14 * math.sin(time * 3 + rect.x * 0.1))
