@@ -572,8 +572,7 @@ class CombatEngine:
         charge = clamp_dew(getattr(player, "dew_charge", 0))
         name = item_display_name("dew_vial", player)
         if charge <= 0:
-            self.log.add("A Harmatfiola üres - taposs magas füvet, hogy "
-                         "Harmatcseppek gyűljenek bele.", "system")
+            self.log.add("Harmatfiola üres - taposs magas füvet.", "system")
             self.add_floating(player.x, player.y - 30, "ÜRES", (172, 200, 212))
             self._sfx("click", 0.45)
             return False
@@ -584,9 +583,7 @@ class CombatEngine:
         if healed > 0:
             self.spawn_heal_effect(player, healed)
         self.add_floating(player.x, player.y - 28, f"+{healed}", (120, 226, 236))
-        self.log.add(f"{name}: {charge}/{DEW_VIAL_MAX} töltet megivása -> "
-                     f"+{healed} HP ({player.hp}/{player.max_hp}); a fiola "
-                     "kiürült (0/20).", "magic")
+        self.log.add(f"{name}: {charge}/{DEW_VIAL_MAX} töltet, +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
         return True
 
     def _update_heal_bursts(self, dt: float) -> None:
@@ -719,8 +716,7 @@ class CombatEngine:
         player.attack_cooldown = max(player.attack_cooldown, 0.35)
         self.add_burst(player.x, player.y, weapon.color, life=0.45, radius=1.1)
         self.add_floating(player.x, player.y - 30, "ELDOBVA", weapon.color)
-        self.log.add(f"Eldobtad: {item_display_name(key, player)} - gömb "
-                     "repül a cél felé.", "combat")
+        self.log.add(f"Eldobva: {item_display_name(key, player)}.", "combat")
         return True
 
     def _land_thrown_weapon(self, projectile: Projectile, x: float, y: float) -> None:
@@ -764,7 +760,7 @@ class CombatEngine:
                 self.log.add(f"FIGYELEM: a(z) {name} hamarosan el fog törni!",
                              "warning")
                 self._sfx("hit_parry", 0.45)
-            self.log.add(f"{name}: {remaining} találat van még benne.", "system")
+            self.log.add(f"{name}: {remaining} találat.", "system")
         spot = self.level.snap_to_floor(x, y, 8) or (x, y)
         self.level.drop_item(key, "weapon", spot[0], spot[1], dropped=True)
         self.add_floating(spot[0], spot[1] - 22, "FÖLDÖN", (204, 194, 166))
@@ -775,7 +771,7 @@ class CombatEngine:
         """Hurl a harmful draught at ``(x, y)`` as a lingering area attack."""
         player = self.player
         if player.pending is not None:
-            self.log.add("Támadás közben nem tudsz italt eldobni.", "system")
+            self.log.add("Támadás közben nincs dobás.", "system")
             return False
         if not is_throwable_potion(key):
             self.log.add(f"{item_display_name(key, player)} nem dobható el.", "system")
@@ -783,8 +779,7 @@ class CombatEngine:
         if key not in player.identified_potions:
             # Throwing does not teach the hero what the bottle holds.  It must
             # be drunk first; only the identified draught can be hurled safely.
-            self.log.add(f"{item_display_name(key, player)} ismeretlen - előbb "
-                         "meg kell inni, hogy kiderüljön, mi az.", "system")
+            self.log.add(f"{item_display_name(key, player)}: ismeretlen ital - előbb idd meg.", "system")
             self.add_floating(player.x, player.y - 30, "ELŐBB IGYÁL MEG",
                               (236, 196, 112))
             return False
@@ -829,8 +824,7 @@ class CombatEngine:
                         self.level.ignite_vegetation(tx, ty, 4.0)
         self.add_burst(x, y, effect["color"], life=0.9, radius=2.6)
         self.add_floating(x, y - 22, "ELDOBVA", effect["color"])
-        self.log.add(f"{item_display_name(key, player)} a földhöz csapódik - "
-                     f"{effect['life']:.0f} mp-ig ható terület.", "magic")
+        self.log.add(f"{item_display_name(key, player)}: becsapódik ({effect['life']:.0f} mp).", "magic")
         return True
 
     def _update_toxic_cloud(self, effect: dict, dt: float) -> None:
@@ -919,13 +913,11 @@ class CombatEngine:
                     if kind == "toxic" and entity.alive:
                         self._leave_cloud_status(entity, "poison", 3.0)
                         if entity.is_player:
-                            self.log.add("A mérgező felhőből kilépve 3 mp-re "
-                                         "megmérgeződsz.", "damage")
+                            self.log.add("Mérgező felhő: 3 mp méreg.", "damage")
                     elif kind == "corrosive" and entity.alive:
                         self._leave_cloud_status(entity, "corrosion", 3.0)
                         if entity.is_player:
-                            self.log.add("A maró felhőből kilépve 3 mp-ig mar "
-                                         "a nyálka.", "damage")
+                            self.log.add("Maró felhő: 3 mp nyálka.", "damage")
                 if not inside:
                     continue
                 effect["inside"].add(entity)
@@ -951,8 +943,7 @@ class CombatEngine:
                 elif kind == "paralytic":
                     entity.statuses.add(make_effect("stun", duration=0.8))
                     if entity.is_player:
-                        self.log.add("A bénító gáz kábít - csak a szünet "
-                                     "használható.", "damage")
+                        self.log.add("Bénító gáz: 3 mp kábultság.", "damage")
                 elif kind == "toxic":
                     if "undead" in getattr(entity, "traits", set()):
                         continue
@@ -1030,13 +1021,12 @@ class CombatEngine:
                 removed = entity.statuses.clear_washable()
                 if removed:
                     if "burn" in removed and "corrosion" in removed:
-                        self.log.add("A víz eloltja a lángokat és lemossa a maró "
-                                     "nyálkát.", "system")
+                        self.log.add("Víz: lángok és nyálka lemosva.", "system")
                     elif "burn" in removed:
-                        self.log.add("A víz eloltja az égő ruhát - az égés megszűnt.",
+                        self.log.add("Víz: égés eloltva.",
                                      "system")
                     else:
-                        self.log.add("A víz lemossa a maró nyálkát.", "system")
+                        self.log.add("Víz: nyálka lemosva.", "system")
 
     def _resolve_levitation_expiry(self, player: Entity) -> None:
         """The levitation ran out while the hero stood above the void."""
@@ -1052,13 +1042,11 @@ class CombatEngine:
         if dealt == 0:
             guard = "a God Mode" if getattr(player, "godmode", False) else \
                 "az Ankh védelme"
-            self.log.add(f"A levitáció elszállt a szakadék fölött, de {guard} "
-                         "felfogja a zuhanást.", "system")
+            self.log.add(f"Levitáció vége szakadék fölött - {guard} felfogja.", "system")
             self.add_floating(player.x, player.y - 38, "HALHATATLAN",
                               (244, 214, 120))
         else:
-            self.log.add(f"A levitáció elszállt a szakadék fölött - a mélybe "
-                         f"zuhansz: -{dealt} HP (a maximum életerőd fele).", "damage")
+            self.log.add(f"Zuhanás: -{dealt} HP (max HP fele).", "damage")
             self.add_floating(player.x, player.y - 38, f"ZUHANÁS -{dealt}",
                               (196, 174, 232))
         self.add_burst(player.x, player.y, (196, 174, 232), life=1.2, radius=2.6)
@@ -1099,8 +1087,7 @@ class CombatEngine:
         # other enemy, and every ranged weapon, stays usable.
         if (target is not None and target is not player and not style.ranged
                 and float(getattr(target, "charm_timer", 0.0)) > 0.0):
-            self.log.add(f"Elcsábítva: nem tudod közelharcban megütni "
-                         f"{target.name}-t.", "combat")
+            self.log.add(f"Elcsábítva: {target.name} nem üthető közelharcban.", "combat")
             self.add_floating(player.x, player.y - 36, "ELCSÁBÍTVA",
                               (236, 120, 186))
             return False
@@ -1144,8 +1131,7 @@ class CombatEngine:
                     return False
                 dist = player.distance_tiles(target)
                 if dist > ability.reach + target.radius / TILE:
-                    self.log.add(f"{ability.name}: a célpont túl messze "
-                                 f"({dist:.1f} csempe, max {ability.reach:.1f}).", "combat")
+                    self.log.add(f"{ability.name}: túl messze ({dist:.1f}/{ability.reach:.1f}).", "combat")
                     return False
         if aim is None:
             aim = (player.x + player.facing[0] * 80, player.y + player.facing[1] * 80)
@@ -1195,8 +1181,7 @@ class CombatEngine:
         self.log.add(f"Ismeretlen ital: {name} - a hatás azonnal sújt.", "damage")
         if key == "liquid_flame":
             player.statuses.add(make_effect("burn", duration=10.0))
-            self.log.add("A folyékony láng végigfut a torkodon: 10 mp égés. "
-                         "Vízes blokk eloltja.", "damage")
+            self.log.add("Láng ital: 10 mp égés.", "damage")
             self.add_floating(player.x, player.y - 34, "LÁNGRA LOBBANSZ",
                               (255, 156, 58))
             self.add_burst(player.x, player.y, (242, 132, 52), life=1.1,
@@ -1205,22 +1190,21 @@ class CombatEngine:
             self.level.ignite_vegetation(tx, ty, 2.0)
         elif key == "toxic_gas":
             player.statuses.add(make_effect("poison", duration=10.0))
-            self.log.add("A mérges gáz a gyomrodba mar: 10 mp mérgezés. "
-                         "Ellenméreg megszünteti.", "damage")
+            self.log.add("Méreg ital: 10 mp méreg.", "damage")
             self.add_floating(player.x, player.y - 34, "MÉRGEZETT", (132, 200, 92))
             self.add_burst(player.x, player.y, (132, 180, 84), life=1.0,
                            radius=2.0)
         elif key == "corrosive_gas":
             player.statuses.add(make_effect("corrosion", duration=10.0))
             self.apply_damage(player, 3 + self.level.floor // 3, "acid", None)
-            self.log.add("A maró gáz roncsolja a bőrödet: maró nyálka 10 mp-re.",
+            self.log.add("Maró ital: 10 mp nyálka.",
                          "damage")
             self.add_floating(player.x, player.y - 34, "MARÓ", (198, 238, 92))
             self.add_burst(player.x, player.y, (163, 230, 53), life=1.0,
                            radius=2.0)
         else:
             player.statuses.add(make_effect("stun", duration=3.0))
-            self.log.add("A bénító gáz megdermeszt: 3 mp kábultság.", "damage")
+            self.log.add("Bénító ital: 3 mp kábultság.", "damage")
             self.add_floating(player.x, player.y - 34, "MEGBÉNULVA", (226, 214, 116))
             self.add_burst(player.x, player.y, (150, 196, 118), life=1.0,
                            radius=2.0)
@@ -1228,7 +1212,7 @@ class CombatEngine:
     def use_item(self, key: str, target: Entity | None = None) -> bool:
         player = self.player
         if player.pending is not None:
-            self.log.add("Támadás közben nem tudsz tárgyat használni.", "system")
+            self.log.add("Támadás közben nincs tárgyhasználat.", "system")
             return False
         item = CONSUMABLES.get(key)
         if item is None:
@@ -1244,8 +1228,7 @@ class CombatEngine:
         if harmful and not was_unknown_harmful:
             # Once the hero knows what the bottle is, it is a throwing weapon:
             # never drunk again.  Unknown draughts fall through to the sip.
-            self.log.add(f"{item.name} csak eldobható: nyomd meg a dobás gombot, "
-                         "és jelöld ki a földet, ahová zuhanjon.", "system")
+            self.log.add(f"{item.name}: csak dobható.", "system")
             self.add_floating(player.x, player.y - 30, "CSAK DOBHATÓ",
                               (240, 176, 96))
             return False
@@ -1259,8 +1242,7 @@ class CombatEngine:
                 return False
         if key == "mirror_image" and self.mirror_image_count() >= MIRROR_IMAGE_LIMIT:
             # A floor holds at most two living copies: never waste a scroll.
-            self.log.add("Ezen a szinten már két tükörkép él - a tekercs nem "
-                         "hív többet, és megmarad.", "system")
+            self.log.add("Két tükörkép él - a tekercs megmarad.", "system")
             self.add_floating(player.x, player.y - 30, "MAX 2 TÜKÖRKÉP",
                               (196, 212, 236))
             return False
@@ -1314,16 +1296,13 @@ class CombatEngine:
                     for delay, amount in parts:
                         player.queue_heal(delay, amount)
                 self.log.add(
-                    f"{item.name}: {healed} HP azonnal, további {max(0, rest)} HP tíz "
-                    f"másodperc alatt ({player.hp}/{player.max_hp} HP)"
-                    + (" - a vérzés eláll." if removed_bleed else "."), "magic")
+                    f"{item.name}: +{healed} HP, +{max(0, rest)} HP/10 mp ({player.hp}/{player.max_hp}).", "magic")
                 self.add_floating(player.x, player.y - 26, f"+{healed}",
                                   (236, 116, 116))
             else:
                 healed = player.heal(total)
                 self.log.add(
-                    f"{item.name}: {healed} HP gyógyulás ({player.hp}/{player.max_hp} HP)"
-                    + (" - a vérzés eláll." if removed_bleed else "."), "magic")
+                    f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp})." + (" Vérzés eláll." if removed_bleed else ""), "magic")
                 self.add_floating(player.x, player.y - 26, f"+{healed}",
                                   (236, 116, 116))
             # A healing draught also eases the sharpest pains: the bleeding
@@ -1333,7 +1312,7 @@ class CombatEngine:
                 if player.statuses.remove(pain_key) is not None:
                     eased.append(pain_key)
             if eased:
-                self.log.add(f"{item.name}: a fájdalom enyhül ({', '.join(eased)}).",
+                self.log.add(f"{item.name}: enyhül ({', '.join(eased)}).",
                              "magic")
             self.spawn_heal_effect(player, total)
         elif item.kind == "heal":
@@ -1341,15 +1320,13 @@ class CombatEngine:
             rolled = self.roller.roll_dice(item.dice)
             healed = player.heal(rolled.total)
             player.statuses.remove("bleed")
-            self.log.add(f"{item.name}: {rolled.detail()} = {healed} HP gyógyulás "
-                         f"({player.hp}/{player.max_hp}).", "magic")
+            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
             self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
             self.spawn_heal_effect(player, rolled.total)
         if item.kind == "food":
             rolled = self.roller.roll_dice(item.dice)
             healed = player.heal(rolled.total)
-            self.log.add(f"{item.name}: {rolled.detail()} = {healed} HP gyógyulás "
-                         f"({player.hp}/{player.max_hp}).", "magic")
+            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
             self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
             self.spawn_heal_effect(player, rolled.total)
             satiety = {"meat": 120.0, "fruit": 60.0,
@@ -1358,8 +1335,7 @@ class CombatEngine:
             minutes = int(satiety // 60)
             seconds = int(satiety % 60)
             span = f"{minutes} perc" if not seconds else f"{minutes}:{seconds:02d}"
-            self.log.add(f"Jóllakott: {item.name} +{span} jóllakottság "
-                         f"({player.hunger_label} {player.hunger_clock_text()}).",
+            self.log.add(f"{item.name}: +{span} jóllakottság ({player.hunger_label}).",
                          "system")
             self.add_floating(player.x, player.y - 44, "JÓLLAKOTT", (196, 206, 128))
         elif item.kind == "antidote":
@@ -1368,8 +1344,7 @@ class CombatEngine:
             player.cure()
             player.statuses.add(make_effect("poison_ward", duration=30.0))
             text = ", ".join(active) if active else "nem volt aktív méreg"
-            self.log.add(f"{item.name}: {text} semlegesítve; 30 mp méregvédelem "
-                         f"(+5 mentés, felezett méregsebzés).", "magic")
+            self.log.add(f"{item.name}: {text} semlegesítve; 30 mp védelem.", "magic")
             self.add_floating(player.x, player.y - 26, "MÉREGTELEN", (120, 210, 120))
         elif item.kind == "holy":
             rolled = self.roller.roll_dice(item.dice)
@@ -1396,16 +1371,14 @@ class CombatEngine:
             before = int(player.stats.get("STR", 10))
             player.stats["STR"] = min(25, before + 1)
             gained = player.stats["STR"] - before
-            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']} "
-                         f"(állandó erőnövelés).", "magic")
+            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']}.", "magic")
             self.add_floating(player.x, player.y - 26, f"+{gained} STR",
                               (236, 178, 96))
         elif item.kind == "might":
             before = int(player.stats.get("STR", 10))
             player.stats["STR"] = min(25, before + 2)
             gained = player.stats["STR"] - before
-            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']} "
-                         f"(állandó +2 erő).", "magic")
+            self.log.add(f"{item.name}: STR {before} -> {player.stats['STR']}.", "magic")
             self.add_floating(player.x, player.y - 26, f"+{gained} STR",
                               (236, 178, 96))
         elif item.kind == "experience":
@@ -1426,7 +1399,7 @@ class CombatEngine:
                         self.try_status(enemy, "slow", dc=13, stat="CON",
                                         duration=6.0)
                     hits += 1
-            self.log.add(f"{item.name}: jeges pára dermeszti meg a levegőt.",
+            self.log.add(f"{item.name}: fagyos pára.",
                          "magic")
             self.add_burst(player.x, player.y, (176, 224, 246), life=0.9,
                            radius=4.0)
@@ -1438,19 +1411,16 @@ class CombatEngine:
             self.log.add(f"{item.name}: 15 mp láthatatlanság.", "magic")
         elif item.kind == "levitation":
             player.statuses.add(make_effect("levitate", duration=20.0))
-            self.log.add(f"{item.name}: 20 mp levitáció - a csapdák nem "
-                         "aktiválódnak alattad.", "magic")
+            self.log.add(f"{item.name}: 20 mp levitáció.", "magic")
         elif item.kind == "mind_vision":
             player.statuses.add(make_effect("mind_vision", duration=20.0))
-            self.log.add(f"{item.name}: az elméd feltérképezi a szint minden "
-                         "élőlényét - a minimap 20 mp-ig mutatja őket.", "magic")
+            self.log.add(f"{item.name}: 20 mp élőlény-látás.", "magic")
             self.add_burst(player.x, player.y, (118, 216, 214), life=1.1,
                            radius=3.0)
         elif item.kind == "purity":
             removed = player.purge_debuffs()
             player.statuses.add(make_effect("poison_ward", duration=10.0))
-            self.log.add(f"{item.name}: megtisztultál ({', '.join(removed) or 'nem volt rossz hatás'}); "
-                         "10 mp méregvédelem.", "magic")
+            self.log.add(f"{item.name}: megtisztulva ({', '.join(removed) or 'nincs rossz hatás'}), 10 mp méregvédelem.", "magic")
             self.add_floating(player.x, player.y - 26, "TISZTA", (238, 238, 224))
         elif item.kind == "identify":
             # Never reveal the whole shelf: one unknown type is uncovered,
@@ -1467,8 +1437,7 @@ class CombatEngine:
                         revealed = potion_key if player.identify_potion(potion_key) else None
                         break
             if revealed is not None:
-                self.log.add(f"{item.name}: {CONSUMABLES[revealed].name} felismerve - "
-                             "ennek minden példánya ismert lett.", "magic")
+                self.log.add(f"{item.name}: {CONSUMABLES[revealed].name} felismerve.", "magic")
         elif item.kind == "terror":
             radius = 5.0 * TILE
             hits = 0
@@ -1481,13 +1450,13 @@ class CombatEngine:
                     self.try_status(enemy, "weaken", dc=13, stat="WIS",
                                     duration=6.0)
                     hits += 1
-            self.log.add(f"{item.name}: rettegés fut végig a folyosón.",
+            self.log.add(f"{item.name}: rettegés a folyosón.",
                          "magic")
         elif item.kind == "magic_mapping":
             for ty in range(len(self.level.tiles)):
                 for tx in range(len(self.level.tiles[ty])):
                     self.level.explored.add((tx, ty))
-            self.log.add(f"{item.name}: a teljes szint térképe feltárult.", "magic")
+            self.log.add(f"{item.name}: szinttérkép feltárva.", "magic")
         elif item.kind == "remove_curse":
             removed = player.purge_debuffs()
             player.cure()
@@ -1503,21 +1472,19 @@ class CombatEngine:
                 if result is not None:
                     lifted.append(item_name(result[0]))
             self.spawn_curse_smoke(player, "out")
-            self.log.add(f"{item.name}: minden átok lefoszlott "
-                         f"({', '.join(lifted) or ', '.join(removed) or 'nem volt aktív átok'}).",
+            self.log.add(f"{item.name}: átkok lefoszlottak ({', '.join(lifted) or ', '.join(removed) or 'nincs'}).",
                          "magic")
         elif item.kind == "recharging":
             player.cooldowns.clear()
             player.attack_cooldown = 0.0
-            self.log.add(f"{item.name}: minden képesség újra készen áll.", "magic")
+            self.log.add(f"{item.name}: képességek készen.", "magic")
         elif item.kind == "challenge":
             player.statuses.add(make_effect("battle_cry", duration=15.0))
             for enemy in self.all_entities():
                 if enemy.team == "enemy" and enemy.alive:
                     enemy.aggro = True
                     enemy.aggro_range = max(getattr(enemy, "aggro_range", 8.0), 14.0)
-            self.log.add(f"{item.name}: csatakiáltás - az ellenfelek feléd "
-                         "fordulnak, te pedig erősebben harcolsz.", "magic")
+            self.log.add(f"{item.name}: csatakiáltás.", "magic")
         elif item.kind == "teleportation":
             spot = None
             for _ in range(240):
@@ -1530,7 +1497,7 @@ class CombatEngine:
             if spot:
                 player.x, player.y = spot
                 self.level.update_fov(player.x, player.y, force=True)
-                self.log.add(f"{item.name}: a tér összehajlik - máshol bukkansz fel.",
+                self.log.add(f"{item.name}: teleport.",
                              "magic")
                 self.add_burst(player.x, player.y, (166, 132, 224), life=0.9,
                                radius=2.0)
@@ -1546,7 +1513,7 @@ class CombatEngine:
                         self.try_status(enemy, "stun", dc=12, stat="WIS",
                                         duration=2.0)
                     hits += 1
-            self.log.add(f"{item.name}: pszionikus hullám söpör végig a terepen.",
+            self.log.add(f"{item.name}: pszionikus hullám.",
                          "magic")
             self.add_burst(player.x, player.y, (206, 120, 224), life=1.0,
                            radius=4.5)
@@ -1557,7 +1524,7 @@ class CombatEngine:
                         and not getattr(enemy, "is_boss", False):
                     self.apply_damage(enemy, 9999, "fire", player)
                     hits += 1
-            self.log.add(f"{item.name}: a közönséges ellenfelek porrá válnak.",
+            self.log.add(f"{item.name}: ellenfelek porrá.",
                          "boss")
         elif item.kind == "lullaby":
             radius = 4.5 * TILE
@@ -1568,21 +1535,19 @@ class CombatEngine:
                     if self.try_status(enemy, "stun", dc=12, stat="WIS",
                                        duration=8.0):
                         hits += 1
-            self.log.add(f"{item.name}: lágy dallam ringatja álomba a közelieket.",
+            self.log.add(f"{item.name}: álomba ringatás.",
                          "magic")
         elif item.kind == "mirror_image":
             created = self.summon_mirror_images(MIRROR_IMAGE_LIMIT)
             self._sfx("mirror_image", 0.9)
-            self.log.add(f"{item.name}: {created} tükörkép lép elő a hős "
-                         "oldalán (1 HP, 1,25x találat és kitérés, 0,75 "
-                         "átlátszóság).", "magic")
+            self.log.add(f"{item.name}: {created} tükörkép (1 HP, 1,25x támadás).", "magic")
             self.add_floating(player.x, player.y - 34, "TÜKÖRKÉPEK",
                               (196, 212, 236))
         elif item.kind == "rage":
             self._cast_rage(player, item)
         elif item.kind == "enchantment":
             player.statuses.add(make_effect("enchant", duration=20.0, potency=3))
-            self.log.add(f"{item.name}: a fegyvered +3 sebzést kap 20 mp-re.",
+            self.log.add(f"{item.name}: fegyver +3 sebzés, 20 mp.",
                          "magic")
         if key in POTION_KEYS:
             # Every draught answers with its current shuffled colour: a rising
@@ -1599,7 +1564,7 @@ class CombatEngine:
             return False
         corpse.destroy()
         self.level.corpses.remove(corpse)
-        self.log.add(f"{corpse.name} tetemét megsemmisítetted - nem kel fel újra.", "combat")
+        self.log.add(f"{corpse.name} teteme megsemmisítve.", "combat")
         return True
 
     # --- resolving ------------------------------------------------------------
@@ -1637,7 +1602,7 @@ class CombatEngine:
                     self.log.add(f"{attacker.name} kitért a csapás elől.", "combat")
                     self.add_floating(target.x, target.y - 24, "KITÉRÉS", (190, 220, 240))
                 elif target is not None:
-                    self.log.add(f"{attacker.name} támadása célt tévesztett (a célpont elesett).", "combat")
+                    self.log.add(f"{attacker.name}: a célpont elesett.", "combat")
     # --- class abilities -----------------------------------------------------
     def _resolve_ability(self, attacker: Entity, pending: PendingAttack, ability) -> None:
         """Resolve one class ability after its windup finished."""
@@ -1667,8 +1632,7 @@ class CombatEngine:
             attacker.statuses.add(effect)
             if getattr(ability, "status_key", None) == "kai":
                 # Kensai Kai: red "KAI!!!" shout, burning weapon, max damage.
-                self.log.add(f"KAI!!! A fegyvered vörösen izzik "
-                             f"{ability.status_duration:.0f} mp-ig.", "combat")
+                self.log.add(f"KAI!!! Fegyver +3 sebzés, {ability.status_duration:.0f} mp.", "combat")
                 self.add_floating(attacker.x, attacker.y - 34, "KAI!!!",
                                   (226, 38, 38))
                 self.add_burst(attacker.x, attacker.y, (226, 46, 40),
@@ -1764,7 +1728,7 @@ class CombatEngine:
                           label=ability.name, color=ability.color,
                           damage_type=ability.damage_type,
                           status_key=ability.status_key, save_dc=14, save_stat="DEX")
-        self.log.add(f"{ability.name} felállítva - 1 mp múlva lecsap.", "combat")
+        self.log.add(f"{ability.name}: felállítva, 1 mp.", "combat")
         self.add_floating(spot[0], spot[1] - 18, "CSAPDA", ability.color)
 
     def _ability_mark(self, attacker, pending, ability) -> None:
@@ -1781,7 +1745,7 @@ class CombatEngine:
         effect = make_effect("marked", duration=ability.status_duration)
         target.statuses.add(effect)
         self.log.add(f"{ability.name}: {target.name} megjelölve "
-                     f"{ability.status_duration:.0f} mp-re (+3 AC, +4 sebzés).", "combat")
+                     f"{ability.status_duration:.0f} mp.", "combat")
         self.add_floating(target.x, target.y - 34, effect.name.upper(), effect.color)
 
     def _ability_smoke(self, attacker, ability) -> None:
@@ -1799,8 +1763,8 @@ class CombatEngine:
             blinded += 1
         attacker.statuses.add(make_effect("shield", duration=ability.duration,
                                           ac_bonus=ability.ac_bonus))
-        self.log.add(f"{ability.name}: {blinded} ellenfél megvakítva, "
-                     f"{ability.duration:.0f} mp-re -{ability.ac_bonus} AC.", "magic")
+        self.log.add(f"{ability.name}: {blinded} vak, "
+                     f"{ability.duration:.0f} mp.", "magic")
         self.add_floating(attacker.x, attacker.y - 34, "FÜST", ability.color)
 
     def _ability_dash(self, attacker, pending, ability) -> None:
@@ -1829,8 +1793,7 @@ class CombatEngine:
         attacker.z = 0.0
         attacker.facing = (ux, uy)
         self.level.update_fov(attacker.x, attacker.y, force=True)
-        self.log.add(f"{ability.name}: a zsivány eltűnik és {travel / TILE:.1f} csempével "
-                     f"odébb bukkan fel.", "combat")
+        self.log.add(f"{ability.name}: {travel / TILE:.1f} csempe.", "combat")
         self.add_floating(attacker.x, attacker.y - 30, "ÁRNYÉK", ability.color)
 
     def _ability_damage(self, attacker, target, dice, mod, ability, *,
@@ -1936,7 +1899,7 @@ class CombatEngine:
             after_dr = max(0, raw - max(0, int(target.flat_dr)))
             resist = min(0.95, max(0.0, float(target.resist_pct)))
             final = max(0, int(math.floor(after_dr * (1.0 - resist))))
-            self.log.add(f"KAI: {final} sebzés (felső határ) -", "damage")
+            self.log.add(f"KAI: {final} sebzés (max).", "damage")
             self.apply_damage(target, final, style.damage_type, attacker,
                               crit=False, show=True)
             self.add_floating(target.x, target.y - 26, f"-{final}", (244, 70, 60))
@@ -2240,8 +2203,8 @@ class CombatEngine:
                         self.add_floating(entity.x, entity.y - 34, effect.name,
                                           effect.color)
                         if entity.is_player:
-                            self.log.add(f"{effect.name}: {effect.remaining:.1f} mp "
-                                         f"(Space: szünet).", "damage")
+                            self.log.add(f"{effect.name}: {effect.remaining:.1f} mp.",
+                                         "damage")
                     else:
                         self.try_status(entity, circle.status_key,
                                         dc=circle.save_dc or 13, stat="CON",
@@ -2503,7 +2466,7 @@ class CombatEngine:
         target.death_handled = True
         if target.is_player:
             self.player_dead = True
-            self.log.add("MEGHALTÁL. A mélység elnyelte a vándort...", "system")
+            self.log.add("Meghaltál - a mélység elnyelt.", "system")
             return
         if getattr(target, "is_mirror_image", False):
             # A copy is not a kill: no XP, no corpse, no loot.  It dissolves
@@ -2512,7 +2475,7 @@ class CombatEngine:
                            radius=1.5)
             self.add_floating(target.x, target.y - 28, "SZERTEFOSZLIK",
                               (196, 212, 236))
-            self.log.add("A tükörkép szerteszóródik - a hely felszabadult.", "magic")
+            self.log.add("Tükörkép szertefoszlott.", "magic")
             self._release_mirror(target)
             return
 
@@ -2553,7 +2516,7 @@ class CombatEngine:
                 self.play_boss_slain(target)
             if getattr(target, "final_boss", False):
                 self.victory = True
-                self.log.add("Yog-Dzewa szeme kialszik. A mélység megmenekült!", "boss")
+                self.log.add("Yog-Dzewa elesett - a mélység megmenekült!", "boss")
             return
 
         # Ghouls rise exactly once.  A ghoul that already revived and dies
@@ -2565,11 +2528,10 @@ class CombatEngine:
                     target.x, target.y, getattr(target, "template_key", "ghoul_warden"),
                     target.revive_delay, target.name, uid=getattr(target, "uid", None))
                 corpse.revive_count = revives
-                self.log.add(f"{target.name} teteme remeg - egyszer még felkel. "
-                             f"A második halál végleges lesz.", "combat")
+                self.log.add(f"{target.name}: teteme remeg - még egyszer felkel.", "combat")
             else:
                 target.is_permanently_dead = True
-                self.log.add(f"{target.name} végleg elpusztult - soha többé nem kel fel.",
+                self.log.add(f"{target.name} végleg elpusztult.",
                              "combat")
                 self.add_floating(target.x, target.y - 30, "VÉGLEGES", (210, 190, 140))
 
@@ -3427,8 +3389,7 @@ class CombatEngine:
         """Charm the hero: no melee blow on that succubus for ten seconds."""
         player.statuses.add(make_effect("charm", duration=SUCCUBUS_CHARM_DURATION))
         succubus.charm_timer = SUCCUBUS_CHARM_DURATION
-        self.log.add(f"{succubus.name} elcsábít: {SUCCUBUS_CHARM_DURATION:.0f} "
-                     "mp-ig nem tudod közelharcban megütni őt.", "combat")
+        self.log.add(f"{succubus.name} elcsábít: {SUCCUBUS_CHARM_DURATION:.0f} mp.", "combat")
         self.add_floating(player.x, player.y - 40, "ELCSÁBÍTVA",
                           (236, 120, 186))
 
@@ -3562,9 +3523,7 @@ class CombatEngine:
             enemy.rage_timer = RAGE_DURATION
             affected += 1
         name = getattr(item, "name", "Düh tekercse")
-        self.log.add(f"{name}: dühödt üvöltés - {affected} ellenfél a felolvasás "
-                     f"helyére rohan, és a szint utánpótlása 1,2-szeres "
-                     f"{RAGE_DURATION:.0f} mp-ig.", "magic")
+        self.log.add(f"{name}: dühödt üvöltés - {affected} ellenfél, utánpótlás 1,2x ({RAGE_DURATION:.0f} mp).", "magic")
         self.add_floating(px, py - 36, "DÜH!", (226, 60, 48))
 
     def _spawn_rage_wave(self, x: float, y: float) -> None:
@@ -3632,8 +3591,7 @@ class CombatEngine:
                         continue
                     cast = {"x": spot[0], "y": spot[1], "timer": 0.0}
                     monster.summon_cast = cast
-                    self.log.add(f"{monster.name} csontkört rajzol a földre - "
-                                 "idézés készül.", "magic")
+                    self.log.add(f"{monster.name}: csontkör.", "magic")
                 cast["timer"] = float(cast.get("timer", 0.0)) + dt
                 if cast["timer"] >= 3.5:
                     monster.summon_cast = None
@@ -3757,7 +3715,7 @@ class CombatEngine:
             return
         demon.home = (portal[0], portal[1])
         self.add_burst(portal[0], portal[1], (214, 58, 46), life=0.9, radius=2.2)
-        self.log.add("A vörös kapu lüktet: új démoni harcos lép ki a csarnokba.",
+        self.log.add("Vörös kapu: démoni harcos.",
                      "boss")
 
     # --- SPD slow respawn ----------------------------------------------------
@@ -3909,6 +3867,9 @@ class CombatEngine:
             return
         spot = self._respawn_spot()
         if spot is None:
+            diag = getattr(level, "spawn_diag", None)
+            if diag is not None:
+                diag["respawn_no_spot"] = int(diag.get("respawn_no_spot", 0)) + 1
             return
         key = parity.weighted_monster_key(self.rng, level.floor)
         monster = make_monster(key, spot[0], spot[1], level.floor)
@@ -3937,9 +3898,80 @@ class CombatEngine:
             pass
         return True
 
-    def spawn_monster(self, key: str, x: float, y: float, *, elite: bool = False):
+    def _spawn_overlaps(self, px: float, py: float, gap: float = 22.0) -> bool:
+        """True when another living entity already stands at the spot."""
+        for entity in self.level.entities:
+            if not getattr(entity, "alive", True):
+                continue
+            if math.hypot(entity.x - px, entity.y - py) < gap:
+                return True
+        return False
+
+    def _spawn_tile_valid(self, px: float, py: float, aquatic: bool,
+                          force_in_fov: bool = False) -> bool:
+        """Walkable/passable, non-overlapping and (by default) outside FOV."""
+        level = self.level
+        ok = (level.can_swim(px, py, 11) if aquatic
+              else level.can_stand(px, py, 11))
+        if not ok or self._spawn_overlaps(px, py):
+            return False
+        tx, ty = int(px // TILE), int(py // TILE)
+        if not force_in_fov and level.tile_in_active_fov(tx, ty):
+            diag = getattr(level, "spawn_diag", None)
+            if diag is not None:
+                diag["rejected_in_fov"] = int(diag.get("rejected_in_fov", 0)) + 1
+            return False
+        return True
+
+    def _find_spawn_spot(self, x: float, y: float, radius_tiles: float,
+                         aquatic: bool, force_in_fov: bool = False
+                         ) -> tuple[float, float] | None:
+        for _ in range(40):
+            angle = self.rng.uniform(0, math.tau)
+            distance = self.rng.uniform(1.0, radius_tiles) * TILE
+            nx, ny = x + math.cos(angle) * distance, y + math.sin(angle) * distance
+            if self._spawn_tile_valid(nx, ny, aquatic, force_in_fov=force_in_fov):
+                return nx, ny
+        return None
+
+    def _find_outside_fov_spot(self, x: float, y: float, radius_tiles: float,
+                               aquatic: bool, widen: tuple = (6.0, 10.0, 14.0)
+                               ) -> tuple[float, float] | None:
+        """Widen the ring until a tile outside active FOV/LOS is found."""
+        radii = [max(0.5, float(radius_tiles))]
+        for extra in widen:
+            if extra > radii[-1]:
+                radii.append(extra)
+        for radius in radii:
+            spot = self._find_spawn_spot(x, y, radius, aquatic,
+                                         force_in_fov=False)
+            if spot is not None:
+                return spot
+        return None
+
+    def _log_spawn_fallback(self, source: str, x: float, y: float) -> None:
+        level = self.level
+        diag = getattr(level, "spawn_diag", None)
+        if diag is not None:
+            diag["fallback"] = int(diag.get("fallback", 0)) + 1
+        self.log.add(
+            f"[spawn] nincs látóterén kívüli hely a(z) {source} számára "
+            f"({int(x // TILE)}, {int(y // TILE)}) - tartalék.", "system")
+
+    def spawn_monster(self, key: str, x: float, y: float, *, elite: bool = False,
+                      force_in_fov: bool = False, validate_fov: bool = True):
         if self._summons_hard_blocked(key):
             return None
+        template = TEMPLATES.get(key)
+        aquatic = bool(template and "aquatic" in template.traits)
+        if validate_fov and not force_in_fov:
+            tx, ty = int(x // TILE), int(y // TILE)
+            if self.level.tile_in_active_fov(tx, ty) or self._spawn_overlaps(x, y):
+                spot = self._find_outside_fov_spot(x, y, 3.0, aquatic)
+                if spot is None:
+                    self._log_spawn_fallback(key, x, y)
+                else:
+                    x, y = spot
         monster = make_monster(key, x, y, self.level.floor, elite=elite)
         if monster.is_aquatic and not self.level.can_swim(
                 monster.x, monster.y, monster.radius):
@@ -3956,20 +3988,30 @@ class CombatEngine:
         self.level.entities.append(monster)
         return monster
 
-    def spawn_near(self, key: str, x: float, y: float, radius_tiles: float = 2.0, *, elite: bool = False):
+    def spawn_near(self, key: str, x: float, y: float, radius_tiles: float = 2.0, *,
+                   elite: bool = False, force_in_fov: bool = False,
+                   outside_fov: bool = True):
         if self._summons_hard_blocked(key):
             return None
         template = TEMPLATES.get(key)
         aquatic = bool(template and "aquatic" in template.traits)
-        for _ in range(30):
-            angle = self.rng.uniform(0, math.tau)
-            distance = self.rng.uniform(1.0, radius_tiles) * TILE
-            nx, ny = x + math.cos(angle) * distance, y + math.sin(angle) * distance
-            ok = (self.level.can_swim(nx, ny, 11) if aquatic
-                  else self.level.can_stand(nx, ny, 11))
-            if ok:
-                return self.spawn_monster(key, nx, ny, elite=elite)
-        return self.spawn_monster(key, x, y, elite=elite)
+        if force_in_fov or not outside_fov:
+            spot = self._find_spawn_spot(x, y, radius_tiles, aquatic, force_in_fov=True)
+            if spot is not None:
+                return self.spawn_monster(key, spot[0], spot[1], elite=elite,
+                                          force_in_fov=True, validate_fov=False)
+            return self.spawn_monster(key, x, y, elite=elite,
+                                      force_in_fov=True, validate_fov=False)
+        spot = self._find_outside_fov_spot(x, y, radius_tiles, aquatic)
+        if spot is None:
+            # No out-of-FOV tile on the floor: allow the fallback and log it.
+            self._log_spawn_fallback(key, x, y)
+            spot = self._find_spawn_spot(x, y, max(radius_tiles, 2.5), aquatic,
+                                         force_in_fov=True)
+        if spot is not None:
+            return self.spawn_monster(key, spot[0], spot[1], elite=elite,
+                                      validate_fov=False)
+        return self.spawn_monster(key, x, y, elite=elite, validate_fov=False)
 
     def spawn_entity(self, entity: Entity) -> Entity:
         self.level.entities.append(entity)
@@ -4013,8 +4055,7 @@ class CombatEngine:
         # save has a small chance to reap the hero outright, even in God Mode
         # (traps remain lethal there by design).
         if effect == "grim" and not save.success and self.rng.random() < 0.12:
-            self.log.add("A kaszapenge elvágja az élet fonalát \u2013 nincs "
-                         "mentődobás a halál ellen.", "damage")
+            self.log.add("Kaszapenge: nincs mentődobás.", "damage")
             self.add_floating(player.x, player.y - 34, "KASZA", (240, 72, 84))
             player.take_damage(player.hp)
             if not player.alive:
@@ -4023,7 +4064,7 @@ class CombatEngine:
         damage = roll_damage(self.roller, trap.dice, flat_dr=player.flat_dr,
                             resist_pct=player.resist_pct)
         amount = damage.final if not save.success else max(1, damage.final // 2)
-        self.log.add(f"Csapdasebzés: {amount} ({'fél, sikeres mentés' if save.success else 'teljes'}).", "damage")
+        self.log.add(f"Csapda: {amount} sebzés ({'fél' if save.success else 'teljes'}).", "damage")
         player.take_damage(amount)
         self.damage_taken += amount
         self.add_floating(player.x, player.y - 26, f"-{amount}", (230, 100, 80))
@@ -4094,47 +4135,45 @@ class CombatEngine:
                             "monsters", color, "corrosion")
         elif effect == "flock":
             for _ in range(3):
-                self.spawn_near("bat", trap.x, trap.y, 1.8)
-            self.log.add("Denevérek röppennek elő a repedésekből!", "combat")
+                self.spawn_near("bat", trap.x, trap.y, 1.8, force_in_fov=True)
+            self.log.add("Denevérek a repedésekből!", "combat")
         elif effect == "alarm":
             self._sfx("alert", 0.95)
             player.statuses.add(make_effect("marked", duration=15.0))
-            self.log.add("A riasztás végigvisszhangzik: minden szörny a "
-                         "nyomodba szegődik.", "combat")
+            self.log.add("Riasztás: minden szörny a nyomodban.", "combat")
         elif effect == "guardian":
-            guardian = self.spawn_near("golem", trap.x, trap.y, 1.4)
+            guardian = self.spawn_near("golem", trap.x, trap.y, 1.4, force_in_fov=True)
             if guardian is not None:
                 guardian.name = "Kő őrszem"
-            self.log.add("A kőpadló megreped: őrszem lép elő.", "combat")
+            self.log.add("Őrszem lép elő.", "combat")
         elif effect == "summon":
             options = list(getattr(level.zone, "monsters", ()) or (("rat", 1),))
             keys = [entry[0] for entry in options]
             weights = [max(1, int(entry[1])) for entry in options]
             for _ in range(2):
                 key = self.rng.choices(keys, weights=weights, k=1)[0]
-                self.spawn_near(key, trap.x, trap.y, 1.8)
-            self.log.add("Az idézőkörből két lény lép elő.", "combat")
+                self.spawn_near(key, trap.x, trap.y, 1.8, force_in_fov=True)
+            self.log.add("Idézőkör: 2 lény.", "combat")
         elif effect == "distort":
             self.teleport_random(player, 3.0, 7.0)
             player.statuses.add(make_effect("confusion", duration=6.0))
-            self.log.add("A tér összecsavarodik körülötted.", "magic")
+            self.log.add("Tércsavarás.", "magic")
         elif effect == "disarm":
             key = player.weapon_key
             if key and player.item_count(key) > 0 \
                     and player.consume_thrown_weapon(key):
                 level.drop_item(key, "weapon", player.x, player.y)
-                self.log.add("A csapda kicsavarja a fegyvert a kezedből \u2013 "
-                             "a földön hever.", "combat")
+                self.log.add("Csapda: fegyver kiesett.", "combat")
                 self.add_floating(player.x, player.y - 30, "LEFEGYVERZVE",
                                   (220, 204, 160))
         elif effect == "teleport":
             self.teleport_random(player, 3.0, 7.0)
-            self.log.add("Egy rúna villan, és máshol állsz.", "magic")
+            self.log.add("Teleport.", "magic")
         elif effect == "warp":
             self.teleport_random(player, 8.0, 14.0)
             if not saved:
                 player.statuses.add(make_effect("confusion", duration=6.0))
-            self.log.add("A szint elsodródik alattad.", "magic")
+            self.log.add("Szintteleport.", "magic")
         elif effect == "grip":
             if not saved:
                 player.statuses.add(make_effect("root", duration=3.5))
@@ -4151,7 +4190,7 @@ class CombatEngine:
                 if spot is not None:
                     player.x, player.y = spot
                     level.update_fov(player.x, player.y, force=True)
-            self.log.add("A kőkapu átlép: a szint másik felén tűnsz fel.", "magic")
+            self.log.add("Kőkapu: teleport.", "magic")
         elif effect == "poison_dart":
             if not saved:
                 player.statuses.add(make_effect("poison", duration=8.0))
@@ -4172,7 +4211,7 @@ class CombatEngine:
             player.take_damage(extra.final)
             self.damage_taken += extra.final
             player.statuses.add(make_effect("cripple", duration=12.0))
-            self.log.add("A padló beszakad: zuhansz és megsántulsz.", "damage")
+            self.log.add("Padló beszakad: sántulás.", "damage")
         elif effect == "rockfall":
             if not saved:
                 player.statuses.add(make_effect("stun", duration=2.0))
@@ -4180,8 +4219,7 @@ class CombatEngine:
             cursed = player.curse_worn_piece(1)
             if cursed:
                 self.spawn_curse_smoke(player, "in", life=1.6)
-                self.log.add("=== ÁTKOZOTT FELSZERELÉS === A csapda átka a "
-                             "felszerelésedre tapad.", "damage")
+                self.log.add("Csapda: átok a felszerelésen.", "damage")
             else:
                 player.statuses.add(make_effect("weaken", duration=8.0))
         elif effect == "weaken":

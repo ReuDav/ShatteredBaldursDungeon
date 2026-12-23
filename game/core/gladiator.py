@@ -66,8 +66,7 @@ def perform_combo(engine, index: int) -> bool:
     if index >= unlocked:
         need = COMBO_STEP * (index + 1)
         engine.log.add(
-            f"{COMBO_DEFS[index][1]}: még {need - player.combo_stacks} találat "
-            f"kell a megnyitásához (..{player.combo_stacks}).", "combat")
+            f"{COMBO_DEFS[index][1]}: még {need - player.combo_stacks} találat (..{player.combo_stacks}).", "combat")
         return False
 
     key, name, _description, color = COMBO_DEFS[index]
@@ -119,6 +118,6 @@ def perform_combo(engine, index: int) -> bool:
 
     player.reset_combo()
     player.attack_cooldown = max(player.attack_cooldown, 0.45)
-    engine.log.add(f"{name}! A kombószámláló nullázódott (..0).", "combat")
+    engine.log.add(f"{name}! Kombó nullázva (..0).", "combat")
     engine.add_floating(player.x, player.y - 36, f"{name.upper()}!", color)
     return True

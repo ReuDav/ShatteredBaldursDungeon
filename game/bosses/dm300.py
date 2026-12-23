@@ -323,8 +323,7 @@ class DM300(Boss):
         super().setup(engine)
         self._read_level_features(engine.level)
         self._attach_crystals(engine)
-        engine.log.add("DM-300 mozdulatlanul áll a csarnok északi felén. "
-                       "A négy kék kristály sötéten izzik a sarkokban.", "boss")
+        engine.log.add("DM-300 mozdulatlan - négy kék kristály izzik a sarkokban.", "boss")
 
     # --- sight gate ------------------------------------------------------
     def _wake(self, engine, crystal: Crystal | None = None) -> None:
@@ -342,8 +341,7 @@ class DM300(Boss):
         level = getattr(engine, "level", None)
         if level is not None:
             level.boss_encounter_started = True
-        engine.log.add("A kék kristály fénye a szemébe vág: DM-300 felébred és "
-                       "a hős felé fordul!", "boss")
+        engine.log.add("Kék kristály: DM-300 felébred!", "boss")
         engine.log.add("[encounter] DM-300 aggro: látótér-aktiválás.", "boss")
         sfx = getattr(engine, "_sfx", None)
         if callable(sfx):
@@ -396,9 +394,7 @@ class DM300(Boss):
         if hasattr(crystal, "set_active"):
             crystal.set_active(True)
         self._sync_crystal_counts()
-        engine.log.add("DM-300 energiát szív a kristályokból és feltölti magát! "
-                       f"A(z) {crystal.index + 1}. kék kristály most sebezhető - "
-                       "a mag sebezhetetlen, amíg áll.", "boss")
+        engine.log.add(f"DM-300 tölt a kristályból! A(z) {crystal.index + 1}. kristály sebezhető.", "boss")
         engine.log.add(f"[encounter] pajzsos fázis {self.supercharge_index + 1}/4, "
                        f"aktív kristály: {crystal.tile}, maradék: "
                        f"{self.remaining_crystals}.", "boss")
@@ -429,7 +425,7 @@ class DM300(Boss):
         self.phase = min(len(self.STAGE_LABELS), self.supercharge_index + 1)
         self.rockfall_timer = 2.2
         self._sync_crystal_counts()
-        engine.log.add("A kék kristály összeomlott - DM-300 újra sebezhető!",
+        engine.log.add("Kristály összeomlott - DM-300 sebezhető!",
                        "boss")
         engine.add_floating(self.x, self.y - 44, "SEBEZHETŐ!", (255, 226, 140))
         if hasattr(engine, "add_burst"):
@@ -461,8 +457,7 @@ class DM300(Boss):
         self.immobile = True
         self.no_attack = True
         self.speed = 2.0
-        engine.log.add("DM-300 a kristályütésre a hős koordinátáira "
-                       "zárt: egyenesen feléd tör!", "boss")
+        engine.log.add("DM-300 zárt rád - egyenesen feléd tör!", "boss")
         if hasattr(engine, "add_floating"):
             engine.add_floating(self.x, self.y - 44, "CÉLZÁR!", (255, 120, 90))
 
@@ -544,8 +539,7 @@ class DM300(Boss):
             apply_damage(entity, damage, "electric", self)
             hit = True
         if hit:
-            engine.log.add("A vezetékek és a víz áram alatt állnak - "
-                           "6-12 sebzés mindenkinek, DM-300 kivételével!",
+            engine.log.add("Áramütés: vezetékek és víz (6-12 sebzés).",
                            "boss")
 
     def _break_walls(self, engine, toward: tuple[float, float] | None = None) -> bool:
@@ -613,8 +607,7 @@ class DM300(Boss):
         engine.last_wall_break = {"tile": (nx, ny),
                                   "time": float(getattr(engine, "time", 0.0)),
                                   "cooldown": self.WALL_BREAK_COOLDOWN}
-        engine.log.add(f"DM-300 áttöri a falat ({nx}, {ny}) - a kőzet "
-                       "végleg eltűnik!", "boss")
+        engine.log.add(f"DM-300 falat tör: ({nx}, {ny}).", "boss")
         verify_stone_break_sfx(engine)
         return True
 
@@ -652,7 +645,7 @@ class DM300(Boss):
                     quake(px, py, radius=1.1, life=0.5, color=(164, 118, 96))
                 except TypeError:
                     pass
-        engine.log.add(f"DM-300 kőomlást zúdít - {count} piros jelölő!", "boss")
+        engine.log.add(f"DM-300 kőomlás - {count} jelölő.", "boss")
 
     # --- toxic cloud -----------------------------------------------------
     def _toxic_cloud(self, engine):
@@ -708,8 +701,7 @@ class DM300(Boss):
         if callable(burst):
             burst(self.x, self.y, (132, 180, 84), life=0.5, radius=1.0)
             burst(cx, cy, (132, 180, 84), life=0.9, radius=1.6)
-        engine.log.add("DM-300 mérgező gázfelhőt lő feléd! A felhő 10 mp-ig "
-                       "terjed: 1 -> 3 -> 4 -> 6 csempe.", "boss")
+        engine.log.add("DM-300 mérgező gázfelhő! (1->3->4->6 csempe, 10 mp)", "boss")
         engine.log.add(f"[toxic] cél={int(cx // TILE), int(cy // TILE)} "
                        f"távolság={clamped:.1f} csempe, 4 HP/mp, 10 mp.", "boss")
         verify_dm300_toxic_trigger(self, engine)
@@ -750,8 +742,7 @@ class DM300(Boss):
                 if self.charge_timer <= 0.0:
                     self.charging = False
                     self.ready_to_pursue = True
-                    engine.log.add("DM-300 feltöltődött: kristályütésre "
-                                   "vadászik, és falakat tör át.", "boss")
+                    engine.log.add("DM-300 feltöltve: kristályütés és falrombolás.", "boss")
                     engine.add_floating(self.x, self.y - 44, "FELTÖLTVE",
                                         (140, 226, 255))
 
@@ -868,12 +859,11 @@ class DM300(Boss):
             "boss_slain": False,
             "done": False,
         }
-        engine.log.add("DM-300 mozgása megáll. A zárókapuk süllyedni kezdenek...", "boss")
+        engine.log.add("DM-300 mozgása megáll - zárókapuk süllyednek.", "boss")
         engine.log.add("[boss] DM-300 halál-sorrend: zárókapu-süllyedés -> "
                        "robbanás -> Boss Slain.", "boss")
         if cutscene:
-            engine.log.add("A zárókapu süllyedni kezd a mélybe - a Dwarf City "
-                           "felé vezető út megnyílik.", "boss")
+            engine.log.add("Zárókapu süllyed - út a Dwarf City felé.", "boss")
 
     def explode(self, engine) -> None:
         """The dramatic zero-damage death explosion (end of the encounter).
@@ -906,8 +896,7 @@ class DM300(Boss):
         shake = getattr(engine, "trigger_shake", None)
         if callable(shake):
             shake(1.2, 0.45)
-        engine.log.add("DM-300 felrobban! A robbanás hulláma végigfut a "
-                       "csarnokon, de a hőst nem sebzi.", "boss")
+        engine.log.add("DM-300 felrobban!", "boss")
         engine.log.add("[boss] DM-300 robbanás végrehajtva az ütközet végén.",
                        "boss")
         try:

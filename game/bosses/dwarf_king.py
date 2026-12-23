@@ -126,7 +126,8 @@ class DwarfKing(Boss):
         if not self.alive or self.summons_locked:
             self.minion_spawns_blocked += 1
             return None
-        return engine.spawn_near("royal_ghoul", self.x, self.y, radius)
+        return engine.spawn_near("royal_ghoul", self.x, self.y, radius,
+                                 force_in_fov=True)
 
     def phase_label(self) -> str:
         if self.throne_shielded:
@@ -180,7 +181,8 @@ class DwarfKing(Boss):
             if index < len(targets):
                 guard = spawn_monster("royal_ghoul", *targets[index])
             else:
-                guard = engine.spawn_near("royal_ghoul", self.x, self.y, 3.5)
+                guard = engine.spawn_near("royal_ghoul", self.x, self.y, 3.5,
+                                          force_in_fov=True)
             if guard is None:
                 continue
             guard.life_linked = True
@@ -188,9 +190,7 @@ class DwarfKing(Boss):
         self.guards = guards
         self.life_links = list(guards)
         if guards:
-            engine.log.add("A Törp Király a trónján ül: négy királyi őr védi, "
-                           "a Life Link rózsaszín nyalábjai kötik össze őket. "
-                           "Amíg mind a négy áll, a király sebezhetetlen!",
+            engine.log.add("Törp Király a trónon - 4 őr, Life Link, sebezhetetlen.",
                            "boss")
 
     def _break_throne_shield(self, engine) -> None:
@@ -198,8 +198,7 @@ class DwarfKing(Boss):
         self.no_attack = False
         self.immobile = False
         self.life_links = []
-        engine.log.add("A Törp Király négy őre elesett - a Life Link "
-                       "elszakad, a király sebezhetővé válik!", "boss")
+        engine.log.add("Négy őr elesett - a király sebezhető!", "boss")
         engine.add_floating(self.x, self.y - 40, "A KIRÁLY SEBEZHETŐ!",
                             (236, 196, 110))
         if hasattr(engine, "add_burst"):
@@ -218,14 +217,12 @@ class DwarfKing(Boss):
         if not self.alive or self.summons_locked:
             return
         if phase == 2:
-            engine.log.add("A Törp Király 2. fázisba lép: a királyi őrség "
-                           "kardjai megmozdulnak.", "boss")
+            engine.log.add("Törp Király 2. fázis.", "boss")
             for _ in range(2):
                 self._spawn_minion(engine, 3.5)
             self.speed = 2.7
         elif phase == 3:
-            engine.log.add("A Törp Király 3. fázisba lép: szentségtelen aura "
-                           "terjeng a trón körül, és a király elindul.",
+            engine.log.add("Törp Király 3. fázis: aura.",
                            "boss")
             for _ in range(3):
                 self._spawn_minion(engine, 4.0)
@@ -233,8 +230,7 @@ class DwarfKing(Boss):
             if self.attack is not None:
                 self.attack = dataclasses.replace(self.attack, cooldown=1.05)
         elif phase == 4:
-            engine.log.add("A Törp Király 4. fázisba lép: a korona megreped, "
-                           "a király minden erejét beveti!", "boss")
+            engine.log.add("Törp Király 4. fázis!", "boss")
             for _ in range(4):
                 self._spawn_minion(engine, 4.5)
             self.speed = 3.35
@@ -285,7 +281,7 @@ class DwarfKing(Boss):
             self.summon_timer = max(4.0, 8.0 - self.phase)
             if len(self._ghouls(engine)) < limit:
                 self._spawn_minion(engine, 4.0)
-                engine.log.add("A Törp Király egy újabb ghoul törpöt idéz!", "boss")
+                engine.log.add("Törp Király: új ghoul.", "boss")
 
         # Phase 3+: arena movement.  The king closes distance with a short
         # royal charge and leaves a shockwave where he lands.
@@ -334,7 +330,7 @@ class DwarfKing(Boss):
             label="A Törp Király földrengése", color=(200, 156, 82),
             damage_type="physical", status_key="stun", save_dc=15, save_stat="DEX",
         )
-        engine.log.add("A Törp Király ráront a teremre - a föld megremeg!",
+        engine.log.add("Törp Király rád tör!",
                        "boss")
 
     def on_death(self, engine) -> None:

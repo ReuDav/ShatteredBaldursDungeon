@@ -386,6 +386,56 @@ def verify_render_visibility(info: dict | None, engine=None) -> dict:
     return out
 
 
+def verify_trampled_proxy(info: dict | None, engine=None) -> dict:
+    """Trampled grass must never draw as tall grass outside FOV/fog."""
+    info = dict(info or {})
+    tall = int(info.get("tall_outside_fov", 0) or 0)
+    trampled = int(info.get("trampled_tiles", 0) or 0)
+    info["ok"] = tall == 0 and bool(info.get("ok", True))
+    _log(engine, f"Taposott fű (látóteren kívül): letaposott={trampled}, "
+                 f"magas fűként rajzolt={tall}, max z={float(info.get('max_z', 0.0)):.3f} "
+                 f"-> {'OK' if info['ok'] else 'HIBA'}")
+    return info
+
+
+def verify_spawn_placement(level, engine=None) -> dict:
+    """Standard floor spawns must land outside the hero's active FOV."""
+    diag = dict(getattr(level, "spawn_diag", None) or {})
+    standard = int(diag.get("standard_spawns", 0) or 0)
+    outside = int(diag.get("outside_fov", 0) or 0)
+    inside = int(diag.get("in_fov", 0) or 0)
+    fallback = int(diag.get("fallback", 0) or 0)
+    info = {
+        "standard_spawns": standard,
+        "outside_fov": outside,
+        "in_fov": inside,
+        "rejected_in_fov": int(diag.get("rejected_in_fov", 0) or 0),
+        "retries": int(diag.get("retries", 0) or 0),
+        "fallback": fallback,
+        "small_floor": bool(diag.get("small_floor", False)),
+        "ok": inside == 0,
+    }
+    _log(engine, f"Szörny-spawn (látóteren kívül): összes={standard}, "
+                 f"kint={outside}, bent={inside}, elutasítva={info['rejected_in_fov']}, "
+                 f"tartalék={fallback}, kicsi szint={info['small_floor']} -> "
+                 f"{'OK' if info['ok'] else 'HIBA'}")
+    return info
+
+
+def verify_message_style(entries=None, engine=None) -> dict:
+    """Combat/status log lines must be short SPD-style single clauses."""
+    from game.core.combat_log import message_style_violations
+    if entries is None:
+        log = getattr(engine, "log", None) if engine is not None else None
+        entries = getattr(log, "entries", ()) if log is not None else ()
+    bad = message_style_violations(entries)
+    info = {"checked": len(entries), "violations": len(bad),
+            "samples": bad[:6], "ok": not bad}
+    _log(engine, f"Üzenetstílus (SPD rövid): ellenőrizve={info['checked']}, "
+                 f"hibás={info['violations']} -> {'OK' if info['ok'] else 'HIBA'}")
+    return info
+
+
 # --- 6. Boss-floor loot/trap ban ------------------------------------------
 def verify_boss_floor_sanitation(level, engine=None) -> dict:
     """Every boss floor must have 0 chests, 0 containers and 0 ground loot."""
@@ -539,6 +589,10 @@ def run_floor_diagnostics(level, engine=None, landing=None) -> dict:
         out["floor20_chasm_landing"] = verify_chasm_landing(level, landing, engine)
     if boss_for(getattr(level, "floor", 0)) is not None:
         out["boss_floor_sanitation"] = verify_boss_floor_sanitation(level, engine)
+    if getattr(level, "spawn_diag", None) is not None:
+        out["spawn_placement"] = verify_spawn_placement(level, engine)
+    if engine is not None and getattr(engine, "log", None) is not None:
+        out["message_style"] = verify_message_style(engine.log.entries, engine)
     if getattr(level, "floor", None) == 15:
         out["floor15_performance"] = verify_floor15_performance(engine)
     return out

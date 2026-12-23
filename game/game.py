@@ -60,11 +60,11 @@ from game.ui.sign_popup import SignPopup
 
 
 BOSS_INTROS = {
-    "goo": "Goo: a vízben regenerálódik, a maró nyálkát a víz lemossa. A robbanó csapás köréből lépj ki!",
-    "tengu": "Tengu teleportál és füstbombákat szór. 2. fázisban csontvázakat idéz - tartsd mozgásban!",
-    "dm300": "DM-300 mozdulatlan, amíg a látóteredbe nem kerül egy kék kristály. A négy sarok-kristály sorban sebezhető: törd össze őket egyesével. Kristályütésre DM-300 utánad tör és falakat rombol. Kerüld a mérgező gázfelhőt (4 HP/mp)!",
-    "dwarf_king": "A Törp Király ghoulokat idéz. A tetemek felkelnek - semmisítsd meg őket (E)!",
-    "yog_dzewa": "Yog-Dzewa lézert tölt. Az oszlopok fedezéket adnak. 4 ököl védi a szemet - öld meg őket!",
+    "goo": "Goo: vízből regenerálódik. Kerüld a robbanó csapást!",
+    "tengu": "Tengu teleportál és füstbombázik. 2. fázis: csontvázak.",
+    "dm300": "DM-300: ébreszd fel kék kristállyal. Törd a kristályokat, kerüld a gázt (4 HP/mp).",
+    "dwarf_king": "Törp Király: ghoulokat idéz. Semmisítsd meg a tetemeket (E).",
+    "yog_dzewa": "Yog-Dzewa: lézert tölt. Oszlopok fedeznek. Öld meg a 4 öklöt!",
 }
 
 GC_FROZEN = False
@@ -585,12 +585,12 @@ class Game:
             boss_key = boss_for(self.floor)
             if boss_key:
                 self.log.add(BOSS_INTROS[boss_key], "boss")
-                self.log.add("A lejárat lezárva, amíg a főellenség él.", "system")
+                self.log.add("Lejárat zárva - főellenség él.", "system")
         entry_heal = 0
         if self.player.hp < self.player.max_hp * 0.25:
             entry_heal = self.player.heal(max(1, self.player.max_hp // 10))
             if entry_heal:
-                self.log.add(f"A vándor rövid pihenőt tart (+{entry_heal} HP).", "system")
+                self.log.add(f"Pihenő: +{entry_heal} HP.", "system")
         if self.viewer_active:
             self.viewer.enforce()
         # Once per process, move the loaded heap to the permanent generation:
@@ -1274,7 +1274,7 @@ class Game:
         self.hud.swap_page = 0
         self.show_inventory = True
         self.paused = True
-        self.log.add(f"{self.quick_swap_slot + 1}. gyorshely cseréje: válassz tárgyat.",
+        self.log.add(f"{self.quick_swap_slot + 1}. gyorshely: válassz tárgyat.",
                      "system")
 
     def _close_quick_swap(self) -> None:
@@ -1305,7 +1305,7 @@ class Game:
             self.log.add("A harc folytatódik.", "system")
         else:
             self.paused = True
-            self.log.add("SZÜNET - adj ki parancsokat, majd Space a folytatáshoz.", "system")
+            self.log.add("SZÜNET - parancsok, majd Space.", "system")
 
     # ------------------------------------------------------------------
     # Mouse: BG style click-to-move, loot and interactions
@@ -1462,7 +1462,7 @@ class Game:
             if super_index is not None:
                 if self.super_slot_selected is None:
                     self.super_slot_selected = super_index
-                    self.notify(f"{super_index + 1}. szuperhely kiválasztva - válassz másikat a cseréhez")
+                    self.notify(f"{super_index + 1}. szuperhely: válassz másikat.")
                 elif self.super_slot_selected == super_index:
                     self.super_slot_selected = None
                 else:
@@ -1619,18 +1619,18 @@ class Game:
             return False
         tx, ty = tile
         if (tx, ty) not in self.level.explored:
-            self.notify("Felderítetlen terület - oda nem lehet elindulni.")
+            self.notify("Felderítetlen terület.")
             return False
         px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
         cross_chasm = self._ignores_chasm()
         if not self.level.can_stand(px, py, self.player.radius,
                                     allow_chasm=cross_chasm):
-            self.notify("Nem járható pont (fal, üreg vagy akadály).")
-            self.log.add("A mozgás megszakadt: a minimap pontja nem járható.", "system")
+            self.notify("Nem járható pont.")
+            self.log.add("Mozgás megszakadt: nem járható.", "system")
             return False
         if not find_path(self.level, self.player.x, self.player.y, px, py,
                          self.player.radius, allow_chasm=cross_chasm):
-            self.notify("Nem találok járható utat a minimap pontjára.")
+            self.notify("Nincs út a minimap pontjára.")
             return False
         self._set_path((px, py))
         self.notify(f"Séta a minimap pontjára: {tx}. oszlop, {ty}. sor.")
@@ -1649,7 +1649,7 @@ class Game:
             if abs(hero_tx - chasm_tx) + abs(hero_ty - chasm_ty) <= 1:
                 self._request_chasm_jump()
             else:
-                self.notify("A szakadék szélére kell állnod, hogy leugorj.")
+                self.notify("Állj a szakadék szélére.")
             return
         target = self._assist_attack_target(self.mouse_pos, world, fallback=False)
         if target is None:
@@ -1723,7 +1723,7 @@ class Game:
         self.hud.shop_sell_page = 0
         self._sfx("ui_click", 0.55)
         kx, ky = shop["keeper"]
-        self.log.add("A boltos felemeli a lámpását: „Nézz körül, vándor! ”",
+        self.log.add("Boltos: „Nézz körül, vándor!”",
                      "system")
         self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
         self.engine.add_floating(kx, ky - 34, "BOLT", (236, 206, 120))
@@ -1799,7 +1799,7 @@ class Game:
                          destination[0], destination[1], self.player.radius,
                          allow_chasm=self._ignores_chasm())
         if not path:
-            self.log.add("Nem találok járható utat oda.", "system")
+            self.log.add("Nincs járható út.", "system")
             return
         self.path = path
         self.path_target = destination
@@ -1829,7 +1829,7 @@ class Game:
             return
         if kind == "item":
             if getattr(payload, "dropped", False):
-                self.notify("Eldobott tárgy: F gombbal vehető fel.")
+                self.notify("Eldobott tárgy: F = felvétel.")
                 return
             self._pickup_item(payload)
             return
@@ -1850,17 +1850,17 @@ class Game:
             return
         if getattr(chest, "diamond_locked", False):
             if self.player.item_count("diamond_key") <= 0:
-                self.log.add("A láda zárja gyémánt: a kulcs hiányzik.", "system")
+                self.log.add("Gyémántzár: kulcs kell.", "system")
                 self.notify("Gyémántzár.")
                 self.engine.add_floating(chest.x, chest.y - 20, "GYÉMÁNTZÁR",
                                          (190, 232, 248))
                 return
             self.player.consume("diamond_key")
-            self.log.add("A gyémántkulcs a zárba simul - a láda kinyílik.", "loot")
+            self.log.add("Gyémántkulcs: láda kinyílt.", "loot")
         key_floor = int(getattr(chest, "key_floor", 0) or 0)
         if getattr(chest, "locked", False) and key_floor not in self.player.keys:
             where = f"{key_floor}. szint" if key_floor else "a szint"
-            self.log.add(f"A láda lakatja zárva. A(z) {where} kulcsa kell hozzá.",
+            self.log.add(f"Láda zárva: {where} kulcsa kell.",
                          "system")
             self.notify("Zárt láda.")
             self.engine.add_floating(chest.x, chest.y - 20, "ZÁRVA", (206, 168, 92))
@@ -1870,7 +1870,7 @@ class Game:
         if getattr(chest, "locked", False):
             self.player.keys.discard(key_floor)
             self.player.consume("floor_key")
-            self.log.add("A szintkulcs kattan a zárban, a láda kinyílik.", "loot")
+            self.log.add("Szintkulcs: láda kinyílt.", "loot")
         # SPD 3.3.8 parity: 1/20 (5%) of every chest is a mimic.  The
         # generator already flags those, so the faint reddish-brown lid is
         # visible before it is touched; the roll below keeps dynamically
@@ -1971,13 +1971,11 @@ class Game:
         mimic.golden_mimic = golden
         self.level.entities.append(mimic)
         if golden:
-            self.log.add("Arany Mimic! Az egyedi zsákmány őre felébredt - a láda "
-                         "nem kért kulcsot, a szörny keblében van a jutalom.", "boss")
-            self.notify("ARANY MIMIC! Öld meg - egyedi zsákmány jár érte.")
+            self.log.add("Arany Mimic - öld meg, egyedi zsákmány!", "boss")
+            self.notify("ARANY MIMIC - öld meg!")
         else:
-            self.log.add("A láda fogai közé csattannak - MIMIC! A zsákmány a gyomrában "
-                         "van: öld meg, és jobbat kapsz a láda tartalmánál.", "boss")
-            self.notify("MIMIC! Öld meg - jobb zsákmány jár érte.")
+            self.log.add("Mimic - öld meg, jobb zsákmány!", "boss")
+            self.notify("MIMIC - öld meg!")
         self.engine.add_floating(chest.x, chest.y - 26, "MIMIC!", (214, 96, 74))
 
     def _disturb_bones(self, pile) -> None:
@@ -1992,13 +1990,14 @@ class Game:
             self._sfx("gold", 0.8)
         roll = self.engine.rng.random()
         if roll < 0.18:
-            wraith = self.engine.spawn_near("wraith", pile.x, pile.y, 1.6)
-            self.log.add("A kupacból szellem támad! Harcolj vagy menekülj!", "boss")
+            wraith = self.engine.spawn_near("wraith", pile.x, pile.y, 1.6,
+                                            force_in_fov=True)
+            self.log.add("Szellem a kupacból!", "boss")
             self.engine.add_floating(pile.x, pile.y - 20, "SZELLEM!", (200, 180, 240))
             if wraith is not None:
                 wraith.aggro_range = 12.0
         else:
-            self.log.add(f"A kupac átkutatva: {pile.gold} arany, por és régi emlékek.", "loot")
+            self.log.add(f"A kupac átkutatva: {pile.gold} arany.", "loot")
             self.engine.add_floating(pile.x, pile.y - 20, "ÁTKUTATVA", (210, 200, 170))
 
     def _open_backpack(self, backpack) -> None:
@@ -2014,9 +2013,8 @@ class Game:
             self._sfx("gold", 0.8)
         count = len(backpack.items)
         backpack.items = []
-        self.log.add(f"A zöld hátizsák kiürítve: {count} tárgy és "
-                     f"{backpack.gold} arany került elő.", "loot")
-        self.notify(f"Zöld hátizsák: {count} tárgy visszaszerezve")
+        self.log.add(f"Zöld hátizsák: {count} tárgy, {backpack.gold} arany.", "loot")
+        self.notify(f"Zöld hátizsák: {count} tárgy")
         self.engine.add_floating(backpack.x, backpack.y - 24, "HÁTIZSÁK",
                                  (128, 206, 118))
 
@@ -2024,7 +2022,7 @@ class Game:
         if item not in self.level.items:
             return False
         if getattr(item, "dropped", False) and not allow_dropped:
-            self.notify("Eldobott tárgy: csak az F (felvétel) gombbal vehető fel.")
+            self.notify("Eldobott tárgy: F = felvétel.")
             return False
         label = item_display_name(item.key, self.player)
         self._give_item(item.key)
@@ -2151,7 +2149,7 @@ class Game:
             self.log.add(f"Levett sisak: {item_display_name(key, player)}.",
                          "system")
             return True
-        self.notify("A fegyver és a páncél csak másik darabbal cserélhető.")
+        self.notify("Csere csak másik darabbal.")
         return False
 
     def _equip_from_backpack(self, key: str) -> bool:
@@ -2197,7 +2195,7 @@ class Game:
     def _drop_hovered_item(self) -> bool:
         row = self._inventory_hover_row()
         if row is None:
-            self.notify("Vidd a kurzort egy hátizsák-tárgyra, majd nyomd meg a dobás gombot.")
+            self.notify("Kurzor tárgyra, majd dobás gomb.")
             return False
         return self._drop_item(row[0], row[1])
 
@@ -2231,8 +2229,7 @@ class Game:
             if not worn_shield and not worn_helm:
                 # The hero always keeps a weapon and an armour on: the shield
                 # and the optional helmet may leave without a replacement.
-                self.notify("A kivett darab nem dobható el - ez az egyetlen "
-                             "felszerelt példány.")
+                self.notify("Az egyetlen felszerelt példány nem dobható el.")
                 return False
             # A clean shield or helmet is taken off first, then dropped, so the
             # model, the AC and the synergies all follow it to the floor.
@@ -2258,8 +2255,7 @@ class Game:
             self._sfx("item_pickup", 0.6)
         self.level.drop_item(key, item_category(key), spot[0], spot[1],
                              dropped=True)
-        self.log.add(f"Eldobva a földre: {item_display_name(key, self.player)} "
-                     f"(F: felvétel).", "loot")
+        self.log.add(f"Eldobva: {item_display_name(key, self.player)} (F).", "loot")
         self.notify(f"Eldobva: {item_display_name(key, self.player)} · F: visszavétel")
         return True
 
@@ -2276,7 +2272,7 @@ class Game:
             if distance <= best:
                 nearest, best = item, distance
         if nearest is None:
-            self.notify("Nincs eldobott tárgy a közelben (legfeljebb 1,5 csempe).")
+            self.notify("Nincs eldobott tárgy a közelben.")
             return False
         return self._pickup_item(nearest, allow_dropped=True)
 
@@ -2295,8 +2291,7 @@ class Game:
         removed = self.player.purge_debuffs()
         self.player.stamina = float(self.player.max_stamina)
         self.player.stamina_exhausted = False
-        self.log.add("A gyógyító kút vörös fénye átjárja a vándort: teljes HP, "
-                     "minden méreg, égés, vérzés és átok lefoszlik.", "magic")
+        self.log.add("Gyógyító kút: teljes HP, minden rossz hatás elmúlt.", "magic")
         detail = f" ({len(removed)} hatás megszűnt)" if removed else ""
         self.notify(f"Gyógyító kút: teljes gyógyulás{detail}")
         self.engine.add_floating(well[0], well[1] - 26, "MAX HP", (236, 96, 96))
@@ -2539,8 +2534,7 @@ class Game:
                 player.hunger = 0.0
                 player.starving_timer = 0.0
                 player.identify_potion("heal_potion")
-                self.log.add("God Mode aktiválva: nincs éhség, örök Ankh-"
-                             "halhatatlanság (a csapdák továbbra is ölnek).", "system")
+                self.log.add("God Mode be: nincs éhség, örök Ankh (csapdák ölnek).", "system")
                 self.notify("God Mode aktiválva")
                 self.engine.add_floating(player.x, player.y - 34, "GOD MODE",
                                          (255, 226, 132))
@@ -2567,8 +2561,8 @@ class Game:
             if price <= 0:
                 price = int(item_buy_price(key, self.floor))
             if self.player.gold < price:
-                self.notify(f"Nincs elég arany: {price} kell, {self.player.gold} van.")
-                self.log.add(f"A boltos a fejét rázza: {price} arany kell.", "system")
+                self.notify(f"Kevés arany: {price} kell.")
+                self.log.add(f"A boltos fejet ráz: {price} arany kell.", "system")
                 return False
             self.player.gold -= price
             self._give_item(key)
@@ -2590,8 +2584,8 @@ class Game:
             return False
         price = int(entry["price"])
         if self.player.gold < price:
-            self.notify(f"Nincs elég arany: {price} kell, {self.player.gold} van.")
-            self.log.add(f"A boltos a fejét rázza: {price} arany kell.", "system")
+            self.notify(f"Kevés arany: {price} kell.")
+            self.log.add(f"A boltos fejet ráz: {price} arany kell.", "system")
             return False
         self.player.gold -= price
         entry["sold"] = True
@@ -2668,12 +2662,11 @@ class Game:
         player.regen_heal_events.clear()
         if player.hunger_state != previous:
             if player.hunger_state == "hungry":
-                self.log.add("Megéheztél - keress élelmet, mielőtt éhezésbe fordul.",
+                self.log.add("Éhes vagy - egyél.",
                              "system")
-                self.notify("Éhes vagy: 5 perced van enni valamit.")
+                self.notify("Éhes vagy - egyél valamit.")
             elif player.hunger_state == "starving":
-                self.log.add("ÉHEZÉS! Az éhség 15-20 mp-enként 1 HP-t sebez, "
-                             "amíg nem eszel.", "damage")
+                self.log.add("ÉHEZÉS! 15-20 mp-enként -1 HP.", "damage")
                 self.notify("ÉHEZŐ - egyél valamit!")
         if damage:
             self.engine.apply_damage(player, damage, "hunger", None,
@@ -2735,9 +2728,8 @@ class Game:
             return
         if key == "ankh":
             self.player.add_item(key)
-            self.log.add("Ankh került a hátizsákba: halálkor egyszer "
-                         "visszahozza a vándort.", "loot")
-            self.notify("Ankh felvéve - halálkor aktiválódik")
+            self.log.add("Ankh a hátizsákban: egyszer feltámaszt.", "loot")
+            self.notify("Ankh felvéve.")
             self.engine.add_floating(self.player.x, self.player.y - 26,
                                      "ANKH", (255, 226, 132))
             return
@@ -2764,17 +2756,15 @@ class Game:
             return
         base = split_upgrade(key)[0]
         if base in ARMORS:
-            kind, flavour = "PÁNCÉL", "fájdalmasan rád feszül"
+            kind, flavour = "PÁNCÉL", "rád feszül"
         elif base in SHIELDS:
-            kind, flavour = "PÁNCÉL", "fájdalmasan a karodra forr"
+            kind, flavour = "PÁNCÉL", "karodra forr"
         else:
-            kind, flavour = "FEGYVER", "fájdalmasan a kezeidbe tapad"
+            kind, flavour = "FEGYVER", "kezedbe tapad"
         name = item_base_name(key)
         self._cursed_announced.add(key)
-        self.log.add(f"=== ÁTKOZOTT {kind} === {name} {flavour}.", "damage")
-        self.log.add("Fekete füst gomolyog a vándor körül, majd belemegy a "
-                     "testébe. Átoktörő tekercs vagy fejlesztési tekercs "
-                     "(33%) szabadíthat meg tőle.", "magic")
+        self.log.add(f"ÁTKOZOTT {kind}: {name} {flavour}.", "damage")
+        self.log.add("Fekete füst: átok a felszerelésen.", "magic")
         self.notify(f"ÁTKOZOTT {kind}: {name} - {flavour}")
         self.engine.spawn_curse_smoke(self.player, "in", life=1.8)
         self.engine.add_floating(self.player.x, self.player.y - 38,
@@ -2825,7 +2815,7 @@ class Game:
         if self._toggle_nearby_door():
             return
         if not self.engine.destroy_corpse():
-            self.log.add("Nincs interaktálható tárgy, láda vagy tetem a közelben.", "system")
+            self.log.add("Nincs interaktálható tárgy a közelben.", "system")
 
     def _toggle_nearby_door(self) -> bool:
         """Open or close the wooden door within reach (E).
@@ -2858,7 +2848,7 @@ class Game:
             level.opened_doors.discard(best)
             self._sfx("door_close", 0.85)
             level.update_fov(player.x, player.y, force=True)
-            self.log.add("Az ajtó becsukódik; a mögötte lévő terem újra rejtve.",
+            self.log.add("Ajtó zárva.",
                          "system")
             self.engine.add_floating((best[0] + 0.5) * TILE,
                                      (best[1] + 0.5) * TILE - 20, "CSUKVA",
@@ -3061,7 +3051,7 @@ class Game:
             player.x, player.y = spot
             player.z = 0.0
             diamond = False
-            self.log.add("A mélység feneketlen - a szakadék visszaköp a peremre.",
+            self.log.add("A mélység feneketlen - visszadob a peremre.",
                          "system")
         else:
             self.load_floor(target_floor)
@@ -3075,8 +3065,7 @@ class Game:
                                                   (cy + 0.5) * TILE,
                                                   rng=self.engine.rng)
                 player.x, player.y = spot
-                self.log.add("A zuhanás egy gyémántkamrában ér véget: a sarokban "
-                             "csonthalom, a fal mellett gyémántzárú láda.", "loot")
+                self.log.add("Gyémántkamra: csonthalom és gyémántzárú láda.", "loot")
                 self.notify("Gyémántkamra - a csonthalomban kulcs lapul.")
             elif target_floor == 20 or (
                     level.boss is not None
@@ -3126,16 +3115,14 @@ class Game:
         damage = max(low, min(high, rolled.total))
         dealt = self.engine.apply_damage(player, damage, "fall", None)
         self.engine.add_floating(player.x, player.y - 30, f"-{dealt}", (226, 96, 92))
-        self.log.add(f"Zuhanás: {rolled.detail()} -> {dealt} sebzés "
-                     f"({player.hp}/{player.max_hp} HP).", "damage")
+        self.log.add(f"Zuhanás: {dealt} sebzés ({player.hp}/{player.max_hp}).", "damage")
         if player.alive and not player.godmode:
             bleed_time = self.engine.rng.uniform(5.0, 10.0)
             player.statuses.add(make_effect("bleed", duration=bleed_time))
             player.statuses.add(make_effect("cripple",
                                             duration=self.engine.rng.uniform(8.0, 14.0)))
-            self.log.add(f"A zuhanás vérzést ({bleed_time:.0f} mp) és sántulást okoz. "
-                         "Egy gyógyital elállítja a vérzést.", "damage")
-            self.notify("Vérzés és sántulás - gyógyital vagy pihenés kell.")
+            self.log.add(f"Zuhanás: vérzés {bleed_time:.0f} mp, sántulás.", "damage")
+            self.notify("Vérzés és sántulás.")
         return True
 
     # Chasm drops onto a boss floor land inside this Chebyshev radius around
@@ -3274,9 +3261,7 @@ class Game:
             chosen_dist = min_distance_to_hostiles_tiles(
                 spot[0], spot[1], hostiles, TILE) if hostiles else float("inf")
             self.log.add(
-                f"[ankh] nincs {min_tiles:.0f} mezős biztonságos hely ezen a "
-                f"szinten ({len(hostiles)} ellenfél); tartalék: a legtávolabbi "
-                f"ellenőrzött mező {chosen_dist:.1f} mezőre.", "system")
+                f"[ankh] nincs {min_tiles:.0f} mezős biztonságos hely ({len(hostiles)} ellenfél); tartalék: {chosen_dist:.1f} mező.", "system")
         info = {
             "kind": "standard", "min_tiles": float(min_tiles),
             "hostiles": len(hostiles), "fallback": fallback,
@@ -3287,9 +3272,7 @@ class Game:
         }
         self.ankh_revival_info = info
         self.log.add(
-            f"[ankh] biztonságos hely: {info['safe_distance_tiles']:.1f} "
-            f"mező a legközelebbi ellenféltől"
-            + (" (tartalék)" if fallback else ""), "system")
+            f"[ankh] biztonságos hely: {info['safe_distance_tiles']:.1f} mező a legközelebbi ellenféltől" + (" (tartalék)" if fallback else ""), "system")
         return (float(spot[0]), float(spot[1]))
 
     def _blessed_ankh_revival(self) -> bool:
@@ -3333,12 +3316,8 @@ class Game:
         # backpack, no position change.
         self._clear_path()
         self.renderer.focus(player)
-        self.log.add("A megáldott Ankh arany fényben emelkedik a vándor fölé: "
-                     "az egész szint érintetlen marad, "
-                     f"{revived_hp}/{max_hp} HP-val és 5 mp "
-                     "halhatatlansággal éledsz fel.", "magic")
-        self.notify("Megáldott Ankh - helyben újjáéledtél, a szint érintetlen "
-                    f"({revived_hp}/{max_hp} HP, 5 mp halhatatlanság)")
+        self.log.add(f"Megáldott Ankh: {revived_hp}/{max_hp} HP, 5 mp halhatatlanság.", "magic")
+        self.notify("Megáldott Ankh: újjáéledtél.")
         self.ankh_revival_info = {
             "kind": "blessed", "removed": True,
             "removed_from_inventory": player.item_count("ankh") <= 0,
@@ -3477,10 +3456,8 @@ class Game:
         self.engine.add_burst(player.x, player.y, (255, 214, 108), life=1.6,
                               radius=3.2)
         self.engine.add_floating(player.x, player.y - 40, "ANKH", (255, 226, 132))
-        self.log.add("Az Ankh arany fénybe borul: a vándor visszatér. Két tárgy "
-                     "maradt nála, a többi egy zöld hátizsákban vár valahol a "
-                     "szinten. A feltérképezett pálya elmosódott.", "magic")
-        self.notify("Ankh aktiválódott - 2 tárgy, 35-50% HP, 3-5 mp halhatatlanság")
+        self.log.add("Ankh: visszatértél - 2 tárgy nálad, a többi a zöld hátizsákban.", "magic")
+        self.notify("Ankh: 2 tárgy, 35-50% HP.")
         self.state = "playing"
         self.paused = False
         return True
@@ -3618,14 +3595,11 @@ class Game:
         if after >= DEW_VIAL_MAX:
             engine.add_burst(player.x, player.y, (120, 240, 238), life=1.0,
                              radius=1.5)
-            self.log.add("Harmatcsepp: a Harmatfiola megtelt (20/20). "
-                         "Kattints az Ankh-ra a hátizsákban a megáldáshoz.",
+            self.log.add("Harmatfiola megtelt (20/20).",
                          "magic")
-            self.notify("Harmatfiola megtelt (20/20) - az Ankh megáldható")
+            self.notify("Harmatfiola megtelt (20/20).")
         elif stage_after != stage_before:
-            self.log.add(f"Harmatcsepp felvéve ({after}/{DEW_VIAL_MAX}) - "
-                         f"a Harmatfiola külseje megváltozott "
-                         f"({stage_after}).", "magic")
+            self.log.add(f"Harmatcsepp: {after}/{DEW_VIAL_MAX} ({stage_after}).", "magic")
         else:
             self.log.add(f"Harmatcsepp felvéve ({after}/{DEW_VIAL_MAX}).",
                          "magic")
@@ -3659,8 +3633,7 @@ class Game:
             return False
         charge = clamp_dew(getattr(player, "dew_charge", 0))
         if charge < DEW_VIAL_MAX:
-            message = (f"A megáldáshoz teli Harmatfiola kell "
-                       f"({charge}/{DEW_VIAL_MAX}).")
+            message = f"Teli Harmatfiola kell ({charge}/{DEW_VIAL_MAX})."
             self.notify(message)
             self.log.add(message, "system")
             self._sfx("click", 0.4)
@@ -3675,10 +3648,8 @@ class Game:
                              life=1.0, radius=1.6)
             engine.add_floating(player.x, player.y - 36, "MEGÁLDVA",
                                 (255, 252, 236))
-        self.log.add("Az Ankh megáldva: a Harmatfiola kiürült (0/20), az Ankh "
-                     "fehér fénnyel villog. Halálkor az egész szint érintetlen "
-                     "marad, 70-100% HP-val és 5 mp halhatatlansággal.", "magic")
-        self.notify("Ankh megáldva - a Harmatfiola kiürült (0/20)")
+        self.log.add("Ankh megáldva: halálkor 70-100% HP, 5 mp halhatatlanság.", "magic")
+        self.notify("Ankh megáldva.")
         return True
 
     def _use_item(self, key: str) -> None:
@@ -3722,9 +3693,9 @@ class Game:
             if self.player.identify_scroll(key):
                 self.log.add("Felismerted: Átoktörés tekercse.", "magic")
             if not self._cursed_items():
-                self.log.add("Nincs átkozott felszerelés rajtad vagy a "
-                             "hátizsákodban - a tekercs megmarad.", "system")
-                self.notify("Nincs mit megtörni - a tekercs a hátizsákban marad")
+                self.log.add("Nincs átkozott felszerelés - a tekercs megmarad.",
+                             "system")
+                self.notify("Nincs mit megtörni.")
                 return
             self._open_curse_menu()
             return
@@ -3769,7 +3740,7 @@ class Game:
             engine.add_burst(player.x, player.y, (206, 206, 216), life=1.8, radius=1.5)
             engine.add_floating(player.x, player.y - 34, "FÜST", (196, 196, 206))
             engine.log.add("A Tengu maszkja füstként eltűnik.", "magic")
-        self.log.add(f"A Harcos útja végleges: {player.class_name} -", "boss")
+        self.log.add(f"Végleges kaszt: {player.class_name}.", "boss")
         self.log.add(f"{player.class_name}: {player.class_title}.", "system")
         self.notify(f"Kaszt: {player.class_name} (végleges)")
         if player.proficiency_points > 0:
@@ -3888,10 +3859,7 @@ class Game:
         self._cursed_announced.discard(key)
         name = item_display_name(new_key, self.player)
         self.engine.spawn_curse_smoke(self.player, "out", life=1.8)
-        self.log.add(f"Átoktörés: {name} átka lefoszlott - a -{curse} átok "
-                     f"+{level} fejlesztéssé fordult. Fehér, fényes füst szállt "
-                     "fel a vándor feje fölött, a tárgy a hátizsákba került.",
-                     "magic")
+        self.log.add(f"Átoktörés: {name} -{curse} -> +{level}.", "magic")
         self.notify(f"Átok megtörve: {name} +{level}")
         self.engine.add_floating(self.player.x, self.player.y - 40,
                                  f"ÁTOK TÖRVE  +{level}", (245, 245, 245))
@@ -4000,8 +3968,7 @@ class Game:
         if self.player is None:
             return
         if not self._harmful_items():
-            self.log.add("Nincs nálad ártalmas ital - a dobás csak mérges, "
-                         "lángoló vagy bénító itallal megy.", "system")
+            self.log.add("Nincs ártalmas ital.", "system")
             return
         self._throw_previous_pause = self.paused
         self.throw_menu = True
@@ -4019,8 +3986,8 @@ class Game:
             return
         self.throw_menu = False
         self.throw_aim = key
-        self.log.add(f"{item_display_name(key, self.player)} a kezedben: "
-                     "kattints a célmezőre (Esc: mégse).", "system")
+        self.log.add(f"{item_display_name(key, self.player)}: válassz célt "
+                     "(Esc: mégse).", "system")
 
     def _cancel_throw_aim(self) -> None:
         self.throw_aim = None
@@ -4033,8 +4000,7 @@ class Game:
             return False
         distance = math.hypot(world[0] - player.x, world[1] - player.y)
         if distance > self.THROW_RANGE_TILES * TILE:
-            self.notify("Túl messze van - legfeljebb 8 csempe távolságra "
-                        "dobhatsz.")
+            self.notify("Túl messze (max 8 csempe).")
             return False
         thrown = self.engine.throw_potion(key, world[0], world[1])
         self._cancel_throw_aim()
@@ -4084,22 +4050,17 @@ class Game:
                     new_key, curse, level = result
                     self._cursed_announced.discard(key)
                     self.engine.spawn_curse_smoke(self.player, "out", life=1.8)
-                    self.log.add(f"Fejlesztési tekercs: az átok engedett! "
-                                 f"{item_name(new_key)} - a -{curse} átok "
-                                 f"+{level} fejlesztéssé fordult, a tárgy a "
-                                 "hátizsákba került.", "magic")
+                    self.log.add(f"Fejlesztési tekercs: átok megtört - {item_name(new_key)} -{curse} -> +{level}.", "magic")
                     self.notify(f"Átok megtörve: {item_name(new_key)}")
                     self.engine.add_floating(self.player.x, self.player.y - 40,
                                              f"ÁTOK TÖRVE  +{level}",
                                              (245, 245, 245))
                 self._close_upgrade_menu()
                 return
-            self.log.add("A tekercs ereje nem bírt az átokkal (33% esély) - "
-                         "a tárgy fejlődik, de az átok megmarad.", "system")
+            self.log.add("Fejlesztés: az átok megmaradt.", "system")
         if current >= MAX_UPGRADE:
-            self.notify(f"{item_name(key)} már a +{MAX_UPGRADE} csúcson van.")
-            self.log.add(f"{item_name(key)} már elérte a +{MAX_UPGRADE} fejlesztési "
-                         "limitet - a tekercs megmarad.", "system")
+            self.notify(f"{item_name(key)}: +{MAX_UPGRADE} a max.")
+            self.log.add(f"{item_name(key)}: +{MAX_UPGRADE} a max.", "system")
             self._close_upgrade_menu()
             return
         if not self.player.consume("upgrade_scroll"):
@@ -4374,8 +4335,8 @@ class Game:
         except SaveError as exc:
             self._log_notice(f"Mentés sikertelen: {exc}")
             return False
-        self.log.add(f"Játék mentve: {path}", "system")
-        self.notify(f"Mentve: {slot}. slot — {path.name}")
+        self.log.add(f"Mentve: {path.name}", "system")
+        self.notify(f"Mentve: {slot}. slot")
         return True
 
     def to_main_menu(self) -> None:

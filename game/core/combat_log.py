@@ -5,7 +5,39 @@ Pure data so it can be asserted in tests; the UI module renders it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+
+# SPD 3.3.8 log style: one short telegraphic line, no explanatory prose.
+MAX_LOG_CHARS = 100
+_SENTENCE_END = re.compile(r"(?<![!?])[.!?](?=\s+[A-ZÁÉÍÓÖŐÚÜŰ]|$)")
+VERBOSE_MARKERS = (
+    "azaz", "vagyis", "továbbá", "valamint", "azonban", "ugyanakkor",
+    "eközben", "emiatt", "ezért", "ennélfogva", "minden példánya",
+    "ennek minden", "figyeld", "ne felejtsd",
+    "lehetőséged", "szükséges", "érdemes", "figyelembe véve",
+)
+
+
+def message_style_violations(entries, max_chars: int = MAX_LOG_CHARS):
+    """Return (reason, text) pairs for verbose or multi-clause log lines."""
+    bad = []
+    for entry in entries:
+        text = getattr(entry, "text", str(entry))
+        if text.startswith("["):
+            continue
+        if len(text) > max_chars:
+            bad.append(("hosszú", text))
+            continue
+        low = text.lower()
+        marker = next((m for m in VERBOSE_MARKERS if m in low), None)
+        if marker is not None:
+            bad.append((f"bőbeszédű:{marker}", text))
+            continue
+        if len(_SENTENCE_END.findall(text)) > 1:
+            bad.append(("több mondat", text))
+    return bad
+
 
 CATEGORIES = ("combat", "damage", "magic", "boss", "loot", "warning",
               "break", "system")
@@ -66,3 +98,7 @@ class CombatLog:
         self.entries.clear()
         self.scroll = 0
         self.unread = 0
+
+    def style_violations(self):
+        """Verbose or multi-clause entries that break the SPD log style."""
+        return message_style_violations(self.entries)

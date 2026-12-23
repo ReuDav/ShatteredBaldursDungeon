@@ -1337,7 +1337,7 @@ class HUD:
         T.panel(surface, panel, (28, 24, 20), T.GOLD, 3)
         T.text(surface, "GYORSSELY-CSERE", (panel.centerx, panel.y + 12), 23,
                T.GOLD_BRIGHT, bold=True, align="center")
-        T.text(surface, "Jelöld ki a gyorshelyet, majd kattints a hátizsák egy tárgyára.",
+        T.text(surface, "Válassz gyorshelyet, majd kattints a tárgyra.",
                (panel.centerx, panel.y + 42), 12, T.PARCHMENT_DIM, align="center")
         selected = int(getattr(game, "quick_swap_slot", 0) or 0)
         x0 = panel.x + 24
@@ -1615,7 +1615,7 @@ class HUD:
             surface, mouse_pos, right.centerx, right.bottom - 26,
             self.shop_sell_page, self.shop_sell_pages, tag=("sell",))
 
-        T.text(surface, "Esc, a Bezárás gomb vagy a háttérre kattintás: kilépés a pulttól.",
+        T.text(surface, "Esc / Bezárás / háttér: kilépés.",
                (panel.centerx, panel.bottom - 22), 11, T.PARCHMENT_DIM,
                align="center")
         # Tooltips last: the hero's own goods and the counter stock both stay
@@ -2452,7 +2452,7 @@ class HUD:
         T.panel(surface, panel, (28, 24, 19), T.GOLD, 3)
         T.text(surface, "BILLENTYŰKIOSZTÁS", (panel.centerx, panel.y + 10), 26,
                T.GOLD_BRIGHT, bold=True, align="center")
-        T.text(surface, "Kattints a gombra, majd nyomd le az újat · a módosítás azonnal mentődik",
+        T.text(surface, "Kattints a gombra, majd nyomd le az újat · azonnal mentődik",
                (panel.centerx, panel.y + 42), 11, T.PARCHMENT_DIM, align="center")
         feedback = getattr(game, "keybind_feedback", None)
         fb_y = panel.y + 60
@@ -2466,7 +2466,7 @@ class HUD:
             T.text(surface, f"Nyomj új gombot ehhez: {ACTION_LABELS.get(action, action)}",
                    (panel.centerx, fb_y), 11, T.GOLD_BRIGHT, align="center")
         else:
-            T.text(surface, "Szekcióra kattintva nyitható/zárható · görgő: lista · Esc: vissza",
+            T.text(surface, "Szekció: kattintás · görgő: lista · Esc: vissza",
                    (panel.centerx, fb_y), 11, T.PARCHMENT_DIM, align="center")
 
         viewport = pygame.Rect(panel.x + 20, panel.y + 82,
@@ -2604,7 +2604,7 @@ class HUD:
         T.panel(surface, panel, (28, 24, 20), T.GOLD, 3)
         T.text(surface, "Fegyver-járatosság", (panel.centerx, panel.y + 14), 24,
                T.GOLD_BRIGHT, bold=True, align="center")
-        T.text(surface, "Kattints egy kategóriára: +1 pont (max 5 = Nagymester)",
+        T.text(surface, "Kattints kategóriára: +1 pont (max 5)",
                (panel.centerx, panel.y + 46), 12, T.PARCHMENT_DIM, align="center")
         points = int(getattr(player, "proficiency_points", 0))
         T.text(surface, f"Elosztható pont: {points}", (panel.centerx, panel.y + 66),

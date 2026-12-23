@@ -76,7 +76,7 @@ class FakeEngine:
         self.level.entities.append(entity)
         return entity
 
-    def spawn_near(self, key, x, y, radius_tiles=2.0, elite=False):
+    def spawn_near(self, key, x, y, radius_tiles=2.0, elite=False, **kwargs):
         monster = make_monster(key, x + radius_tiles * 4, y + radius_tiles * 4,
                                self.level.floor)
         self.level.entities.append(monster)

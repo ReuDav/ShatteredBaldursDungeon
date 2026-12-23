@@ -104,7 +104,7 @@ class FistOfEarth(YogFist):
             damage_type="physical", status_key="root",
             save_dc=15, save_stat="DEX",
         )
-        engine.log.add("A Föld Ökle a talajba csap - gyökerezés jön!", "boss")
+        engine.log.add("Föld Ökle: gyökerezés!", "boss")
 
 
 class FistOfFire(YogFist):
@@ -128,7 +128,7 @@ class FistOfFire(YogFist):
     def pattern(self, engine) -> None:
         engine.add_hazard(self.x, self.y, 1.8, 6.0, 8.0, "fire", "boss_environment",
                           (220, 100, 40), status_key="burn")
-        engine.log.add("A Tűz Ökle lávanyomot hagy maga után!", "boss")
+        engine.log.add("Tűz Ökle: láva!", "boss")
 
 
 class FistOfDarkness(YogFist):
@@ -156,7 +156,7 @@ class FistOfDarkness(YogFist):
             label="Sötétség Ökle: árnyékrobbanás", color=(140, 90, 200),
             damage_type="necrotic", status_key="blind", save_dc=15, save_stat="WIS",
         )
-        engine.log.add("A Sötétség Ökle árnyékot lövel - vakság fenyeget!", "boss")
+        engine.log.add("Sötétség Ökle: vakság!", "boss")
 
 
 class FistOfHunger(YogFist):
@@ -173,12 +173,13 @@ class FistOfHunger(YogFist):
         return 6.0
 
     def pattern(self, engine) -> None:
-        engine.spawn_near("yog_spawn", self.x, self.y, 2.5)
+        engine.spawn_near("yog_spawn", self.x, self.y, 2.5,
+                          force_in_fov=True)
         if self.hp < self.max_hp:
             healed = min(10, self.max_hp - self.hp)
             self.hp += healed
-            engine.log.add(f"Az Éhség Ökle felszívja a mélység erejét (+{healed} HP).", "boss")
-        engine.log.add("Az Éhség Ökle apró szemet szül!", "boss")
+            engine.log.add(f"Éhség Ökle: +{healed} HP.", "boss")
+        engine.log.add("Éhség Ökle: apró szem.", "boss")
 
 
 FIST_CLASSES = {
@@ -258,7 +259,7 @@ class YogDzewa(Boss):
         fist = cls(fx, fy, engine.level.floor, owner=self)
         engine.spawn_entity(fist)
         self.fists.append(fist)
-        engine.log.add(f"Yog-Dzewa kinyújtja a {fist.display_name}-t! Amíg él, a szem csak 15% sebzést kap.", "boss")
+        engine.log.add(f"Yog-Dzewa: {fist.display_name}! A szem csak 15% sebzést kap.", "boss")
         return fist
 
     def check_thresholds(self, engine) -> None:
@@ -279,7 +280,7 @@ class YogDzewa(Boss):
             self.fists = alive
             if not alive and not self.shield_down_notified and self.spawned:
                 self.shield_down_notified = True
-                engine.log.add("Minden ököl elnémult - Yog-Dzewa védtelen! Sebezd a szemet!", "boss")
+                engine.log.add("Minden ököl elnémult - Yog-Dzewa védtelen!", "boss")
         elif alive:
             self.shield_down_notified = False
 
@@ -311,8 +312,7 @@ class YogDzewa(Boss):
             if callable(add_burst):
                 add_burst(self.x, self.y, (236, 96, 226), life=0.85, radius=2.4)
             engine.add_floating(self.x, self.y - 46, "TÖLTÉS", (240, 120, 230))
-            engine.log.add("Yog-Dzewa szeme felizzik és tölt - a lézer vonala "
-                           "látható, mozdulj ki a sávból vagy bújj fedezékbe!",
+            engine.log.add("Yog-Dzewa lézert tölt - mozdulj ki a sávból!",
                            "boss")
 
     def on_death(self, engine) -> None:
@@ -320,4 +320,4 @@ class YogDzewa(Boss):
             if fist.alive:
                 fist.alive = False
         self.fists.clear()
-        engine.log.add("Yog-Dzewa szeme szertefoszlik. A mélység csendbe borul.", "boss")
+        engine.log.add("Yog-Dzewa elesett.", "boss")

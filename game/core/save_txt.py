@@ -215,31 +215,28 @@ def _purge(path: Path, reason: str) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         _save_notices.append(
-            f"A(z) {path.name} mentés sérült vagy módosították, de nem sikerült "
-            f"törölni. ({reason})")
+            f"{path.name}: sérült mentés, nem törölhető ({reason}).")
         return
     _save_notices.append(
-        f"A(z) {path.name} mentés sérült vagy kézzel módosították "
-        f"({reason}), ezért a rendszer törölte.")
+        f"{path.name}: sérült mentés - a rendszer törölte ({reason}).")
 
 
 def save_block_reason(game) -> str | None:
     """Why this game may not be saved right now (``None`` when it may)."""
     player = getattr(game, "player", None)
     if player is None or getattr(game, "level", None) is None:
-        return "Nincs aktív játék, nincs mit menteni."
+        return "Nincs aktív játék."
     state = str(getattr(game, "state", "playing"))
     if state in ("dead", "victory", "escaped"):
-        return "A hős halott vagy a játék véget ért: 0 HP-n nem lehet menteni."
+        return "Játék vége: 0 HP-n nem menthetsz."
     if not bool(getattr(player, "alive", True)):
-        return "A hős halott: 0 HP-n nem lehet menteni."
+        return "Hős halott: 0 HP-n nem menthetsz."
     try:
         hp = int(getattr(player, "hp", 0))
     except (TypeError, ValueError):
         hp = 0
     if hp <= 0:
-        return (f"0 HP-val (vagy az alatt) nem lehet menteni (HP: {hp}). "
-                "Előbb gyógyítsd meg a hőst.")
+        return f"0 HP (HP: {hp}) - előbb gyógyíts."
     return None
 
 
@@ -269,8 +266,7 @@ def _migrate_legacy_slots(base: Path) -> None:
             continue
         legacy.unlink(missing_ok=True)
         _save_notices.append(
-            f"A régi {legacy.name} mentés átkerült a titkosított "
-            f"{target.name} fájlba.")
+            f"Régi mentés átmozgatva: {legacy.name} -> {target.name}.")
 
 
 @dataclass
@@ -838,8 +834,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
     eq_base, eq_level = split_upgrade(equipped_weapon)
     if eq_base not in WEAPONS:
         equipped_weapon = weapons[0] if weapons else cls.weapon
-        warnings.append("A mentés fegyvere hiányzik vagy érvénytelen, "
-                        "az alapfegyvert használjuk.")
+        warnings.append("Fegyver hiányzik - alapfegyver.")
     else:
         # Older saves stored the upgrade separately: fold it into the key.
         level = max(eq_level, weapon_upgrades.get(upgraded_key(eq_base, eq_level), 0),
@@ -856,8 +851,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
             equipped_armor = ""
         else:
             equipped_armor = cls.armor
-            warnings.append("A mentés páncélja hiányzik vagy érvénytelen, "
-                            "az alapvértet használjuk.")
+            warnings.append("Páncél hiányzik - alapvért.")
     else:
         equipped_armor = _preserve_enchant(equipped_armor,
                                            upgraded_key(armor_base, armor_level))
@@ -1000,8 +994,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
     if data.hp <= 0:
         prefix = f"{source}: " if source else ""
         raise SaveError(
-            prefix + "a mentés 0 HP-n (vagy az alatt) álló hőst tartalmaz, "
-            "ezért nem tölthető be élő karakterként.")
+            prefix + "a mentés 0 HP-s hőst tartalmaz - nem tölthető be.")
     # Every field the writer emits.  ``ITEM`` and ``FLOOR_STATE`` repeat, so
     # they never land in ``raw``: listing them here keeps a clean round trip
     # warning-free instead of calling the writer's own fields unknown.
@@ -1031,17 +1024,16 @@ def read_save(path: str | Path) -> SaveData:
     """
     path = Path(path)
     if not path.exists():
-        raise SaveError(f"A mentés nem található: {path}")
+        raise SaveError(f"Mentés nem található: {path}")
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        raise SaveError(f"A mentés nem olvasható: {exc}") from exc
+        raise SaveError(f"Mentés nem olvasható: {exc}") from exc
     slot, payload = _unseal(text, source=path.name)
     stem = path.stem
     if stem.startswith("slot") and stem[4:].isdigit() and int(stem[4:]) != slot:
         raise SaveIntegrityError(
-            f"{path.name}: a mentés {slot}. slotként készült, más helyre másolva "
-            "nem érvényes.")
+            f"{path.name}: {slot}. slot mentése - másolva nem érvényes.")
     return parse_save(payload, source=path.name)
 
 
@@ -1197,12 +1189,11 @@ def apply_save(game, data: SaveData) -> None:
     game.queued_orders = []
     game.hover_target = None
     game.log.add(
-        f"Mentés betöltve: {data.class_name} {data.level}. szint, "
-        f"{data.floor}. szint ({game.level.zone.name}).",
+        f"Mentés betöltve: {data.class_name} {data.level}. szint, {data.floor}. szint.",
         "system",
     )
     for warning in data.warnings:
-        game.log.add(f"Mentés-figyelmeztetés: {warning}", "system")
+        game.log.add(f"Mentés: {warning}", "system")
 
 
 def load_game_file(game, path: str | Path) -> SaveData:

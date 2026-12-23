@@ -754,8 +754,7 @@ class Player(Entity):
     def swap_weapon(self) -> str:
         if is_cursed(self.weapon_key):
             # The cursed blade clings to the hand: break the curse first.
-            self.last_equip_error = (f"{self.weapon.name} peng\u00e9j\u00e9re tapadt "
-                                     "\u00e1tok nem engedi el\u0151h\u00fazni a m\u00e1sik fegyvert.")
+            self.last_equip_error = f"{self.weapon.name}: átok - nem cserélhető."
             return self.weapon.name
         if len(self.weapons) < 2:
             return self.weapon.name
@@ -999,32 +998,26 @@ class Player(Entity):
             return "A Kensai nem hordhat páncélt vagy sisakot."
         if base in SHIELDS and weapon_is_two_handed(self.weapon_key) \
                 and key != self.shield_key:
-            return ("Kétkezes fegyver van a kezedben - a pajzs nem fér el "
-                    "mellette. Előbb válts egykezes fegyverre.")
+            return "Kétkezes fegyver - előbb tedd le a pajzsot."
         if base in WEAPONS and weapon_is_two_handed(key) and self.shield_key \
                 and is_cursed(self.shield_key):
             # A clean shield goes onto the back by itself (see ``equip``); only
             # the curse can keep the second hand shut.
-            return (f"{SHIELDS[self.gear_base(self.shield_key)].name} a kezedhez "
-                    "nőtt - az átok nem engedi letenni, ezért a kétkezes fegyvert "
-                    "sem tudod felvenni. Előbb törd meg a pajzs átkát.")
+            return (f"{SHIELDS[self.gear_base(self.shield_key)].name}: átok - "
+                    "kétkezes fegyver nem vehető fel.")
         if base in WEAPONS and key != self.weapon_key \
                 and is_cursed(self.weapon_key):
-            return (f"{WEAPONS[self.gear_base(self.weapon_key)].name} peng\u00e9j\u00e9re "
-                    "tapadt \u00e1tok nem engedi elereszteni \u2013 el\u0151bb t\u00f6rd meg az \u00e1tkot.")
+            return f"{WEAPONS[self.gear_base(self.weapon_key)].name}: átok - nem cserélhető."
         if base in ARMORS and ARMORS[base].slot == "helm":
             if key != self.helm_key and self.helm_key \
                     and is_cursed(self.helm_key):
-                return (f"{ARMORS[self.gear_base(self.helm_key)].name} a fejedre "
-                        "forrt \u2013 az \u00e1tok nem engedi levenni.")
+                return f"{ARMORS[self.gear_base(self.helm_key)].name}: átok - nem vehető le."
         elif base in ARMORS and key != self.armor_key \
                 and is_cursed(self.armor_key):
-            return (f"{ARMORS[self.gear_base(self.armor_key)].name} r\u00e1d fesz\u00fclt \u2013 "
-                    "az \u00e1tok nem engedi levenni.")
+            return f"{ARMORS[self.gear_base(self.armor_key)].name}: átok - nem vehető le."
         if base in SHIELDS and key != self.shield_key \
                 and is_cursed(self.shield_key):
-            return (f"{SHIELDS[self.gear_base(self.shield_key)].name} a kezedhez "
-                    "n\u0151tt \u2013 el\u0151bb t\u00f6rd meg az \u00e1tkot.")
+            return f"{SHIELDS[self.gear_base(self.shield_key)].name}: átok - nem vehető le."
         return ""
 
     def stow_shield(self) -> str | None:
@@ -1037,8 +1030,7 @@ class Player(Entity):
         key = self.shield_key
         if key and is_cursed(key):
             self.last_equip_error = (
-                f"{SHIELDS[self.gear_base(key)].name} a kezedhez nőtt – "
-                "az átok nem engedi levenni. Előbb törd meg az átkot.")
+                f"{SHIELDS[self.gear_base(key)].name}: átok - nem vehető le.")
             return None
         if key:
             self.shield_key = None
@@ -1050,8 +1042,7 @@ class Player(Entity):
         if item is None:
             return ""
         if self.use_cooldown > 0.0:
-            return (f"Még {self.use_cooldown:.1f} mp, mire újra "
-                    "fogyaszthatsz valamit.")
+            return f"Használat: még {self.use_cooldown:.1f} mp."
         # The same food, potion or scroll may be used again and again: only the
         # shared 2 second wait keeps the hero from eating a whole loaf at once.
         return ""
@@ -1221,8 +1212,8 @@ class Player(Entity):
                 stowed = self.stow_shield()
                 if stowed:
                     self.last_equip_note = (
-                        "A pajzs lekerült a kétkezes fegyver miatt: "
-                        f"{SHIELDS[self.gear_base(stowed)].name}.")
+                        f"Pajzs levenve: {SHIELDS[self.gear_base(stowed)].name} "
+                        "(kétkezes fegyver).")
             self.weapon_key = key
             self.reveal_enchantment(key)
             self.reveal_gear_on_equip(key)
@@ -1396,16 +1387,13 @@ class Player(Entity):
                 self.proficiency_pending = True
                 if log:
                     log.add(
-                        f"Fegyver-járatosság: +1 pont a {self.level}. szinthez "
-                        f"(összesen {self.proficiency_points} elosztható pont).",
+                        f"Fegyver-járatosság: +1 pont ({self.level}. szint, {self.proficiency_points} szabad).",
                         "system",
                     )
             leveled = True
             if log:
                 log.add(
-                    f"Szintlépés! {self.level}. szint: +{hp_gain} HP, "
-                    f"+{self.STAMINA_PER_LEVEL} max stamina, THAC0 {self.thac0}, "
-                    f"támadóbónusz {self.prof_bonus}.",
+                    f"Szintlépés: {self.level}. szint, +{hp_gain} HP, +{self.STAMINA_PER_LEVEL} stamina, THAC0 {self.thac0}.",
                     "system",
                 )
         return leveled

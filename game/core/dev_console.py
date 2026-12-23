@@ -357,9 +357,9 @@ def run_experienced(game) -> str:
         if callable(hud_refresh):
             hud_refresh()
     summary = (
-        f"Tapasztalat: {identified} tárgy azonosítva "
-        f"({len(keys)} egyedi tárgy; átok: {cursed}, bűvölet: {blessed}, "
-        f"fejlesztés: {upgraded}, tartósság: {durable})."
+        f"Tapasztalat: {identified} azonosítva ({len(keys)} tárgy; "
+        f"átok {cursed}, bűvölet {blessed}, fejlesztés {upgraded}, "
+        f"tartósság {durable})."
     )
     log = getattr(game, "log", None)
     add = getattr(log, "add", None)
@@ -380,17 +380,16 @@ def run_command(game, line: str) -> str:
         return "Nincs játékos: előbb indíts egy játékot."
     if command in ("help", "?"):
         return "\n".join((
-            "add <tárgy> [db] - tárgy hozzáadása",
-            "remove <tárgy> [db] - tárgy elvétele",
+            "add <tárgy> [db] - hozzáadás",
+            "remove <tárgy> [db] - elvétel",
             "set <hp|stamina|xp|gold> <érték>",
             "goto <1-26> - ugrás szintre",
             "godmode - Isten mód ki/be",
-            "dm300 phase - DM-300 a következő fázis küszöbére (15. szint)",
-            "dm300 crystal - az aktív kék kristály elpusztítása",
-            "dm300 kill - DM-300 azonnali legyőzése (végjáték-teszt; rövid: dm kill)",
-            "experienced - minden nálad lévő tárgy azonosítása és teljes "
-            "adatlapjának felfedése",
-            "clear - a fül törlése",
+            "dm300 phase - DM-300 következő fázis (15. szint)",
+            "dm300 crystal - aktív kristály elpusztítása",
+            "dm300 kill - DM-300 legyőzése (dm kill)",
+            "experienced - minden tárgy azonosítása",
+            "clear - fül törlése",
         ))
     if command == "clear":
         console = getattr(game, "console", None)
@@ -426,10 +425,10 @@ def run_command(game, line: str) -> str:
         label = item_display_name(key, player)
         if command == "add":
             player.add_item(key, count)
-            return f"Hozzáadva: {label} x{count} (nálad: {player.item_count(key)})"
+            return f"Hozzáadva: {label} x{count} ({player.item_count(key)})"
         if not player.remove_item(key, count):
-            return f"Nincs elég: {label} (nálad: {player.item_count(key)})"
-        return f"Elvéve: {label} x{count} (nálad: {player.item_count(key)})"
+            return f"Nincs elég: {label} ({player.item_count(key)})"
+        return f"Elvéve: {label} x{count} ({player.item_count(key)})"
     if command == "set":
         if len(args) < 2 or args[0].lower() not in SET_FIELDS:
             return "Használat: set <hp|stamina|xp|gold> <érték>"

@@ -789,6 +789,8 @@ class Renderer3D:
         self.last_frame_ms = 0.0
         self._visibility_diag_key = None
         self.last_visibility_info = None
+        self.last_trampled_info = None
+        self._trampled_diag_version = -1
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
@@ -803,6 +805,8 @@ class Renderer3D:
         # Static projection cache: a turn-based hero stands still most frames,
         # so unanimated tile geometry is projected once per camera/state.
         self._static_version = 0
+        self.last_trampled_info = None
+        self._trampled_diag_version = -1
         self._static_proj_key = None
         self._static_proj_faces: list = []
         self._static_proj_fine: list = []
@@ -924,6 +928,8 @@ class Renderer3D:
         self.last_frame_ms = 0.0
         self._visibility_diag_key = None
         self.last_visibility_info = None
+        self.last_trampled_info = None
+        self._trampled_diag_version = -1
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
@@ -1122,6 +1128,10 @@ class Renderer3D:
                 boss_diag.verify_dm300_cutscene_visibility(info, engine)
             else:
                 boss_diag.verify_render_visibility(info, engine)
+            if (self.last_trampled_info is not None
+                    and self._trampled_diag_version != self._static_version):
+                self._trampled_diag_version = self._static_version
+                boss_diag.verify_trampled_proxy(self.last_trampled_info, engine)
 
     def focus(self, player) -> None:
         self.camera.snap_to_target(player.x / TILE, player.y / TILE)
@@ -2730,30 +2740,30 @@ class Renderer3D:
 
     def _append_vegetation(self, faces, veg, zone) -> None:
         tile = (veg.tx, veg.ty)
-        if zone.key in RA.ZONE_REGION:
-            variant = RA.variant_at(veg.tx, veg.ty)
-            if veg.charred:
+        variant = RA.variant_at(veg.tx, veg.ty)
+        # Trampled state is authoritative for every zone and every LOD: a
+        # flattened clump never falls back to the tall high-grass mesh.
+        if veg.charred:
+            if zone.key in RA.ZONE_REGION:
                 mesh = RA.ash_mesh(zone.key, variant)
-                self._append_mesh(faces, mesh, tile,
-                                  (veg.tx + 0.5, veg.ty + 0.5, 0.0), "broken")
-                return
-            if veg.burning <= 0 and getattr(veg, "trampled", False):
-                mesh = RA.trampled_mesh(zone.key, variant)
-                self._append_mesh(faces, mesh, tile,
-                                  (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
-                return
-            mesh = RA.tall_vegetation_mesh(zone.key, variant, veg.height)
+            else:
+                from game.render3d.geometry import box
+                mesh = Mesh()
+                mesh.add(box(0.46, 0.40, 0.025, (46, 40, 34), z0=0.004))
+                mesh.add(box(0.22, 0.14, 0.018, (74, 62, 48), z0=0.026),
+                         offset=(0.10, -0.06, 0.0))
+            self._append_mesh(faces, mesh, tile,
+                              (veg.tx + 0.5, veg.ty + 0.5, 0.0), "broken")
+            return
+        if veg.burning <= 0 and getattr(veg, "trampled", False):
+            mesh = RA.trampled_mesh(zone.key, variant)
             self._append_mesh(faces, mesh, tile,
                               (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
             return
-        if veg.charred:
-            from game.render3d.geometry import box
-            ash = Mesh()
-            ash.add(box(0.46, 0.40, 0.025, (46, 40, 34), z0=0.004))
-            ash.add(box(0.22, 0.14, 0.018, (74, 62, 48), z0=0.026),
-                    offset=(0.10, -0.06, 0.0))
-            self._append_mesh(faces, ash, tile,
-                              (veg.tx + 0.5, veg.ty + 0.5, 0.0), "broken")
+        if zone.key in RA.ZONE_REGION:
+            mesh = RA.tall_vegetation_mesh(zone.key, variant, veg.height)
+            self._append_mesh(faces, mesh, tile,
+                              (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
             return
         color = (74, 104, 54) if zone.key != "hell" else (92, 82, 58)
         color = shade(color, 0.92 + 0.12 * ((veg.tx + veg.ty) % 3))
@@ -2841,6 +2851,40 @@ class Renderer3D:
         self._baked_carpets = current_carpets
         self._static_boss_alive = boss_alive
 
+    def _refresh_trampled_diag(self, level) -> None:
+        """Audit that every trampled clump stays low in the muted/FOV proxy.
+
+        Runs only when static geometry or a grass state changes, never per
+        frame.  ``max_z`` under 0.15 means flattened blades, not tall grass
+        (whose living blades rise to 0.22+ even at minimum height).
+        """
+        tall_limit = 0.15
+        trampled_tiles = []
+        for veg in getattr(level, "vegetation", ()) or ():
+            if level.tile(veg.tx, veg.ty) != FLOOR:
+                continue
+            if veg.charred or veg.burning > 0 or not getattr(veg, "trampled", False):
+                continue
+            trampled_tiles.append((veg.tx, veg.ty))
+        bad = []
+        for tile in trampled_tiles:
+            packed = self._static_grid_far.get(tile) or self._static_grid.get(tile)
+            if not packed or not packed[0]:
+                continue
+            max_z = max((v[2] for v in packed[0]), default=0.0)
+            if max_z >= tall_limit:
+                bad.append((tile, round(max_z, 3)))
+        info = {
+            "trampled_tiles": len(trampled_tiles),
+            "tall_outside_fov": len(bad),
+            "tall_tiles": bad,
+            "max_z": max((max((v[2] for v in (self._static_grid_far.get(t) or
+                                             self._static_grid.get(t) or ((), ()))[0]),
+                              default=0.0) for t in trampled_tiles), default=0.0),
+            "ok": len(bad) == 0,
+        }
+        self.last_trampled_info = info
+
     def _sync_dynamic_cache(self, level) -> None:
         """Refresh only changed shelf/grass buckets and wall-floor topology."""
         old = self._dynamic_cache_state
@@ -2900,6 +2944,10 @@ class Renderer3D:
             self._np_tile_cache.pop(tile, None)
             self._np_tile_cache_far.pop(tile, None)
             self._np_tile_cache_lod.pop(tile, None)
+            # The muted discovered/occluded proxy cache must drop the old
+            # tall-grass geometry too, or a trampled tile outside FOV keeps
+            # drawing as untrampled high grass.
+            self._np_tile_cache_muted.pop(tile, None)
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
@@ -2911,6 +2959,7 @@ class Renderer3D:
         self._static_version += 1
         self._static_proj_key = None
         self._dynamic_cache_state = new
+        self._refresh_trampled_diag(level)
 
     def _sync_topology(self, level, topo_version: int) -> None:
         """Incrementally rebuild tiles changed by a boss wall break."""
@@ -3029,6 +3078,8 @@ class Renderer3D:
         self._np_proj = None
         self._bg_cache = None
         self._scene_cache = None
+        self.last_trampled_info = None
+        self._refresh_trampled_diag(level)
 
     def prewarm_level(self, level, player=None) -> float:
         """Pre-warm static geometry, tile proxies and boss VFX resources.

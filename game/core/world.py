@@ -319,6 +319,12 @@ class Level:
         # Newly trampled tall-grass tiles (tx, ty) waiting for the Dewdrop
         # roll; the game drains this list each frame (no per-frame alloc).
         self.trample_events: list[tuple[int, int]] = []
+        # Spawn-placement diagnostics (outside-FOV guards and fallbacks).
+        self.spawn_diag: dict = {
+            "standard_spawns": 0, "outside_fov": 0, "in_fov": 0,
+            "rejected_in_fov": 0, "retries": 0, "fallback": 0,
+            "small_floor": 0, "respawn_no_spot": 0,
+        }
         self.fire_timer = 0.0
         # Barricades / stone columns / crates.  They are solid scenery: the
         # tile stays FLOOR but the prop blocks movement and sight like a wall.
@@ -620,6 +626,10 @@ class Level:
         """Line-of-sight visibility for the current frame (fog of war)."""
         return (int(px // TILE), int(py // TILE)) in self.visible
 
+    def tile_in_active_fov(self, tx: int, ty: int) -> bool:
+        """True when the tile is inside the hero's current FOV/LOS set."""
+        return (int(tx), int(ty)) in self.visible
+
     # --- living tall grass: cover, halved sight, trampling ---------------------
     def tall_grass_cover(self, tx: int, ty: int) -> bool:
         """True when a tile sits under living (untrampled) tall grass.
@@ -874,11 +884,9 @@ class Level:
                 self.entities.append(monster)
                 if monster.revive_count >= 1:
                     engine.log.add(
-                        f"{corpse.name} másodszor is felkel - ez az utolsó élete! "
-                        f"A következő halál végleges.", "combat")
+                        f"{corpse.name} másodszor is felkel - utolsó élet!", "combat")
                 else:
-                    engine.log.add(f"{corpse.name} teteme felkel! Végezz vele "
-                                   f"véglegesen (E a tetemnél).", "combat")
+                    engine.log.add(f"{corpse.name} teteme felkel! Végezz vele (E).", "combat")
 
     # --- fire and vegetation ------------------------------------------------
     def _ash_bookshelf(self, shelf: Bookshelf) -> None:
@@ -1135,9 +1143,7 @@ class Level:
                     log.add(f"[cutscene] minden zárókapu eltűnt a mélyben "
                             f"({cs['sunk']}/{cs['gates']} egyszerre, "
                             f"robbanás=0, maradék blokk=0).", "boss")
-                    log.add("A zárókapu a mélybe süllyedt. A vörös szőnyeg az "
-                            "északkeleti lépcső felé vezet - kezdődik az "
-                            "alászállás a sötétbe, a Dwarf City felé.", "boss")
+                    log.add("Zárókapu elsüllyedt - a vörös szőnyeg az északkeleti lépcsőhöz vezet.", "boss")
             self.sanitize_boss_floor()
 
     def unlock_exit(self) -> None:

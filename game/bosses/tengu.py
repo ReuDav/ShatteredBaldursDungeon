@@ -82,11 +82,11 @@ class Tengu(Boss):
             # Short grace period: the first shuriken still has a readable
             # telegraph and the hero is never hit the instant they are seen.
             self.attack_cooldown = max(self.attack_cooldown, 0.9)
-            engine.log.add("Tengu észrevett: surikenek a homályból!", "boss")
+            engine.log.add("Tengu észrevett!", "boss")
 
         if self.phase == 1 and self.hp <= self.max_hp * 0.5:
             self.phase = 2
-            engine.log.add("Tengu kettéhasad az árnyékban: 2. fázis, füstbombák!", "boss")
+            engine.log.add("Tengu 2. fázis: füstbombák.", "boss")
 
         if not sees:
             # Out of sight: hold the fuses at a short, harmless remainder so
@@ -98,8 +98,9 @@ class Tengu(Boss):
         if self.phase == 2 and not self.phase_two_done:
             self.phase_two_done = True
             for _ in range(2):
-                engine.spawn_near("skeleton", self.x, self.y, 3.0)
-            engine.log.add("Tengu két csontvázat idéz a füstből.", "boss")
+                engine.spawn_near("skeleton", self.x, self.y, 3.0,
+                                  force_in_fov=True)
+            engine.log.add("Tengu: 2 csontváz.", "boss")
             self._activate_traps(engine)
 
         self.teleport_timer -= dt
@@ -112,7 +113,7 @@ class Tengu(Boss):
             new_x, new_y = self._blink(engine)
             engine.add_floating(old_x, old_y - 20, "ELTŰNT", (170, 170, 200))
             engine.add_floating(new_x, new_y - 20, "TENGU", (200, 200, 230))
-            engine.log.add("Tengu eltűnik és máshol bukkan fel.", "boss")
+            engine.log.add("Tengu teleportált.", "boss")
 
         self.bomb_timer -= dt
         if self.bomb_timer <= 0:
@@ -128,7 +129,7 @@ class Tengu(Boss):
                     label="Tengu füstbombája", color=(150, 130, 170),
                     damage_type="fire", save_dc=14, save_stat="DEX",
                 )
-            engine.log.add("Tengu füstbombákat szór - figyeld a köröket!", "boss")
+            engine.log.add("Tengu füstbombák!", "boss")
 
     def _blink(self, engine) -> tuple[float, float]:
         """Teleport to an arena spot that still sees the hero.
@@ -165,8 +166,7 @@ class Tengu(Boss):
         else:
             spot = level.snap_to_floor(self.x, self.y, 8) or (cx, cy)
         level.drop_item("tengu_mask", "consumable", spot[0], spot[1])
-        engine.log.add("Tengu maszkja a földre hullik - vedd fel és használd "
-                       "a hátizsákból.", "boss")
+        engine.log.add("Tengu maszkja a földön - vedd fel.", "boss")
         engine.add_floating(spot[0], spot[1] - 26, "TENGU MASZKJA",
                             (200, 204, 214))
 
@@ -203,4 +203,4 @@ class Tengu(Boss):
             level.traps.append(
                 Trap(tx, ty, "spike", "Tengu tőrcsapdája", Dice(2, 6), 14, "physical")
             )
-        engine.log.add("Tengu csapdákat aktivál a talajon - figyelj a lábad alá!", "boss")
+        engine.log.add("Tengu csapdák a talajon!", "boss")

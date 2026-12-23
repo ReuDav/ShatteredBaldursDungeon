@@ -107,8 +107,7 @@ class Goo(Boss):
             damage_type="acid", status_key="corrosion",
             save_dc=15, save_stat="DEX",
         )
-        engine.log.add("Goo felfújja magát! (!!!) - 2 csempés csapás készül, "
-                       "lépj ki a körből vagy szakítsd meg a rálátást!", "boss")
+        engine.log.add("Goo felfújja magát! 2 csempe - lépj ki a körből!", "boss")
         burst = getattr(engine, "add_burst", None)
         if callable(burst):
             burst(target.x, target.y, (58, 52, 64), life=self.PUMP_CHARGE_SEC,
@@ -122,7 +121,7 @@ class Goo(Boss):
         self.pumping = False
         self.pump_charge = 0.0
         self.slam_timer = self.pump_interval * 0.7
-        engine.log.add("Goo kifújja magát: a csapás elmarad.", "boss")
+        engine.log.add("Goo kifújja magát.", "boss")
 
     def update_boss(self, dt: float, engine) -> None:
         super().update_boss(dt, engine)
@@ -132,7 +131,7 @@ class Goo(Boss):
         sees = self.sees_player(engine)
         if sees and not self.alerted:
             self.alerted = True
-            engine.log.add("Goo észrevett: a nyálkatömeg feléd fordul!", "boss")
+            engine.log.add("Goo észrevett!", "boss")
         if not sees:
             # Out of sight: hold the countdown and stop any charge in progress.
             self.slam_timer = max(self.slam_timer, 0.5)
@@ -145,7 +144,7 @@ class Goo(Boss):
             self.phase = 2
             self.slam_timer = min(self.slam_timer, 2.0)
             self.speed = 2.2
-            engine.log.add("Goo feldühödik: a nyálka sistereg, a csapások gyorsulnak!", "boss")
+            engine.log.add("Goo feldühödött!", "boss")
 
         # 100 HP boss: the slam must stay telegraphed and non-spammy, and the
         # water regeneration is a slow trickle instead of out-healing the hero.
@@ -181,6 +180,6 @@ class Goo(Boss):
                 healed = min(2, self.max_hp - self.hp)
                 self.hp += healed
                 if healed:
-                    engine.log.add(f"Goo a szennyvízben regenerálódik (+{healed} HP).", "boss")
+                    engine.log.add(f"Goo regenerálódik (+{healed} HP).", "boss")
         else:
             self.regen_timer = 0.0

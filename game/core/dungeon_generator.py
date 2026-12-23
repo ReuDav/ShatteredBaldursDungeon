@@ -1896,6 +1896,55 @@ class DungeonGenerator:
                    for o in level.chests + level.bone_piles)
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _initial_fov_tiles(level: Level, radius: int = 10) -> set[tuple[int, int]]:
+        """The hero's opening FOV/LOS set, before any floor spawn happens."""
+        cx, cy = int(level.start[0] // TILE), int(level.start[1] // TILE)
+        tiles: set[tuple[int, int]] = set()
+        for ty in range(cy - radius, cy + radius + 1):
+            for tx in range(cx - radius, cx + radius + 1):
+                if not level.in_bounds(tx, ty):
+                    continue
+                if (tx - cx) ** 2 + (ty - cy) ** 2 > radius * radius:
+                    continue
+                if level._los_tiles(cx, cy, tx, ty):
+                    tiles.add((tx, ty))
+        return tiles
+
+    @staticmethod
+    def _spawn_overlap(level: Level, px: float, py: float,
+                       gap: float = 22.0) -> bool:
+        """True when another living entity already stands at the spot."""
+        return any(getattr(entity, "alive", True)
+                   and math.hypot(entity.x - px, entity.y - py) < gap
+                   for entity in level.entities)
+
+    def _outside_fov_floor_spot(self, level: Level, rng: random.Random,
+                                fov_tiles: set[tuple[int, int]]
+                                ) -> tuple[float, float] | None:
+        """Any legal walkable floor tile outside the opening FOV."""
+        candidates: list[tuple[float, float]] = []
+        for ty in range(1, level.h - 1):
+            for tx in range(1, level.w - 1):
+                if (tx, ty) in fov_tiles or level.tile(tx, ty) != FLOOR:
+                    continue
+                if (tx, ty) in level.solid_props or (tx, ty) in level.torch_tiles:
+                    continue
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
+                    continue
+                if not level.can_stand(px, py, 11):
+                    continue
+                if self._near_stairs(level, px, py) or self._near_door(level, tx, ty, 1):
+                    continue
+                if self._spawn_overlap(level, px, py):
+                    continue
+                candidates.append((px, py))
+        if not candidates:
+            return None
+        # Deterministic fallback pick: does not consume the shared RNG stream.
+        return candidates[(level.next_uid * 7 + level.floor * 13) % len(candidates)]
+
     def _populate(self, level: Level, rng: random.Random, floor: int, zone,
                   start_room: Room, stairs_room: Room, arena_room: Room) -> None:
         boss_key = boss_for(floor)
@@ -1903,6 +1952,15 @@ class DungeonGenerator:
             # Boss halls host the boss alone: no ordinary escort, patrol or
             # summonable helper is generated on a boss/miniboss floor.
             return
+        diag = getattr(level, "spawn_diag", None)
+        if diag is None:
+            diag = {}
+            level.spawn_diag = diag
+        for key in ("standard_spawns", "outside_fov", "in_fov",
+                    "rejected_in_fov", "retries", "fallback", "small_floor"):
+            diag.setdefault(key, 0)
+        fov_tiles = self._initial_fov_tiles(level)
+        diag["initial_fov_tiles"] = len(fov_tiles)
         count = 4 + floor // 2
         # Floor-local spawn multiplier (Scroll of Rage: 1.2x), rounded.
         count = level.scaled_spawn_budget(count)
@@ -1919,6 +1977,7 @@ class DungeonGenerator:
         golems_per_room: dict[int, int] = {}
         for _ in range(count):
             room = rng.choice(spawn_rooms)
+            placed = False
             for _try in range(30):
                 tx = rng.randint(room.x + 1, room.x + room.w - 2)
                 ty = rng.randint(room.y + 1, room.y + room.h - 2)
@@ -1928,6 +1987,15 @@ class DungeonGenerator:
                 if spot is None:
                     continue
                 px, py = spot
+                tx, ty = int(px // TILE), int(py // TILE)
+                # Standard spawns never land inside the hero's opening FOV/LOS.
+                if (tx, ty) in fov_tiles:
+                    diag["rejected_in_fov"] += 1
+                    diag["retries"] += 1
+                    continue
+                if self._spawn_overlap(level, px, py):
+                    diag["retries"] += 1
+                    continue
                 if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
                     continue
                 key = parity.weighted_monster_key(rng, floor)
@@ -1947,7 +2015,34 @@ class DungeonGenerator:
                 monster.uid = level.next_uid
                 level.next_uid += 1
                 level.entities.append(monster)
+                diag["outside_fov"] += 1
+                placed = True
                 break
+            if not placed:
+                # Retry once on any legal floor tile outside the FOV.  On a
+                # tiny floor with no such tile, record a diagnostic and skip;
+                # never relax the guard to an in-FOV tile.
+                spot = self._outside_fov_floor_spot(level, rng, fov_tiles)
+                if spot is None:
+                    diag["small_floor"] += 1
+                    continue
+                px, py = spot
+                key = parity.weighted_monster_key(rng, floor)
+                if key == "golem" and golems_per_room.get(id(room), 0) >= 1:
+                    key = parity.weighted_monster_key(rng, floor)
+                monster = make_monster(key, px, py, floor, elite=rng.random() < 0.12)
+                if key == "golem":
+                    golems_per_room[id(room)] = golems_per_room.get(id(room), 0) + 1
+                maybe_rare_variant(monster,
+                                   random.Random((level.seed or 0) * 1_000_003
+                                                 + level.next_uid))
+                monster.home = (px, py)
+                monster.z = 0.0
+                monster.uid = level.next_uid
+                level.next_uid += 1
+                level.entities.append(monster)
+                diag["fallback"] += 1
+                diag["outside_fov"] += 1
         # Patrol spread: some monsters start on corridor / open floor tiles
         # outside the rooms, so the floor never reads as room-only clusters.
         # A dedicated RNG stream keeps the room spawns and layout untouched.
@@ -1964,7 +2059,7 @@ class DungeonGenerator:
                         continue
                     if level.tile(tx, ty) != FLOOR:
                         continue
-                    if (tx, ty) in level.torch_tiles:
+                    if (tx, ty) in level.torch_tiles or (tx, ty) in fov_tiles:
                         continue
                     px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
                     if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
@@ -1989,6 +2084,12 @@ class DungeonGenerator:
                        and abs(e.x - px) < TILE and abs(e.y - py) < TILE
                        for e in level.entities if getattr(e, "team", "") == "enemy"):
                     continue
+                if (tx, ty) in fov_tiles:
+                    diag["rejected_in_fov"] += 1
+                    continue
+                if self._spawn_overlap(level, px, py):
+                    diag["retries"] += 1
+                    continue
                 key = parity.weighted_monster_key(patrol_rng, floor)
                 monster = make_monster(key, px, py, floor,
                                        elite=patrol_rng.random() < 0.12)
@@ -2000,7 +2101,9 @@ class DungeonGenerator:
                 monster.uid = level.next_uid
                 level.next_uid += 1
                 level.entities.append(monster)
+                diag["outside_fov"] += 1
                 placed += 1
+        diag["standard_spawns"] = int(diag.get("outside_fov", 0)) + int(diag.get("in_fov", 0))
 
     def _place_boss(self, level: Level, boss_key: str, room: Room, floor: int,
                     spot_tile: tuple[int, int] | None = None,
