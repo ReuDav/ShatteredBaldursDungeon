@@ -19,3 +19,6 @@ saves/
 .cloud-attachments/
 .freebuff/
 bench_tmp.py
+
+sbd_analysis_output/ai_evidence/
+sbd_analysis_output/maps/
