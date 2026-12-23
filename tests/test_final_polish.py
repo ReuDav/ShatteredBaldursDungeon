@@ -80,6 +80,11 @@ class TestGearSynergies(unittest.TestCase):
         self.game = Game(seed=22)
         self.game.start_new_game("harcos", seed=22)
         self.player = self.game.player
+        # The warrior no longer starts with a shield: equip the tested kit.
+        self.player.add_item("sword", 1)
+        self.player.equip("sword")
+        self.player.add_item("buckler", 1)
+        self.player.equip("buckler")
 
     def test_sword_and_shield_synergy_changes_the_real_ac(self):
         self.assertIn("Pajzsfal", [rule.name for rule in self.player.gear_synergies()])
@@ -298,16 +303,23 @@ class TestCameraModes(unittest.TestCase):
         self.assertAlmostEqual(self.camera.target[0], target[0], places=3)
         self.assertAlmostEqual(self.camera.target[1], target[1], places=3)
 
-    def test_follow_mode_snaps_back_to_the_hero(self):
+    def test_follow_mode_glides_back_to_the_hero(self):
         self._toggle()
         self.camera.pan(3.0, 2.0)
+        free_target = tuple(self.camera.target)
         self._toggle()
         self.assertEqual(self.game.camera_mode, "follow")
-        self.assertAlmostEqual(self.camera.target[0], self.game.player.x / TILE, places=3)
-        self.assertAlmostEqual(self.camera.target[1], self.game.player.y / TILE, places=3)
+        # The switch keeps the render position: no jump back to the hero.
+        self.assertAlmostEqual(self.camera.target[0], free_target[0], places=3)
+        self.assertAlmostEqual(self.camera.target[1], free_target[1], places=3)
+        for _ in range(120):
+            self.game.update(1 / 60)
+        self.assertAlmostEqual(self.camera.target[0], self.game.player.x / TILE, places=2)
+        self.assertAlmostEqual(self.camera.target[1], self.game.player.y / TILE, places=2)
         self.game.player.y += TILE
-        self.game.update(1 / 60)
-        self.assertAlmostEqual(self.camera.target[1], self.game.player.y / TILE, places=3)
+        for _ in range(120):
+            self.game.update(1 / 60)
+        self.assertAlmostEqual(self.camera.target[1], self.game.player.y / TILE, places=2)
 
     def test_free_camera_clamps_to_the_map_without_resetting_pan(self):
         self._toggle()

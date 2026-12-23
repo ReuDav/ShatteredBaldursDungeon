@@ -212,6 +212,9 @@ class YogDzewa(Boss):
             ai_kind="stationary",
             traits=("aberration", "final"),
         )
+        # Floor 26 is the sole Yog-Dzewa encounter: it always ends the run.
+        # (Floor 25 is a normal Demon Halls floor and never spawns this boss.)
+        self.final_boss = True
         self.fists: list[YogFist] = []
         self.spawned: set[str] = set()
         self.laser_timer = 4.0
@@ -226,6 +229,25 @@ class YogDzewa(Boss):
 
     def damage_multiplier(self) -> float:
         return 0.15 if self.shielded else 1.0
+
+    # The threshold clamp exists for the God Mode phase gate; normal strong
+    # blows keep their original behavior unless God Mode is active.
+    clamp_only_in_godmode = True
+
+    def clamp_damage(self, amount: float) -> int:
+        """Stop every hit on the next fist threshold (no skipped phases)."""
+        if amount <= 0:
+            return 0
+        for ratio, kind in self.THRESHOLDS:
+            if kind in self.spawned:
+                continue
+            threshold = int(round(self.max_hp * ratio))
+            if self.hp > threshold:
+                return max(0, min(int(amount), self.hp - threshold))
+            # Already on/below an unspawned threshold: hold until the boss
+            # update grows that fist, so no hit can skip a breakpoint.
+            return 0
+        return int(amount)
 
     def spawn_fist(self, engine, kind: str) -> YogFist:
         cls = FIST_CLASSES[kind]

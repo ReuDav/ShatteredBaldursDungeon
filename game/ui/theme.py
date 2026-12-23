@@ -26,6 +26,8 @@ ARCANE = (150, 110, 200)
 GREEN = (116, 170, 96)
 HP_GREEN = (96, 156, 72)
 HP_RED = (164, 44, 38)
+# Invulnerable boss HP fill (Dwarf King's throne shield, DM-300 supercharge).
+INVULN_GREY = (132, 130, 136)
 BLUE = (84, 122, 176)
 SHADOW = (0, 0, 0)
 
@@ -229,6 +231,54 @@ def stone_background(surface, rect, base=PANEL) -> None:
                                  cell, 1)
         _stone_cache[key] = cached
     surface.blit(cached, rect.topleft)
+
+
+def clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def validate_layout(rects, bounds=None, allow_overlap: bool = False) -> dict:
+    """Check control rectangles for clipping and accidental overlap.
+
+    Returns ``{ok, clipped, overlaps, count, bounds}``; used by UI layout
+    diagnostics and tests to assert zero clipped/overlapping controls.
+    """
+    if bounds is None:
+        from game.config import LOGICAL_H, LOGICAL_W
+        bounds = pygame.Rect(0, 0, LOGICAL_W, LOGICAL_H)
+    else:
+        bounds = pygame.Rect(bounds)
+    items = [pygame.Rect(rect) for rect in rects]
+    clipped = [index for index, rect in enumerate(items)
+               if not bounds.contains(rect)]
+    overlaps: list[tuple[int, int]] = []
+    if not allow_overlap:
+        for i in range(len(items)):
+            a = items[i]
+            for j in range(i + 1, len(items)):
+                if a.colliderect(items[j]):
+                    overlaps.append((i, j))
+    return {"ok": not clipped and not overlaps, "clipped": clipped,
+            "overlaps": overlaps, "count": len(items),
+            "bounds": tuple(bounds)}
+
+
+def draw_scrollbar(surface, track, offset: int, content: int, view: int) -> None:
+    """Slim scroll indicator for a clipped scroll container."""
+    track = pygame.Rect(track)
+    pygame.draw.rect(surface, (24, 21, 17), track)
+    pygame.draw.rect(surface, GOLD_DIM, track, 1)
+    if content <= view or view <= 0:
+        return
+    ratio = max(0.1, view / float(content))
+    thumb_h = max(18, int(track.height * ratio))
+    span = max(1, track.height - thumb_h)
+    max_scroll = max(1, content - view)
+    thumb_y = track.y + int(span * clamp01(offset / max_scroll))
+    pygame.draw.rect(surface, GOLD_DIM, (track.x + 2, thumb_y,
+                                         track.width - 4, thumb_h))
+    pygame.draw.rect(surface, GOLD_BRIGHT, (track.x + 3, thumb_y + 1,
+                                            max(1, track.width - 6), thumb_h - 2), 1)
 
 
 def roman(number: int) -> str:

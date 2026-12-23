@@ -13,8 +13,9 @@ import math
 
 import pygame
 
-from game.render3d.geometry import Color, mix, shade
-from game.render3d.models import build_model
+from game.render3d.geometry import Color, Mesh, mix, shade
+from game.render3d.models import (build_model, build_player_geared,
+                                  build_weapon_in_hand)
 
 YAW = math.radians(38.0)
 PITCH = math.radians(26.0)
@@ -152,6 +153,170 @@ def _render_item_preview(surface, rect: pygame.Rect, mesh,
         pygame.draw.polygon(surface, rendered, points)
 
 
+def clear_preview_caches() -> None:
+    """Drop cached item and hero surfaces after inventory knowledge changes."""
+    _preview_surface.cache_clear()
+    _character_surface.cache_clear()
+    _AVATAR_MESH_CACHE.clear()
+
+
 def preview_sprite_for(key: str, player=None) -> str:
     from game.data.items import item_visual
     return item_visual(key, player)
+
+
+# ---------------------------------------------------------------------------
+# Rotatable hero showcase for the inventory character panel
+# ---------------------------------------------------------------------------
+
+_CHARACTER_ANGLE_STEPS = 72
+_AVATAR_MESH_CACHE: dict[tuple, Mesh] = {}
+
+
+def avatar_mesh(sprite: str, color: Color, accent: Color | None,
+                weapon_key: str | None, weapon_color: Color,
+                armor_key: str | None, shield_key: str | None,
+                helm_key: str | None) -> Mesh:
+    """Worn hero mesh including the held weapon, cached by look."""
+    key = (sprite, tuple(color), tuple(accent) if accent else None,
+           weapon_key, tuple(weapon_color), armor_key, shield_key, helm_key)
+    cached = _AVATAR_MESH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    mesh = Mesh()
+    try:
+        mesh.add(build_player_geared(sprite, color, accent,
+                                     armor_key, shield_key, helm_key))
+    except Exception:
+        mesh.add(build_model(sprite, color, accent))
+    if weapon_key:
+        try:
+            weapon = build_weapon_in_hand(weapon_key, weapon_color)
+            # The hero's right hand sits at +X; the weapon mesh is already in
+            # grip space, so one small offset puts it into the palm.
+            mesh.add(weapon, offset=(0.32, -0.03, 0.53))
+        except Exception:
+            pass
+    if len(_AVATAR_MESH_CACHE) > 128:
+        _AVATAR_MESH_CACHE.clear()
+    _AVATAR_MESH_CACHE[key] = mesh
+    return mesh
+
+
+@lru_cache(maxsize=128)
+def _character_surface(width: int, height: int, sprite: str, color: Color,
+                       accent: Color | None, weapon_key: str | None,
+                       weapon_color: Color, armor_key: str | None,
+                       shield_key: str | None, helm_key: str | None,
+                       yaw: float) -> pygame.Surface | None:
+    mesh = avatar_mesh(sprite, color, accent, weapon_key, weapon_color,
+                       armor_key, shield_key, helm_key)
+    if not mesh.vertices or not mesh.faces:
+        return None
+    surface = pygame.Surface((width, height), pygame.SRCALPHA)
+    _render_character_preview(surface, pygame.Rect(0, 0, width, height),
+                              mesh, yaw)
+    return surface
+
+
+def draw_character_preview(surface, rect: pygame.Rect, player,
+                           yaw: float = 0.0) -> pygame.Rect:
+    """Draw the live, rotatable hero model inside ``rect``.
+
+    The cache key includes every equipped slot, so equipping, swapping or
+    removing a piece changes the silhouette on the very next draw.  The yaw
+    is quantised to 72 steps so a full turn costs at most 72 cached views.
+    """
+    if player is None or rect.width < 8 or rect.height < 8:
+        return rect
+    step = math.tau / _CHARACTER_ANGLE_STEPS
+    yaw = round(float(yaw) / step) * step
+    sprite = getattr(player, "sprite", "player_harcos")
+    color = tuple(getattr(player, "color", (150, 132, 108)))
+    accent_raw = getattr(player, "accent_color", None)
+    accent = tuple(accent_raw) if accent_raw is not None else None
+    weapon_key = getattr(player, "weapon_key", None) or None
+    weapon = getattr(player, "weapon", None)
+    weapon_color = getattr(weapon, "color", (210, 205, 185))
+    if not isinstance(weapon_color, (tuple, list)):
+        weapon_color = (210, 205, 185)
+    weapon_color = tuple(weapon_color)
+    try:
+        shield_key = player.active_shield_key
+    except Exception:
+        shield_key = getattr(player, "shield_key", None)
+    armor_key = getattr(player, "armor_key", None) or None
+    helm_key = getattr(player, "helm_key", None) or None
+    cached = _character_surface(
+        rect.width, rect.height, sprite, color, accent, weapon_key,
+        weapon_color, armor_key, shield_key, helm_key, yaw)
+    if cached is not None:
+        surface.blit(cached, rect.topleft)
+    return rect
+
+
+def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
+                              yaw: float) -> None:
+    """Fixed-scale orthographic showcase so dragging never zooms the hero."""
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    pitch = math.radians(16.0)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    raw: list[tuple[float, float, float]] = []
+    for x, y, z in mesh.vertices:
+        rx = x * ca - y * sa
+        ry = x * sa + y * ca
+        raw.append((rx, ry * sp - z * cp, ry * cp + z * sp))
+    # One model unit keeps the same pixel size at every angle; the body is
+    # centred around mid-height 0.62 so the pedestal never reaches the slots.
+    mid_z = 0.62
+    scale = min((rect.height - 16.0) / (1.45 * cp),
+                (rect.width - 16.0) / 1.70)
+    scale = max(4.0, scale)
+
+    def to_screen(point) -> tuple[int, int]:
+        return (int(rect.centerx + point[0] * scale),
+                int(rect.centery + (point[1] + mid_z * cp) * scale + 2))
+
+    floor_y = int(rect.centery + (mid_z * cp) * scale + 5)
+    shadow_w = int(scale * 0.82)
+    shadow_h = max(6, int(scale * 0.22))
+    shadow = pygame.Surface((max(2, shadow_w + 8), max(2, shadow_h + 6)),
+                            pygame.SRCALPHA)
+    pygame.draw.ellipse(shadow, (0, 0, 0, 92),
+                        (4, 3, max(2, shadow_w), max(2, shadow_h)))
+    surface.blit(shadow, (rect.centerx - shadow.get_width() // 2,
+                          floor_y - shadow.get_height() // 2))
+    pygame.draw.ellipse(surface, (130, 104, 58),
+                        (rect.centerx - shadow_w // 2, floor_y - 3,
+                         shadow_w, 7), 1)
+
+    faces = []
+    for face in mesh.faces:
+        if len(face.indices) < 3:
+            continue
+        verts = [raw[i] for i in face.indices]
+        ax, ay, az = verts[0]
+        bx, by, bz = verts[1]
+        cx2, cy2, cz2 = verts[2]
+        ux, uy, uz = bx - ax, by - ay, bz - az
+        vx, vy, vz = cx2 - ax, cy2 - ay, cz2 - az
+        nx = uy * vz - uz * vy
+        ny = uz * vx - ux * vz
+        nz = ux * vy - uy * vx
+        length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        nx, ny, nz = nx / length, ny / length, nz / length
+        facing = abs(nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2])
+        factor = 0.56 + 0.54 * facing
+        if face.glow:
+            factor += face.glow * 0.45
+        depth = sum(v[2] for v in verts) / len(verts)
+        if nz > 0.0:
+            depth += 1e-4
+        points = [to_screen(v) for v in verts]
+        faces.append((depth, face.color, factor, points))
+    faces.sort(key=lambda item: item[0], reverse=True)
+    outline = (14, 12, 10)
+    for _depth, base_color, factor, points in faces:
+        rendered = shade(base_color, min(1.65, factor))
+        pygame.draw.polygon(surface, rendered, points)
+        pygame.draw.polygon(surface, outline, points, 1)

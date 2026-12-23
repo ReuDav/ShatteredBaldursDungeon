@@ -77,10 +77,219 @@ def zone_theme_path(zone_key: str) -> Path | None:
     return _audio_dir() / name
 
 
+# ----------------------------------------------------------------------
+# SFX library: the original SPD 3.3.8 sounds (assets/audio/sfx/*.mp3).
+# The game's own SFX keys (enemy_<key>_<suffix>, weapon_<family>_<suffix>,
+# misc names) are mapped onto those SPD sounds by kind.
+# ----------------------------------------------------------------------
+SFX_MISC: dict[str, str] = {
+    "ui_click": "click",
+    "ui_page": "click",
+    "item_pickup": "item",
+    "gold": "gold",
+    "scroll": "read",
+    "rage": "challenge",
+    "mirror_image": "meld",
+    "potion": "drink",
+    "eat": "eat",
+    "alert": "alert",
+    "key": "unlock",
+    "chest": "unlock",
+    "door_open": "door_open",
+    "door_close": "door_open",
+    "trap": "trap",
+    "bones": "bones",
+    "chasm": "falling",
+    "level_up": "levelup",
+    "ankh": "charms",
+    "armor_on": "sturdy",
+    "armor_off": "sturdy",
+    "helm_on": "sturdy",
+    "helm_off": "sturdy",
+    "shield_on": "sturdy",
+    "shield_off": "sturdy",
+    # DM-300 arena: permanent wall smash, gate-sink cutscene and death blast.
+    "wall_break": "rocks",
+    "stone_break": "rocks",
+    # Gate cutscene uses a low mechanical descent rumble, never stone break.
+    "gate_sink": "descend",
+    "boss_explosion": "boss",
+    "boss_aggro": "boss",
+    # Strict one-shot "Boss Slain" sting (guarded per boss by bossSlainPlayed).
+    "boss_slain": "boss",
+}
+
+# Weapon swing: a miss whoosh, except the ranged weapons with an own SPD shot.
+SFX_WEAPON_ATTACK: dict[str, str] = {
+    "bow": "atk_spiritbow",
+    "crossbow": "atk_crossbow",
+}
+SFX_WEAPON_DEFAULT_ATTACK = "miss"
+
+SFX_WEAPON_HIT: dict[str, str] = {
+    "whip": "hit_slash",
+    "dagger": "hit_stab",
+    "sword": "hit_slash",
+    "two_handed_sword": "hit_slash",
+    "axe": "hit_slash",
+    "blunt": "hit_crush",
+    "fist": "hit",
+    "polearm": "hit_stab",
+    "sweep_polearm": "hit_stab",
+    "staff": "hit_crush",
+    "thrown": "hit_arrow",
+    "bow": "hit_arrow",
+    "crossbow": "hit_arrow",
+    "unarmed": "hit",
+}
+SFX_WEAPON_DEFAULT_HIT = "hit"
+
+# Enemy kind by bestiary template (or boss key).
+SFX_ENEMY_PROFILE: dict[str, str] = {
+    "abyss_mage": "demon",
+    "acidic_scorpio": "small",
+    "albino_rat": "small",
+    "armored_brute": "beast",
+    "bat": "small",
+    "blood_demon": "demon",
+    "bone_skeleton": "undead",
+    "caustic_slime": "ooze",
+    "cave_spinner": "small",
+    "crab": "small",
+    "crawler": "small",
+    "crazy_bandit": "humanoid",
+    "crazy_thief": "humanoid",
+    "cultist": "humanoid",
+    "demon": "demon",
+    "demon_guard": "demon",
+    "dm100": "metal",
+    "dm200": "metal",
+    "dm201": "metal",
+    "dm300": "boss",
+    "dwarf_evoker": "humanoid",
+    "dwarf_guard": "humanoid",
+    "dwarf_king": "boss",
+    "dwarf_monk": "humanoid",
+    "dwarf_warlock": "humanoid",
+    "elemental_chaos": "humanoid",
+    "elemental_fire": "humanoid",
+    "elemental_frost": "humanoid",
+    "elemental_shock": "humanoid",
+    "evil_eye": "humanoid",
+    "ghoul_dwarf": "undead",
+    "ghoul_warden": "undead",
+    "gnoll": "beast",
+    "gnoll_brute": "beast",
+    "gnoll_exile": "beast",
+    "gnoll_shaman": "humanoid",
+    "goblin": "humanoid",
+    "golem": "metal",
+    "goo": "ooze",
+    "hellhound": "demon",
+    "hermit_crab": "small",
+    "mimic": "metal",
+    "necromancer": "undead",
+    "piranha": "small",
+    "rat": "small",
+    "ripper": "demon",
+    "royal_ghoul": "undead",
+    "scorpio": "small",
+    "senior_monk": "humanoid",
+    "sewer_snake": "small",
+    "skeleton": "undead",
+    "slime": "ooze",
+    "spectral_necromancer": "undead",
+    "spider": "small",
+    "succubus": "demon",
+    "swarm_of_flies": "small",
+    "tengu": "boss",
+    "wraith": "undead",
+    "yog_dzewa": "boss",
+    "yog_spawn": "boss",
+    "zombie": "undead",
+}
+
+# Enemies with a ranged or magic attack use the zap sound when they attack.
+SFX_ENEMY_CASTER = frozenset({
+    "abyss_mage", "dm100", "dm200", "dm201", "dm300", "dwarf_evoker",
+    "dwarf_warlock", "elemental_chaos", "elemental_fire", "elemental_frost",
+    "elemental_shock", "evil_eye", "gnoll_shaman", "necromancer",
+    "spectral_necromancer", "succubus", "tengu", "yog_dzewa", "yog_spawn",
+})
+
+SFX_ENEMY_HURT: dict[str, str] = {
+    "undead": "hit_crush",
+    "metal": "hit_parry",
+    "demon": "hit_strong",
+    "ooze": "hit",
+    "small": "hit",
+    "beast": "hit_slash",
+    "humanoid": "hit_stab",
+    "boss": "hit_strong",
+}
+
+# The death sound belongs to the hero alone (game over).  Enemies fall with
+# their own kind of sound: bones, glass, a ghostly wail or a heavy collapse.
+SFX_ENEMY_DEATH: dict[str, str] = {
+    "undead": "bones",
+    "metal": "shatter",
+    "demon": "ghost",
+    "ooze": "shatter",
+    "small": "puff",
+    "beast": "falling",
+    "humanoid": "falling",
+    "boss": "rocks",
+}
+
+SFX_SPD_NAMES: frozenset[str] = frozenset({
+    "alert", "atk_crossbow", "atk_spiritbow", "badge", "beacon", "bee",
+    "blast", "bones", "boss", "burning", "chains", "challenge",
+    "chargeup", "charms", "click", "cursed", "death", "debuff", "degrade",
+    "descend", "dewdrop", "door_open", "drink", "eat", "evoke", "falling",
+    "gas", "ghost", "gold", "grass", "health_critical", "health_warn",
+    "hit", "hit_arrow", "hit_crush", "hit_magic", "hit_parry", "hit_slash",
+    "hit_stab", "hit_strong", "item", "levelup", "lightning", "lullaby",
+    "mastery", "meld", "mimic", "mine", "miss", "plant", "puff", "ray",
+    "read", "rocks", "scan", "secret", "shatter", "sheep", "step",
+    "sturdy", "teleport", "tomb", "trample", "trap", "unlock", "water",
+    "zap",
+})
+
+
+def spd_sfx_name(name: str) -> str:
+    """SPD sound name (no extension) for one of the game's SFX keys."""
+    key = str(name or "").strip().lower().replace(" ", "_")
+    if key in SFX_SPD_NAMES:
+        return key
+    if key in SFX_MISC:
+        return SFX_MISC[key]
+    if key.startswith("weapon_"):
+        body = key[len("weapon_"):]
+        if body.endswith("_attack"):
+            family = body[: -len("_attack")]
+            return SFX_WEAPON_ATTACK.get(family, SFX_WEAPON_DEFAULT_ATTACK)
+        if body.endswith("_hit"):
+            family = body[: -len("_hit")]
+            return SFX_WEAPON_HIT.get(family, SFX_WEAPON_DEFAULT_HIT)
+    if key.startswith("enemy_"):
+        body = key[len("enemy_"):]
+        for suffix in ("attack", "hurt", "death"):
+            tail = "_" + suffix
+            if body.endswith(tail):
+                enemy = body[: -len(tail)]
+                profile = SFX_ENEMY_PROFILE.get(enemy, "humanoid")
+                if suffix == "attack":
+                    return "zap" if enemy in SFX_ENEMY_CASTER else "miss"
+                if suffix == "hurt":
+                    return SFX_ENEMY_HURT.get(profile, "hit")
+                return SFX_ENEMY_DEATH.get(profile, "falling")
+    return "hit"
+
+
 def sfx_path(name: str) -> Path:
     """Path of one SFX file in the dedicated asset folder."""
-    safe = str(name or "").strip().lower().replace(" ", "_")
-    return _audio_dir() / "sfx" / f"{safe}.wav"
+    sound = spd_sfx_name(name)
+    return _audio_dir() / "sfx" / f"{sound}.mp3"
 
 
 def _synth_fallback_sfx(name: str) -> pygame.mixer.Sound | None:

@@ -57,6 +57,10 @@ class TestRoomCounts(unittest.TestCase):
                 if boss_for(floor) is not None:
                     continue
                 level = self.levels[(seed, floor)]
+                # SPD reference floors (5, 10, 15, 20, 25) use fixed
+                # hand-mirrored reference layouts, not room-count rolls.
+                if getattr(level, "spd_reference", False):
+                    continue
                 low, high = ROOM_COUNT_RANGES[level.zone.key]
                 with self.subTest(seed=seed, floor=floor):
                     self.assertGreaterEqual(len(level.rooms), low)
@@ -191,13 +195,22 @@ class TestBossFloors(unittest.TestCase):
     def test_no_chasm_and_a_free_boss_patch(self):
         for (seed, floor), level in self.levels.items():
             with self.subTest(seed=seed, floor=floor):
-                self.assertIsNotNone(level.boss)
                 for row in level.tiles:
                     self.assertNotIn(CHASM, row)
-                bx = int(level.boss.x // TILE)
-                by = int(level.boss.y // TILE)
-                for ox in range(-2, 3):
-                    for oy in range(-2, 3):
+                if floor == 15:
+                    # DM-300 is deferred until a blue crystal enters sight;
+                    # the arena centre stays a free 3x3 spawn patch.
+                    self.assertIsNone(level.boss)
+                    self.assertEqual(level.deferred_boss_key, "dm300")
+                    bx, by = level.arena_room.center
+                    reach = 1
+                else:
+                    self.assertIsNotNone(level.boss)
+                    bx = int(level.boss.x // TILE)
+                    by = int(level.boss.y // TILE)
+                    reach = 2
+                for ox in range(-reach, reach + 1):
+                    for oy in range(-reach, reach + 1):
                         self.assertNotIn(level.tile(bx + ox, by + oy), SOLID)
 
     def test_stairs_are_far_apart(self):

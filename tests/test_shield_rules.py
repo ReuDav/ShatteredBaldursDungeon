@@ -71,7 +71,9 @@ class TestShieldStowToggle(unittest.TestCase):
         self.game = Game(seed=61)
         self.game.start_new_game("harcos", seed=61)
         self.player = self.game.player
-        # The warrior starts with a real shield in hand.
+        # The warrior no longer starts with a shield: put one in hand.
+        self.player.add_item("buckler", 1)
+        self.player.equip("buckler")
         self.assertTrue(self.player.shield_key)
 
     def tearDown(self):

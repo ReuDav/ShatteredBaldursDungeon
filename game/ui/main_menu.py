@@ -12,8 +12,8 @@ import pygame
 
 from game.config import LOGICAL_H, LOGICAL_W
 from game.core.dice_and_rules import BASE_AC, ability_mod, dex_ac_bonus
-from game.core.keybinds import (ACTION_LABELS, SETTINGS_ACTIONS, SPRINT_ACTION,
-                               is_modifier, key_name)
+from game.core.keybinds import (ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS,
+                               SPRINT_ACTION, is_modifier, key_name)
 from game.core.save_txt import SaveMeta, list_slots, take_save_notices
 from game.data.classes import CLASS_ORDER, HERO_CLASSES
 from game.data.items import ARMORS, SHIELDS, WEAPONS, item_name, upgrade_labels
@@ -30,6 +30,19 @@ class MainMenu:
         self.capture: str | None = None
         self.message = ""
         self.time = 0.0
+        # Menu state: scroll/collapse state and keybind feedback.
+        self.settings_scroll = 0.0
+        self.settings_scroll_max = 0.0
+        self.collapsed: set[str] = set()
+        self.feedback = ""
+        self.feedback_ok = True
+        self.feedback_until = 0.0
+        self.last_layout_info = {"ok": True, "clipped": [], "overlaps": [],
+                                 "count": 0}
+        self._bg_surface: pygame.Surface | None = None
+        self._glow_surface: pygame.Surface | None = None
+        self._embers = [(0.17 * i, 0.31 * i, 0.4 + 0.13 * (i % 5))
+                        for i in range(24)]
 
     # ------------------------------------------------------------------
     def refresh_saves(self) -> None:
@@ -43,29 +56,89 @@ class MainMenu:
     def update(self, dt: float) -> None:
         self.time += dt
 
+    def _go(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            self.settings_scroll = 0.0
+
+    def _set_feedback(self, message: str, ok: bool = True) -> None:
+        self.feedback = message
+        self.feedback_ok = bool(ok)
+        self.feedback_until = self.time + 4.5
+
+    def scroll_by(self, delta: float) -> None:
+        if self.state == "settings" and self.capture is None:
+            self.settings_scroll = max(0.0, min(self.settings_scroll_max,
+                                                self.settings_scroll + delta))
+
     # ------------------------------------------------------------------
     def click(self, pos) -> tuple[str, object] | None:
         for rect, action, payload in self.hits:
             if rect.collidepoint(pos):
+                if action == "toggle_section":
+                    section = str(payload)
+                    if section in self.collapsed:
+                        self.collapsed.discard(section)
+                    else:
+                        self.collapsed.add(section)
+                    return None
                 return action, payload
         return None
 
     def key(self, key: int, game=None):
         if self.capture is not None:
-            if is_modifier(key) and self.capture != SPRINT_ACTION:
-                # Keep waiting: a modifier cannot be an action key on its own
-                # (sprint is the one action that exists on a modifier).
+            if key == pygame.K_ESCAPE:
+                self._set_feedback("Átállítás megszakítva.", False)
+                self.capture = None
                 return None
-            if key != pygame.K_ESCAPE and game is not None:
-                game.keybinds.assign(self.capture, key)
+            if is_modifier(key) and self.capture != SPRINT_ACTION:
+                self._set_feedback("A módosítóbillentyű önmagában nem használható.",
+                                   False)
+                return None
+            if game is not None:
+                action = self.capture
+                swapped, old_key = game.keybinds.swap_preview(action, key)
+                if game.keybinds.assign(action, key):
+                    game.persist_settings()
+                    label = ACTION_LABELS.get(action, action)
+                    message = f"{label} → {key_name(key)}"
+                    if swapped:
+                        message += (f" · csere: {ACTION_LABELS.get(swapped, swapped)}"
+                                   f" → {key_name(old_key)}")
+                    self._set_feedback(message, True)
+                else:
+                    self._set_feedback("Ez a gomb nem rendelhető ehhez a művelethez.",
+                                       False)
+                # Ignore the key's auto-repeat until it is released, so a held
+                # key cannot scroll the settings list after the rebind.
+                game._capture_release_key = key
             self.capture = None
             return None
         if key == pygame.K_ESCAPE:
             if self.state != "root":
-                self.state = "root"
+                self._go("root")
                 self.message = ""
                 return None
             return ("quit", None)
+        if self.state == "settings":
+            if key in (pygame.K_DOWN, pygame.K_s):
+                self.scroll_by(34.0)
+                return None
+            if key in (pygame.K_UP, pygame.K_w):
+                self.scroll_by(-34.0)
+                return None
+            if key == pygame.K_PAGEDOWN:
+                self.scroll_by(240.0)
+                return None
+            if key == pygame.K_PAGEUP:
+                self.scroll_by(-240.0)
+                return None
+            if key == pygame.K_HOME:
+                self.scroll_by(-9999.0)
+                return None
+            if key == pygame.K_END:
+                self.scroll_by(9999.0)
+                return None
         if self.state == "classes":
             if pygame.K_1 <= key <= pygame.K_4:
                 self.selected = CLASS_ORDER[key - pygame.K_1]
@@ -86,48 +159,79 @@ class MainMenu:
             self._draw_load(surface, mouse_pos)
         else:
             self._draw_settings(surface, game, mouse_pos)
+        self.last_layout_info = T.validate_layout(
+            [rect for rect, _action, _payload in self.hits],
+            pygame.Rect(0, 0, LOGICAL_W, LOGICAL_H))
 
     # ------------------------------------------------------------------
-    def _background(self, surface) -> None:
-        surface.fill((9, 8, 7))
+    def _build_background(self) -> pygame.Surface:
+        bg = pygame.Surface((LOGICAL_W, LOGICAL_H))
+        bg.fill((9, 8, 7))
         for index in range(22):
             tone = 9 + index
-            pygame.draw.rect(surface, (tone, tone - 1, tone - 2),
+            pygame.draw.rect(bg, (tone, tone - 1, tone - 2),
                              (0, index * (LOGICAL_H // 22), LOGICAL_W,
                               LOGICAL_H // 22 + 1))
         horizon = 430
-        pygame.draw.rect(surface, (16, 14, 12), (0, horizon, LOGICAL_W,
-                                                 LOGICAL_H - horizon))
+        pygame.draw.rect(bg, (16, 14, 12), (0, horizon, LOGICAL_W,
+                                            LOGICAL_H - horizon))
         for row in range(9):
             y = horizon + int((LOGICAL_H - horizon) * (row / 8.0) ** 1.6)
-            pygame.draw.line(surface, (26, 23, 19), (0, y), (LOGICAL_W, y), 1)
+            pygame.draw.line(bg, (26, 23, 19), (0, y), (LOGICAL_W, y), 1)
         for column in range(-4, 14):
             x_top = LOGICAL_W // 2 + (column - 4) * 64
             x_bottom = LOGICAL_W // 2 + (column - 4) * 140
-            pygame.draw.line(surface, (24, 21, 17), (x_top, horizon),
+            pygame.draw.line(bg, (24, 21, 17), (x_top, horizon),
                              (x_bottom, LOGICAL_H), 1)
         for x in (96, 292, 988, 1184):
-            pygame.draw.rect(surface, (30, 26, 21), (x - 34, 110, 68, horizon - 110))
-            pygame.draw.rect(surface, (37, 32, 26), (x - 34, 110, 12, horizon - 110))
-            pygame.draw.rect(surface, (22, 19, 15), (x + 18, 110, 16, horizon - 110))
-            pygame.draw.rect(surface, (44, 38, 29), (x - 46, 96, 92, 22))
-            pygame.draw.rect(surface, (34, 29, 23), (x - 46, horizon - 18, 92, 18))
-        pygame.draw.arc(surface, (48, 41, 31), (250, 20, 780, 300), math.pi, math.tau, 8)
-        pygame.draw.arc(surface, (30, 26, 21), (270, 34, 740, 280), math.pi, math.tau, 4)
+            pygame.draw.rect(bg, (30, 26, 21), (x - 34, 110, 68, horizon - 110))
+            pygame.draw.rect(bg, (37, 32, 26), (x - 34, 110, 12, horizon - 110))
+            pygame.draw.rect(bg, (22, 19, 15), (x + 18, 110, 16, horizon - 110))
+            pygame.draw.rect(bg, (44, 38, 29), (x - 46, 96, 92, 22))
+            pygame.draw.rect(bg, (34, 29, 23), (x - 46, horizon - 18, 92, 18))
+        pygame.draw.arc(bg, (48, 41, 31), (250, 20, 780, 300), math.pi, math.tau, 8)
+        pygame.draw.arc(bg, (30, 26, 21), (270, 34, 740, 280), math.pi, math.tau, 4)
         for x, y in ((150, 300), (1130, 300)):
-            for radius in range(96, 8, -12):
-                alpha = max(6, 42 - radius // 3)
-                glow = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
-                pygame.draw.circle(glow, (224, 132, 46, alpha), (radius, radius), radius)
-                surface.blit(glow, (x - radius, y - radius))
-            pygame.draw.rect(surface, (58, 42, 28), (x - 4, y, 8, 70))
-            pygame.draw.circle(surface, (244, 172, 82), (x, y), 7)
-            pygame.draw.circle(surface, (255, 230, 170), (x, y), 3)
+            pygame.draw.rect(bg, (58, 42, 28), (x - 4, y, 8, 70))
+            pygame.draw.circle(bg, (244, 172, 82), (x, y), 7)
+            pygame.draw.circle(bg, (255, 230, 170), (x, y), 3)
         vignette = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         for index in range(14):
             pygame.draw.rect(vignette, (0, 0, 0, 10 + index * 3),
                              (0, 0, LOGICAL_W, LOGICAL_H), 18 - index)
-        surface.blit(vignette, (0, 0))
+        bg.blit(vignette, (0, 0))
+        return bg
+
+    def _background(self, surface) -> None:
+        if self._bg_surface is None:
+            self._bg_surface = self._build_background()
+        # Subtle parallax drift of the whole dungeon backdrop.
+        drift_x = int(math.sin(self.time * 0.22) * 10.0)
+        drift_y = int(math.cos(self.time * 0.17) * 4.0)
+        surface.fill((9, 8, 7))
+        surface.blit(self._bg_surface, (drift_x, drift_y))
+        if self._glow_surface is None:
+            glow = pygame.Surface((144, 144), pygame.SRCALPHA)
+            for ring in range(70, 6, -7):
+                alpha = max(6, int(86 * (1.0 - ring / 70.0) ** 1.4))
+                pygame.draw.circle(glow, (238, 144, 52, alpha), (72, 72), ring)
+            self._glow_surface = glow
+        for x, y in ((150, 300), (1130, 300)):
+            pulse = 0.5 + 0.5 * math.sin(self.time * 2.2 + x * 0.01)
+            self._glow_surface.set_alpha(int(150 + 105 * pulse))
+            surface.blit(self._glow_surface,
+                         (x - 72 - drift_x, y - 72 - drift_y))
+            pygame.draw.circle(surface, (255, 224, 150),
+                               (x - drift_x, y - drift_y),
+                               max(2, int(4 + 2 * pulse)))
+        # Drifting warm embers give the title screen quiet ambient motion.
+        for index, (sx, sy, speed) in enumerate(self._embers):
+            ex = int((sx * LOGICAL_W + self.time * 9.0 * speed) % LOGICAL_W)
+            ey = int((LOGICAL_H * 0.92 - (self.time * 24.0 * speed + sy * 260) % 560))
+            if 80 < ey < 520 or index % 3 == 0:
+                alpha = int(70 + 70 * (0.5 + 0.5 * math.sin(self.time * 2.0 + index)))
+                pygame.draw.circle(surface, (alpha, int(alpha * 0.68), int(alpha * 0.32)),
+                                   (ex, ey), 2)
 
     # ------------------------------------------------------------------
     def _button(self, surface, rect, label, mouse_pos, primary=False,
@@ -162,7 +266,12 @@ class MainMenu:
             ("settings", "Beállítások / Billentyűkiosztás", 432, False),
             ("quit", "Kilépés", 502, False),
         )
-        for action, label, y, primary in entries:
+        title_glow = 0.5 + 0.5 * math.sin(self.time * 1.8)
+        pygame.draw.line(surface, (int(128 + 70 * title_glow), int(100 + 56 * title_glow),
+                                   int(54 + 34 * title_glow)),
+                         (LOGICAL_W // 2 - 300, 232),
+                         (LOGICAL_W // 2 + 300, 232), 2)
+        for index, (action, label, y, primary) in enumerate(entries):
             rect = pygame.Rect(LOGICAL_W // 2 - 210, y, 420, 54)
             self._button(surface, rect, label, mouse_pos, primary=primary)
             self._hit(rect, action)
@@ -353,117 +462,195 @@ class MainMenu:
         self._hit(back, "back")
 
     # ------------------------------------------------------------------
-    def _draw_settings(self, surface, game, mouse_pos) -> None:
-        # Camera controls persist through the same action handler as the game
-        # menu (camera_toggle / pitch_down / pitch_up).
-        T.text(surface, "BEÁLLÍTÁSOK", (LOGICAL_W // 2, 34), 30, T.GOLD_BRIGHT,
-               bold=True, align="center")
-        panel = pygame.Rect(120, 74, 1040, 540)
-        T.panel(surface, panel, (28, 24, 19), T.GOLD, 3)
-        T.text(surface, "Kattints a billentyűre, majd nyomd le az új gombot.",
-               (panel.centerx, panel.y + 10), 12, T.PARCHMENT_DIM, align="center")
-
-        actions = SETTINGS_ACTIONS
-        half = (len(actions) + 1) // 2
-        for index, action in enumerate(actions):
-            col = 0 if index < half else 1
-            row = index if col == 0 else index - half
-            x = panel.x + 28 + col * 508
-            y = panel.y + 34 + row * 22
-            rect = pygame.Rect(x, y, 476, 20)
-            T.text(surface, ACTION_LABELS.get(action, action), (rect.x + 6, rect.y + 2),
-                   11, T.PARCHMENT)
-            key_rect = pygame.Rect(rect.right - 120, rect.y, 118, 19)
-            active = self.capture == action
-            hover = key_rect.collidepoint(mouse_pos)
-            T.panel(surface, key_rect, (62, 50, 30) if active else
-                    ((45, 38, 28) if hover else (22, 19, 16)),
-                    T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1, inner=False)
-            label = "Nyomj gombot…" if active else key_name(game.keybinds.key(action))
-            T.text(surface, label, (key_rect.centerx, key_rect.y + 2), 10,
-                   T.GOLD_BRIGHT if active else T.PARCHMENT, align="center")
-            self._hit(key_rect, "bind", action)
-
-        mouse_y = panel.y + 318
-        mouse_rect = pygame.Rect(panel.x + 28, mouse_y, 320, 28)
-        options = ("Bal", "Jobb", "Mindkettő")
-        T.text(surface, "Mozgás egérrel:", (mouse_rect.x, mouse_rect.y + 4), 12,
+    def _compact_row(self, surface, label, mouse_pos, value: str,
+                     action, value_rect: pygame.Rect, label_rect: pygame.Rect,
+                     active: bool = False) -> None:
+        """One responsive settings row: label left, value button right."""
+        size = 12
+        while size > 9 and T.text_width(label, size) > label_rect.width:
+            size -= 1
+        T.text(surface, label, (label_rect.x, label_rect.y + 4), size,
                T.PARCHMENT)
-        value_rect = pygame.Rect(mouse_rect.x + 168, mouse_rect.y, 128, 26)
         hover = value_rect.collidepoint(mouse_pos)
-        T.panel(surface, value_rect, (45, 38, 28) if hover else (22, 19, 16),
-                T.GOLD_BRIGHT if hover else T.GOLD_DIM, 1, inner=False)
-        T.text(surface, options[max(0, min(2, game.mouse_move))],
-               (value_rect.centerx, value_rect.y + 4), 12, T.PARCHMENT, align="center")
-        self._hit(value_rect, "cycle_mouse")
-        T.text(surface, "Jobb vagy középső egérgomb húzása: kameraforgatás · "
-                        "Shift + húzás: kamera eltolása",
-               (panel.x + 28, mouse_y + 38), 10, T.PARCHMENT_DIM, shadow=False)
+        T.panel(surface, value_rect,
+                (62, 50, 30) if active else
+                ((48, 40, 29) if hover else (24, 21, 17)),
+                T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1,
+                inner=False)
+        T.text(surface, value, (value_rect.centerx, value_rect.y + 4), 11,
+               T.GOLD_BRIGHT if active else T.PARCHMENT, align="center")
+        if action is not None:
+            self._hit(value_rect, action)
 
-        # Camera mode and tilt are shared with the in-game menu.
-        camera = game.renderer.camera
-        cam_y = mouse_y + 62
-        T.text(surface, "Kameramód:", (panel.x + 28, cam_y + 4), 12, T.PARCHMENT)
-        mode_rect = pygame.Rect(panel.x + 148, cam_y, 150, 26)
-        hover = mode_rect.collidepoint(mouse_pos)
-        T.panel(surface, mode_rect, (45, 38, 28) if hover else (22, 19, 16),
-                T.GOLD_BRIGHT if hover else T.GOLD_DIM, 1, inner=False)
-        T.text(surface, "Követő" if getattr(game, "camera_mode", "follow") == "follow"
-               else "Szabad / drag", (mode_rect.centerx, mode_rect.y + 4), 12,
-               T.PARCHMENT, align="center")
-        self._hit(mode_rect, "camera_toggle")
-        T.text(surface, "Dőlésszög:", (panel.x + 330, cam_y + 4), 12, T.PARCHMENT)
-        for action, label, x in (("pitch_down", "−", 440), ("pitch_up", "+", 566)):
-            rect = pygame.Rect(panel.x + x, cam_y, 32, 26)
-            self._button(surface, rect, label, mouse_pos)
-            self._hit(rect, action)
-        T.text(surface, f"{camera.pitch_deg:.0f}°", (panel.x + 513, cam_y + 4), 12,
-               T.GOLD, align="center")
+    def _draw_settings(self, surface, game, mouse_pos) -> None:
+        T.text(surface, "BEÁLLÍTÁSOK", (LOGICAL_W // 2, 18), 30, T.GOLD_BRIGHT,
+               bold=True, align="center")
+        panel = pygame.Rect(110, 58, 1060, 600)
+        T.panel(surface, panel, (28, 24, 19), T.GOLD, 3)
+        T.text(surface, "Változtatás azonnal érvényes · gombra kattintva nyomd le az újat",
+               (panel.centerx, panel.y + 8), 11, T.PARCHMENT_DIM, align="center")
 
-        # Main-menu music and SFX: volume controls and separate mute switches.
         audio = getattr(game, "audio", None)
         volume = int(round(getattr(audio, "volume", 0.55) * 100))
         muted = bool(getattr(audio, "muted", False))
-        music_y = mouse_y + 90
-        T.text(surface, "Főmenü zene:", (panel.x + 28, music_y + 4), 12, T.PARCHMENT)
-        quiet = pygame.Rect(panel.x + 138, music_y, 34, 26)
-        self._button(surface, quiet, "−", mouse_pos)
-        self._hit(quiet, "volume_down")
-        readout = pygame.Rect(quiet.right + 6, music_y, 74, 26)
-        T.panel(surface, readout, (22, 19, 16), T.GOLD_DIM, 1, inner=False)
-        T.text(surface, "Némítva" if muted else f"{volume}%",
-               (readout.centerx, readout.y + 4), 12,
-               (200, 120, 100) if muted else T.PARCHMENT, align="center")
-        loud = pygame.Rect(readout.right + 6, music_y, 34, 26)
-        self._button(surface, loud, "+", mouse_pos)
-        self._hit(loud, "volume_up")
-        mute = pygame.Rect(loud.right + 10, music_y, 116, 26)
-        self._button(surface, mute, "Vissza a hangra" if muted else "Némítás",
-                     mouse_pos)
-        self._hit(mute, "toggle_mute")
-
         sfx_volume = int(round(getattr(audio, "sfx_volume", 0.80) * 100))
         sfx_muted = bool(getattr(audio, "sfx_muted", False))
-        sfx_x = panel.x + 566
-        T.text(surface, "Effektek:", (sfx_x, music_y + 4), 12, T.PARCHMENT)
-        s_quiet = pygame.Rect(sfx_x + 72, music_y, 34, 26)
-        self._button(surface, s_quiet, "−", mouse_pos)
-        self._hit(s_quiet, "sfx_down")
-        s_readout = pygame.Rect(s_quiet.right + 6, music_y, 74, 26)
-        T.panel(surface, s_readout, (22, 19, 16), T.GOLD_DIM, 1, inner=False)
-        T.text(surface, "Némítva" if sfx_muted else f"{sfx_volume}%",
-               (s_readout.centerx, s_readout.y + 4), 12,
-               (200, 120, 100) if sfx_muted else T.PARCHMENT, align="center")
-        s_loud = pygame.Rect(s_readout.right + 6, music_y, 34, 26)
-        self._button(surface, s_loud, "+", mouse_pos)
-        self._hit(s_loud, "sfx_up")
-        s_mute = pygame.Rect(s_loud.right + 10, music_y, 120, 26)
-        self._button(surface, s_mute,
-                     "Vissza a hangra" if sfx_muted else "Némítás", mouse_pos)
-        self._hit(s_mute, "toggle_sfx_mute")
-        T.text(surface, "A zene végtelen looppal szól; az effektek külön hangon, "
-                        "csatornapoolozva szólnak.",
-               (panel.x + 28, music_y + 32), 10, (128, 118, 98), shadow=False)
+        camera = game.renderer.camera
+
+        # Fixed top-left: audio and mute with immediate visual readout.
+        left_box = pygame.Rect(panel.x + 20, panel.y + 32, 500, 144)
+        T.panel(surface, left_box, (22, 19, 16), T.GOLD_DIM, 2)
+        T.text(surface, "HANG ÉS NÉMÍTÁS", (left_box.x + 12, left_box.y + 7),
+               12, T.GOLD, bold=True)
+        for row_index, (prefix, vol, is_muted, down, up, toggle) in enumerate((
+                ("Zene", volume, muted, "volume_down", "volume_up", "toggle_mute"),
+                ("Effektek", sfx_volume, sfx_muted, "sfx_down", "sfx_up",
+                 "toggle_sfx_mute"))):
+            row_y = left_box.y + 32 + row_index * 34
+            T.text(surface, prefix, (left_box.x + 12, row_y + 4), 12, T.PARCHMENT)
+            minus = pygame.Rect(left_box.x + 98, row_y, 30, 24)
+            self._button(surface, minus, "−", mouse_pos)
+            self._hit(minus, down)
+            readout = pygame.Rect(minus.right + 5, row_y, 68, 24)
+            T.panel(surface, readout, (20, 18, 15), T.GOLD_DIM, 1, inner=False)
+            T.text(surface, "Némítva" if is_muted else f"{vol}%",
+                   (readout.centerx, readout.y + 4), 11,
+                   (214, 126, 108) if is_muted else T.PARCHMENT,
+                   align="center")
+            plus = pygame.Rect(readout.right + 5, row_y, 30, 24)
+            self._button(surface, plus, "+", mouse_pos)
+            self._hit(plus, up)
+            mute_btn = pygame.Rect(plus.right + 10, row_y, 154, 24)
+            self._button(surface, mute_btn,
+                         "Vissza a hangra" if is_muted else "Némítás", mouse_pos)
+            self._hit(mute_btn, toggle)
+            bar_rect = pygame.Rect(left_box.x + 12, row_y + 27,
+                                   left_box.width - 24, 3)
+            T.hp_bar(surface, bar_rect, vol / 100.0,
+                     (168, 70, 62) if is_muted else T.GOLD_DIM,
+                     back=(28, 24, 20))
+        T.text(surface, "A zene végtelen loop; az effektek külön csatornapoolon.",
+               (left_box.x + 12, left_box.bottom - 18), 10,
+               (132, 122, 102), shadow=False)
+
+        # Fixed top-right: camera and mouse controls.
+        right_box = pygame.Rect(panel.x + 540, panel.y + 32, 500, 144)
+        T.panel(surface, right_box, (22, 19, 16), T.GOLD_DIM, 2)
+        T.text(surface, "KAMERA ÉS EGÉR", (right_box.x + 12, right_box.y + 7),
+               12, T.GOLD, bold=True)
+        row1 = right_box.y + 32
+        T.text(surface, "Kameramód", (right_box.x + 12, row1 + 4), 12, T.PARCHMENT)
+        mode_rect = pygame.Rect(right_box.x + 100, row1, 150, 24)
+        self._button(surface, mode_rect,
+                     "Követő" if getattr(game, "camera_mode", "follow") == "follow"
+                     else "Szabad / drag", mouse_pos)
+        self._hit(mode_rect, "camera_toggle")
+        T.text(surface, "Dőlés", (right_box.x + 270, row1 + 4), 12, T.PARCHMENT)
+        p_minus = pygame.Rect(right_box.x + 322, row1, 28, 24)
+        self._button(surface, p_minus, "−", mouse_pos)
+        self._hit(p_minus, "pitch_down")
+        T.text(surface, f"{camera.pitch_deg:.0f}°",
+               (right_box.x + 386, row1 + 4), 12, T.GOLD, align="center")
+        p_plus = pygame.Rect(right_box.x + 424, row1, 28, 24)
+        self._button(surface, p_plus, "+", mouse_pos)
+        self._hit(p_plus, "pitch_up")
+
+        row2 = right_box.y + 66
+        T.text(surface, "Mozgás egérrel", (right_box.x + 12, row2 + 4), 12, T.PARCHMENT)
+        mouse_rect = pygame.Rect(right_box.x + 112, row2, 140, 24)
+        options = ("Bal", "Jobb", "Mindkettő")
+        self._button(surface, mouse_rect, options[max(0, min(2, game.mouse_move))],
+                     mouse_pos)
+        self._hit(mouse_rect, "cycle_mouse")
+        T.text(surface, "Érzékenység", (right_box.x + 270, row2 + 4), 12, T.PARCHMENT)
+        s_minus = pygame.Rect(right_box.x + 352, row2, 28, 24)
+        self._button(surface, s_minus, "−", mouse_pos)
+        self._hit(s_minus, "sens_down")
+        T.text(surface, f"{getattr(game, 'mouse_sensitivity', 1.0):.1f}×",
+               (right_box.x + 404, row2 + 4), 11, T.GOLD, align="center")
+        s_plus = pygame.Rect(right_box.x + 438, row2, 28, 24)
+        self._button(surface, s_plus, "+", mouse_pos)
+        self._hit(s_plus, "sens_up")
+        T.text(surface, "Jobb/középső húzás: forgatás · Shift + húzás: eltolás",
+               (right_box.x + 12, right_box.y + 102), 10,
+               (132, 122, 102), shadow=False)
+        T.text(surface, "F11 vagy Alt+Enter: teljes képernyő (oldalsáv nélkül).",
+               (right_box.x + 12, right_box.y + 118), 10,
+               (132, 122, 102), shadow=False)
+
+        # Feedback line above the keybind scroll container.
+        fb_y = panel.y + 180
+        if self.feedback and self.time <= self.feedback_until:
+            T.text(surface, self.feedback[:104], (panel.centerx, fb_y), 11,
+                   (150, 212, 140) if self.feedback_ok else (226, 130, 112),
+                   align="center")
+        elif self.capture is not None:
+            T.text(surface, f"Új gomb: {ACTION_LABELS.get(self.capture, self.capture)}",
+                   (panel.centerx, fb_y), 11, T.GOLD_BRIGHT, align="center")
+        else:
+            T.text(surface, "Billentyűkiosztás · kattints a szekcióra a nyitáshoz/záráshoz",
+                   (panel.centerx, fb_y), 11, T.PARCHMENT_DIM, align="center")
+
+        viewport = pygame.Rect(panel.x + 20, panel.y + 200,
+                               panel.width - 60, 296)
+        T.panel(surface, viewport, (20, 18, 15), T.GOLD_DIM, 1, inner=False)
+        content_w = viewport.width - 16
+        col_w = (content_w - 14) // 2
+        total_h = 0
+        for section_id, _title, actions in KEY_SECTIONS:
+            total_h += 32
+            if section_id not in self.collapsed:
+                total_h += ((len(actions) + 1) // 2) * 26 + 8
+        self.settings_scroll_max = max(0.0, float(total_h - viewport.height + 8))
+        self.settings_scroll = max(0.0, min(self.settings_scroll_max,
+                                            self.settings_scroll))
+        old_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        y = viewport.y + 4 - int(self.settings_scroll)
+        for section_id, title, actions in KEY_SECTIONS:
+            header = pygame.Rect(viewport.x + 2, y, content_w, 27)
+            collapsed = section_id in self.collapsed
+            h_hover = header.collidepoint(mouse_pos)
+            if header.bottom >= viewport.y and header.y <= viewport.bottom:
+                T.panel(surface, header, (42, 35, 27) if h_hover else (30, 26, 21),
+                        T.GOLD_BRIGHT if h_hover else T.GOLD_DIM, 1, inner=False)
+                arrow = "+" if collapsed else "−"
+                T.text(surface, arrow, (header.x + 8, header.y + 4), 13,
+                       T.GOLD_BRIGHT, bold=True, shadow=False)
+                T.text(surface, f"{title}  ({len(actions)})",
+                       (header.x + 26, header.y + 6), 12, T.GOLD, bold=True,
+                       shadow=False)
+                if viewport.contains(header):
+                    self._hit(header, "toggle_section", section_id)
+            y += 32
+            if collapsed:
+                continue
+            for index, action in enumerate(actions):
+                col = index % 2
+                row = index // 2
+                rect = pygame.Rect(viewport.x + 4 + col * (col_w + 14),
+                                   y + row * 26, col_w, 23)
+                if rect.bottom < viewport.y or rect.y > viewport.bottom:
+                    continue
+                key_rect = pygame.Rect(rect.right - 148, rect.y, 144, 22)
+                label_rect = pygame.Rect(rect.x + 4, rect.y, rect.width - 160, 23)
+                active = self.capture == action
+                label = ACTION_LABELS.get(action, action)
+                current = game.keybinds.key(action)
+                value = "Nyomj gombot…" if active else key_name(current)
+                self._compact_row(surface, label, mouse_pos, value,
+                                  None, key_rect, label_rect, active=active)
+                if viewport.contains(key_rect):
+                    self._hit(key_rect, "bind", action)
+            y += ((len(actions) + 1) // 2) * 26 + 8
+        surface.set_clip(old_clip)
+        track = pygame.Rect(viewport.right + 6, viewport.y, 12, viewport.height)
+        T.draw_scrollbar(surface, track, int(self.settings_scroll),
+                         int(total_h + 8), viewport.height)
+        if self.settings_scroll_max > 0:
+            T.text(surface, "Görgő / nyilak: lista",
+                   (viewport.right, viewport.bottom + 6), 10,
+                   (126, 116, 98), align="right", shadow=False)
 
         buttons = (
             ("back", "Vissza", False),
@@ -473,9 +660,9 @@ class MainMenu:
         width, gap = 190, 30
         total = len(buttons) * width + (len(buttons) - 1) * gap
         x = panel.centerx - total // 2
-        y = panel.bottom - 58
+        y = panel.bottom - 52
         for action, label, primary in buttons:
-            rect = pygame.Rect(x, y, width, 42)
+            rect = pygame.Rect(x, y, width, 38)
             self._button(surface, rect, label, mouse_pos, primary=primary)
             self._hit(rect, action)
             x += width + gap

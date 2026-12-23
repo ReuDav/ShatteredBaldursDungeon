@@ -32,8 +32,14 @@ class BossArenaTest(unittest.TestCase):
                 self.assertFalse(
                     any(CHASM in row for row in level.tiles),
                     f"chasm on boss floor {floor} (seed {seed})")
-                self.assertIsNotNone(level.boss, f"no boss on floor {floor}")
-                self.assertTrue(level.boss.alive)
+                if floor == 15:
+                    # DM-300 spawns only after a blue crystal is seen.
+                    self.assertIsNone(level.boss)
+                    self.assertEqual(level.deferred_boss_key, "dm300")
+                    self.assertTrue(level.boss_alive())
+                else:
+                    self.assertIsNotNone(level.boss, f"no boss on floor {floor}")
+                    self.assertTrue(level.boss.alive)
                 self.assertTrue(level.exit_locked)
 
     def test_boss_arena_minimum_size(self):
@@ -69,7 +75,9 @@ class BossArenaTest(unittest.TestCase):
                         "Goo arena needs water")
         self.assertTrue(goo.vegetation, "Goo arena needs grass")
         tengu = self.level(4242, 10)
-        self.assertTrue(tengu.traps, "Tengu arena needs its centre traps")
+        self.assertEqual(tengu.traps, [], "Tengu arena has zero traps")
+        self.assertEqual(tengu.chests, [], "Tengu arena has zero chests")
+        self.assertEqual(tengu.items, [], "Tengu arena has zero ground loot")
         dm = self.level(4242, 15)
         self.assertTrue(dm.pylons, "DM-300 arena needs corner pylons")
         king = self.level(4242, 20)

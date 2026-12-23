@@ -167,7 +167,10 @@ class TestWorldRenderer(unittest.TestCase):
         for floor in (5, 15, 20, 26):
             game.load_floor(floor)
             game.draw()
-            self.assertIsNotNone(game.level.boss)
+            if floor == 15:
+                self.assertIsNone(game.level.boss, "floor 15 boss is deferred")
+            else:
+                self.assertIsNotNone(game.level.boss)
             self.assertGreater(len(game.renderer._static), 200)
         # back to the first floor for the other tests
         game.load_floor(1)

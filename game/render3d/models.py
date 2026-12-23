@@ -22,8 +22,8 @@ from game.render3d.horned_helmet_model import (
     build_horned_helmet as _horned_helmet_local,
 )
 from game.render3d.geometry import (
-    Color, Face, Mesh, box, cone, cylinder, octahedron, ring, shade,
-    sphere, wedge,
+    Color, Face, Mesh, assign_uv, box, closed_revolve, closed_torus, cone,
+    cylinder, octahedron, ring, shade, sphere, wedge,
 )
 from game.render3d.creature_models import (  # stage 10 detailed humanoids
     build_cultist as _build_cultist, build_dwarf as _build_dwarf,
@@ -246,10 +246,29 @@ def _armor_builder(key: str | None):
     return _ARMOR_BUILDERS.get(base)
 
 
+def _antler_guard_helm_overlay() -> Mesh:
+    """Head-space overlay for the imported antler helm (fallback: horned)."""
+    from game.render3d import asset_registry
+    stem = asset_registry.asset_mesh_by_id("antler_guard_helm")
+    if stem is None:
+        return _horned_helmet_local()
+    return stem.scaled(0.62).translated((0.0, 0.0, 0.04))
+
+
+def _build_item_antler_guard_helm(color=None, accent=None) -> Mesh:
+    """Ground item mesh for the antler helm (imported asset or horned fallback)."""
+    from game.render3d import asset_registry
+    stem = asset_registry.asset_mesh_by_id("antler_guard_helm")
+    if stem is not None:
+        return stem
+    return _build_item_horned_helmet(color or (160, 164, 174), accent)
+
+
 # BG1 Horned Helmet geometry lives in its own module; this registry maps the
 # slot key (upgrades reuse the base mesh) to the head-space builder.
 _HELM_BUILDERS = {
     "horned_helmet": _horned_helmet_local,
+    "antler_guard_helm": _antler_guard_helm_overlay,
 }
 
 
@@ -965,6 +984,259 @@ def _build_item_ankh(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
+# ---------------------------------------------------------------------------
+# Dew Vial (3 variants), Dewdrops (3 variants) and the Blessed Ankh
+# ---------------------------------------------------------------------------
+DEW_GLASS = (186, 214, 224)
+DEW_GLASS_RIM = (148, 184, 198)
+DEW_GLASS_LIGHT = (238, 250, 254)
+DEW_AQUA = (112, 206, 226)
+DEW_TURQUOISE = (52, 214, 210)
+DEW_TURQUOISE_LIGHT = (132, 246, 238)
+DEW_CORK = (150, 104, 56)
+DEW_ORNAMENT = (226, 190, 96)
+
+# Closed (radius, z) silhouette of the round glass vial: bottom centre ->
+# bottom rim -> bulging belly -> shoulder -> neck -> lip -> top centre.
+_VIAL_FULL_PROFILE = [
+    (0.0, 0.0), (0.100, 0.0), (0.145, 0.045), (0.155, 0.120),
+    (0.150, 0.200), (0.115, 0.270), (0.062, 0.320), (0.056, 0.400),
+    (0.070, 0.420), (0.070, 0.445), (0.0, 0.445),
+]
+_VIAL_HALF_LIQUID_PROFILE = [
+    (0.0, 0.0), (0.100, 0.0), (0.145, 0.045), (0.155, 0.120),
+    (0.149, 0.185), (0.132, 0.205), (0.0, 0.205),
+]
+_VIAL_HALF_GLASS_PROFILE = [
+    (0.0, 0.190), (0.146, 0.195), (0.115, 0.270), (0.062, 0.320),
+    (0.056, 0.400), (0.070, 0.420), (0.070, 0.445), (0.0, 0.445),
+]
+
+
+def _glow_faces(mesh: Mesh, glow: float) -> Mesh:
+    """Return ``mesh`` with every face carrying the given glow value."""
+    mesh.faces = [Face(f.indices, f.color, glow) for f in mesh.faces]
+    return mesh
+
+
+def _vial_stopper(mesh: Mesh, z: float = 0.445) -> None:
+    """Cork stopper plus a tiny golden bead on top."""
+    mesh.add(closed_revolve([(0.0, 0.0), (0.058, 0.0), (0.050, 0.052),
+                             (0.0, 0.052)], DEW_CORK, segments=10),
+             offset=(0.0, 0.0, z))
+    mesh.add(closed_torus(0.060, 0.016, DEW_GLASS_RIM, segments=12, z0=z - 0.008))
+    mesh.add(octahedron(0.032, DEW_ORNAMENT, z0=0.0),
+             offset=(0.0, 0.0, z + 0.052))
+
+
+def _build_dew_vial_empty(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 1 (0-6/20): clear glass vial, rim highlight, residue drop."""
+    mesh = Mesh()
+    glass = closed_revolve(_VIAL_FULL_PROFILE, DEW_GLASS, segments=14)
+    _glow_faces(glass, 0.10)
+    mesh.add(glass)
+    # Tiny residue droplet resting at the bottom of the empty vial.
+    mesh.add(sphere(0.040, 0.040, 0.024, DEW_AQUA, segments=8, rings=4,
+                    z0=0.004))
+    mesh.add(sphere(0.016, 0.014, 0.010, DEW_GLASS_LIGHT, segments=5,
+                    rings=2, z0=0.018), offset=(-0.012, -0.018, 0.0))
+    # Rim highlights: bright glass lip and a curved front sheen.
+    mesh.add(closed_torus(0.074, 0.014, DEW_GLASS_LIGHT, segments=12,
+                          z0=0.424, glow=0.35))
+    mesh.add(closed_torus(0.153, 0.012, DEW_GLASS_LIGHT, segments=14,
+                          z0=0.112, glow=0.22))
+    mesh.add(sphere(0.024, 0.016, 0.058, DEW_GLASS_LIGHT, segments=6,
+                    rings=3, z0=0.145), offset=(-0.082, -0.094, 0.0))
+    mesh.add(sphere(0.014, 0.012, 0.026, (250, 253, 255), segments=5,
+                    rings=2, z0=0.235), offset=(-0.052, -0.084, 0.0))
+    # Delicate silver filigree beads on the shoulder.
+    for angle in (0.0, math.tau / 3, 2 * math.tau / 3):
+        mesh.add(octahedron(0.016, DEW_GLASS_RIM, z0=0.0),
+                 offset=(math.cos(angle) * 0.118, math.sin(angle) * 0.118, 0.258))
+    _vial_stopper(mesh)
+    return assign_uv(mesh)
+
+
+def _build_dew_vial_half(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 2 (7-19/20): translucent cyan-aqua fill with a meniscus."""
+    mesh = Mesh()
+    liquid = closed_revolve(_VIAL_HALF_LIQUID_PROFILE, DEW_AQUA,
+                            segments=14, glow=0.18)
+    mesh.add(liquid)
+    # Subtle bright meniscus ring where the liquid meets the glass.
+    mesh.add(closed_torus(0.148, 0.014, (188, 238, 246), segments=14,
+                          z0=0.188, glow=0.40))
+    # Upper clear glass shoulder, neck and lip.
+    glass = closed_revolve(_VIAL_HALF_GLASS_PROFILE, DEW_GLASS, segments=14)
+    _glow_faces(glass, 0.10)
+    mesh.add(glass)
+    # Inner liquid highlight streak and bubbles.
+    mesh.add(sphere(0.022, 0.014, 0.050, (210, 246, 252), segments=6,
+                    rings=3, z0=0.070), offset=(-0.080, -0.094, 0.0))
+    for ox, oy, oz, rr in ((-0.030, -0.120, 0.085, 0.014),
+                           (0.045, -0.112, 0.048, 0.010),
+                           (0.012, -0.125, 0.135, 0.011)):
+        mesh.add(sphere(rr, rr, rr, (224, 250, 255), segments=5, rings=2,
+                        z0=0.0), offset=(ox, oy, oz))
+    mesh.add(closed_torus(0.074, 0.014, DEW_GLASS_LIGHT, segments=12,
+                          z0=0.424, glow=0.35))
+    _vial_stopper(mesh)
+    return assign_uv(mesh)
+
+
+def _build_dew_vial_full(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 3 (20/20): glowing turquoise fill with ornate trim."""
+    mesh = Mesh()
+    body = closed_revolve(_VIAL_FULL_PROFILE, DEW_TURQUOISE,
+                          segments=16, glow=0.30)
+    mesh.add(body)
+    # Bright caustic core bands inside the glowing liquid.
+    mesh.add(closed_torus(0.152, 0.022, DEW_TURQUOISE_LIGHT, segments=16,
+                          z0=0.072, glow=0.55))
+    mesh.add(closed_torus(0.146, 0.018, DEW_TURQUOISE_LIGHT, segments=16,
+                          z0=0.186, glow=0.45))
+    mesh.add(sphere(0.030, 0.020, 0.062, (226, 254, 252), segments=7,
+                    rings=3, z0=0.095), offset=(-0.082, -0.094, 0.0))
+    # Ornate golden trim: waist band, neck collar and shoulder gems.
+    mesh.add(closed_torus(0.157, 0.022, DEW_ORNAMENT, segments=16,
+                          z0=0.128, glow=0.30))
+    mesh.add(closed_torus(0.068, 0.020, DEW_ORNAMENT, segments=12,
+                          z0=0.398, glow=0.30))
+    mesh.add(closed_torus(0.076, 0.015, DEW_GLASS_LIGHT, segments=12,
+                          z0=0.424, glow=0.40))
+    for index in range(4):
+        angle = math.tau * index / 4 + math.tau / 8
+        mesh.add(octahedron(0.026, DEW_ORNAMENT, z0=0.0),
+                 offset=(math.cos(angle) * 0.130, math.sin(angle) * 0.130,
+                         0.252))
+        mesh.add(octahedron(0.016, DEW_TURQUOISE_LIGHT, z0=0.0),
+                 offset=(math.cos(angle) * 0.118, math.sin(angle) * 0.118,
+                         0.318))
+    # Caustic sparkles suspended in the liquid.
+    for ox, oy, oz, rr in ((-0.050, -0.118, 0.160, 0.014),
+                           (0.062, -0.110, 0.094, 0.011),
+                           (0.018, -0.128, 0.222, 0.010),
+                           (-0.088, -0.090, 0.070, 0.009)):
+        mesh.add(octahedron(rr, (236, 255, 252), z0=0.0),
+                 offset=(ox, oy, oz))
+    _vial_stopper(mesh)
+    return assign_uv(mesh)
+
+
+def _build_dewdrop_1(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 1: clean elongated single teardrop with a crisp highlight."""
+    aqua = (116, 206, 232)
+    mesh = Mesh()
+    mesh.add(sphere(0.085, 0.085, 0.105, aqua, segments=10, rings=6, z0=0.0))
+    mesh.add(cone(0.078, 0.155, shade(aqua, 1.08), segments=10, z0=0.132))
+    mesh.add(sphere(0.026, 0.016, 0.052, (238, 251, 255), segments=6,
+                    rings=3, z0=0.105), offset=(0.0, -0.074, 0.0))
+    mesh.add(sphere(0.012, 0.010, 0.022, (255, 255, 255), segments=5,
+                    rings=2, z0=0.205), offset=(0.0, -0.030, 0.0))
+    return assign_uv(mesh)
+
+
+def _build_dewdrop_2(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 2: twin merged organic droplet silhouette."""
+    aqua = (108, 198, 228)
+    aqua2 = (134, 218, 238)
+    mesh = Mesh()
+    mesh.add(sphere(0.076, 0.076, 0.096, aqua, segments=10, rings=6, z0=0.0))
+    mesh.add(cone(0.068, 0.125, shade(aqua, 1.06), segments=10, z0=0.128))
+    mesh.add(sphere(0.056, 0.056, 0.072, aqua2, segments=9, rings=5, z0=0.022),
+             offset=(-0.082, 0.036, 0.0))
+    mesh.add(cone(0.048, 0.090, shade(aqua2, 1.05), segments=9, z0=0.118),
+             offset=(-0.082, 0.036, 0.0))
+    # Organic bridge merging the two lobes.
+    mesh.add(sphere(0.050, 0.042, 0.050, (98, 188, 218), segments=8, rings=4,
+                    z0=0.046), offset=(-0.044, 0.020, 0.0))
+    mesh.add(sphere(0.020, 0.013, 0.040, (236, 251, 255), segments=6,
+                    rings=3, z0=0.095), offset=(0.018, -0.065, 0.0))
+    mesh.add(sphere(0.014, 0.010, 0.028, (236, 251, 255), segments=5,
+                    rings=2, z0=0.125), offset=(-0.094, -0.012, 0.0))
+    return assign_uv(mesh)
+
+
+def _build_dewdrop_3(color: Color, accent: Color | None = None) -> Mesh:
+    """Variant 3: clustered faceted dew formation with micro-droplets."""
+    deep = (90, 190, 222)
+    pale = (152, 232, 246)
+    mesh = Mesh()
+    mesh.add(sphere(0.066, 0.066, 0.082, deep, segments=9, rings=5, z0=0.010))
+    mesh.add(cone(0.056, 0.095, shade(deep, 1.06), segments=9, z0=0.106))
+    # Faceted central crystal facet.
+    mesh.add(octahedron(0.040, pale, z0=0.030), offset=(0.050, 0.034, 0.0))
+    # Cluster lobes (organic, no ring / no pupil / no sclera).
+    for ox, oy, oz, rr in ((-0.074, 0.028, 0.012, 0.040),
+                           (0.070, -0.050, 0.014, 0.034),
+                           (-0.030, -0.072, 0.020, 0.030),
+                           (0.022, 0.078, 0.030, 0.028)):
+        mesh.add(sphere(rr, rr, rr * 1.15, shade(deep, 1.06), segments=7,
+                        rings=4, z0=oz), offset=(ox, oy, 0.0))
+    # Soft inner glow core.
+    core = sphere(0.042, 0.042, 0.050, (222, 250, 255), segments=7, rings=4,
+                  z0=0.045)
+    _glow_faces(core, 0.45)
+    mesh.add(core, offset=(-0.004, -0.012, 0.0))
+    # Tiny micro-droplets scattered around the formation.
+    for ox, oy, oz, rr in ((0.092, 0.030, 0.004, 0.017),
+                           (-0.096, -0.040, 0.006, 0.014),
+                           (0.040, 0.098, 0.008, 0.015),
+                           (-0.016, -0.108, 0.004, 0.012),
+                           (0.082, -0.080, 0.010, 0.011)):
+        mesh.add(sphere(rr, rr, rr * 1.1, pale, segments=5, rings=3, z0=oz),
+                 offset=(ox, oy, 0.0))
+    mesh.add(sphere(0.016, 0.010, 0.034, (242, 253, 255), segments=5,
+                    rings=2, z0=0.090), offset=(-0.022, -0.062, 0.0))
+    return assign_uv(mesh)
+
+
+def _closed_box(w: float, d: float, h: float, color: Color,
+                z0: float = 0.0) -> Mesh:
+    """A watertight box: the open-bottom ``box`` plus its base face."""
+    mesh = box(w, d, h, color, z0=z0)
+    mesh.faces.append(Face((0, 3, 2, 1), shade(color, 0.55)))
+    return mesh
+
+
+def _build_item_ankh_blessed(color: Color, accent: Color | None = None) -> Mesh:
+    """Blessed Ankh: ornate gold ankh with white glow and halo trim."""
+    gold = (240, 206, 108)
+    dark = (188, 150, 62)
+    white = (250, 252, 255)
+    halo = (226, 240, 255)
+    mesh = Mesh()
+    # Ornate loop (watertight torus) and the cross/stem body.
+    mesh.add(closed_torus(0.115, 0.052, gold, segments=18, z0=0.286, glow=0.30))
+    mesh.add(_closed_box(0.060, 0.050, 0.300, gold, z0=0.0))
+    mesh.add(_closed_box(0.300, 0.050, 0.058, gold, z0=0.205))
+    mesh.add(_closed_box(0.345, 0.040, 0.044, dark, z0=0.194))
+    mesh.add(_closed_box(0.090, 0.056, 0.064, dark, z0=0.018))
+    # White halo rings around the loop and a radiant inner ring.
+    mesh.add(closed_torus(0.136, 0.024, halo, segments=18, z0=0.292, glow=0.55))
+    mesh.add(closed_torus(0.096, 0.018, white, segments=16, z0=0.303, glow=0.75))
+    # Ornate wing feathers on both arms of the crossbar.
+    for sign in (-1, 1):
+        mesh.add(octahedron(0.034, white, z0=0.0),
+                 offset=(sign * 0.196, 0.0, 0.214))
+        mesh.add(octahedron(0.026, halo, z0=0.0),
+                 offset=(sign * 0.242, 0.0, 0.190))
+        mesh.add(octahedron(0.022, white, z0=0.0),
+                 offset=(sign * 0.168, 0.0, 0.252))
+        mesh.add(closed_torus(0.036, 0.014, gold, segments=10, z0=0.196),
+                 offset=(sign * 0.128, 0.0, 0.0))
+    # Radiant gems down the stem and a crown jewel above the loop.
+    for z in (0.060, 0.120, 0.172):
+        mesh.add(octahedron(0.026, white, z0=0.0), offset=(0.0, 0.0, z))
+    crown = octahedron(0.060, white, z0=0.0)
+    _glow_faces(crown, 0.80)
+    mesh.add(crown, offset=(0.0, 0.0, 0.352))
+    mesh.add(closed_torus(0.072, 0.020, gold, segments=14, z0=0.0, glow=0.25))
+    mesh.add(closed_torus(0.100, 0.016, white, segments=14, z0=0.286, glow=0.60))
+    _glow_faces(mesh, 0.30)
+    return assign_uv(mesh)
+
+
 def _build_green_backpack(color: Color, accent: Color | None = None) -> Mesh:
     """A slightly green canvas rucksack, the Ankh's loot bag."""
     canvas = (86, 128, 74)
@@ -1089,6 +1361,31 @@ def _build_dwarf_statue(color: Color, accent: Color | None = None) -> Mesh:
              offset=(-0.29, 0.02, 0.0))
     mesh.add(box(0.16, 0.03, 0.10, (78, 92, 60), z0=0.24),
              offset=(0.10, -0.30, 0.0))
+    return mesh
+
+
+def build_dwarf_statue_lod() -> Mesh:
+    """Cheap far-distance proxy of the carved dwarf statue (~50 faces)."""
+    stone = (132, 126, 114)
+    dark = shade(stone, 0.70)
+    gold = (150, 126, 80)
+    mesh = Mesh()
+    mesh.add(box(0.66, 0.66, 0.18, dark, z0=0.0))
+    mesh.add(box(0.58, 0.58, 0.06, shade(stone, 1.08), z0=0.18))
+    mesh.add(box(0.44, 0.34, 0.42, shade(stone, 0.92), z0=0.24))
+    mesh.add(box(0.42, 0.28, 0.30, stone, z0=0.60))
+    mesh.add(box(0.44, 0.30, 0.06, gold, z0=0.58))
+    for sign in (-1, 1):
+        mesh.add(box(0.16, 0.22, 0.24, shade(stone, 0.88), z0=0.66),
+                 offset=(sign * 0.25, 0.0, 0.0))
+    mesh.add(box(0.05, 0.05, 0.84, shade(stone, 0.72), z0=0.02),
+             offset=(0.28, -0.10, 0.0))
+    mesh.add(box(0.30, 0.07, 0.22, shade(stone, 1.10), z0=0.66),
+             offset=(0.44, -0.10, 0.0))
+    mesh.add(box(0.25, 0.24, 0.28, shade(stone, 1.02), z0=0.88))
+    mesh.add(cone(0.18, 0.14, shade(stone, 0.90), segments=4, z0=1.06))
+    mesh.add(box(0.22, 0.07, 0.30, shade(stone, 0.80), z0=0.62),
+             offset=(0.0, -0.17, 0.0))
     return mesh
 
 
@@ -1451,6 +1748,7 @@ _RUNE_GLYPHS: dict[str, tuple[str, ...]] = {
     "ODAL": ("101", "111", "101", "111", "101"),
     "TIWAZ": ("101", "101", "010", "010", "010"),
     "ALGIZ": ("010", "101", "111", "010", "010"),
+    "EIHWAZ": ("101", "110", "100", "110", "101"),
     "SKULL": ("111", "101", "010", "101", "111"),
 }
 
@@ -3961,6 +4259,7 @@ _BUILDERS = {
     "item_weapon": _build_item_weapon,
     "item_armor": _build_item_armor,
     "item_horned_helmet": _build_item_horned_helmet,
+    "item_antler_guard_helm": _build_item_antler_guard_helm,
     "item_tengu_mask": _build_item_tengu_mask,
     "item_shield": _build_item_shield,
     "item_wand": _build_item_wand,
@@ -4024,6 +4323,15 @@ _BUILDERS = {
     "item_floor_key": _build_item_floor_key,
     "item_diamond_key": _build_item_diamond_key,
     "item_ankh": _build_item_ankh,
+    "item_ankh_blessed": _build_item_ankh_blessed,
+    "item_dew_vial": _build_dew_vial_half,
+    "item_dew_vial_empty": _build_dew_vial_empty,
+    "item_dew_vial_half": _build_dew_vial_half,
+    "item_dew_vial_full": _build_dew_vial_full,
+    "dewdrop": _build_dewdrop_1,
+    "dewdrop_1": _build_dewdrop_1,
+    "dewdrop_2": _build_dewdrop_2,
+    "dewdrop_3": _build_dewdrop_3,
     "green_backpack": _build_green_backpack,
     "crystal": _build_crystal,
     "barricade": _build_barricade,
@@ -4180,8 +4488,11 @@ _MODEL_CACHE: dict[tuple[str, Color, Color | None], Mesh] = {}
 
 
 def has_model(sprite: str) -> bool:
-    """True when ``sprite`` has its own builder instead of the fallback."""
-    return sprite in _BUILDERS
+    """True when ``sprite`` has a builder or a valid imported 3D Stack asset."""
+    if sprite in _BUILDERS:
+        return True
+    from game.render3d import asset_registry
+    return asset_registry.has_asset(sprite)
 
 
 def build_model(sprite: str, color: Color = (180, 160, 130),
@@ -4191,13 +4502,21 @@ def build_model(sprite: str, color: Color = (180, 160, 130),
     cached = _MODEL_CACHE.get(key)  # type: ignore[arg-type]
     if cached is not None:
         return cached
-    builder = _BUILDERS.get(sprite, _build_humanoid)
+    mesh = None
     try:
-        mesh = builder(tuple(color), accent)  # type: ignore[arg-type]
-    except TypeError:  # pragma: no cover - defensive, builders accept two args
-        mesh = _build_humanoid(tuple(color))  # type: ignore[arg-type]
+        from game.render3d import asset_registry
+        mesh = asset_registry.asset_mesh(sprite)
+    except Exception:
+        mesh = None
     if not isinstance(mesh, Mesh):
-        mesh = _build_humanoid(tuple(color))  # type: ignore[arg-type]
+        # Missing/corrupt imported asset: fall back to the existing builder.
+        builder = _BUILDERS.get(sprite, _build_humanoid)
+        try:
+            mesh = builder(tuple(color), accent)  # type: ignore[arg-type]
+        except TypeError:  # pragma: no cover - defensive, builders accept two args
+            mesh = _build_humanoid(tuple(color))  # type: ignore[arg-type]
+        if not isinstance(mesh, Mesh):
+            mesh = _build_humanoid(tuple(color))  # type: ignore[arg-type]
     # Apply saved geometry overrides (per-part transforms / colors / new parts).
     try:
         from game.render3d.overrides import apply_overrides
@@ -4205,6 +4524,52 @@ def build_model(sprite: str, color: Color = (180, 160, 130),
     except Exception:
         pass
     _MODEL_CACHE[key] = mesh  # type: ignore[index]
+    return mesh
+
+
+_MIRROR_CACHE: dict[tuple, Mesh] = {}
+
+
+def build_mirror_copy(sprite: str, color: Color, accent: Color | None,
+                      armor_key=None, shield_key=None, helm_key=None,
+                      weapon_key=None) -> Mesh:
+    """Low-poly translucent copy mesh for a Scroll of Mirror Image.
+
+    The copies are drawn with a 0.75 alpha, and software alpha blending is
+    several times costlier per polygon than opaque fills.  A full hero mesh
+    (186 faces) times two copies cost 7-9 ms per frame, so the copy keeps the
+    readable silhouette (torso, arms, legs, head, gear hints) in about 35
+    faces.  It is cached by look, so summoning allocates no mesh.
+    """
+    key = (sprite, tuple(color), tuple(accent) if accent else None,
+           armor_key, shield_key, helm_key, weapon_key)
+    cached = _MIRROR_CACHE.get(key)
+    if cached is not None:
+        return cached
+    accent = accent or shade(color, 0.72)
+    mesh = Mesh()
+    mesh.add(box(0.34, 0.22, 0.42, shade(accent, 0.92), z0=0.0))      # legs
+    mesh.add(box(0.42, 0.26, 0.50, color, z0=0.40))                    # torso
+    mesh.add(box(0.44, 0.28, 0.07, accent, z0=0.62))                   # belt
+    mesh.add(box(0.12, 0.14, 0.40, shade(color, 0.88), z0=0.45),
+             offset=(0.27, 0.0, 0.0))                                  # arms
+    mesh.add(box(0.12, 0.14, 0.40, shade(color, 0.88), z0=0.45),
+             offset=(-0.27, 0.0, 0.0))
+    mesh.add(box(0.24, 0.22, 0.24, SKIN, z0=0.90))                     # head
+    if armor_key and armor_key != "cloth":
+        mesh.add(box(0.46, 0.30, 0.30, (128, 126, 122), z0=0.48))      # cuirass
+    if helm_key:
+        mesh.add(box(0.28, 0.26, 0.12, (148, 144, 136), z0=1.10))      # helm
+    elif sprite == "player_varazslo":
+        mesh.add(cone(0.26, 0.36, shade(accent, 1.15), segments=6,
+                      z0=1.12))                                        # hat
+    if shield_key:
+        mesh.add(box(0.08, 0.32, 0.38, (112, 104, 92), z0=0.46),
+                 offset=(-0.30, 0.06, 0.0))
+    if weapon_key:
+        mesh.add(box(0.05, 0.05, 0.62, (198, 204, 214), z0=0.62),
+                 offset=(0.33, 0.0, 0.0))
+    _MIRROR_CACHE[key] = mesh
     return mesh
 
 
@@ -4218,6 +4583,13 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
                                    getattr(entity, "armor_key", None),
                                    getattr(entity, "active_shield_key", None),
                                    getattr(entity, "helm_key", None))
+    elif getattr(entity, "is_mirror_image", False):
+        mesh = build_mirror_copy(
+            sprite, color, accent,
+            getattr(entity, "armor_key", None),
+            getattr(entity, "active_shield_key", None),
+            getattr(entity, "helm_key", None),
+            getattr(entity, "weapon_key", None))
     else:
         mesh = build_model(sprite, color, accent)
     scale = max(0.55, min(4.5, getattr(entity, "radius", 11) / 11.0))
@@ -4493,6 +4865,7 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
 
 
 __all__ = ["build_model", "has_model", "build_player_geared", "build_player_parts",
+           "build_mirror_copy",
            "build_weapon_in_hand", "two_handed_grip_delta",
            "TWO_HANDED_HELD_SCALE", "build_tall_grass", "model_for_entity",
            "light_anchor", "BLADE_MODELS", "BOW_MODELS", "COMPACT_HAND_MODELS",

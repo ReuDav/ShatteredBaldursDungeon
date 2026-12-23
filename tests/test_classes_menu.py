@@ -7,7 +7,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from game.core.player import Player  # noqa: E402
-from game.data.classes import CLASS_ORDER, HERO_CLASSES  # noqa: E402
+from game.data.classes import CLASS_ORDER, HERO_CLASSES, SUBCLASSES  # noqa: E402
 from game.game import Game  # noqa: E402
 
 
@@ -33,6 +33,73 @@ class TestHeroClasses(unittest.TestCase):
         self.assertEqual(mage.sprite, "player_varazslo")
         self.assertLess(mage.max_hp, fighter.max_hp)
         self.assertGreater(mage.stats["INT"], fighter.stats["INT"])
+
+    def test_every_class_starts_with_str_10_and_cloth_armour(self):
+        for key in (*CLASS_ORDER, "gladiator", "kensai"):
+            cls = HERO_CLASSES.get(key) or SUBCLASSES[key]
+            self.assertEqual(cls.stats["STR"], 10, key)
+            hero = Player(0, 0, key)
+            self.assertEqual(hero.stats["STR"], 10, key)
+            if key == "kensai":
+                # No armour, no helmet, no cloth tunic in the backpack.
+                self.assertEqual(hero.armor_key, "", key)
+                self.assertIsNone(hero.helm_key, key)
+                self.assertEqual(hero.item_count("cloth"), 0, key)
+            else:
+                self.assertEqual(hero.armor_key, "cloth", key)
+                self.assertEqual(hero.armor.name, "Vászon ruha", key)
+                self.assertGreaterEqual(hero.item_count("cloth"), 1, key)
+
+    def test_starting_weapons(self):
+        expected = {
+            "harcos": "worn_shortsword",
+            "koborlo": "shortbow",
+            "varazslo": "wand",
+            "zsivany": "dagger",
+            "gladiator": "worn_shortsword",
+            "kensai": "worn_shortsword",
+        }
+        for key, weapon in expected.items():
+            cls = HERO_CLASSES.get(key) or SUBCLASSES[key]
+            self.assertEqual(cls.weapon, weapon, key)
+            hero = Player(0, 0, key)
+            self.assertEqual(hero.weapon_key, weapon, key)
+            self.assertGreaterEqual(hero.item_count(weapon), 1, key)
+            self.assertEqual(hero.item_count("poisoned_dagger"), 0, key)
+
+    def test_wizard_keeps_his_robe_and_the_hat_swaps_with_the_helmet(self):
+        from game.render3d.models import build_player_parts
+
+        def head_faces(player):
+            parts = build_player_parts(player.sprite, player.color,
+                                       player.accent_color, player.armor_key,
+                                       None, player.helm_key)
+            return len(parts["head"][0].faces)
+
+        game = Game(seed=42)
+        game.start_new_game("varazslo", seed=42)
+        mage = game.player
+        self.assertEqual(mage.armor_key, "cloth")
+        self.assertGreaterEqual(mage.item_count("robes"), 1)
+        bare_head = head_faces(mage)
+        # Put the deer helmet on: the purple hat goes under it, the robe stays.
+        mage.add_item("horned_helmet", 1)
+        self.assertEqual(mage.equip("horned_helmet"), "horned_helmet")
+        self.assertEqual(mage.helm_key, "horned_helmet")
+        self.assertEqual(mage.armor_key, "cloth")
+        self.assertGreaterEqual(mage.item_count("robes"), 1)
+        self.assertNotEqual(head_faces(mage), bare_head)
+        # Take the helmet off again: the hat returns, the robe is untouched.
+        self.assertTrue(game._drop_item("helm", "horned_helmet"))
+        self.assertIsNone(mage.helm_key)
+        self.assertEqual(mage.armor_key, "cloth")
+        self.assertGreaterEqual(mage.item_count("robes"), 1)
+        self.assertEqual(head_faces(mage), bare_head)
+        # The kept robe can still be put on and taken off.
+        self.assertEqual(mage.equip("robes"), "robes")
+        self.assertEqual(mage.armor_key, "robes")
+        self.assertEqual(mage.equip("cloth"), "cloth")
+        self.assertEqual(mage.armor_key, "cloth")
 
     def test_unknown_class_falls_back_to_fighter(self):
         hero = Player(0, 0, "nemletezik")

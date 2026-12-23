@@ -221,9 +221,14 @@ class TestSpawnTable(unittest.TestCase):
 
 class TestDepthSpawning(unittest.TestCase):
     def test_generated_traps_never_precede_their_min_depth(self):
+        from game.data.zones import BOSS_FLOORS
         generator = DungeonGenerator(seed=1234)
         for floor in range(1, 27):
             level = generator.generate(floor)
+            if floor in BOSS_FLOORS:
+                # Strict zero-trap rule on EVERY boss floor.
+                self.assertEqual(level.traps, [], floor)
+                continue
             self.assertTrue(level.traps, f"{floor}. szint: nincs csapda")
             for trap in level.traps:
                 self.assertIn(trap.key, TRAP_TYPES, (floor, trap.key))

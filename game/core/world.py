@@ -288,6 +288,11 @@ class Level:
         self.seed = seed
         self.w = len(tiles[0])
         self.h = len(tiles)
+        # The walkable top surface is the same height for floor and water
+        # (the water sheet is a flat quad at this level).  Models anchor to
+        # this surface, never to a sunken mesh vertex.
+        self.floor_surface_y = 0.0
+        self.water_surface_y = 0.0
         self.entities: list[Monster] = []
         self.items: list[GroundItem] = []
         self.chests: list[Chest] = []
@@ -311,6 +316,9 @@ class Level:
         # Tall vegetation: (tile, height) plus a fast lookup set for the AI.
         self.vegetation: list[Vegetation] = []
         self.vegetation_blocks: set[tuple[int, int]] = set()
+        # Newly trampled tall-grass tiles (tx, ty) waiting for the Dewdrop
+        # roll; the game drains this list each frame (no per-frame alloc).
+        self.trample_events: list[tuple[int, int]] = []
         self.fire_timer = 0.0
         # Barricades / stone columns / crates.  They are solid scenery: the
         # tile stays FLOOR but the prop blocks movement and sight like a wall.
@@ -338,6 +346,11 @@ class Level:
         self.prop_grid: dict[tuple[int, int], str] = {}
         self.explored: set[tuple[int, int]] = set()
         self.visible: set[tuple[int, int]] = set()
+        # Bumped only when the visibility / explored mask really changes, so
+        # render caches can reuse their signature without scanning the set.
+        self.fov_version = 0
+        self.explored_version = 0
+        self.fov_changed_cells = 0
         # Doors start closed: they block line of sight (and the room behind
         # them) until the hero steps onto the tile and opens it.
         self.opened_doors: set[tuple[int, int]] = set()
@@ -380,6 +393,38 @@ class Level:
         # renderer draws on top of the tiles (they never block a route).
         self.arena_room: Room | None = None
         self.pylons: list[tuple[int, int]] = []
+        # DM-300's four blue corner crystals: socket tiles and live entities.
+        self.crystal_tiles: list[tuple[int, int]] = []
+        self.crystals: list = []
+        self.boss_encounter_started = False
+        # DM-300 arena dressing: floor vents, seeded gold ore and exposed
+        # wires, the fixed metal gate tiles and the red carpet strip that is
+        # laid down when the gate opens on the boss's death.
+        self.vents: list[tuple[int, int]] = []
+        self.gold_ore: list[tuple[int, int]] = []
+        self.exposed_wires: list[tuple[int, int]] = []
+        self.boss_gate_tiles: list[tuple[int, int]] = []
+        # Gate blocks removed after the cutscene (zero remain in the scene).
+        self.removed_gate_tiles: list[tuple[int, int]] = []
+        self.gate_cutscene_explosions = 0
+        self.gate_remnants = 0
+        self.boss_carpet_tiles: list[tuple[int, int]] = []
+        # Floor 15: DM-300 is not instantiated until a blue crystal is seen.
+        self.deferred_boss_key: str | None = None
+        self.boss_spawn_info: dict | None = None
+        # DM-300 gate cutscene: the metal gate sinks underground, then the
+        # exit unlocks and the north corridor darkens toward Dwarf City.
+        self.gate_cutscene: dict | None = None
+        self.gate_sink = 0.0
+        # Flips on for the whole post-death cutscene so the renderer disables
+        # boss-floor black fog and depth darkening until control returns.
+        self.cutscene_full_visibility = False
+        # Escalating darkness opacity per descent-corridor tile (floor 15).
+        self.descent_darkness: dict[tuple[int, int], float] = {}
+        # Wall tiles DM-300 smashed: permanently removed from the floor.
+        self.destroyed_walls: list[tuple[int, int]] = []
+        # Bumped whenever a floor tile changes type (DM-300 wall breaking).
+        self.topology_version = 0
         self.throne: tuple[int, int] | None = None
         self.skull_pillars: list[tuple[int, int]] = []
         self.dais: list[tuple[int, int, int]] = []
@@ -387,6 +432,13 @@ class Level:
         self.shop_style: str | None = None
         self._last_fov_pos: tuple[float, float] | None = None
         self.lava_timer = 0.0
+        # Scroll of Mirror Image: living copies on this floor (max 2).
+        self.mirror_images: list = []
+        # Scroll of Rage: the shout point, its countdown and the 1.2x spawn
+        # multiplier that lasts only on this floor while the rage is active.
+        self.rage_point: tuple[float, float] | None = None
+        self.rage_timer: float = 0.0
+        self.spawn_multiplier: float = 1.0
         self.discovered_corpses: set[int] = set()
         # Monsters killed on this floor.  The entity itself is removed from
         # ``entities`` by the engine cleanup, so this set is the durable record
@@ -395,6 +447,16 @@ class Level:
         # Monotonic id for generated monsters; used by the persistent floor
         # state to remember exactly which of them were killed.
         self.next_uid = 0
+
+    def scaled_spawn_budget(self, base: int) -> int:
+        """Spawn count scaled by this floor's multiplier, rounded.
+
+        Boss/miniboss floors never scale their spawn budget: the Scroll of
+        Rage's 1.2x multiplier is disabled there.
+        """
+        if self.boss_floor:
+            return max(0, int(base))
+        return max(0, int(round(float(base) * float(self.spawn_multiplier))))
 
     # --- tile helpers --------------------------------------------------------
     def in_bounds(self, tx: int, ty: int) -> bool:
@@ -432,7 +494,10 @@ class Level:
         Walking onto a door tile opens it (see :meth:`update_fov`), so the room
         behind it only becomes visible after the hero actually stepped through.
         A dwarven statue stays see-through (it is carve-work, not masonry).
+        The closed DM-300 metal gate blocks sight as well as movement.
         """
+        if (tx, ty) in self.boss_gate_tiles and self.exit_locked:
+            return True
         tile = self.tile(tx, ty)
         if tile in OPAQUE or (tx, ty) in self.solid_props:
             return True
@@ -449,6 +514,8 @@ class Level:
 
     def is_solid_px(self, px: float, py: float) -> bool:
         tile = int(px // TILE), int(py // TILE)
+        if tile in self.boss_gate_tiles and self.exit_locked:
+            return True
         return (tile in self.solid_props or tile in self._ash_solid_props
                 or self.tile(*tile) in SOLID)
 
@@ -465,6 +532,8 @@ class Level:
             tx = int((px + ox) // TILE)
             ty = int((py + oy) // TILE)
             if (tx, ty) in self.solid_props or (tx, ty) in self._ash_solid_props:
+                return False
+            if (tx, ty) in self.boss_gate_tiles and self.exit_locked:
                 return False
             tile = self.tile(tx, ty)
             if tile not in WALKABLE and not (allow_chasm and tile == CHASM):
@@ -551,6 +620,71 @@ class Level:
         """Line-of-sight visibility for the current frame (fog of war)."""
         return (int(px // TILE), int(py // TILE)) in self.visible
 
+    # --- living tall grass: cover, halved sight, trampling ---------------------
+    def tall_grass_cover(self, tx: int, ty: int) -> bool:
+        """True when a tile sits under living (untrampled) tall grass.
+
+        A living clump covers its own tile.  A trampled tile inside a patch
+        keeps the cover while two or more of its eight neighbours are still
+        standing: the hero is hidden in the dense reeds, not in one flattened
+        spot.  Once everything around him is trampled the cover is gone.
+        """
+        blocks = self.vegetation_blocks
+        if (tx, ty) in blocks:
+            return True
+        count = 0
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if (dx or dy) and (tx + dx, ty + dy) in blocks:
+                    count += 1
+                    if count >= 2:
+                        return True
+        return False
+
+    def trample_grass(self, tx: int, ty: int) -> bool:
+        """Flatten the living clump on a tile.
+
+        Returns True when a standing clump was flattened just now: its cover
+        ends and the tile leaves the live mask at once (dirty mask update,
+        no full rebuild).
+        """
+        blocks = self.vegetation_blocks
+        if (tx, ty) not in blocks:
+            return False
+        for veg in self.vegetation:
+            if (veg.tx, veg.ty) != (tx, ty):
+                continue
+            blocks.discard((tx, ty))
+            if veg.charred or veg.trampled:
+                return False
+            veg.trampled = True
+            self.trample_events.append((tx, ty))
+            return True
+        # A stale mask entry without a clump object carries no cover.
+        blocks.discard((tx, ty))
+        return False
+
+    def grass_hides_px(self, viewer_px: float, viewer_py: float,
+                       x: float, y: float, vision_tiles: int = 10) -> bool:
+        """True when living tall grass hides a target beyond half sight.
+
+        A creature standing in untrampled grass is only seen within half of
+        the hero's vision radius: the grass cuts the sight limit in two.
+        """
+        tx, ty = int(x // TILE), int(y // TILE)
+        if (tx, ty) not in self.vegetation_blocks:
+            return False
+        from game.data.spd_parity import GRASS_VISION_FACTOR
+        limit = vision_tiles * GRASS_VISION_FACTOR * TILE
+        return math.hypot(x - viewer_px, y - viewer_py) > limit
+
+    def target_visible_px(self, viewer_px: float, viewer_py: float,
+                          x: float, y: float, vision_tiles: int = 10) -> bool:
+        """Fog-of-war visibility of a target, halved inside living grass."""
+        return (self.is_visible_px(x, y)
+                and not self.grass_hides_px(viewer_px, viewer_py, x, y,
+                                            vision_tiles))
+
     # --- line of sight / rays ------------------------------------------------
     def has_los(self, a: tuple[float, float], b: tuple[float, float]) -> bool:
         tx, ty = int(a[0] // TILE), int(a[1] // TILE)
@@ -602,7 +736,12 @@ class Level:
         return px + dx * max_dist, py + dy * max_dist, max_dist
 
     # --- field of view -------------------------------------------------------
-    def update_fov(self, px: float, py: float, radius: int = 10, force: bool = False) -> None:
+    def update_fov(self, px: float, py: float, radius: int = 10,
+                   force: bool = False) -> None:
+        # Cutscene walks inside the active room keep the previous FOV until
+        # the destination is reached (the whole room renders at full detail).
+        if not force and getattr(self, "fov_locked", False):
+            return
         # Stepping onto a door opens it, which instantly widens the view behind
         # it; recompute even when the hero only moved a few pixels.
         door_tile = (int(px // TILE), int(py // TILE))
@@ -613,18 +752,18 @@ class Level:
                 return
         self._last_fov_pos = (px, py)
         cx, cy = int(px // TILE), int(py // TILE)
-        # Standing in tall grass halves the hero's vision radius (SPD high grass).
-        if (cx, cy) in self.vegetation_blocks:
+        # Standing in living tall grass halves the hero's vision radius (SPD
+        # high grass).  Trampled grass gives no cover and no halving.
+        if self.tall_grass_cover(cx, cy):
             from game.data.spd_parity import GRASS_VISION_FACTOR
             radius = max(1, int(round(radius * GRASS_VISION_FACTOR)))
         # Sewer sludge hides the hero too: the muck narrows the view around him.
         if self.tile(cx, cy) == SLUDGE:
             radius = max(1, int(round(radius * SLUDGE_VISION_FACTOR)))
-        # Walking through tall grass flattens that clump (visual only).
-        for veg in self.vegetation:
-            if (veg.tx, veg.ty) == (cx, cy) and not veg.trampled:
-                veg.trampled = True
-                break
+        # Walking over tall grass flattens that clump: the cover ends and the
+        # next look around refreshes the dirty mask with the new state.
+        if self.trample_grass(cx, cy):
+            self._last_fov_pos = None
         visible: set[tuple[int, int]] = set()
         for ty in range(cy - radius, cy + radius + 1):
             for tx in range(cx - radius, cx + radius + 1):
@@ -634,13 +773,32 @@ class Level:
                     continue
                 if self._los_tiles(cx, cy, tx, ty):
                     visible.add((tx, ty))
-        self.visible = visible
-        self.explored |= visible
+        old = self.visible
+        if isinstance(old, set) and old is not visible:
+            added = visible - old
+            removed = old - visible
+            if added or removed:
+                # Update only the truly changed cells in place: renderer and
+                # minimap hold references to this set.
+                old.difference_update(removed)
+                old.update(added)
+                self.fov_version += 1
+                self.fov_changed_cells = len(added) + len(removed)
+        else:
+            if old != visible:
+                self.visible = visible
+                self.fov_version += 1
+                self.fov_changed_cells = len(visible ^ old) if isinstance(old, set) else len(visible)
+        before = len(self.explored)
+        self.explored.update(visible)
+        if len(self.explored) != before:
+            self.explored_version += 1
 
     # --- environment ---------------------------------------------------------
     def update_environment(self, dt: float, engine) -> None:
         """Tick hazards, traps, lava and ghoul corpses.  Called by the engine."""
         player = engine.player
+        self.tick_cutscene(dt, engine)
 
         # Fire spread: a burning bookshelf ignites creatures that touch it,
         # nearby vegetation and (slowly) the next shelf.  Grass burns down at
@@ -673,8 +831,15 @@ class Level:
                     engine.apply_damage(entity, 3, "fire", None, category="damage")
                     engine.try_status(entity, "burn", dc=13, stat="CON", quiet=True)
 
-        # traps (a levitating hero floats over them)
-        for trap in self.traps:
+        # traps (a levitating hero floats over them).  Goo, DM-300 and the
+        # Dwarf King floors have a strict zero-trap rule: no triggers at all.
+        from game.data.zones import boss_floor_has_no_traps
+        if boss_floor_has_no_traps(self.floor) and (
+                self.traps or self.chests or self.items or self.bone_piles
+                or self.backpacks or self.diamond_room is not None
+                or getattr(self, "signs", None)):
+            self.sanitize_boss_floor()
+        for trap in (() if boss_floor_has_no_traps(self.floor) else self.traps):
             if trap.trigger_anim > 0:
                 trap.trigger_anim = max(0.0, trap.trigger_anim - dt)
             if not trap.armed:
@@ -825,6 +990,10 @@ class Level:
     def drop_item(self, key: str, category: str, x: float, y: float,
                   dropped: bool = False) -> GroundItem:
         item = GroundItem(x=x, y=y, key=key, category=category, dropped=dropped)
+        # Boss floors never carry ground loot, including runtime drops.
+        from game.data.zones import boss_for
+        if boss_for(self.floor) is not None or self.boss_floor:
+            return item
         self.items.append(item)
         return item
 
@@ -842,11 +1011,185 @@ class Level:
         return self.start
 
     def boss_alive(self) -> bool:
-        return self.boss is not None and getattr(self.boss, "alive", False)
+        if self.boss is not None:
+            return bool(getattr(self.boss, "alive", False))
+        # Floor 15: DM-300 is deferred until a blue crystal is seen, but the
+        # floor is still a live boss floor (exit locked, stairs hidden).
+        return bool(getattr(self, "deferred_boss_key", None) == "dm300"
+                    and not getattr(self, "boss_defeated", False))
+
+    # --- boss-floor trap and loot sanitization ------------------------------
+    def sanitize_traps(self) -> int:
+        """Strict zero-trap rule on EVERY boss floor.
+
+        Removes every trap entity and its decal/state on build and on load.
+        Returns the number of removed traps.
+        """
+        from game.data.zones import boss_floor_has_no_traps
+        if not boss_floor_has_no_traps(self.floor):
+            return 0
+        removed = len(self.traps)
+        self.traps.clear()
+        return removed
+
+    def sanitize_boss_floor(self) -> dict:
+        """Strip all traps, chests, containers and ground loot on boss floors.
+
+        Runs after generation and after every reload/state restore so no
+        pre-placed item, drop-on-load or container prop can survive.
+        """
+        from game.data.zones import boss_for
+        if boss_for(self.floor) is None and not self.boss_floor:
+            return {"traps": 0, "chests": 0, "items": 0, "containers": 0}
+        signs = list(getattr(self, "signs", None) or ())
+        removed = {
+            "traps": self.sanitize_traps(),
+            "chests": len(self.chests),
+            "items": len(self.items),
+            "containers": len(self.bone_piles) + len(self.backpacks),
+            "signs": len(signs),
+        }
+        self.chests.clear()
+        self.items.clear()
+        self.bone_piles.clear()
+        self.backpacks.clear()
+        # Boss floors have zero tip signs: no sign meshes, no click colliders
+        # and no buzzing star emitters (old saves may carry stale entries).
+        try:
+            self.signs = []
+        except Exception:
+            pass
+        # Boss floors have no vault/merchant or container locks either.
+        self.diamond_room = None
+        self.diamond_chest_index = None
+        return removed
+
+    # --- DM-300 gate cutscene ----------------------------------------------
+    def begin_gate_cutscene(self, duration: float = 2.4) -> dict | None:
+        """Start the gate-sink cutscene (exit unlocks when it finishes)."""
+        if not self.boss_gate_tiles:
+            self.unlock_exit()
+            return None
+        self.cutscene_full_visibility = True
+        self.gate_cutscene = {
+            "timer": 0.0, "duration": max(0.2, float(duration)),
+            "step": 0, "done": False, "sfx_step": -1,
+            "gates": len(self.boss_gate_tiles), "sunk": 0,
+            "simultaneous": True,
+        }
+        self.gate_sink = 0.0
+        self._last_fov_pos = None
+        return self.gate_cutscene
+
+    def tick_cutscene(self, dt: float, engine=None) -> None:
+        """Advance the gate-sink cutscene; unlock the transit at the end.
+
+        The gates only slide straight down: no burst, no explosion and no
+        debris.  At the end every gate block is removed from the scene.
+        """
+        cs = self.gate_cutscene
+        if not cs or cs.get("done"):
+            return
+        cs["timer"] = float(cs.get("timer", 0.0)) + dt
+        duration = max(0.05, float(cs.get("duration", 2.4)))
+        progress = min(1.0, cs["timer"] / duration)
+        self.gate_sink = progress
+        step = int(progress * 8)
+        if step != cs.get("step"):
+            cs["step"] = step
+            # The renderer slides only the gate meshes; no full rebuild.
+            self._last_fov_pos = None
+            if engine is not None:
+                sfx = getattr(engine, "_sfx", None)
+                if callable(sfx) and step != cs.get("sfx_step"):
+                    cs["sfx_step"] = step
+                    sfx("gate_sink", 0.7)
+        if progress >= 1.0:
+            cs["done"] = True
+            gates_before = list(self.boss_gate_tiles)
+            cs["sunk"] = len(gates_before)
+            self.gate_sink = 1.0
+            self.gate_cutscene_explosions = 0
+            self.unlock_exit()
+            # Clean removal: the sunken gate tiles are no longer scene blocks,
+            # colliders or renderers.  The unlocked floor/corridor remains.
+            self.removed_gate_tiles = gates_before
+            self.boss_gate_tiles.clear()
+            self.gate_remnants = 0
+            cs["removed"] = len(gates_before)
+            cs["explosions"] = 0
+            cs["remnants"] = 0
+            self._last_fov_pos = None
+            if engine is not None:
+                if getattr(engine, "boss_cutscene", None) is None:
+                    engine.boss_cutscene = {
+                        "kind": "gate_sink", "active": False,
+                        "timer": cs["timer"], "duration": duration, "done": True,
+                    }
+                elif isinstance(engine.boss_cutscene, dict):
+                    engine.boss_cutscene["all_gates_sunk"] = True
+                    engine.boss_cutscene["timer"] = cs["timer"]
+                    engine.boss_cutscene["duration"] = duration
+                log = getattr(engine, "log", None)
+                if log is not None:
+                    log.add(f"[cutscene] minden zárókapu eltűnt a mélyben "
+                            f"({cs['sunk']}/{cs['gates']} egyszerre, "
+                            f"robbanás=0, maradék blokk=0).", "boss")
+                    log.add("A zárókapu a mélybe süllyedt. A vörös szőnyeg az "
+                            "északkeleti lépcső felé vezet - kezdődik az "
+                            "alászállás a sötétbe, a Dwarf City felé.", "boss")
+            self.sanitize_boss_floor()
 
     def unlock_exit(self) -> None:
+        was_locked = self.exit_locked
         self.exit_locked = False
         self.boss_defeated = True
+        if self.gate_cutscene is not None:
+            self.gate_cutscene["done"] = True
+        self.gate_sink = min(1.0, float(self.gate_sink))
+        # DM-300's metal gate opens and a one-tile-wide red dwarven carpet
+        # strip marks the way from the gate toward the stairs.
+        if self.boss_carpet_tiles:
+            for tile in self.boss_carpet_tiles:
+                if self.in_bounds(*tile) and tile not in self.solid_props \
+                        and self.tile(*tile) in WALKABLE:
+                    self.carpets[tile] = "hall"
+        if self.floor == 15 and self.boss_gate_tiles:
+            self._build_descent_darkness()
+        if was_locked or self.boss_gate_tiles:
+            self._last_fov_pos = None
+
+    def _build_descent_darkness(self) -> None:
+        """Escalating black-tile opacity along the corridor to the stairs."""
+        darkness: dict[tuple[int, int], float] = {}
+        if not self.boss_gate_tiles:
+            self.descent_darkness = darkness
+            return
+        gate_row = min(gy for _gx, gy in self.boss_gate_tiles)
+        stairs_tx = int(self.stairs[0] // TILE)
+        stairs_ty = int(self.stairs[1] // TILE)
+        span = max(1, gate_row - stairs_ty)
+        for ty in range(0, gate_row + 1):
+            for tx in range(0, self.w):
+                if self.tile(tx, ty) not in WALKABLE:
+                    continue
+                # Only the north exit corridor and its 3x3 exit chamber.
+                in_corridor = 14 <= tx <= 18
+                in_exit = ty <= 2 and 15 <= tx <= 17
+                in_carpet = tx == stairs_tx and ty <= gate_row
+                if not (in_corridor or in_exit or in_carpet):
+                    continue
+                if abs(tx - stairs_tx) > 6:
+                    continue
+                progress = (gate_row - ty) / span
+                if ty <= 2:
+                    progress = 1.0
+                opacity = 0.14 + 0.80 * max(0.0, min(1.0, progress))
+                darkness[(tx, ty)] = round(min(0.96, opacity), 3)
+        self.descent_darkness = darkness
+
+    def descent_opacity(self, tx: int, ty: int) -> float:
+        return float(self.descent_darkness.get((tx, ty), 0.0))
 
     # --- persistent floor state ---------------------------------------------
     def snapshot_state(self) -> dict:
@@ -897,6 +1240,7 @@ class Level:
                          -1 if c.uid is None else int(c.uid))
                         for c in self.corpses],
             "opened_doors": sorted(self.opened_doors),
+            "destroyed_walls": [list(tile) for tile in self.destroyed_walls],
             "well_used": bool(self.well_used),
             "shop_sold": ([index for index, entry in enumerate(self.shop["stock"])
                            if entry.get("sold")] if self.shop else []),
@@ -961,14 +1305,17 @@ class Level:
                 self.bone_piles[index].disturbed = True
         # New saves carry the exact discovered/triggered state; older snapshots
         # only have the triggered indices, so keep that as a fallback.
-        for index, trap_state in state.get("trap_states", ()):
-            if 0 <= index < len(self.traps):
+        for entry in state.get("trap_states", ()):
+            if not isinstance(entry, (tuple, list)) or len(entry) < 2:
+                continue
+            index, trap_state = entry[0], entry[1]
+            if isinstance(index, int) and 0 <= index < len(self.traps):
                 trap = self.traps[index]
                 trap.revealed = trap_state in ("discovered", "triggered")
                 trap.armed = trap_state != "triggered"
                 trap.trigger_anim = 0.0
         for index in state.get("traps", ()):
-            if 0 <= index < len(self.traps):
+            if isinstance(index, int) and 0 <= index < len(self.traps):
                 self.traps[index].armed = False
                 self.traps[index].revealed = True
         self.items = []
@@ -992,7 +1339,29 @@ class Level:
             (int(tx), int(ty)) for tx, ty in state.get("opened_doors", ())
             if self.in_bounds(int(tx), int(ty)) and self.tile(int(tx), int(ty)) == DOOR
         }
+        # Permanently cleared walls (DM-300 pursuit) stay cleared on revisit.
+        for row in state.get("destroyed_walls", ()):
+            try:
+                tx, ty = int(row[0]), int(row[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if self.in_bounds(tx, ty):
+                self.tiles[ty][tx] = FLOOR
+                self.solid_props.discard((tx, ty))
+                pair = (tx, ty)
+                if pair not in self.destroyed_walls:
+                    self.destroyed_walls.append(pair)
+        self.sanitize_boss_floor()
         self.well_used = bool(state.get("well_used", self.well_used))
+        # The DM-300 red carpet strip is part of the arena from the start:
+        # it stays visible during the boss fight, the gate-sink cutscene and
+        # after the exit unlocks.
+        if self.boss_carpet_tiles:
+            for tile in self.boss_carpet_tiles:
+                if self.in_bounds(*tile) and tile not in self.solid_props \
+                        and self.tile(*tile) in WALKABLE:
+                    self.carpets[tile] = "hall"
+        self.cutscene_full_visibility = False
         self.backpacks = []
         for row in state.get("backpacks", ()):
             if len(row) < 3:
@@ -1036,7 +1405,16 @@ class Level:
             if not state.get("boss_alive", True):
                 self.boss.alive = False
                 self.boss.hp = 0
-                self.unlock_exit()
+                if self.floor == 15:
+                    self.gate_sink = 1.0
+                    gates_before = list(self.boss_gate_tiles)
+                    self.unlock_exit()
+                    self.removed_gate_tiles = gates_before
+                    self.boss_gate_tiles.clear()
+                    self.gate_remnants = 0
+                    self.gate_cutscene_explosions = 0
+                else:
+                    self.unlock_exit()
         for shelf, row in zip(self.bookshelves, state.get("bookshelves", ())):
             shelf.charred = bool(row[1])
             if shelf.charred:
@@ -1051,5 +1429,9 @@ class Level:
             veg.burning = 4.0 if row[0] else 0.0
             veg.charred = bool(row[1])
             veg.trampled = bool(row[2]) if len(row) > 2 else False
-            if veg.charred:
+            if veg.charred or veg.trampled:
+                # Burned or trampled grass carries no cover after a load.
                 self.vegetation_blocks.discard((veg.tx, veg.ty))
+        # Reloaded saves cannot reintroduce traps, chests or ground loot on
+        # boss floors.
+        self.sanitize_boss_floor()

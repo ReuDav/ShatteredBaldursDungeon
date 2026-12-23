@@ -113,7 +113,21 @@ ZONES: tuple[ZoneConfig, ...] = (
     ),
 )
 
-BOSS_FLOORS = {5: "goo", 10: "tengu", 15: "dm300", 20: "dwarf_king", 26: "yog_dzewa"}
+# Depths 5/10/15/20 are the regional boss floors and floor 26 is the sole
+# Yog-Dzewa chamber. Floor 25 is a normal final Demon Halls floor rebuilt from
+# the depth_25 reference maps: it carries zero Yog-Dzewa spawns, triggers,
+# lock or boss music.
+BOSS_FLOORS = {5: "goo", 10: "tengu", 15: "dm300", 20: "dwarf_king",
+               26: "yog_dzewa"}
+
+# Strict zero-trap and zero-loot rule on EVERY boss floor (Goo, Tengu,
+# DM-300, Dwarf King, Yog-Dzewa).  Boss arenas carry no traps, chests,
+# containers or ground loot at generation or reload.
+NO_TRAP_BOSS_FLOORS = frozenset(BOSS_FLOORS)
+
+
+def boss_floor_has_no_traps(floor: int) -> bool:
+    return int(floor) in NO_TRAP_BOSS_FLOORS
 
 
 def zone_for(floor: int) -> ZoneConfig:

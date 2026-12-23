@@ -1,0 +1,14 @@
+[
+  {
+    "id": "proc-pixel-bg-local",
+    "kinds": ["prop", "environment", "character", "building"],
+    "modes": ["text", "image"],
+    "argv": ["python", "tools/stack3d_local_provider.py", "--brief", "{brief}", "--output", "{output}"],
+    "required_paths": ["tools/stack3d_local_provider.py", "assets_raw/3dstack/style_profiles.json"],
+    "min_vram_gb": 0,
+    "credit_cost": 0,
+    "paid": false,
+    "network": false,
+    "license": "Project-local deterministic procedural fallback; original game geometry"
+  }
+]

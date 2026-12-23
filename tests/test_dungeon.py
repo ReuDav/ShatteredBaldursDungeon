@@ -69,10 +69,27 @@ class TestGeneration(unittest.TestCase):
     def test_boss_floors(self):
         for floor, key in BOSS_FLOORS.items():
             level = self.levels[floor]
-            self.assertIsNotNone(level.boss, f"missing boss on {floor}")
-            self.assertEqual(level.boss.boss_key, key)
+            if floor == 15:
+                # Deferred spawn: DM-300 is not instantiated until a blue
+                # crystal enters the hero's FOV/LOS.
+                self.assertIsNone(level.boss)
+                self.assertEqual(level.deferred_boss_key, "dm300")
+            else:
+                self.assertIsNotNone(level.boss, f"missing boss on {floor}")
+                self.assertEqual(level.boss.boss_key, key)
             self.assertTrue(level.exit_locked)
-            self.assertGreater(len(level.entities), 2)
+            if floor != 26:
+                extras = [entity for entity in level.entities
+                          if getattr(entity, "team", "") == "enemy"
+                          and entity is not level.boss
+                          and not getattr(entity, "is_crystal", False)]
+                self.assertEqual(extras, [],
+                                 f"ordinary enemies on boss floor {floor}")
+                if floor == 15:
+                    # Exactly four blue corner crystals guard DM-300.
+                    crystals = [e for e in level.entities
+                                if getattr(e, "is_crystal", False)]
+                    self.assertEqual(len(crystals), 4)
         for floor in range(1, 27):
             if floor not in BOSS_FLOORS:
                 self.assertIsNone(self.levels[floor].boss)
@@ -100,8 +117,12 @@ class TestGeneration(unittest.TestCase):
     def test_determinism(self):
         again = DungeonGenerator(seed=4242).generate(5)
         self.assertEqual(self.levels[5].tiles, again.tiles)
+        # Boss floors follow the fixed SPD reference layout for every seed;
+        # ordinary floors still vary with the run seed.
         other = DungeonGenerator(seed=99).generate(5)
-        self.assertNotEqual(self.levels[5].tiles, other.tiles)
+        self.assertEqual(self.levels[5].tiles, other.tiles)
+        self.assertNotEqual(DungeonGenerator(seed=4242).generate(4).tiles,
+                            DungeonGenerator(seed=99).generate(4).tiles)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "style_id": "pixel_dungeon_bg_earthy_v1",
+  "name": "Pixel Dungeon + Baldur's Gate low-poly, earthy semi-matte",
+  "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+  "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail",
+  "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo",
+  "materials": {
+    "steel": {"color": [132, 140, 148], "roughness": 0.72, "metallic": 0.35},
+    "dark_steel": {"color": [78, 84, 92], "roughness": 0.78, "metallic": 0.30},
+    "aged_gold": {"color": [184, 146, 72], "roughness": 0.68, "metallic": 0.45},
+    "leather": {"color": [90, 62, 40], "roughness": 0.88, "metallic": 0.0},
+    "oak": {"color": [98, 72, 44], "roughness": 0.90, "metallic": 0.0},
+    "stone": {"color": [104, 102, 96], "roughness": 0.92, "metallic": 0.0},
+    "bone": {"color": [198, 188, 162], "roughness": 0.85, "metallic": 0.0},
+    "charcoal": {"color": [32, 31, 37], "roughness": 0.90, "metallic": 0.0},
+    "ooze_dark": {"color": [40, 34, 46], "roughness": 0.78, "metallic": 0.0},
+    "ooze_ridge": {"color": [58, 48, 64], "roughness": 0.74, "metallic": 0.0},
+    "eye_amber": {"color": [198, 156, 70], "roughness": 0.45, "metallic": 0.0}
+  },
+  "limits": {
+    "max_texture": 512,
+    "max_faces_default": 360
+  },
+  "categories": {
+    "weapon": {
+      "kind": "prop",
+      "max_faces": 300,
+      "target_height": 0.78,
+      "prompt": "one-handed iron oathblade, broad readable blade, simple crossguard, leather grip, aged gold pommel, matte forged metal",
+      "negative_prompt": "thin needle blade, ornate filigree, glowing laser edge"
+    },
+    "weapon_two_handed": {
+      "kind": "prop",
+      "max_faces": 360,
+      "target_height": 1.18,
+      "prompt": "two-handed dungeon greatsword, heavy clean silhouette, wrapped grip, worn bronze fittings, semi-matte steel",
+      "negative_prompt": "fantasy anime proportions, excessive spikes"
+    },
+    "whip": {
+      "kind": "prop",
+      "max_faces": 300,
+      "target_height": 0.74,
+      "prompt": "coiled dungeon whip with braided leather lash and simple bone handle, compact readable coil",
+      "negative_prompt": "glowing energy whip, metal chain"
+    },
+    "armor": {
+      "kind": "prop",
+      "max_faces": 420,
+      "target_height": 0.72,
+      "prompt": "layered leather and steel dungeon cuirass with simple cloak, broad chest plane, matte worn surface, no tiny rivets",
+      "negative_prompt": "sci-fi armor, glowing runes, oversized pauldrons"
+    },
+    "helm": {
+      "kind": "prop",
+      "max_faces": 420,
+      "target_height": 0.52,
+      "prompt": "BG1-inspired antler guard helmet, rounded steel dome, dark brow band, nasal bar, two short bone antlers, symmetric, readable eye opening",
+      "negative_prompt": "full face visor, giant elk antlers, glowing eyes"
+    },
+    "shield": {
+      "kind": "prop",
+      "max_faces": 280,
+      "target_height": 0.64,
+      "prompt": "round wooden dungeon shield with iron rim and central boss, aged oak planks, muted paint",
+      "negative_prompt": "mirror-shiny metal, heraldic text"
+    },
+    "jewelry": {
+      "kind": "prop",
+      "max_faces": 180,
+      "target_height": 0.18,
+      "prompt": "chunky low-poly dungeon ring or amulet, aged gold band, single muted stone, simple silhouette",
+      "negative_prompt": "diamond sparkle, tiny chain links, gems everywhere"
+    },
+    "prop": {
+      "kind": "prop",
+      "max_faces": 320,
+      "target_height": 0.62,
+      "prompt": "dungeon chest, sign or bone pile prop, chunky readable silhouette, oak planks and iron bands, matte worn materials",
+      "negative_prompt": "plastic toy look, text, many small shards"
+    },
+    "creature": {
+      "kind": "character",
+      "max_faces": 360,
+      "target_height": 0.62,
+      "prompt": "dark dungeon bog ooze creature, squat wide gelatinous mound, three short pseudopods, two amber eyes, charcoal and dusky violet body, no green, readable silhouette, low-poly planes",
+      "negative_prompt": "bright green slime, transparent glass, tentacle swarm, humanoid face"
+    },
+    "environment": {
+      "kind": "environment",
+      "max_faces": 320,
+      "target_height": 1.15,
+      "prompt": "dungeon masonry prop or pillar, chunky stone blocks, moss-free muted grey and earth tones, semi-matte, readable silhouette",
+      "negative_prompt": "photoreal brick, micro noise, bright green moss carpet"
+    }
+  }
+}

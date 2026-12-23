@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "description": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, BG1-inspired antler guard helmet, rounded steel dome, dark brow band, nasal bar, two short bone antlers, symmetric, readable eye opening",
+  "kind": "prop",
+  "stage": "generate",
+  "references": [],
+  "source": null,
+  "notes": "Deterministic local fallback trial asset, style: pixel_dungeon_bg_earthy_v1",
+  "inputs": {
+    "preset": "pixel_dungeon_bg_earthy_v1",
+    "category": "helm",
+    "asset_id": "antler_guard_helm",
+    "seed": 50002,
+    "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, BG1-inspired antler guard helmet, rounded steel dome, dark brow band, nasal bar, two short bone antlers, symmetric, readable eye opening",
+    "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, full face visor, giant elk antlers, glowing eyes",
+    "target_sprite": "item_3dstack_antler_helm",
+    "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+    "max_faces": 420,
+    "target_height": 0.52,
+    "max_texture": 512
+  }
+}

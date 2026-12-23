@@ -1,12 +1,15 @@
 """Checks for the interactive regional sign system.
 
 Covers the 5 x 15 tip data, regional styling, sign placement in every region,
-proximity and click activation, hysteresis, sequential tips, X/Esc closing,
-and the pooled star fade-out that clears every particle slot.
+click-only activation (the old walk-up trigger is gone), the board and its
+neighbour tiles as the hit zone, the fog-of-war guard, the permanent tip of a
+sign, the fly-like star swarm (10-30 stars inside +-0.5 tile), the
+instant removal of every star on the click, and the X/Esc closes.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import unittest
 
@@ -16,7 +19,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 import pygame  # noqa: E402
 
-from game.config import LOGICAL_H, LOGICAL_W, TILE, VIEW_H  # noqa: E402
+from game.config import LOGICAL_H, LOGICAL_W, TILE  # noqa: E402
 from game.core.world import FLOOR  # noqa: E402
 from game.data import sign_tips  # noqa: E402
 from game.game import Game  # noqa: E402
@@ -24,7 +27,7 @@ from game.render3d import meshy_signs, regional_assets as RA  # noqa: E402
 from game.render3d.decor_placement import plan_regional_signs  # noqa: E402
 from game.ui import sign_popup as SP  # noqa: E402
 from game.ui import theme as T  # noqa: E402
-from game.ui.sign_popup import SignPopup, sign_screen_point  # noqa: E402
+from game.ui.sign_popup import SignPopup, sign_screen_point, star_offset  # noqa: E402
 
 REGION_FLOORS = (("sewers", 1), ("prison", 6), ("caves", 11),
                  ("city", 16), ("halls", 21))
@@ -99,79 +102,151 @@ class TestSignSystem(unittest.TestCase):
                 self.assertGreater(len(sign_faces), 0)
                 self.assertGreaterEqual(len(sign_faces), 50 * len(signs))
 
-    def test_proximity_opens_tip_and_freezes_until_escape(self):
+    def test_walking_to_a_sign_never_opens_the_panel(self):
         game = self.game
         for region, floor in REGION_FLOORS:
             with self.subTest(region=region, floor=floor):
                 game.load_floor(floor)
                 sign = game.level.signs[0]
                 self._enter_sign_tile(game, sign)
-                self.assertFalse(game.sign_popup.is_open)
-                game.update(0.05)
-                self.assertTrue(game.sign_popup.is_open)
-                self.assertEqual(game.sign_popup.region, region)
-                # The tip is drawn from the region's bag (no repeats until
-                # the bag is empty), never a fixed index after the first draw.
-                self.assertIn(game.sign_popup._tip_text,
-                              sign_tips.SIGN_TIPS[region])
-                self.assertIn(sign["tip"], range(1, 16))
-                self.assertTrue(game.modal_active())
-                self.assertTrue(game.sign_popup.stars_alive)
-                star_count = game.sign_popup.active_star_count()
-                self.assertGreaterEqual(star_count, SignPopup.STAR_MIN_COUNT)
-                self.assertLessEqual(star_count, SignPopup.STAR_MAX_COUNT)
-                # The hero cannot walk behind the open panel.
-                frozen_at = game.elapsed
-                game.update(0.05)
-                self.assertEqual(game.elapsed, frozen_at)
-                # Esc closes and returns input; stars fade out slowly.
-                game._on_key(pygame.K_ESCAPE)
+                for _ in range(4):
+                    game.update(0.05)
                 self.assertFalse(game.sign_popup.is_open)
                 self.assertFalse(game.modal_active())
+                # The unread sign carries its star swarm in the world view.
+                game.draw()
+                count = game.sign_popup.star_count_for(sign)
+                self.assertGreaterEqual(count, SignPopup.STAR_MIN_COUNT)
+                self.assertLessEqual(count, SignPopup.STAR_MAX_COUNT)
                 self.assertTrue(game.sign_popup.stars_alive)
-                game.update(0.4)
-                self.assertTrue(game.sign_popup.stars_alive)
-                game.update(0.9)
-                self.assertFalse(game.sign_popup.stars_alive)
-                self.assertEqual(game.sign_popup.active_star_count(), 0)
-                self.assertIsNone(game.sign_popup.sign)
 
-    def test_hysteresis_prevents_flicker_and_double_open(self):
+    def test_neighbour_tile_click_opens_and_all_stars_vanish_at_once(self):
+        game = self.game
+        game.load_floor(6)
+        sign = game.level.signs[0]
+        self._enter_sign_tile(game, sign)
+        self.assertGreaterEqual(game.sign_popup.star_count_for(sign), 10)
+        self.assertGreater(game.sign_popup.active_star_count(), 0)
+        # Click a tile right next to the sign (the tile it faces).
+        fx = sign["tx"] + sign["ox"]
+        fy = sign["ty"] + sign["oy"]
+        point = SP._tile_screen_point(game.renderer.camera,
+                                      fx + 0.5, fy + 0.5, 0.05)
+        self.assertIsNotNone(point)
+        self.assertIs(game._sign_at(point), sign)
+        game._on_click(point, 1)
+        self.assertTrue(game.sign_popup.is_open)
+        self.assertEqual(game.sign_popup.region, "prison")
+        self.assertIn(game.sign_popup._tip_text, sign_tips.SIGN_TIPS["prison"])
+        # Instant: no star slot stays active for this sign, no fade runs.
+        self.assertFalse(game.sign_popup.stars_alive)
+        self.assertEqual(game.sign_popup.active_star_count(), 0)
+        self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+        self.assertNotIn((sign["tx"], sign["ty"]), game.sign_popup._swarms)
+        self.assertIsNone(game.path_target)
+        self.assertTrue(game.modal_active())
+        # The hero is frozen behind the panel.
+        frozen_at = game.elapsed
+        game.update(0.05)
+        self.assertEqual(game.elapsed, frozen_at)
+        opened_text = game.sign_popup._tip_text
+        # X closes the panel at once and gives the input back.
+        game.draw()
+        game._on_click(game.sign_popup.CLOSE_RECT.center, 1)
+        self.assertFalse(game.sign_popup.is_open)
+        self.assertFalse(game.modal_active())
+        self.assertIsNone(game.sign_popup.sign)
+        game.update(0.05)
+        game.draw()
+        self.assertFalse(game.sign_popup.stars_alive)
+        self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+        # A second click shows the very same advice and spawns no stars.
+        game._on_click(point, 1)
+        self.assertTrue(game.sign_popup.is_open)
+        self.assertEqual(game.sign_popup._tip_text, opened_text)
+        game.update(0.05)
+        self.assertFalse(game.sign_popup.stars_alive)
+        # Esc closes and returns input; Esc is the game menu again.
+        game._on_key(pygame.K_ESCAPE)
+        self.assertFalse(game.sign_popup.is_open)
+        self.assertFalse(game.modal_active())
+        game._on_key(pygame.K_ESCAPE)
+        self.assertTrue(game.show_menu)
+        game._on_key(pygame.K_ESCAPE)
+        self.assertFalse(game.show_menu)
+
+    def test_board_click_and_untouched_sign_keeps_its_stars(self):
+        game = self.game
+        game.load_floor(16)
+        signs = game.level.signs
+        self.assertGreaterEqual(len(signs), 1)
+        sign = signs[0]
+        self._enter_sign_tile(game, sign)
+        point = sign_screen_point(game.renderer.camera, sign, 0.52)
+        self.assertIsNotNone(point)
+        game._on_click(point, 1)
+        self.assertTrue(game.sign_popup.is_open)
+        self.assertFalse(game.sign_popup.stars_alive)
+        self.assertEqual(game.sign_popup.active_star_count(), 0)
+        game._on_key(pygame.K_ESCAPE)
+        self.assertFalse(game.sign_popup.is_open)
+
+    def test_unseen_sign_is_not_clickable(self):
         game = self.game
         game.load_floor(1)
         sign = game.level.signs[0]
-        self._enter_sign_tile(game, sign)
-        game.update(0.05)
-        self.assertTrue(game.sign_popup.is_open)
-        tip_after_first = sign["tip"]
-        first_text = game.sign_popup._tip_text
-        game._on_key(pygame.K_ESCAPE)
-        game.update(1.2)                      # fade finished, still standing here
-        self.assertFalse(game.sign_popup.is_open)
-        self.assertFalse(game.sign_popup.stars_alive)
-        # Stepping around inside the outer radius never reopens the panel.
-        for offset in (0.0, 0.4, 0.7):
-            game.player.x = sign["ax"] * TILE + offset * TILE
-            game.update(0.05)
-            self.assertFalse(game.sign_popup.is_open)
-        # Leaving the outer zone re-arms the sign; returning shows the same
-        # first tip again: a sign never rotates its advice during a run.
-        game.player.x = sign["ax"] * TILE + 4.0 * TILE
-        game.update(0.05)
-        self.assertNotIn((sign["tx"], sign["ty"]), game._sign_suppressed)
-        self.player_back_near_sign(game, sign)
-        game.update(0.05)
-        self.assertTrue(game.sign_popup.is_open)
-        self.assertEqual(sign["tip"], tip_after_first)
-        self.assertEqual(game.sign_popup._tip_text, first_text)
-        self.assertIn(game.sign_popup._tip_text,
-                      sign_tips.SIGN_TIPS["sewers"])
-
-    @staticmethod
-    def player_back_near_sign(game, sign):
-        game.player.x = sign["ax"] * TILE
-        game.player.y = sign["ay"] * TILE
+        # Stand far away from the sign so it stays outside the FOV.
+        spot = None
+        for ty in range(game.level.h):
+            for tx in range(game.level.w):
+                if game.level.tile(tx, ty) != FLOOR:
+                    continue
+                if abs(tx - sign["tx"]) + abs(ty - sign["ty"]) < 14:
+                    continue
+                if (tx, ty) in game.level.vegetation_blocks:
+                    continue
+                spot = (tx, ty)
+                break
+            if spot is not None:
+                break
+        self.assertIsNotNone(spot)
+        game.player.x = (spot[0] + 0.5) * TILE
+        game.player.y = (spot[1] + 0.5) * TILE
         game.level.update_fov(game.player.x, game.player.y, force=True)
+        game.renderer.focus(game.player)
+        self.assertFalse(game.level.is_visible_px(sign["ax"] * TILE,
+                                                  sign["ay"] * TILE))
+        point = sign_screen_point(game.renderer.camera, sign, 0.52)
+        if point is not None:
+            self.assertIsNone(game._sign_at(point))
+            game._on_click(point, 1)
+            self.assertFalse(game.sign_popup.is_open)
+        game.draw()
+        self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+        self.assertFalse(game.sign_popup.stars_alive)
+
+    def test_tip_is_permanent_in_every_region(self):
+        game = self.game
+        for region, floor in REGION_FLOORS:
+            with self.subTest(region=region, floor=floor):
+                game.load_floor(floor)
+                sign = game.level.signs[0]
+                self._enter_sign_tile(game, sign)
+                point = sign_screen_point(game.renderer.camera, sign, 0.52)
+                self.assertIsNotNone(point)
+                game._on_click(point, 1)
+                self.assertTrue(game.sign_popup.is_open)
+                first_text = game.sign_popup._tip_text
+                self.assertIn(first_text, sign_tips.SIGN_TIPS[region])
+                game.sign_popup.close()
+                for _ in range(3):
+                    game._on_click(point, 1)
+                    self.assertTrue(game.sign_popup.is_open)
+                    self.assertEqual(game.sign_popup._tip_text, first_text)
+                    game._on_key(pygame.K_ESCAPE)
+                game.draw()
+                self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+                self.assertNotIn((sign["tx"], sign["ty"]), game.sign_popup._swarms)
 
     def test_all_regions_draw_without_repeat_then_refill(self):
         game = self.game
@@ -192,13 +267,9 @@ class TestSignSystem(unittest.TestCase):
                     seen.append(popup._tip_text)
                     kept_text = popup._tip_text
                     popup.close()
-                    popup.reset()
                     popup.open(fresh, game.level.zone.key)
                     self.assertEqual(popup._tip_text, kept_text)
                     popup.close()
-                    popup.reset()
-                    popup.close()
-                    popup.reset()
                 tips = list(sign_tips.SIGN_TIPS[region])
                 # A full bag holds every tip exactly once, in random order.
                 self.assertEqual(sorted(seen[:15]), sorted(tips))
@@ -214,47 +285,81 @@ class TestSignSystem(unittest.TestCase):
                 popup.reset_run()
                 self.assertEqual(popup._tip_bags, {})
 
-    def test_click_opens_once_and_x_or_esc_closes_without_walking(self):
+    def test_star_swarm_is_fly_like_and_stays_within_half_a_tile(self):
         game = self.game
-        game.load_floor(6)
+        for region, floor in REGION_FLOORS:
+            with self.subTest(region=region, floor=floor):
+                game.load_floor(floor)
+                sign = game.level.signs[0]
+                self._enter_sign_tile(game, sign)
+                game.draw()
+                stars = game.sign_popup.stars_for_sign(sign)
+                self.assertGreaterEqual(len(stars), 10)
+                self.assertLessEqual(len(stars), 30)
+                wobbling = 0
+                for star in stars:
+                    radii = []
+                    angles = []
+                    for step in range(12):
+                        t = step * 0.17
+                        ox, oy, z = star_offset(star, t)
+                        self.assertLessEqual(abs(ox), 0.5 + 1e-9)
+                        self.assertLessEqual(abs(oy), 0.5 + 1e-9)
+                        self.assertGreater(z, 0.05)
+                        self.assertLess(z, 0.95)
+                        radii.append(math.hypot(ox, oy))
+                        angles.append(math.atan2(oy, ox))
+                    if max(radii) - min(radii) > 0.02:
+                        wobbling += 1
+                # Not a rigid circle: most stars breathe in and out.
+                self.assertGreater(wobbling, len(stars) // 2)
+
+    def test_star_swarm_follows_the_sign_and_animates(self):
+        game = self.game
+        game.load_floor(11)
         sign = game.level.signs[0]
         self._enter_sign_tile(game, sign)
-        # Stay inside the inner zone without running the proximity update:
-        # the click path itself must open the panel exactly once.
-        game._sign_suppressed.discard((sign["tx"], sign["ty"]))
+        game.draw()
+        slot = game.sign_popup._swarms[(sign["tx"], sign["ty"])]
+        stars_before = slot["stars"]
+        for _ in range(5):
+            game.update(0.03)
+            game.draw()
+        self.assertIs(game.sign_popup._swarms[(sign["tx"], sign["ty"])], slot)
+        self.assertIs(slot["stars"], stars_before)
+        self.assertGreater(game.sign_popup._clock, 0.0)
+
+    def test_read_sign_stars_vanish_and_new_floor_gets_fresh_swarms(self):
+        game = self.game
+        game.load_floor(1)
+        sign = game.level.signs[0]
+        self._enter_sign_tile(game, sign)
+        game.draw()
+        popup = game.sign_popup
+        key = (sign["tx"], sign["ty"])
+        slot = popup._swarms[key]
         point = sign_screen_point(game.renderer.camera, sign, 0.52)
-        self.assertIsNotNone(point)
-        self.assertLess(point[1], VIEW_H)
-        before_tip = sign["tip"]
         game._on_click(point, 1)
-        self.assertTrue(game.sign_popup.is_open)
-        self.assertEqual(sign["tip"], before_tip + 1)
-        opened_text = game.sign_popup._tip_text
-        self.assertIsNone(game.path_target)
-        # A second click on the same spot is consumed: no double activation.
-        game._on_click(point, 1)
-        self.assertEqual(sign["tip"], before_tip + 1)
-        self.assertEqual(game.sign_popup._tip_text, opened_text)
-        # The X button closes the panel and returns input to the game.
-        game.draw()                           # lays out the panel and close box
-        game._on_click(game.sign_popup.CLOSE_RECT.center, 1)
-        self.assertFalse(game.sign_popup.is_open)
-        self.assertFalse(game.modal_active())
-        self.assertIsNone(game.path_target)
-        game.update(1.3)
-        self.assertFalse(game.sign_popup.stars_alive)
-        # Esc is back to the game menu now that the sign panel is closed.
+        self.assertNotIn(key, popup._swarms)
+        self.assertIs(slot["sign"], sign)
+        self.assertEqual(popup.star_count_for(sign), 0)
+        self.assertEqual(popup.stars_for_sign(sign), ())
         game._on_key(pygame.K_ESCAPE)
-        self.assertTrue(game.show_menu)
-        game._on_key(pygame.K_ESCAPE)
-        self.assertFalse(game.show_menu)
+        # A new floor creates fresh swarms for its own unread signs.
+        game.load_floor(6)
+        sign2 = game.level.signs[0]
+        self._enter_sign_tile(game, sign2)
+        slot2 = popup._swarms[(sign2["tx"], sign2["ty"])]
+        self.assertTrue(slot2["active"])
+        self.assertGreaterEqual(slot2["count"], 10)
 
     def test_panel_is_centred_styled_large_and_cached(self):
         game = self.game
         game.load_floor(11)
         sign = game.level.signs[0]
         self._enter_sign_tile(game, sign)
-        game.sign_popup.open(sign, game.level.zone.key)
+        point = sign_screen_point(game.renderer.camera, sign, 0.52)
+        game._on_click(point, 1)
         self.assertEqual(SignPopup.PANEL.center,
                          (LOGICAL_W // 2, LOGICAL_H // 2))
         game.draw()
@@ -266,12 +371,8 @@ class TestSignSystem(unittest.TestCase):
         self.assertIs(game.sign_popup._panel_background(region), background)
         # The tip is rendered with the larger 26 px font (the old popup used 14).
         self.assertGreater(T.get_font(26).get_height(), T.get_font(14).get_height())
-        # Yellow star sprites exist and the pooled slots are reused.
+        # Yellow star sprites exist and are cached.
         self.assertGreater(len(SP._STAR_SPRITES), 0)
-        stars_before = game.sign_popup._stars
-        game.update(0.02)
-        game.draw()
-        self.assertIs(game.sign_popup._stars, stars_before)
 
     def test_star_sprites_are_small_yellow_four_armed(self):
         sprite, half = SP._star_sprite(7, 240)
@@ -294,28 +395,6 @@ class TestSignSystem(unittest.TestCase):
         for point in ((half - 5, half - 5), (half + 5, half + 5)):
             self.assertLess(sprite.get_at(point)[3], 60)
 
-    def test_closing_fade_is_gradual_and_clears_all_slots(self):
-        game = self.game
-        game.load_floor(21)
-        sign = game.level.signs[0]
-        self._enter_sign_tile(game, sign)
-        game.open_sign(sign)
-        game.draw()
-        opened_count = game.sign_popup.active_star_count()
-        self.assertGreaterEqual(opened_count, SignPopup.STAR_MIN_COUNT)
-        self.assertLessEqual(opened_count, SignPopup.STAR_MAX_COUNT)
-        game.close_sign_popup()
-        self.assertFalse(game.sign_popup.is_open)
-        game.update(0.3)
-        self.assertEqual(game.sign_popup.active_star_count(), opened_count)
-        game.update(0.5)
-        self.assertGreater(game.sign_popup.active_star_count(), 0)
-        game.update(0.45)
-        self.assertEqual(game.sign_popup.active_star_count(), 0)
-        self.assertFalse(game.sign_popup.stars_alive)
-        self.assertIsNone(game.sign_popup.sign)
-        self.assertIsNone(game.sign_popup.region)
-
     def test_styles_cover_every_region_and_bounds(self):
         game = self.game
         for region, floor in REGION_FLOORS:
@@ -323,14 +402,15 @@ class TestSignSystem(unittest.TestCase):
                 game.load_floor(floor)
                 sign = game.level.signs[0]
                 self._enter_sign_tile(game, sign)
-                game.update(0.05)
+                point = sign_screen_point(game.renderer.camera, sign, 0.52)
+                game._on_click(point, 1)
                 self.assertTrue(game.sign_popup.is_open)
                 game.draw()
                 self.assertIn(region, game.sign_popup._panel_cache)
                 game._on_key(pygame.K_ESCAPE)
-                game.update(SignPopup.CLOSE_SECONDS + 0.05)
-                self.assertFalse(game.sign_popup.stars_alive)
-                self.assertEqual(game.sign_popup.active_star_count(), 0)
+                self.assertFalse(game.sign_popup.is_open)
+                self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+                self.assertNotIn((sign["tx"], sign["ty"]), game.sign_popup._swarms)
 
 
 if __name__ == "__main__":

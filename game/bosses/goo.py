@@ -17,6 +17,8 @@ from game.core.dice_and_rules import Dice
 
 class Goo(Boss):
     boss_key = "goo"
+    # Explicit exception: Goo keeps its existing one-shot God Mode behavior.
+    godmode_phase_gated = False
 
     # Hard timing rules.  The regeneration never runs faster than one step
     # per interval, and the pump-up charge is a fixed, telegraphed duration.
@@ -50,11 +52,13 @@ class Goo(Boss):
             traits=("ooze",),
         )
         self.body_alpha = 208
-        # Half the blob sits under the floor: the renderer lowers the whole
-        # mass and clips the part below ground, so the ooze seems to well up
-        # out of the soil instead of balancing on top of it.  The hitbox is
-        # untouched (radius 30 around the tile centre).
-        self.body_sink = 0.20
+        # The blob stands ON the surface instead of sinking halfway into the
+        # floor/water.  Its vertical anchor is the surface height plus this
+        # clearance, so every animation and the pump-up pulse stay fully
+        # above the water blocks (the hitbox is untouched).
+        self.body_sink = 0.0
+        self.base_clearance = 0.04
+        self.surface_y = 0.0
         self.slam_timer = 4.5
         self.regen_timer = 0.0
         self.alerted = False
@@ -70,6 +74,16 @@ class Goo(Boss):
         self.sight_range = 11.0
 
     # ------------------------------------------------------------------
+    def ground_anchor_z(self, level=None) -> float:
+        """Vertical anchor: surface height + base clearance (never sunk)."""
+        from game.core.world import WATER
+        surface = self.surface_y
+        if level is not None:
+            tile = level.tile_at_px(self.x, self.y)
+            surface = getattr(level, "water_surface_y", surface) \
+                if tile == WATER else getattr(level, "floor_surface_y", surface)
+        return float(surface) + float(self.base_clearance)
+
     def sees_player(self, engine) -> bool:
         player = engine.player
         if player is None or not getattr(player, "alive", True):

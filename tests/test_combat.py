@@ -177,7 +177,7 @@ class TestSurvival(unittest.TestCase):
         player.add_item("poisoned_dagger")
         player.add_item("poisoned_dagger")
         self.assertGreaterEqual(player.item_count("poisoned_dagger"), 2)
-        self.assertEqual(player.weapon_key, "sword")
+        self.assertEqual(player.weapon_key, "worn_shortsword")
         player.equip("poisoned_dagger")
         self.assertEqual(player.attack_style().status_key, "poison")
 

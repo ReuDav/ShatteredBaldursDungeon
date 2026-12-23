@@ -31,6 +31,7 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("camera_right", "Kamera jobbra", pygame.K_PERIOD),
     ("camera_zoom_in", "Kamera közelebb", pygame.K_PAGEUP),
     ("camera_zoom_out", "Kamera távolabb", pygame.K_PAGEDOWN),
+    ("camera_mode", "Kamera követő/szabad váltás", pygame.K_v),
     ("inventory", "Hátizsák", pygame.K_i),
     ("log_filter", "Naplószűrő", pygame.K_l),
     ("swap_weapon", "Fegyvercsere", pygame.K_q),
@@ -41,8 +42,22 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
 DEFAULT_BINDINGS: dict[str, int] = {action: key for action, _label, key in ACTION_DEFS}
 ACTION_LABELS: dict[str, str] = {action: label for action, label, _key in ACTION_DEFS}
 
-# Slots shown in the settings screen; 24 actions fit as two compact columns.
+# Slots shown in the settings screen (all actions, grouped for collapsible
+# scrolling sections in both the main menu and the in-game keybind panel).
 SETTINGS_ACTIONS: tuple[str, ...] = tuple(DEFAULT_BINDINGS)
+KEY_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("movement", "Mozgás és szünet",
+     ("move_up", "move_down", "move_left", "move_right", "sprint", "pause")),
+    ("combat", "Harc és képességek",
+     ("interact", "pickup_dropped", "drop_item", "throw_item", "attack",
+      "ability_1", "ability_2", "item_heal", "ability_3", "item_holy",
+      "item_antidote", "swap_weapon")),
+    ("camera", "Kamera",
+     ("camera_left", "camera_right", "camera_zoom_in", "camera_zoom_out",
+      "camera_mode")),
+    ("system", "Rendszer és napló",
+     ("inventory", "log_filter", "help", "menu")),
+)
 
 
 # Sprint is the one action that is *meant* to live on a modifier, so it is
@@ -114,6 +129,20 @@ class Keybinds:
 
     def key(self, action: str) -> int | None:
         return self.map.get(action)
+
+    def owner_of(self, key: int, exclude: str | None = None) -> str | None:
+        """Return the other action currently bound to ``key`` (conflict)."""
+        for action, current in self.map.items():
+            if action != exclude and current == key:
+                return action
+        return None
+
+    def swap_preview(self, action: str, key: int) -> tuple[str | None, int | None]:
+        """Preview the conflict swap: (other_action, its_new_key)."""
+        other = self.owner_of(key, exclude=action)
+        if other is None:
+            return None, None
+        return other, self.map.get(action)
 
     def matches(self, action: str, key: int) -> bool:
         return self.map.get(action) == key

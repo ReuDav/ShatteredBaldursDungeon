@@ -10,6 +10,9 @@ class Boss(Monster):
     is_boss = True
     final_boss = False
     boss_key = "boss"
+    # God Mode still has to walk a boss through its phases, shields and
+    # breakpoints. Goo and Tengu are the explicit exceptions.
+    godmode_phase_gated = True
 
     def __init__(
         self,
@@ -69,6 +72,13 @@ class Boss(Monster):
         )
         self.phase = 1
         self._setup_done = False
+        # One-shot "Boss Slain" SFX guard. A fresh boss (new encounter or a
+        # loaded floor that builds a new boss) starts with False.
+        self.bossSlainPlayed = False
+
+    def reset_boss_slain_guard(self) -> None:
+        """Allow the Boss Slain sting once for a fresh encounter/load."""
+        self.bossSlainPlayed = False
 
     # ------------------------------------------------------------------
     def setup(self, engine) -> None:
@@ -99,6 +109,11 @@ class Boss(Monster):
 
     def damage_multiplier(self) -> float:
         return 1.0
+
+    @property
+    def invulnerable(self) -> bool:
+        """True while every hit is swallowed (grey boss HP bar)."""
+        return self.damage_multiplier() <= 0.0
 
     def on_death(self, engine) -> None:
         pass

@@ -12,6 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from game.core.dice_and_rules import Dice
+from game.core.dew import (
+    BLESSED_ANKH_SPRITE, DEW_STAGE_EMPTY, DEW_STAGE_FULL, DEW_STAGE_HALF,
+    DEW_VIAL_KEY, DEW_VIAL_MAX, clamp_dew, dew_vial_sprite, dew_vial_stage,
+)
 from game.data import spd_parity as parity
 
 
@@ -504,6 +508,26 @@ def is_thrown_weapon(key: str | None) -> bool:
     return bool(key) and split_upgrade(str(key))[0] in THROWN_WEAPONS
 
 
+def thrown_durability(key: str | None, player=None) -> tuple[int, int]:
+    """Remaining/max durability of a thrown weapon for HUD and overlays.
+
+    ``thrown_uses`` tracks the remaining hits of the exact key carried or
+    lying on the floor.  Non-thrown weapons return ``(0, 0)``.
+    """
+    base = split_upgrade(str(key or ""))[0]
+    weapon = WEAPONS.get(base)
+    maximum = int(getattr(weapon, "durability", 0) or 0)
+    if maximum <= 0:
+        return 0, 0
+    remaining = maximum
+    if player is not None:
+        try:
+            remaining = int(player.thrown_uses.get(key, maximum))
+        except Exception:
+            remaining = maximum
+    return max(0, remaining), maximum
+
+
 # Attack-animation families.  Every weapon key belongs to exactly one family,
 # so the hero's swing reads as a slash, a chop, a heavy hit or a thrust instead
 # of the same arc for every piece of steel.
@@ -702,6 +726,10 @@ ARMORS: dict[str, Armor] = {
                                        "ívelt csontszarvak és sötét arcnyílás. "
                                        "Védelem: 1.",
                            color=(178, 182, 192), tier=2),
+    "antler_guard_helm": Armor("antler_guard_helm", "Szarvas őrsisak", "helm", -1,
+                               description="3D Stackből importált szarvas őrsisak: sötét acélbúra, "
+                                           "csontszarvak és arany homlokpánt. Védelem: 1.",
+                               color=(160, 164, 174), tier=2),
 }
 
 # Placeholder worn by a Kensai (who may wear no armour at all).
@@ -866,8 +894,15 @@ CONSUMABLES: dict[str, Consumable] = {
         (154, 170, 232)),
     "mirror_image": Consumable(
         "mirror_image", "Tükörkép tekercse", "mirror_image", None,
-        "Három tükörképed lép elő: a támadások egy részét ők vonják el.",
+        "Két tükörképed lép elő (szintenként legfeljebb 2): 1 HP-juk van, "
+        "1,25-szeres találati és kitérési esélyük, és minden sebzés azonnal "
+        "eloszlatja őket.",
         (196, 212, 236)),
+    "rage": Consumable(
+        "rage", "Düh tekercse", "rage", None,
+        "Dühödt üvöltésedre a szint összes ellenfele a felolvasás helyére "
+        "rohan, jobban kóborolnak, és a szint utánpótlása 1,2-szeres.",
+        (214, 72, 58)),
     "enchantment": Consumable(
         "enchantment", "Bűbáj tekercse", "enchantment", None,
         "A fegyvered pengéjére ideiglenes mágikus élt varázsol.",
@@ -885,6 +920,17 @@ CONSUMABLES: dict[str, Consumable] = {
         "formáz. A Harcos a hátizsákból használhatja: Gladiátor vagy Kensai "
         "lesz - a döntés végleges, a maszk füstként eltűnik.",
         (190, 194, 204),
+    ),
+    # Reusable Dew Vial: tall grass gives a 10% chance per trampled clump to
+    # add one Dewdrop (hard cap 20/20).  Drinking heals strictly proportional
+    # to the fill; a full 20/20 vial also blesses a carried Ankh.
+    "dew_vial": Consumable(
+        "dew_vial", "Harmatfiola", "dew", None,
+        "Húsz Harmatcseppig tölthető fiola. Magas fű taposásakor 10% eséllyel "
+        "egy Harmatcsepp kerül bele. Megivása a töltés arányában gyógyít: "
+        "max HP × (töltet / 20). 20/20-nál a hátizsákból az Ankh-ra kattintva "
+        "megáldhatod az Ankhot, és a fiola kiürül.",
+        (112, 206, 226),
     ),
 }
 
@@ -916,7 +962,7 @@ def weighted_potion_key(rng) -> str:
 SCROLL_KEYS: tuple[str, ...] = (
     "identify", "upgrade_scroll", "terror", "magic_mapping", "remove_curse",
     "recharging", "challenge", "teleportation", "psionic_blast", "lullaby",
-    "mirror_image", "enchantment", "wipe_out", "healing_scroll",
+    "mirror_image", "rage", "enchantment", "wipe_out", "healing_scroll",
 )
 
 # SPD 3.3.8 scroll deck parity.  The Scroll of Upgrade is a regional limited
@@ -978,8 +1024,8 @@ SCROLL_RUNES: dict[str, str] = {
     "identify": "YNGVI", "upgrade_scroll": "RAIDO", "terror": "LAGUZ",
     "magic_mapping": "NAUDIZ", "remove_curse": "GYFU", "recharging": "SOWILO",
     "challenge": "MANNAZ", "teleportation": "KAUNAN", "psionic_blast": "ISAZ",
-    "lullaby": "BERKANAN", "mirror_image": "ODAL", "enchantment": "TIWAZ",
-    "wipe_out": "SKULL", "healing_scroll": "ALGIZ",
+    "lullaby": "BERKANAN", "mirror_image": "ODAL", "rage": "EIHWAZ",
+    "enchantment": "TIWAZ", "wipe_out": "SKULL", "healing_scroll": "ALGIZ",
 }
 
 # Inverse of SCROLL_RUNES: which scroll carries a given carved rune.
@@ -1090,6 +1136,12 @@ def item_display_name(key: str, player=None) -> str:
     unidentified, so no caller can leak an upgrade level by accident.
     """
     base, upgrade = split_upgrade(key)
+    if base == DEW_VIAL_KEY:
+        charge = getattr(player, "dew_charge", 0) if player is not None else 0
+        return f"{find_item(base).name} ({clamp_dew(charge)}/{DEW_VIAL_MAX})"
+    if base == "ankh" and player is not None \
+            and getattr(player, "ankh_blessed", False):
+        return "Megáldott Ankh"
     if player is not None and base in POTION_KEYS \
             and base not in getattr(player, "identified_potions", set()):
         return potion_unknown_name(key, player)
@@ -1286,6 +1338,14 @@ def item_display_color(key: str, player=None) -> tuple[int, int, int]:
     base = split_upgrade(key)[0]
     if base in POTION_KEYS:
         return potion_color_rgb_for(key, player)
+    if base == DEW_VIAL_KEY:
+        charge = getattr(player, "dew_charge", 0) if player is not None else 0
+        return {DEW_STAGE_EMPTY: (176, 198, 208),
+                DEW_STAGE_HALF: (112, 206, 226),
+                DEW_STAGE_FULL: (64, 226, 220)}[dew_vial_stage(charge)]
+    if base == "ankh" and player is not None \
+            and getattr(player, "ankh_blessed", False):
+        return (250, 252, 255)
     entry = (WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
              or CONSUMABLES.get(base) or KEYS.get(base))
     return tuple(getattr(entry, "color", (200, 180, 120)))
@@ -1357,7 +1417,9 @@ KEYS: dict[str, Consumable] = {
         "ankh", "Ankh", "ankh", None,
         "Egyiptomi arany kereszt. Ha meghalsz, elég: 35-50% életerővel, "
         "3-5 mp halhatatlansággal éledsz fel, két tárggyal. A többi holmid "
-        "egy zöld hátizsákban marad a szinten.",
+        "egy zöld hátizsákban marad a szinten. 20/20 Harmatfoliával "
+        "megáldható: megáldva fehér fénnyel villog, és halálkor az egész "
+        "szint érintetlen marad, 70-100% HP-val és 5 mp halhatatlansággal.",
         (232, 196, 88),
     ),
 }
@@ -1581,8 +1643,8 @@ _CONSUMABLE_VALUES = {
     "identify": 30, "terror": 50, "magic_mapping": 25,
     "remove_curse": 30, "recharging": 40, "challenge": 15,
     "teleportation": 40, "psionic_blast": 80, "lullaby": 50,
-    "mirror_image": 15, "enchantment": 15, "wipe_out": 80,
-    "ankh": 50,
+    "mirror_image": 15, "rage": 30, "enchantment": 15, "wipe_out": 80,
+    "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
     "floor_key": 0, "diamond_key": 0, "tengu_mask": 0,
 }
@@ -1821,6 +1883,12 @@ def item_visual(key: str, player=None) -> str:
         find_item(base)
     except KeyError:
         return "item"
+    if base == DEW_VIAL_KEY:
+        charge = getattr(player, "dew_charge", 0) if player is not None else 0
+        return dew_vial_sprite(charge)
+    if base == "ankh" and player is not None \
+            and getattr(player, "ankh_blessed", False):
+        return BLESSED_ANKH_SPRITE
     if base in SHUFFLED_POTION_KEYS:
         return "item_potion"
     if base in SCROLL_RUNES:

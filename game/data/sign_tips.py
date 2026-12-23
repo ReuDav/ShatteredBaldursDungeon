@@ -46,7 +46,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
         "A nekromanta idézése előtt fénylő csontszikrák jelzik a helyet; onnan lépj el.",
         "Az őrült bandita keményen üt; pajzzsal és páncéllal tovább bírod.",
         "A robbanó csapda nagyot sebez, és égési sebet hagy; készülj gyógymódra.",
-        "A mérgezett dárda csapda mérgez; az ellenméreg gyorsan enyhíti a tüneteket.",
+        "A mérgező dárda csapda mérgez; az ellenméreg gyorsan enyhíti a tüneteket.",
         "A riasztócsapda összehívja a szörnyeket; ha megszólal, készülj azonnali harcra.",
         "A csapóajtó a szint másik felére repít; a térképen keresd, hol tűntél fel.",
         "A 6. szinten boltos árul; nála aranyért felszerelést és élelmet vehetsz.",

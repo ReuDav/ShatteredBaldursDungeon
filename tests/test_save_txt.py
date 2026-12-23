@@ -91,7 +91,7 @@ class TestSaveTxt(unittest.TestCase):
         player.add_item("poisoned_dagger")
         player.add_item("poisoned_dagger")
         count = player.item_count("poisoned_dagger")
-        self.assertEqual(count, 3)   # one starting copy + two picked up
+        self.assertEqual(count, 2)   # the rogue starts with a plain dagger
         path = save_game(game, slot=1, directory=self.tmp)
         self.assertEqual(read_save(path).items["poisoned_dagger"], count)
 

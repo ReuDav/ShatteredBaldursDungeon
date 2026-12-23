@@ -1,4 +1,18 @@
-"""Baldur's Gate style tilted perspective camera for the software renderer."""
+"""Baldur's Gate style tilted perspective camera for the software renderer.
+
+The camera is split into a logical goal state (``target_goal``,
+``desired_yaw``, ``desired_pitch``, ``target_distance`` and ``mode``) and a
+damped render state (``target``, ``yaw``, ``pitch_deg`` and ``distance``).
+Every frame the render state moves towards the goal with a delta-time based
+exponential smoothing (``1 - exp(-speed * dt)``); ``dt`` is clamped to 0.05 s
+so a long frame or an alt-tab never makes the view jump.
+
+Automatic context profiles widen the view in open halls and tighten it in
+corridors without any menu.  Manual zoom and pitch always modify the player's
+own base values, so the automatic profile never overrides them.  The render
+basis vectors are pre-allocated lists updated in place, so a steady camera
+frame allocates no new vectors or matrices.
+"""
 
 from __future__ import annotations
 
@@ -23,56 +37,109 @@ MIN_HEIGHT = 0.95
 # drag-panning share this budget).
 PAN_LIMIT = 30.0
 
+# Tilt limits in degrees: 20 is almost eye level and 70 looks straight down.
+PITCH_MIN = 20.0
+PITCH_MAX = 70.0
+DEFAULT_PITCH = 35.0
+DEFAULT_YAW = math.radians(-16.0)
 
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+# A long frame must not teleport the damping state.
+MAX_DT = 0.05
+
+# Automatic context profile offsets around the player's own zoom and pitch:
+# (distance offset in tiles, pitch offset in degrees).
+PROFILE_OFFSETS = (
+    (-1.4, -5.0),   # 0: corridor / narrow passage
+    (0.0, 0.0),     # 1: ordinary room
+    (1.3, 4.0),     # 2: large / open hall or arena
+)
+PROFILE_OPEN_ROOM_AREA = 64
+PROFILE_SMOOTH_SPEED = 1.7
+YAW_SMOOTH_SPEED = 18.0
+PITCH_SMOOTH_SPEED = 7.5
+ZOOM_SMOOTH_SPEED = 9.0
+TARGET_SMOOTH_SPEED = 13.0
+LOOKAHEAD_SMOOTH_SPEED = 6.0
+# Below this many tiles the camera ignores microscopic hero movement, so a
+# hero stepping between pixels never makes the view tremble.
+TARGET_DEADZONE = 0.004
+TARGET_SETTLE = 0.002
+LOOKAHEAD_MAX = 1.25
+# A jump larger than this (teleport scroll, chasm, knockback) cuts the view
+# to the new focus instead of flying across the whole level.
+TELEPORT_SNAP_DISTANCE = 2.75
+CONTEXT_SAMPLE_RADIUS = 3
 
 
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def _clamp_dt(dt: float) -> float:
+    return 0.0 if dt <= 0.0 else (MAX_DT if dt > MAX_DT else dt)
 
 
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0])
+def _wrap_angle(angle: float) -> float:
+    return (angle + math.pi) % math.tau - math.pi
 
 
-def _norm(v):
-    length = math.sqrt(_dot(v, v)) or 1.0
-    return (v[0] / length, v[1] / length, v[2] / length)
+def _clamp(value: float, low: float, high: float) -> float:
+    return low if value < low else (high if value > high else value)
 
 
-class Camera3D:
-    """A perspective camera looking down at the dungeon floor.
+class CameraRig:
+    """Camera goal/render state machine with adaptive, menu-free profiles.
 
-    The target is in tile units.  ``yaw`` orbits the camera around the target,
-    ``distance`` is the horizontal orbit radius and the height follows the
-    selected tilt, giving a stable Baldur's Gate-like view.
+    ``yaw`` follows the usual top-down convention: an orbit around the focus.
+    ``rotate(radians)`` turns the camera right for positive radians (clockwise
+    seen from above), so dragging right or pressing the right camera key turns
+    the view to the right.
     """
 
     def __init__(self) -> None:
-        self.yaw = math.radians(-16.0)
-        self.distance = DEFAULT_DISTANCE
-        self.target_distance = DEFAULT_DISTANCE
-        self.target = [0.0, 0.0]
-        self.offset = [0.0, 0.0]
-        # ``follow`` keeps the hero centred; ``free`` leaves the camera where
-        # the player dragged it (still collision-clamped to the level).
+        # --- logical goal state -------------------------------------
         self.mode = "follow"
-        # Tilt in degrees: 35 is the classic Baldur's Gate angle, 20 is almost
-        # eye level and 70 looks straight down.
-        self.pitch_deg = 35.0
+        self.target_goal = [0.0, 0.0]
+        self.desired_yaw = DEFAULT_YAW
+        self.desired_pitch = DEFAULT_PITCH
+        # Player-owned manual zoom/pitch: the automatic profile adds only a
+        # small contextual offset around these values.
+        self.target_distance = DEFAULT_DISTANCE
+        self.base_pitch = DEFAULT_PITCH
+        # Damped render state.
+        self.target = [0.0, 0.0]
+        self.yaw = DEFAULT_YAW
+        self.pitch_deg = DEFAULT_PITCH
+        self.distance = DEFAULT_DISTANCE
+        self.offset = [0.0, 0.0]
+        self.lookahead = [0.0, 0.0]
+        self.lookahead_goal = [0.0, 0.0]
+        self._follow_hero = [0.0, 0.0]
+        self._profile_distance_offset = 0.0
+        self._profile_pitch_offset = 0.0
+        # Context cache: only a new tile / combat state recomputes openness.
+        self._ctx_level = None
+        self._ctx_tx = -999999
+        self._ctx_ty = -999999
+        self.context_kind = 1
+        self.context_combat = False
+        # While True (a UI overlay owns the input) world pan/orbit is paused.
+        self.input_blocked = False
+        # Map clamp values from the last follow/clamp call.
+        self._map_w = 0.0
+        self._map_h = 0.0
+        self._margin_x = 0.0
+        self._margin_y = 0.0
         self.fov = math.radians(55.0)
         # The frustum half-tangents never change: caching them keeps the
         # per-tile visibility test free of two tan() calls.
         self._tan_v = math.tan(self.fov * 0.5)
         self._tan_h = self._tan_v * VIEW_W / VIEW_H
         self._dirty = True
-        self._position = (0.0, 0.0, 0.0)
-        self._look = (0.0, -1.0, 0.0)
-        self._right = (1.0, 0.0, 0.0)
-        self._up = (0.0, 0.0, 1.0)
+        # Pre-allocated render basis (lists so updates never allocate).
+        self._position = [0.0, 0.0, 0.0]
+        self._look = [0.0, -1.0, 0.0]
+        self._right = [1.0, 0.0, 0.0]
+        self._up = [0.0, 0.0, 1.0]
+        self.forward = [0.0, -1.0]
+        self.right = [1.0, 0.0]
+        self._sync_horizontal()
         self.render_scale = 1.0
         self.viewport_w = VIEW_W
         self.viewport_h = VIEW_H
@@ -83,6 +150,9 @@ class Camera3D:
         self.center_x = self._base_center_x
         self.center_y = self._base_center_y
 
+    # ------------------------------------------------------------------
+    # Viewport / resolution
+    # ------------------------------------------------------------------
     def set_viewport(self, width: int, height: int) -> None:
         """Adapt the frustum and principal point to a new viewport size.
 
@@ -128,6 +198,8 @@ class Camera3D:
         return max(1, int(self.viewport_h * self.render_scale))
 
     # ------------------------------------------------------------------
+    # Render-state geometry
+    # ------------------------------------------------------------------
     @property
     def height(self) -> float:
         # The tilt angle and the orbit radius together decide the eye height,
@@ -143,66 +215,143 @@ class Camera3D:
         span = MAX_DISTANCE - MIN_DISTANCE
         return max(0.0, min(1.0, (self.distance - MIN_DISTANCE) / span))
 
+    @property
+    def base_pitch_deg(self) -> float:
+        """The player's manual pitch (without the automatic profile offset)."""
+        return self.base_pitch
+
+    @property
+    def base_distance(self) -> float:
+        """The player's manual zoom target (without the profile offset)."""
+        return self.target_distance
+
+    @property
+    def profile_distance_offset(self) -> float:
+        return self._profile_distance_offset
+
+    @property
+    def profile_pitch_offset(self) -> float:
+        return self._profile_pitch_offset
+
+    def _sync_horizontal(self) -> None:
+        s = math.sin(self.yaw)
+        c = math.cos(self.yaw)
+        self.forward[0] = -s
+        self.forward[1] = -c
+        self.right[0] = c
+        self.right[1] = -s
+
+    # ------------------------------------------------------------------
+    # Manual input
+    # ------------------------------------------------------------------
     def rotate(self, radians: float) -> None:
-        self.yaw += radians
-        self._dirty = True
+        """Turn the camera: positive radians turn right (clockwise from above)."""
+        self.desired_yaw = _wrap_angle(self.desired_yaw - radians)
+
+    def set_yaw(self, radians: float, immediate: bool = False) -> None:
+        self.desired_yaw = _wrap_angle(float(radians))
+        if immediate:
+            self.yaw = self.desired_yaw
+            self._sync_horizontal()
+            self._dirty = True
 
     def set_pitch(self, degrees: float) -> None:
-        """Adjust the camera tilt (20 = low, 70 = top-down)."""
-        self.pitch_deg = max(20.0, min(70.0, float(degrees)))
+        """Set the player's manual tilt (20 = low, 70 = top-down)."""
+        value = _clamp(float(degrees), PITCH_MIN, PITCH_MAX)
+        self.base_pitch = value
+        self.desired_pitch = _clamp(value + self._profile_pitch_offset,
+                                    PITCH_MIN, PITCH_MAX)
+        # Manual input takes effect at once.
+        self.pitch_deg = self.desired_pitch
         self._dirty = True
 
+    def adjust_pitch(self, delta: float) -> None:
+        self.set_pitch(self.base_pitch + float(delta))
+
     def set_mode(self, mode: str) -> str:
-        """Select follow/free mode; the camera owns the only copy of it."""
+        """Select follow/free mode; the camera owns the only copy of it.
+
+        The switch keeps the current yaw, pitch, zoom and render position, so
+        there is no jump in either direction.  Returning to follow lets the
+        damped target glide back onto the hero.
+        """
         mode = "free" if mode == "free" else "follow"
-        if mode != self.mode:
-            self.mode = mode
-            self.offset = [0.0, 0.0]
-            self._dirty = True
+        if mode == self.mode:
+            return self.mode
+        self.mode = mode
+        # The render position becomes the new goal: no pop on either switch.
+        self.target_goal[0] = self.target[0]
+        self.target_goal[1] = self.target[1]
+        self.offset[0] = 0.0
+        self.offset[1] = 0.0
+        self.lookahead[0] = 0.0
+        self.lookahead[1] = 0.0
+        self.lookahead_goal[0] = 0.0
+        self.lookahead_goal[1] = 0.0
+        self._dirty = True
         return self.mode
 
     def toggle_mode(self) -> str:
         return self.set_mode("free" if self.mode == "follow" else "follow")
 
+    def set_input_blocked(self, blocked: bool) -> None:
+        """Pause/resume world pan and orbit (an overlay owns the input)."""
+        self.input_blocked = bool(blocked)
+
+    # ------------------------------------------------------------------
+    # Pan and offset
+    # ------------------------------------------------------------------
     def pan(self, dx: float, dy: float, limit: float = PAN_LIMIT) -> None:
         """Drag/edge pan: offset in follow mode, world pan in free mode."""
         if self.mode == "free":
             self.target[0] += dx
             self.target[1] += dy
+            self.target_goal[0] = self.target[0]
+            self.target_goal[1] = self.target[1]
+            self._dirty = True
         else:
-            self.offset[0] = max(-limit, min(limit, self.offset[0] + dx))
-            self.offset[1] = max(-limit, min(limit, self.offset[1] + dy))
+            self.offset[0] = _clamp(self.offset[0] + dx, -limit, limit)
+            self.offset[1] = _clamp(self.offset[1] + dy, -limit, limit)
+            self._refresh_follow_goal(use_lookahead=False)
         self._dirty = True
 
     def reset_offset(self) -> None:
-        self.offset = [0.0, 0.0]
-        self._dirty = True
+        self.offset[0] = 0.0
+        self.offset[1] = 0.0
+        self._refresh_follow_goal(use_lookahead=False)
 
     def clamp_offset(self, level, px: float, py: float) -> None:
         """Keep the free-pan offset inside the map around the hero."""
         if level is None:
             return
-        self.offset[0] = max(-px + 1.0, min(max(-px + 1.0, level.w - px - 1.0),
-                                          self.offset[0]))
-        self.offset[1] = max(-py + 1.0, min(max(-py + 1.0, level.h - py - 1.0),
-                                          self.offset[1]))
+        low_x = -px + 1.0
+        high_x = max(low_x, level.w - px - 1.0)
+        low_y = -py + 1.0
+        high_y = max(low_y, level.h - py - 1.0)
+        new_x = _clamp(self.offset[0], low_x, high_x)
+        new_y = _clamp(self.offset[1], low_y, high_y)
+        if new_x != self.offset[0] or new_y != self.offset[1]:
+            self.offset[0] = new_x
+            self.offset[1] = new_y
+            self._refresh_follow_goal(use_lookahead=False)
 
     # Horizontal camera basis, used for camera-relative WASD and edge panning.
     # ``yaw`` orbits the camera around the target, so the view direction always
-    # points from the camera towards the target.
+    # points from the camera towards the target.  The legacy tuple helpers stay
+    # for callers that need a pair; the hot path reads ``forward``/``right``.
     def forward_xz(self) -> tuple[float, float]:
-        return (-math.sin(self.yaw), -math.cos(self.yaw))
+        return (self.forward[0], self.forward[1])
 
     def right_xz(self) -> tuple[float, float]:
-        return (math.cos(self.yaw), -math.sin(self.yaw))
+        return (self.right[0], self.right[1])
 
     # ------------------------------------------------------------------
-    # Zoom is a target value that is eased every frame, so a mouse-wheel
-    # notch glides instead of jumping.  Positive ``steps`` pulls back.
+    # Zoom
+    # ------------------------------------------------------------------
     def zoom(self, steps: float) -> None:
-        self.target_distance = max(MIN_DISTANCE,
-                                   min(MAX_DISTANCE, self.target_distance + steps))
-        self._dirty = True
+        """Change the manual zoom target; positive steps pull back."""
+        self.target_distance = _clamp(self.target_distance + steps,
+                                      MIN_DISTANCE, MAX_DISTANCE)
 
     def zoom_in(self, steps: float = 1.0) -> None:
         self.zoom(-abs(steps))
@@ -210,76 +359,366 @@ class Camera3D:
     def zoom_out(self, steps: float = 1.0) -> None:
         self.zoom(abs(steps))
 
+    def zoom_to(self, distance: float, immediate: bool = False) -> None:
+        self.target_distance = _clamp(float(distance), MIN_DISTANCE, MAX_DISTANCE)
+        if immediate:
+            self.distance = self.target_distance
+            self._dirty = True
+
     def reset_zoom(self) -> None:
         self.target_distance = DEFAULT_DISTANCE
+
+    def snap_profile(self) -> None:
+        """Jump the automatic context profile to its goal (floor load)."""
+        goal_d, goal_p = PROFILE_OFFSETS[self.context_kind]
+        self._profile_distance_offset = goal_d
+        self._profile_pitch_offset = goal_p
+        self.desired_pitch = _clamp(self.base_pitch + goal_p,
+                                    PITCH_MIN, PITCH_MAX)
+        self.pitch_deg = self.desired_pitch
+        self.distance = _clamp(self.target_distance + goal_d,
+                               MIN_DISTANCE, MAX_DISTANCE)
         self._dirty = True
 
+    def reset_profile(self, reset_yaw: bool = True) -> None:
+        """Quick reset: manual zoom, tilt (and optionally yaw) to the base."""
+        self.target_distance = DEFAULT_DISTANCE
+        self.base_pitch = DEFAULT_PITCH
+        self.desired_pitch = _clamp(DEFAULT_PITCH + self._profile_pitch_offset,
+                                    PITCH_MIN, PITCH_MAX)
+        if reset_yaw:
+            self.desired_yaw = DEFAULT_YAW
+
     def update_zoom(self, dt: float) -> None:
-        if abs(self.target_distance - self.distance) < 0.002:
-            self.distance = self.target_distance
+        dt = _clamp_dt(dt)
+        goal = _clamp(self.target_distance + self._profile_distance_offset,
+                      MIN_DISTANCE, MAX_DISTANCE)
+        delta = goal - self.distance
+        if abs(delta) < TARGET_SETTLE:
+            if self.distance != goal:
+                self.distance = goal
+                self._dirty = True
             return
-        amount = 1.0 - math.exp(-9.0 * max(0.0, dt))
-        self.distance += (self.target_distance - self.distance) * amount
+        amount = 1.0 - math.exp(-ZOOM_SMOOTH_SPEED * dt)
+        self.distance += delta * amount
+        if abs(goal - self.distance) < TARGET_SETTLE:
+            self.distance = goal
         self._dirty = True
 
     # ------------------------------------------------------------------
+    # Adaptive context profile
+    # ------------------------------------------------------------------
+    def invalidate_context(self) -> None:
+        self._ctx_level = None
+        self._ctx_tx = -999999
+        self._ctx_ty = -999999
+
+    def update_context(self, level, px: float, py: float,
+                       combat: bool = False) -> None:
+        """Pick the automatic profile from the hero's surroundings.
+
+        The open/corridor decision only runs when the hero enters a new tile
+        or the combat state changes, so the per-frame cost is one comparison.
+        """
+        tx = int(px)
+        ty = int(py)
+        combat = bool(combat)
+        if (level is self._ctx_level and tx == self._ctx_tx
+                and ty == self._ctx_ty and combat == self.context_combat):
+            return
+        self._ctx_level = level
+        self._ctx_tx = tx
+        self._ctx_ty = ty
+        self.context_combat = combat
+        if level is None:
+            self.context_kind = 1
+            return
+        room = None
+        for candidate in getattr(level, "rooms", ()):
+            if candidate.contains(tx, ty):
+                room = candidate
+                break
+        if room is not None:
+            area = room.w * room.h
+            arena = getattr(level, "arena_room", None)
+            if room is arena or area >= PROFILE_OPEN_ROOM_AREA:
+                self.context_kind = 2
+                return
+            if room.w <= 3 or room.h <= 3:
+                self.context_kind = 0
+                return
+            self.context_kind = 1
+            return
+        # A corridor or a roomless cave passage: openness decides whether it
+        # is a tight tunnel or a wide open pocket.
+        tiles = level.tiles
+        width = len(tiles[0])
+        height = len(tiles)
+        open_count = total = 0
+        y0 = max(0, ty - CONTEXT_SAMPLE_RADIUS)
+        y1 = min(height, ty + CONTEXT_SAMPLE_RADIUS + 1)
+        x0 = max(0, tx - CONTEXT_SAMPLE_RADIUS)
+        x1 = min(width, tx + CONTEXT_SAMPLE_RADIUS + 1)
+        for yy in range(y0, y1):
+            row = tiles[yy]
+            for xx in range(x0, x1):
+                total += 1
+                tile = row[xx]
+                if tile in (1, 2, 3, 4, 8, 10):   # floor, door, water, stairs, chasm, sludge
+                    open_count += 1
+        ratio = open_count / total if total else 0.0
+        self.context_kind = 2 if ratio >= 0.58 else 0
+
+    # ------------------------------------------------------------------
+    # Follow / free target
+    # ------------------------------------------------------------------
+    def _map_margins(self, level) -> None:
+        if level is None:
+            return
+        self._map_w = float(level.w)
+        self._map_h = float(level.h)
+        self._margin_x = min(level.w * 0.5, max(1.5, self.distance * 0.36))
+        self._margin_y = min(level.h * 0.5, max(1.5, self.distance * 0.28))
+
+    def _refresh_follow_goal(self, use_lookahead: bool = True) -> None:
+        if self.mode != "follow":
+            return
+        gx = self._follow_hero[0] + self.offset[0]
+        gy = self._follow_hero[1] + self.offset[1]
+        if use_lookahead:
+            gx += self.lookahead[0]
+            gy += self.lookahead[1]
+        if self._map_w > 0.0 and self._map_h > 0.0:
+            gx = _clamp(gx, self._margin_x,
+                        max(self._margin_x, self._map_w - self._margin_x))
+            gy = _clamp(gy, self._margin_y,
+                        max(self._margin_y, self._map_h - self._margin_y))
+        self.target_goal[0] = gx
+        self.target_goal[1] = gy
+
+    def set_lookahead(self, dx: float, dy: float) -> None:
+        """Set the look-ahead goal (tiles) towards motion/target/cursor."""
+        length = math.hypot(dx, dy)
+        if length > LOOKAHEAD_MAX:
+            scale = LOOKAHEAD_MAX / length
+            dx *= scale
+            dy *= scale
+        self.lookahead_goal[0] = dx
+        self.lookahead_goal[1] = dy
+
+    def follow(self, tx: float, ty: float, level,
+               smooth: bool = False, snap_on_jump: bool = True) -> None:
+        """Track the hero.
+
+        ``smooth=True`` only updates the logical goal; the render target glides
+        towards it in :meth:`update`.  The default (``smooth=False``) keeps the
+        old immediate snap for direct callers and tests, without look-ahead.
+        A sudden hero jump (teleport) cuts the target to the new goal.
+        """
+        tx = float(tx)
+        ty = float(ty)
+        if self.mode == "follow":
+            old_x = self._follow_hero[0]
+            old_y = self._follow_hero[1]
+            jumped = (math.hypot(tx - old_x, ty - old_y)
+                      > TELEPORT_SNAP_DISTANCE)
+            self._follow_hero[0] = tx
+            self._follow_hero[1] = ty
+            if not smooth or (jumped and snap_on_jump):
+                self.lookahead[0] = 0.0
+                self.lookahead[1] = 0.0
+                self.lookahead_goal[0] = 0.0
+                self.lookahead_goal[1] = 0.0
+            self._map_margins(level)
+            self._refresh_follow_goal(use_lookahead=smooth)
+            if not smooth or (jumped and snap_on_jump):
+                self.target[0] = self.target_goal[0]
+                self.target[1] = self.target_goal[1]
+                self._dirty = True
+            return
+        # Free mode ignores the hero; the game clamps the focus to the level.
+        self._map_margins(level)
+
+    def snap_to(self, tx: float, ty: float) -> None:
+        """Immediate focus cut (floor change, teleport, focus reset)."""
+        tx = float(tx)
+        ty = float(ty)
+        self.offset[0] = 0.0
+        self.offset[1] = 0.0
+        self.lookahead[0] = 0.0
+        self.lookahead[1] = 0.0
+        self.lookahead_goal[0] = 0.0
+        self.lookahead_goal[1] = 0.0
+        self._follow_hero[0] = tx
+        self._follow_hero[1] = ty
+        self.target[0] = tx
+        self.target[1] = ty
+        self.target_goal[0] = tx
+        self.target_goal[1] = ty
+        self._dirty = True
+
+    # Explicit alias kept for the camera-update contract.
+    def snap_to_target(self, tx: float, ty: float) -> None:
+        self.snap_to(tx, ty)
+
     def clamp_target(self, level) -> None:
         """Keep the camera focus inside the walkable map bounds."""
         if level is None:
             return
-        margin = min(level.w * 0.5, max(1.5, self.distance * 0.36))
-        margin_y = min(level.h * 0.5, max(1.5, self.distance * 0.28))
-        self.target[0] = max(margin, min(max(margin, level.w - margin), self.target[0]))
-        self.target[1] = max(margin_y, min(max(margin_y, level.h - margin_y), self.target[1]))
+        self._map_margins(level)
+        max_x = max(self._margin_x, self._map_w - self._margin_x)
+        max_y = max(self._margin_y, self._map_h - self._margin_y)
+        gx = _clamp(self.target_goal[0], self._margin_x, max_x)
+        gy = _clamp(self.target_goal[1], self._margin_y, max_y)
+        if gx != self.target_goal[0] or gy != self.target_goal[1]:
+            self.target_goal[0] = gx
+            self.target_goal[1] = gy
         self._dirty = True
 
     def clamp_free(self, level) -> None:
         """Keep a free camera's focus inside the level, even after a teleport."""
         if level is None:
             return
-        before = tuple(self.target)
-        self.target[0] = max(0.5, min(max(0.5, level.w - 0.5), self.target[0]))
-        self.target[1] = max(0.5, min(max(0.5, level.h - 0.5), self.target[1]))
-        if tuple(self.target) != before:
+        low_x, high_x = 0.5, max(0.5, level.w - 0.5)
+        low_y, high_y = 0.5, max(0.5, level.h - 0.5)
+        changed = False
+        for point in (self.target, self.target_goal):
+            px = _clamp(point[0], low_x, high_x)
+            py = _clamp(point[1], low_y, high_y)
+            if px != point[0] or py != point[1]:
+                point[0] = px
+                point[1] = py
+                changed = True
+        if changed:
             self._dirty = True
 
-    def follow(self, tx: float, ty: float, level) -> None:
-        """Lock the camera onto the hero with pixel-precise, zero-lag tracking.
+    # ------------------------------------------------------------------
+    # Per-frame damping
+    # ------------------------------------------------------------------
+    def update(self, dt: float) -> None:
+        """Advance every damped render value towards its goal."""
+        dt = _clamp_dt(dt)
+        self._update_profile(dt)
+        self._update_yaw_pitch(dt)
+        self.update_zoom(dt)
+        self._update_lookahead(dt)
+        self._update_target(dt)
 
-        Every gameplay tick (keyboard step, click-to-walk, slide, knockback or
-        turn) moves the target to the hero's exact position, so even a one
-        pixel move re-centres the view.  Manual drag/edge panning is expressed
-        through ``offset``; the game decays it while the hero walks so the
-        follow never fights the player's own camera work.
-        """
-        tx += self.offset[0]
-        ty += self.offset[1]
-        if level is not None:
-            tx = max(0.5, min(max(0.5, level.w - 0.5), tx))
-            ty = max(0.5, min(max(0.5, level.h - 0.5), ty))
-        if self.target[0] != tx or self.target[1] != ty:
-            self.target[0] = tx
-            self.target[1] = ty
+    def _update_profile(self, dt: float) -> None:
+        goal_d, goal_p = PROFILE_OFFSETS[self.context_kind]
+        if abs(goal_d - self._profile_distance_offset) > TARGET_SETTLE \
+                or abs(goal_p - self._profile_pitch_offset) > 0.01:
+            amount = 1.0 - math.exp(-PROFILE_SMOOTH_SPEED * dt)
+            self._profile_distance_offset += (
+                goal_d - self._profile_distance_offset) * amount
+            self._profile_pitch_offset += (
+                goal_p - self._profile_pitch_offset) * amount
+            if abs(goal_d - self._profile_distance_offset) < TARGET_SETTLE:
+                self._profile_distance_offset = goal_d
+            if abs(goal_p - self._profile_pitch_offset) < 0.01:
+                self._profile_pitch_offset = goal_p
+            self.desired_pitch = _clamp(
+                self.base_pitch + self._profile_pitch_offset,
+                PITCH_MIN, PITCH_MAX)
             self._dirty = True
-        self.clamp_target(level)
 
-    def snap_to(self, tx: float, ty: float) -> None:
-        self.offset = [0.0, 0.0]
-        self.target = [tx, ty]
+    def _update_yaw_pitch(self, dt: float) -> None:
+        dyaw = _wrap_angle(self.desired_yaw - self.yaw)
+        if abs(dyaw) > 0.0001:
+            amount = 1.0 - math.exp(-YAW_SMOOTH_SPEED * dt)
+            if abs(dyaw) < 0.0008:
+                self.yaw = self.desired_yaw
+            else:
+                self.yaw = _wrap_angle(self.yaw + dyaw * amount)
+            self._sync_horizontal()
+            self._dirty = True
+        dpitch = self.desired_pitch - self.pitch_deg
+        if abs(dpitch) > 0.01:
+            amount = 1.0 - math.exp(-PITCH_SMOOTH_SPEED * dt)
+            self.pitch_deg = _clamp(self.pitch_deg + dpitch * amount,
+                                    PITCH_MIN, PITCH_MAX)
+            if abs(self.desired_pitch - self.pitch_deg) < 0.01:
+                self.pitch_deg = self.desired_pitch
+            self._dirty = True
+
+    def _update_target(self, dt: float) -> None:
+        if self.mode != "follow":
+            return
+        gx = self.target_goal[0]
+        gy = self.target_goal[1]
+        dx = gx - self.target[0]
+        dy = gy - self.target[1]
+        # Dead zone: ignore microscopic hero steps (no camera tremor).
+        if abs(dx) <= TARGET_DEADZONE and abs(dy) <= TARGET_DEADZONE:
+            return
+        dist2 = dx * dx + dy * dy
+        if dist2 < TARGET_SETTLE * TARGET_SETTLE:
+            self.target[0] = gx
+            self.target[1] = gy
+        else:
+            amount = 1.0 - math.exp(-TARGET_SMOOTH_SPEED * dt)
+            self.target[0] += dx * amount
+            self.target[1] += dy * amount
         self._dirty = True
 
+    def _update_lookahead(self, dt: float) -> None:
+        dx = self.lookahead_goal[0] - self.lookahead[0]
+        dy = self.lookahead_goal[1] - self.lookahead[1]
+        if abs(dx) <= TARGET_SETTLE and abs(dy) <= TARGET_SETTLE:
+            if self.lookahead[0] != self.lookahead_goal[0] \
+                    or self.lookahead[1] != self.lookahead_goal[1]:
+                self.lookahead[0] = self.lookahead_goal[0]
+                self.lookahead[1] = self.lookahead_goal[1]
+            else:
+                return
+        else:
+            amount = 1.0 - math.exp(-LOOKAHEAD_SMOOTH_SPEED * dt)
+            self.lookahead[0] += dx * amount
+            self.lookahead[1] += dy * amount
+        if self.mode == "follow":
+            self._refresh_follow_goal(use_lookahead=True)
+
+    # ------------------------------------------------------------------
+    # Render basis / projection
     # ------------------------------------------------------------------
     def _recompute(self) -> None:
         tx, ty = self.target
-        self._position = (tx + math.sin(self.yaw) * self.distance,
-                          ty + math.cos(self.yaw) * self.distance,
-                          self.height)
-        # The ground plane stays the projection anchor, but the principal
-        # point sits lower on screen, so the hero's chest is framed centrally
-        # instead of his feet.
-        self._look = _norm(_sub((tx, ty, 0.0), self._position))
-        self._right = _norm(_cross((0.0, 0.0, 1.0), self._look))
-        self._up = _cross(self._look, self._right)
+        sin_y = math.sin(self.yaw)
+        cos_y = math.cos(self.yaw)
+        px = tx + sin_y * self.distance
+        py = ty + cos_y * self.distance
+        pz = self.height
+        pos = self._position
+        pos[0] = px
+        pos[1] = py
+        pos[2] = pz
+        # Look from the eye towards the ground focus, normalised in place.
+        lx = tx - px
+        ly = ty - py
+        lz = -pz
+        inv = 1.0 / (math.sqrt(lx * lx + ly * ly + lz * lz) or 1.0)
+        lx *= inv
+        ly *= inv
+        lz *= inv
+        look = self._look
+        look[0] = lx
+        look[1] = ly
+        look[2] = lz
+        # right = cross((0, 0, 1), look), normalised in place.
+        rx = -ly
+        ry = lx
+        inv_r = 1.0 / (math.sqrt(rx * rx + ry * ry) or 1.0)
+        rx *= inv_r
+        ry *= inv_r
+        right = self._right
+        right[0] = rx
+        right[1] = ry
+        right[2] = 0.0
+        # up = cross(look, right), already unit length.
+        up = self._up
+        up[0] = ly * 0.0 - lz * ry
+        up[1] = lz * rx - lx * 0.0
+        up[2] = lx * ry - ly * rx
         self._dirty = False
 
     def _ensure(self) -> None:
@@ -287,7 +726,7 @@ class Camera3D:
             self._recompute()
 
     @property
-    def position(self) -> tuple[float, float, float]:
+    def position(self) -> list[float]:
         self._ensure()
         return self._position
 
@@ -459,3 +898,9 @@ class Camera3D:
             return 0.0, 0.0
         return ((self._position[0] + direction[0] * t) * TILE,
                 (self._position[1] + direction[1] * t) * TILE)
+
+
+# Public names kept compatible: the game and tests historically import
+# ``Camera3D``; the new collision-free name is ``CameraRig``.
+Camera3D = CameraRig
+CameraController = CameraRig

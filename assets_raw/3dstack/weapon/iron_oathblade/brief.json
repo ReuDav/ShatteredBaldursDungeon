@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "description": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, one-handed iron oathblade, broad readable blade, simple crossguard, leather grip, aged gold pommel, matte forged metal",
+  "kind": "prop",
+  "stage": "generate",
+  "references": [],
+  "source": null,
+  "notes": "Deterministic local fallback trial asset, style: pixel_dungeon_bg_earthy_v1",
+  "inputs": {
+    "preset": "pixel_dungeon_bg_earthy_v1",
+    "category": "weapon",
+    "asset_id": "iron_oathblade",
+    "seed": 50001,
+    "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, one-handed iron oathblade, broad readable blade, simple crossguard, leather grip, aged gold pommel, matte forged metal",
+    "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, thin needle blade, ornate filigree, glowing laser edge",
+    "target_sprite": "item_3dstack_oathblade",
+    "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+    "max_faces": 300,
+    "target_height": 0.78,
+    "max_texture": 512
+  }
+}

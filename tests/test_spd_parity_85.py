@@ -91,9 +91,12 @@ class TestRegionalQuotas(unittest.TestCase):
                                      f"seed {seed} {zone.key} {key}")
         for seed in SEEDS:
             level = self.levels[(seed, 26)]
-            self.assertEqual(floor_count(level, "upgrade_scroll"), 1)
+            # Floor 26 is a boss floor: zero ground loot of any kind.
+            self.assertEqual(floor_count(level, "upgrade_scroll"), 0)
             self.assertEqual(floor_count(level, "strength_potion"), 0)
             self.assertEqual(floor_count(level, "remove_curse"), 0)
+            self.assertEqual(level.items, [])
+            self.assertEqual(level.chests, [])
 
     def test_upgrade_scroll_and_strength_floors_differ_across_seeds(self):
         plans = set()
@@ -134,10 +137,15 @@ class TestSolverPotionsAndKeys(unittest.TestCase):
                                             f"seed {seed} floor {floor} {room_key}")
 
     def test_every_locked_chest_and_diamond_chest_has_its_key(self):
+        from game.data.zones import BOSS_FLOORS
         for seed in SEEDS:
             generator = DungeonGenerator(seed=seed)
             for floor in range(1, 27):
                 level = generator.generate(floor)
+                if floor in BOSS_FLOORS:
+                    self.assertEqual(level.chests, [], f"floor {floor}")
+                    self.assertEqual(level.items, [], f"floor {floor}")
+                    continue
                 locked = [chest for chest in level.chests
                           if getattr(chest, "locked", False)]
                 self.assertEqual(len(locked), 1, f"seed {seed} floor {floor}")

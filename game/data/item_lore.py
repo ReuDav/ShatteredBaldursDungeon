@@ -143,13 +143,15 @@ ITEM_LORE.update({
     "teleportation": "A teleportáció tekercse egy pillanat alatt a szint egy másik pontjára visz.",
     "psionic_blast": "A pszionikus robbanás tekercse láthatatlan lökéshullámot bocsát ki, amely sebez és kábít.",
     "lullaby": "Az altatódal tekercse halk dallamával mély álomba meríti a közeli ellenfeleket.",
-    "mirror_image": "A tükörkép tekercse három másolatot hív elő, amelyek elvonják a támadásokat.",
+    "mirror_image": "A tükörkép tekercse két halvány másolatot hív elő, amelyek a hős oldalán harcolnak, és minden ütéstől azonnal szertefoszlanak.",
+    "rage": "A düh tekercse üvöltéssé válik: vörös hullám söpör szét, és minden ellenfél a felolvasás helyére ront.",
     "enchantment": "A bűbáj tekercse ideiglenes mágikus élt varázsol a fegyver pengéjére.",
     "wipe_out": "A kiirtás tekercse porrá égeti a szint összes közönséges ellenfelét.",
     "tengu_mask": "A Tengu maszkja fémes, arcra illeszkedő álarc, amelynek T alakú vonalai a harcos sorsát döntik el.",
     "floor_key": "A szintkulcs csak a saját szintjének zárt ládáját nyitja, ezért nem szabad eldobni.",
     "diamond_key": "A gyémántkulcs hideg, metszett fogazata a gyémántzárba simul, és a titkos szobát nyitja.",
-    "ankh": "Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy.",
+    "ankh": "Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy. 20/20 Harmatfoliával megáldva fehér fénnyel villog, és halálkor az egész szint érintetlen marad, 70-100% életerővel és 5 mp halhatatlansággal.",
+    "dew_vial": "A Harmatfiola a magas fűben összegyűlt harmatcseppeket őrzi. Minden letaposott fűcsomó 10% eséllyel ad egy Harmatcseppet, legfeljebb 20/20-ig. Megivása a töltet arányában gyógyít, 20/20-nál pedig megáld egy Ankhot.",
 })
 
 

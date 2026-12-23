@@ -14,9 +14,16 @@ from game.audio import AudioManager
 from game.config import (
     FPS, GAME_TITLE, HUD_H, LOGICAL_H, LOGICAL_W, TILE, VIEW_H, VIEW_W, WINDOW_H, WINDOW_W,
 )
-from game.core.combat_engine import CombatEngine
+from game.core.combat_engine import STONE_BREAK_SFX_NAMES, CombatEngine
 from game.core.combat_log import CombatLog
 from game.core.dev_console import DevConsole
+from game.core.dew import (
+    BLESSED_ANKH_FX_LIFE, BLESSED_ANKH_INVULNERABLE_SECONDS,
+    BLESSED_ANKH_REVIVE_MAX_FRACTION, BLESSED_ANKH_REVIVE_MIN_FRACTION,
+    DEWDROP_DROP_CHANCE, DEW_VIAL_MAX, STANDARD_ANKH_SAFE_TILES,
+    clamp_dew, dew_vial_stage, drop_chance_hit,
+    min_distance_to_hostiles_tiles, dewdrop_variant_for_roll,
+)
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.gladiator import COMBO_DEFS, combo_ready, perform_combo
@@ -26,7 +33,7 @@ from game.core.player import Player
 from game.core.save_txt import (SaveError, list_slots, load_game_file, save_block_reason,
                                 save_game, take_save_notices)
 from game.core.status import make_effect
-from game.core.world import CHASM, Backpack
+from game.core.world import CHASM, FLOOR, Backpack
 from game.data.classes import DEFAULT_CLASS, hero_class
 from game.data.items import (
     ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, PROFICIENCY_NAMES,
@@ -40,8 +47,11 @@ from game.data.items import (
 )
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
+from game.render3d.camera import DEFAULT_DISTANCE, LOOKAHEAD_MAX
 from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD
+from game.ui.inventory_panel import (SLOT_DISPLAY_NAMES, equipment_slot_kind,
+                                     equipped_key_for_slot, slot_allows_item)
 from game.ui.item_examiner import ItemExaminer, examine_kind
 from game.ui.main_menu import MainMenu
 from game.ui.minimap import Minimap
@@ -52,7 +62,7 @@ from game.ui.sign_popup import SignPopup
 BOSS_INTROS = {
     "goo": "Goo: a vízben regenerálódik, a maró nyálkát a víz lemossa. A robbanó csapás köréből lépj ki!",
     "tengu": "Tengu teleportál és füstbombákat szór. 2. fázisban csontvázakat idéz - tartsd mozgásban!",
-    "dm300": "DM-300-nak négy kristálya van: csak a világító, aktív kristály sebezhető (a minimap is azt jelöli). Törd össze mind a négyet, és lépj ki a sok kis omláskörből - találatnál 2-5 mp kábultság.",
+    "dm300": "DM-300 mozdulatlan, amíg a látóteredbe nem kerül egy kék kristály. A négy sarok-kristály sorban sebezhető: törd össze őket egyesével. Kristályütésre DM-300 utánad tör és falakat rombol. Kerüld a mérgező gázfelhőt (4 HP/mp)!",
     "dwarf_king": "A Törp Király ghoulokat idéz. A tetemek felkelnek - semmisítsd meg őket (E)!",
     "yog_dzewa": "Yog-Dzewa lézert tölt. Az oszlopok fedezéket adnak. 4 ököl védi a szemet - öld meg őket!",
 }
@@ -108,7 +118,6 @@ class Game:
         self.hud = HUD()
         self.sign_popup = SignPopup()
         self.examiner = ItemExaminer()
-        self._sign_suppressed: set[tuple[int, int]] = set()
         self.menu = MainMenu()
         self.log = CombatLog()
 
@@ -146,6 +155,12 @@ class Game:
             pitch = 35.0
         self.renderer.camera.set_pitch(pitch)
         try:
+            camera_distance = float(self._settings.get("camera_distance",
+                                                        DEFAULT_DISTANCE))
+        except (TypeError, ValueError):
+            camera_distance = DEFAULT_DISTANCE
+        self.renderer.camera.zoom_to(camera_distance, immediate=True)
+        try:
             self.mouse_sensitivity = max(0.4, min(2.5, float(
                 self._settings.get("mouse_sensitivity", 1.0))))
         except (TypeError, ValueError):
@@ -155,6 +170,11 @@ class Game:
         self.seed = seed if seed is not None else (
             int(self.last_seed) if self.last_seed else random.randint(1000, 999999))
         self.fps = float(FPS)
+        # Rolling 120-frame timings for Floor 15 / performance diagnostics.
+        self._frame_samples = [0.0] * 120
+        self._frame_cursor = 0
+        self._frame_sample_count = 0
+        self._frame_budget_warnings = 0
         self.running = False
         self.elapsed = 0.0
         self.mouse_pos = (0.0, 0.0)
@@ -166,6 +186,11 @@ class Game:
         self._transition_cooldown = 0.0
         self.toast_text = ""
         self.toast_timer = 0.0
+        # Exit cutscene state (DM-300 darkness descent toward Dwarf City).
+        self.cutscene: dict | None = None
+        self._fade_surface = None
+        self._present_surface = None
+        self._ui_scaled = None
 
         self.player = None
         self.level = None
@@ -209,6 +234,11 @@ class Game:
         self.save_slot_menu: dict | None = None
         self._save_previous_pause = False
         self._drag: dict | None = None
+        # Inventory pointer: drag-to-equip, slot-to-grid unequip or model spin.
+        self._inv_ptr: dict | None = None
+        self._mid_click_time = 0.0
+        self._free_anchor: tuple[float, float] | None = None
+        self._camera_last_hero = [0.0, 0.0]
         # 1-6 hold-to-swap: index -> (press_time, already_opened).
         self._quick_hold: dict[int, tuple[float, bool]] = {}
         # Gladiator combo key presses that must not fall through to the bar.
@@ -231,6 +261,8 @@ class Game:
         # In-game key remapping overlay.
         self.show_keys = False
         self._capture_action: str | None = None
+        self._capture_release_key: int | None = None
+        self.keybind_feedback: dict | None = None
         # Developer command tab, opened with the 0 key.
         self.show_console = False
         self.console = DevConsole()
@@ -343,6 +375,9 @@ class Game:
         return (mx * cw / max(1, ww), my * ch / max(1, wh))
 
     def _sfx(self, name: str, volume: float = 1.0) -> None:
+        # UI / game-level sounds never play the DM-300 stone-break SFX.
+        if str(name) in STONE_BREAK_SFX_NAMES:
+            return
         audio = getattr(self, "audio", None)
         if audio is not None:
             audio.play_sfx(name, volume)
@@ -363,6 +398,7 @@ class Game:
         self.state = "playing"
         self.levels = {}
         self.floor_states = {}
+        self.floor_effects = {}
         self.generator = DungeonGenerator(self.seed)
         self.log.clear()
         self.player = Player(0, 0, hero_class_key or DEFAULT_CLASS)
@@ -440,12 +476,27 @@ class Game:
             player.mark_gear_known(entry.get("key", ""))
 
     def load_floor(self, floor: int, intro: bool = True) -> None:
+        from dataclasses import replace as _copy_effect
         previous = self.level
+        origin_floor = getattr(self, "floor", None)
+        effect_store = getattr(self, "floor_effects", None)
+        if effect_store is None:
+            effect_store = self.floor_effects = {}
+        if previous is not None and self.player is not None \
+                and self.levels.get(origin_floor) is previous:
+            # Leaving a floor pauses its buffs/debuffs: each depth keeps its
+            # own countdowns and resumes them only when the hero returns.
+            effect_store[origin_floor] = {
+                key: _copy_effect(effect)
+                for key, effect in self.player.statuses.effects.items()}
         if previous is not None and self.player is not None \
                 and self.player in previous.entities:
             # Detach the hero from the old floor so it never leaks into the
             # entity lists, lights, zones or hover indicators of another level.
             previous.entities.remove(self.player)
+        # A floor transition ends any running cutscene; the descent ticker
+        # re-attaches its own dict for the fade-in phase.
+        self.cutscene = None
         self.floor = max(1, min(26, floor))
         level = self.levels.get(self.floor)
         if level is None:
@@ -455,6 +506,13 @@ class Game:
                 level.apply_state(state)
             self.levels[self.floor] = level
         self.level = level
+        # Strict zero-trap/zero-loot rule on every boss floor, also for
+        # levels restored from a save or a persistent floor state.
+        self.level.sanitize_boss_floor()
+        self.level.cutscene_full_visibility = False
+        if self.floor == 15 and not self.level.exit_locked \
+                and not getattr(self.level, "descent_darkness", None):
+            self.level._build_descent_darkness()
         self.examiner.close()
         # Shop wares are known from the start (they are exempt from the violet
         # unidentified state and show their real upgrade level).
@@ -472,6 +530,10 @@ class Game:
         self._last_player_pos = (self.player.x, self.player.y)
         self.player.pending = None
         self.player.statuses.clear_all()
+        stashed = effect_store.pop(self.floor, None)
+        if stashed:
+            self.player.statuses.effects = {
+                key: _copy_effect(effect) for key, effect in stashed.items()}
         self.player.moving = False
         self.player.sprinting = False
         if self.player not in self.level.entities:
@@ -480,16 +542,34 @@ class Game:
                                    seed=self.seed * 100 + self.floor)
         self.engine.audio = self.audio
         self.engine.rules["attack_mode"] = self.attack_mode
+        from game.core import boss_diag
+        self.last_floor_diag = boss_diag.run_floor_diagnostics(
+            self.level, self.engine, getattr(self, "chasm_landing_info", None))
         self.queued_orders = []
         self.paused = False
         self.player.attack_cooldown = 0.2
         self.sign_popup.reset()
-        self._sign_suppressed = set()
         from game.render3d.decor_placement import plan_regional_signs
         plan_regional_signs(self.level)
         self.renderer.reset_level()
+        self.renderer.static_light_anchor = None
+        self.renderer.camera.invalidate_context()
+        self.renderer.camera.set_lookahead(0.0, 0.0)
         self.renderer.focus(self.player)
+        self.renderer.camera.update_context(
+            self.level, self.player.x / TILE, self.player.y / TILE)
+        self.renderer.camera.snap_profile()
+        self._free_anchor = None
+        self._camera_last_hero[0] = self.player.x
+        self._camera_last_hero[1] = self.player.y
+        self._mid_click_time = 0.0
         self.level.update_fov(self.player.x, self.player.y, force=True)
+        # Pre-warm static geometry, tile proxies and boss VFX resources so
+        # the first crystal sight / toxic cast on floor 15 never stalls.
+        try:
+            self.renderer.prewarm_level(self.level, self.player)
+        except Exception:
+            pass
         self._clear_path()
         self.hover_target = None
         self._drag = None
@@ -522,6 +602,7 @@ class Game:
         self.running = True
         frames = 0
         while self.running:
+            frame_started = time.perf_counter()
             dt = self.clock.tick(FPS) / 1000.0
             dt = min(1.0 / 20.0, dt)
             self.fps = self.clock.get_fps() or float(FPS)
@@ -531,12 +612,35 @@ class Game:
             self.draw()
             self.present()
             pygame.display.flip()
+            frame_ms = (time.perf_counter() - frame_started) * 1000.0
+            self._frame_samples[self._frame_cursor] = frame_ms
+            self._frame_cursor = (self._frame_cursor + 1) % len(self._frame_samples)
+            self._frame_sample_count += 1
+            if frame_ms > 25.0 and self.floor == 15:
+                self._frame_budget_warnings += 1
             frames += 1
             if max_frames is not None and frames >= max_frames:
                 break
         self.running = False
         self.audio.shutdown()
         self.persist_settings()
+
+    def performance_info(self) -> dict:
+        """Rolling frame-time/FPS telemetry used by Floor 15 diagnostics."""
+        count = min(self._frame_sample_count, len(self._frame_samples))
+        if count <= 0:
+            return {"samples": 0, "avg_ms": 0.0, "max_ms": 0.0,
+                    "fps": float(self.fps), "budget_warnings": 0}
+        values = self._frame_samples[:count]
+        avg_ms = sum(values) / count
+        return {
+            "samples": count,
+            "avg_ms": round(avg_ms, 3),
+            "max_ms": round(max(values), 3),
+            "fps": round(1000.0 / avg_ms, 1) if avg_ms > 0.0 else float(self.fps),
+            "clock_fps": round(float(self.fps), 1),
+            "budget_warnings": int(self._frame_budget_warnings),
+        }
 
     @property
     def camera_mode(self) -> str:
@@ -546,6 +650,10 @@ class Game:
     @camera_mode.setter
     def camera_mode(self, mode: str) -> None:
         self.renderer.camera.set_mode(str(mode))
+        if self.camera_mode == "free" and self.player is not None:
+            self._free_anchor = (self.player.x, self.player.y)
+        else:
+            self._free_anchor = None
 
     def persist_settings(self) -> None:
         data = dict(self._settings)
@@ -555,7 +663,8 @@ class Game:
             "keybinds": self.keybinds.to_dict(),
             "mouse_move": self.mouse_move,
             "camera_mode": self.camera_mode,
-            "camera_pitch": round(float(self.renderer.camera.pitch_deg), 1),
+            "camera_pitch": round(float(self.renderer.camera.base_pitch_deg), 1),
+            "camera_distance": round(float(self.renderer.camera.base_distance), 2),
             "mouse_sensitivity": round(float(self.mouse_sensitivity), 2),
             "music_volume": round(float(self.audio.volume), 3),
             "music_muted": bool(self.audio.muted),
@@ -578,6 +687,19 @@ class Game:
             elif event.type == pygame.KEYUP:
                 self._on_key_up(event.key)
             elif event.type == pygame.MOUSEBUTTONDOWN:
+                if (event.button == 2 and self.mode == "playing"
+                        and self._can_drag_camera()):
+                    now = time.perf_counter()
+                    if now - self._mid_click_time <= 0.35:
+                        self._mid_click_time = 0.0
+                        self._reset_camera_profile()
+                        continue
+                    self._mid_click_time = now
+                if (event.button == 1 and self.show_inventory
+                        and not self.examiner.is_open
+                        and not (pygame.key.get_mods() & pygame.KMOD_SHIFT)):
+                    if self._inventory_pointer_down(self._mouse_logical(), 1):
+                        continue
                 if event.button in (2, 3) and self._can_drag_camera():
                     pos = self._mouse_logical()
                     self._drag = {
@@ -597,14 +719,16 @@ class Game:
                 self._on_motion()
             elif event.type == pygame.MOUSEBUTTONUP:
                 self._on_release(self._mouse_logical(), event.button)
-            elif event.type == pygame.MOUSEWHEEL and self.mode == "playing":
+            elif event.type == pygame.MOUSEWHEEL and self.mode in ("playing", "menu"):
                 self._wheel_zoom(event.y, pygame.key.get_mods())
             elif event.type == pygame.WINDOWFOCUSLOST:
                 # No key, drag or hold may survive an alt-tab / screenshot.
                 self._window_focused = False
                 self._drag = None
+                self._inv_ptr = None
                 self._quick_hold.clear()
                 self._capture_action = None
+                self._capture_release_key = None
                 self.menu.capture = None
                 if self.player is not None:
                     self.player.moving = False
@@ -649,6 +773,9 @@ class Game:
         if direction == 0:
             return
         step = -1 if direction > 0 else 1
+        if self.mode == "menu":
+            self.menu.scroll_by(-direction * 48.0)
+            return
         if self.quick_swap_slot is not None:
             self.hud.turn_swap_page(step)
             self._sfx("ui_page", 0.6)
@@ -676,6 +803,7 @@ class Game:
             self.hud.scroll_identifies(step)
             return
         if self.show_keys:
+            self.hud.scroll_keybinds(step)
             return
         if mods & pygame.KMOD_CTRL:
             self.log.scroll_by(1 if direction > 0 else -1)
@@ -683,6 +811,9 @@ class Game:
         self.renderer.camera.zoom(-direction * 0.9)
 
     def _on_motion(self) -> None:
+        if self.show_inventory and self._inv_ptr is not None:
+            self._inventory_pointer_move(self._mouse_logical())
+            return
         if self._drag is None:
             return
         if not self._can_drag_camera():
@@ -697,8 +828,8 @@ class Game:
                                      math.hypot(mx - ox, my - oy))
         camera = self.renderer.camera
         if self._drag["pan"]:
-            fx, fy = camera.forward_xz()
-            rx, ry = camera.right_xz()
+            fx, fy = camera.forward[0], camera.forward[1]
+            rx, ry = camera.right[0], camera.right[1]
             step = 0.02
             camera.pan(-rx * dx * step + fx * dy * step,
                        -ry * dx * step + fy * dy * step)
@@ -708,6 +839,9 @@ class Game:
             camera.rotate(dx * 0.006 * self.mouse_sensitivity)
 
     def _on_release(self, pos, button: int) -> None:
+        if self._inv_ptr is not None and button == self._inv_ptr.get("button"):
+            self._inventory_pointer_up(pos, button)
+            return
         drag = self._drag
         if drag is None:
             return
@@ -731,6 +865,12 @@ class Game:
         if self.show_console:
             self._console_key(key, char)
             return
+        # A captured rebind key must not act again through auto-repeat until
+        # the player releases it; a held key used to scroll the list at once.
+        if self._capture_release_key is not None:
+            if key == self._capture_release_key:
+                return
+            self._capture_release_key = None
         if (key == pygame.K_0 and self.mode == "playing"
                 and not self.modal_active()
                 and not (self.viewer_active and self.viewer.input_active)):
@@ -752,10 +892,35 @@ class Game:
         # Key remapping overlay: capture the next key for the chosen action.
         if self.show_keys:
             if self._capture_action is not None:
-                if key != pygame.K_ESCAPE:
-                    self.keybinds.assign(self._capture_action, key)
-                    self.persist_settings()
+                action = self._capture_action
+                now = pygame.time.get_ticks()
+                if key == pygame.K_ESCAPE:
+                    self.keybind_feedback = {"message": "Átállítás megszakítva.",
+                                             "ok": False, "until": now + 4500}
+                else:
+                    from game.core.keybinds import is_modifier, SPRINT_ACTION
+                    if is_modifier(key) and action != SPRINT_ACTION:
+                        self.keybind_feedback = {
+                            "message": "A módosítóbillentyű önmagában nem használható.",
+                            "ok": False, "until": now + 4500}
+                    else:
+                        swapped, old_key = self.keybinds.swap_preview(action, key)
+                        if self.keybinds.assign(action, key):
+                            self.persist_settings()
+                            from game.core.keybinds import ACTION_LABELS, key_name
+                            msg = (f"{ACTION_LABELS.get(action, action)} → "
+                                   f"{key_name(key)}")
+                            if swapped:
+                                msg += (f" · csere: {ACTION_LABELS.get(swapped, swapped)}"
+                                        f" → {key_name(old_key)}")
+                            self.keybind_feedback = {
+                                "message": msg, "ok": True, "until": now + 4500}
+                        else:
+                            self.keybind_feedback = {
+                                "message": "Ez a gomb nem rendelhető ehhez a művelethez.",
+                                "ok": False, "until": now + 4500}
                 self._capture_action = None
+                self._capture_release_key = key
                 return
             if key == pygame.K_ESCAPE or self._bound("menu", key):
                 self.show_keys = False
@@ -857,6 +1022,7 @@ class Game:
                 self._close_identify_menu()
             elif self.show_inventory:
                 self.show_inventory = False
+                self._inv_ptr = None
             elif self.show_help:
                 self.show_help = False
             elif self.show_menu:
@@ -884,23 +1050,27 @@ class Game:
         if self.state != "playing":
             return
 
-        # Camera controls may be used while the tactical pause is active.
-        if self._bound("camera_left", key):
-            self.renderer.camera.rotate(math.radians(-15.0))
-            return
-        if self._bound("camera_right", key):
-            self.renderer.camera.rotate(math.radians(15.0))
-            return
-        if self._bound("camera_zoom_in", key):
-            self.renderer.camera.zoom(-1.0)
-            return
-        if self._bound("camera_zoom_out", key):
-            self.renderer.camera.zoom(1.0)
-            return
-        if key == pygame.K_HOME:
-            self.renderer.focus(self.player)
-            self.renderer.camera.reset_offset()
-            return
+        # Camera controls may be used while the tactical pause is active,
+        # but never while an overlay owns the input.
+        if not self.modal_active():
+            if self._bound("camera_mode", key):
+                self._toggle_camera_mode(persist=False)
+                return
+            if self._bound("camera_left", key):
+                self.renderer.camera.rotate(math.radians(-15.0))
+                return
+            if self._bound("camera_right", key):
+                self.renderer.camera.rotate(math.radians(15.0))
+                return
+            if self._bound("camera_zoom_in", key):
+                self.renderer.camera.zoom(-1.0)
+                return
+            if self._bound("camera_zoom_out", key):
+                self.renderer.camera.zoom(1.0)
+                return
+            if key == pygame.K_HOME:
+                self._focus_on_player(snap=False, reset_profile=True)
+                return
 
         if self.show_menu:
             return
@@ -936,6 +1106,8 @@ class Game:
         if self._bound("inventory", key):
             self.show_inventory = not self.show_inventory
             self.show_help = False
+            if not self.show_inventory:
+                self._inv_ptr = None
             return
         if self.show_inventory and self._bound("drop_item", key):
             self._drop_hovered_item()
@@ -1022,6 +1194,12 @@ class Game:
     HOLD_DURATION_SEC = 2.5
 
     def _on_key_up(self, key: int) -> None:
+        if key == self._capture_release_key:
+            self._capture_release_key = None
+        if self.show_console:
+            # The command tab owns every key while it is open: an opening
+            # 0 key-up or a held quick-slot key must never close or fire.
+            return
         if not (pygame.K_1 <= key <= pygame.K_6):
             return
         index = key - pygame.K_1
@@ -1222,9 +1400,14 @@ class Game:
                 self._quit_action(action)
             return
         if self.show_keys:
+            header = self.hud.keybind_header_at(pos)
+            if header:
+                self.hud.toggle_keybind_section(header)
+                return
             row = self.hud.keybind_row_at(pos)
             if row:
                 self._capture_action = row
+                self._sfx("ui_click", 0.5)
             elif self.hud.keybind_close_at(pos):
                 self.show_keys = False
                 self.show_menu = True
@@ -1291,6 +1474,11 @@ class Game:
             if not rect.collidepoint(pos) and not self.hud.super_panel.collidepoint(pos):
                 self.show_inventory = False
                 self.super_slot_selected = None
+                self._inv_ptr = None
+                return
+            if self.hud.inventory_filter_at(pos):
+                self.hud.cycle_inventory_filter()
+                self._sfx("ui_page", 0.6)
                 return
             pager = self.hud.inventory_nav_at(pos)
             if pager:
@@ -1301,6 +1489,14 @@ class Game:
             if kensai_slot:
                 self.show_popup("Kensai",
                                 "A Kensai nem hordhat páncélt vagy sisakot.")
+                return
+            slot = self.hud.inventory_slot_at(pos)
+            if slot:
+                slot_key = equipped_key_for_slot(self.player, slot)
+                if slot_key:
+                    self.examine_item(examine_kind(slot_key), slot_key)
+                else:
+                    self.notify(f"{SLOT_DISPLAY_NAMES.get(slot, slot)}: üres hely.")
                 return
             row = self.hud.inventory_row_at(pos)
             if row:
@@ -1313,7 +1509,9 @@ class Game:
                     # Right click drops one copy with its own 3D model.
                     self._drop_item(kind, key)
                 elif key == "ankh":
-                    self.notify("Az Ankh passzív: halálkor magától aktiválódik.")
+                    # 20/20 Dew Vial: click the Ankh to bless it.  Below 20/20
+                    # it stays passive and explains the requirement.
+                    self._use_item("ankh")
                 elif kind == "consumable":
                     self._use_item(key)
                 else:
@@ -1359,6 +1557,10 @@ class Game:
             return
 
         top = self.hud.top_button_at(pos)
+        if top == "camera":
+            self._sfx("ui_click", 0.55)
+            self._toggle_camera_mode(persist=False)
+            return
         if top == "save":
             self._sfx("ui_click", 0.55)
             self.open_save_slots()
@@ -1452,7 +1654,7 @@ class Game:
         target = self._assist_attack_target(self.mouse_pos, world, fallback=False)
         if target is None:
             target = self.engine.nearest_enemy(world[0], world[1], 34)
-            if target is not None and not self.level.is_visible_px(target.x, target.y):
+            if target is not None and not self._enemy_visible(target):
                 target = None
         if target is not None:
             if self.paused:
@@ -1526,6 +1728,19 @@ class Game:
         self.notify("Boltos - vásárlás és eladás (Esc: bezárás)")
         self.engine.add_floating(kx, ky - 34, "BOLT", (236, 206, 120))
 
+    def _enemy_visible(self, enemy) -> bool:
+        """True when the hero can make the enemy out right now.
+
+        Living tall grass halves the hero's sight toward a creature standing
+        in it (see ``Level.target_visible_px``).
+        """
+        if self.level is None or enemy is None:
+            return False
+        if self.player is None:
+            return self.level.is_visible_px(enemy.x, enemy.y)
+        return self.level.target_visible_px(self.player.x, self.player.y,
+                                            enemy.x, enemy.y)
+
     def _assist_attack_target(self, ui_pos, world, fallback: bool = True):
         """Pick a comfortable melee target near the cursor or the hero.
 
@@ -1536,13 +1751,13 @@ class Game:
             return None
         hover = self.hover_target
         if (hover is not None and hover.alive
-                and self.level.is_visible_px(hover.x, hover.y)
+                and self._enemy_visible(hover)
                 and self.engine.in_reach(self.player, hover, self.player.attack_style())):
             return hover
         style = self.player.attack_style()
         visible = [e for e in self.engine.all_entities()
                    if e.team != self.player.team and e.alive
-                   and self.level.is_visible_px(e.x, e.y)]
+                   and self._enemy_visible(e)]
         if not visible:
             return None
         if getattr(style, "ranged", False):
@@ -1825,6 +2040,120 @@ class Game:
                 return kind, key
         return None
 
+    def _inventory_pointer_down(self, pos, button: int = 1) -> bool:
+        """Start a drag, slot drag or model rotation; False lets a click run."""
+        if not self.show_inventory or self.player is None:
+            return False
+        hud = self.hud
+        if hud.inventory_model_rect.collidepoint(pos):
+            self._inv_ptr = {"button": button, "origin": pos, "pos": pos,
+                             "mode": "rotate"}
+            return True
+        slot = hud.inventory_slot_at(pos)
+        if slot is not None:
+            key = equipped_key_for_slot(self.player, slot)
+            self._inv_ptr = {
+                "button": button, "origin": pos, "pos": pos,
+                "mode": "pending", "source": "slot", "slot": slot,
+                "kind": equipment_slot_kind(key) if key else None,
+                "key": key,
+            }
+            return True
+        row = hud.inventory_row_at(pos)
+        if row is not None:
+            kind, key = row
+            self._inv_ptr = {
+                "button": button, "origin": pos, "pos": pos,
+                "mode": "pending", "source": "grid", "slot": None,
+                "kind": kind, "key": key,
+            }
+            return True
+        return False
+
+    def _inventory_pointer_move(self, pos) -> None:
+        ptr = self._inv_ptr
+        if ptr is None:
+            return
+        dx = pos[0] - ptr["pos"][0]
+        if ptr["mode"] == "rotate":
+            self.hud.inventory_yaw = (self.hud.inventory_yaw
+                                      + dx * 0.012) % math.tau
+        elif ptr["mode"] == "pending":
+            ox, oy = ptr["origin"]
+            if math.hypot(pos[0] - ox, pos[1] - oy) >= 6.0:
+                ptr["mode"] = "item"
+        ptr["pos"] = pos
+
+    def _inventory_pointer_up(self, pos, button: int) -> None:
+        ptr = self._inv_ptr
+        self._inv_ptr = None
+        if ptr is None or button != ptr.get("button"):
+            return
+        mode = ptr.get("mode")
+        if mode == "rotate":
+            return
+        if mode == "item":
+            if ptr.get("source") == "grid":
+                slot = self.hud.inventory_slot_at(pos)
+                if slot is not None:
+                    self._inventory_drop_on_slot(slot, ptr.get("kind"),
+                                                 ptr.get("key"))
+            elif ptr.get("source") == "slot":
+                if self.hud.inventory_grid_rect.collidepoint(pos):
+                    self._inventory_unequip_slot(ptr.get("slot"))
+            return
+        # A press that never moved is a normal inventory click.
+        self._on_click(pos, button)
+
+    def _inventory_drop_on_slot(self, slot: str, kind, key) -> bool:
+        """Drag-and-drop from the backpack grid onto one equip slot."""
+        player = self.player
+        if player is None or not key:
+            return False
+        if slot_allows_item(player, slot, kind, key):
+            return bool(self._equip_from_backpack(key))
+        if equipment_slot_kind(key) == slot:
+            reason = player.equip_block_reason(key)
+            if reason:
+                self.notify(reason)
+                self.log.add(reason, "system")
+                return False
+        self.notify(f"{item_display_name(key, player)} nem tehető ide: "
+                    f"{SLOT_DISPLAY_NAMES.get(slot, slot)}.")
+        return False
+
+    def _inventory_unequip_slot(self, slot) -> bool:
+        """Drag an optional clean shield or helmet back to the backpack."""
+        player = self.player
+        if player is None or not slot:
+            return False
+        key = equipped_key_for_slot(player, slot)
+        if not key:
+            return False
+        if slot == "shield":
+            stowed = player.stow_shield()
+            if stowed is None:
+                self.notify(player.last_equip_error or "A pajzs nem vehető le.")
+                return False
+            self._sfx("shield_off", 0.75)
+            self.log.add(f"Levett pajzs: {item_display_name(stowed, player)}.",
+                         "system")
+            return True
+        if slot == "helm":
+            if is_cursed(key):
+                reason = (f"{item_display_name(key, player)}: az átok nem engedi "
+                          "levenni - előbb törd meg az átkot.")
+                self.notify(reason)
+                self.log.add(reason, "system")
+                return False
+            player.helm_key = None
+            self._sfx("helm_off", 0.75)
+            self.log.add(f"Levett sisak: {item_display_name(key, player)}.",
+                         "system")
+            return True
+        self.notify("A fegyver és a páncél csak másik darabbal cserélhető.")
+        return False
+
     def _equip_from_backpack(self, key: str) -> bool:
         """Equip a piece and report whatever the game did on its own.
 
@@ -1883,6 +2212,9 @@ class Game:
             return False
         count = player.item_count(key)
         if count <= 0:
+            return False
+        if key == "dew_vial":
+            self.notify("A Harmatfiola nem dobható el.")
             return False
         worn_shield = kind == "shield" and key == player.shield_key
         worn_helm = kind == "helm" and key == player.helm_key
@@ -2033,16 +2365,114 @@ class Game:
         self.show_console = False
         self.paused = self._console_previous_pause
 
+    def debug_dm300(self, action: str = "help") -> str:
+        """Floor 15 ending-automation hook: phase, crystal or kill."""
+        action = (action or "help").lower()
+        if action in ("help", "?"):
+            return ("dm300 phase | dm300 crystal | dm300 kill "
+                    "(csak a 15. szinten, élő DM-300 ellen)")
+        level = self.level
+        engine = self.engine
+        if self.floor != 15 or level is None or engine is None:
+            return "A dm300 parancs csak a 15. szinten használható."
+        boss = level.boss
+        if (boss is None
+                and getattr(level, "deferred_boss_key", None) == "dm300"):
+            from game.bosses.dm300 import maybe_spawn_dm300
+            boss = maybe_spawn_dm300(engine, force=True)
+        if boss is None or getattr(boss, "boss_key", "") != "dm300":
+            return "A dm300 parancs csak a 15. szinten használható."
+        if not getattr(boss, "alive", False):
+            return "DM-300 már halott."
+        if not self._debug_wake_dm300(boss, engine):
+            return "DM-300 nem ébreszthető."
+        if action == "phase":
+            return self._debug_dm300_phase(boss, engine)
+        if action == "crystal":
+            return self._debug_dm300_crystal(boss, engine)
+        if action in ("kill", "slay"):
+            steps = 0
+            while boss.alive and steps < 24:
+                if getattr(boss, "active_crystal", None) is not None:
+                    self._debug_dm300_crystal(boss, engine)
+                else:
+                    engine.apply_damage(boss, 99999, "physical", self.player,
+                                        show=False)
+                    engine.update(0.05)
+                steps += 1
+            if boss.alive:
+                return "DM-300 nem halt meg (varázspajzs?)."
+            self.log.add("[debug] dm300 kill: DM-300 legyőzve; a halál-sorrend "
+                        "indul (kapu -> robbanás -> Boss Slain).", "boss")
+            return "DM-300 legyőzve - a zárókapu jelenet indul."
+        return f"Ismeretlen dm300 parancs: {action}"
+
+    def _debug_wake_dm300(self, boss, engine) -> bool:
+        try:
+            if getattr(boss, "dormant", False) or not getattr(
+                    boss, "encounter_started", False):
+                boss._wake(engine, boss.crystal_order[0])
+                boss.dormant = False
+            return True
+        except Exception:
+            return False
+
+    def _debug_dm300_phase(self, boss, engine) -> str:
+        if getattr(boss, "supercharged", False):
+            return ("DM-300 túltöltött: előbb dm300 crystal, hogy a mag "
+                    "sebezhető legyen.")
+        index = min(int(getattr(boss, "supercharge_index", 0)),
+                    len(boss.thresholds) - 1)
+        threshold = int(boss.thresholds[index])
+        amount = max(1, boss.hp - threshold)
+        engine.apply_damage(boss, amount, "physical", self.player, show=False)
+        engine.update(0.05)
+        self.log.add(f"[debug] dm300 phase: HP {boss.hp}/{boss.max_hp}, "
+                     f"szakasz {getattr(boss, 'phase', '?')}, "
+                     f"túltöltött={getattr(boss, 'supercharged', False)}.",
+                     "boss")
+        return (f"DM-300 a következő fázisban: {boss.hp}/{boss.max_hp} HP, "
+                f"túltöltött={getattr(boss, 'supercharged', False)}")
+
+    def _debug_dm300_crystal(self, boss, engine) -> str:
+        crystal = getattr(boss, "active_crystal", None)
+        if crystal is None or not getattr(crystal, "alive", False):
+            return "Nincs élő aktív kristály."
+        tile = getattr(crystal, "tile", None)
+        guard = 0
+        while crystal.alive and guard < 12:
+            engine.apply_damage(crystal, 99999, "physical", self.player,
+                                show=False)
+            engine.update(0.05)
+            guard += 1
+        self.log.add(f"[debug] dm300 crystal: aktív kristály {tile} "
+                     f"elpusztítva; DM-300 HP {boss.hp}/{boss.max_hp}.",
+                     "boss")
+        return (f"Aktív kristály ({tile}) elpusztítva; DM-300 "
+                f"{boss.hp}/{boss.max_hp} HP")
+
     def _console_key(self, key: int, char: str = "") -> None:
         console = self.console
-        if key in (pygame.K_ESCAPE, pygame.K_0):
+        if key == pygame.K_0:
+            # The opening key (including key-repeat and key-up bleed-through)
+            # must never close the console or type a stray "0".
+            return
+        if key == pygame.K_ESCAPE:
             self.close_console()
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            console.submit(self)
-            if self.show_console:
-                # A floor jump rebuilds the level; the tab stays modal.
+            return
+        if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if not console.submit(self):
+                # Only an empty (whitespace-trimmed) submit closes the tab.
+                if self.show_console:
+                    self.close_console()
+            elif self.show_console:
+                # A floor jump rebuilds the level; the tab stays open and
+                # focused on the cleared input line.
                 self.paused = True
-        elif key == pygame.K_TAB:
+                console.buffer = ""
+                console.history_index = -1
+            return
+        if key == pygame.K_TAB:
             console.complete(self.player)
         elif key == pygame.K_BACKSPACE:
             console.backspace()
@@ -2052,6 +2482,30 @@ class Game:
             console.next_history()
         elif char:
             console.type_char(char)
+
+    def refresh_inventory_ui(self) -> None:
+        """Drop cached inventory, doll and tooltip surfaces after ID changes."""
+        hud = getattr(self, "hud", None)
+        refresh = getattr(hud, "refresh_inventory", None)
+        if callable(refresh):
+            refresh()
+        try:
+            from game.render3d.preview import clear_preview_caches
+            clear_preview_caches()
+        except Exception:
+            pass
+        examiner = getattr(self, "examiner", None)
+        if examiner is not None and getattr(examiner, "is_open", False):
+            examiner.last_details = None
+        player = getattr(self, "player", None)
+        mark_shop = getattr(self, "mark_shop_wares_known", None)
+        if player is not None and callable(mark_shop):
+            mark_shop()
+
+    def reveal_experienced(self) -> str:
+        """Debug 'experienced' command: reveal every item and refresh the UI."""
+        from game.core.dev_console import run_experienced
+        return run_experienced(self)
 
     # ------------------------------------------------------------------
     # God Mode (typed cheat)
@@ -2273,8 +2727,13 @@ class Game:
             self.engine.add_floating(self.player.x, self.player.y - 26,
                                      "KULCS", (226, 194, 98))
             return
+        if key == "dew_vial":
+            self._sfx("item_pickup", 0.75)
+            self.player.add_item(key)
+            self.log.add("Harmatfiola került a hátizsákba.", "loot")
+            self.notify("Harmatfiola felvéve")
+            return
         if key == "ankh":
-            self._sfx("ankh", 0.95)
             self.player.add_item(key)
             self.log.add("Ankh került a hátizsákba: halálkor egyszer "
                          "visszahozza a vándort.", "loot")
@@ -2283,14 +2742,10 @@ class Game:
                                      "ANKH", (255, 226, 132))
             return
         category = item_category(key)
-        base_key = split_upgrade(key)[0]
+        # Picking something up rings the pickup chime.  The read and drink
+        # sounds stay for actually reading a scroll or drinking a potion.
         if category in ("weapon", "armor", "shield", "helm"):
             self._sfx("item_pickup", 0.75)
-        elif base_key in SCROLL_KEYS or base_key in ("identify", "upgrade_scroll",
-                                                    "remove_curse"):
-            self._sfx("scroll", 0.75)
-        elif base_key in POTION_KEYS:
-            self._sfx("potion", 0.75)
         else:
             self._sfx("item_pickup", 0.7)
         label = item_display_name(key, self.player)
@@ -2331,11 +2786,11 @@ class Game:
             return False
         target = self.hover_target
         if target is not None and (not target.alive
-                                   or not self.level.is_visible_px(target.x, target.y)):
+                                   or not self._enemy_visible(target)):
             target = None
         if target is None:
             target = self.engine.nearest_enemy(self.player.x, self.player.y, 6 * TILE)
-            if target is not None and not self.level.is_visible_px(target.x, target.y):
+            if target is not None and not self._enemy_visible(target):
                 target = None
         if target is None:
             return False
@@ -2489,32 +2944,35 @@ class Game:
         self.paused = getattr(self, "_popup_previous_pause", False)
 
     # ------------------------------------------------------------------
-    # Interactive regional signs: click or walk close to read a regional tip
+    # Interactive regional signs: a sign is read by clicking on it
     # ------------------------------------------------------------------
-    SIGN_INNER_RADIUS = 1.55 * TILE
-    SIGN_OUTER_RADIUS = 2.35 * TILE
-
     def open_sign(self, sign: dict) -> None:
-        """Open the tip panel of a sign and freeze the hero behind it."""
+        """Open the tip panel of a sign and freeze the hero behind it.
+
+        The click also switches the sign's star swarm off at once (see
+        ``SignPopup.open``): no star stays around a sign that was read.
+        """
         if self.state != "playing" or self.level is None:
             return
         if self.sign_popup.is_open:
             return
         self.sign_popup.open(sign, self.level.zone.key)
-        # Hysteresis: this sign stays quiet until the hero leaves its outer
-        # zone, so the boundary can never flicker or reopen the panel.
-        self._sign_suppressed.add((sign["tx"], sign["ty"]))
         if self.player is not None:
             self.player.moving = False
             self.player.sprinting = False
         self._clear_path()
 
     def close_sign_popup(self) -> None:
-        """Close the tip panel; the stars fade out and input returns."""
+        """Close the tip panel; input returns at once."""
         self.sign_popup.close()
 
     def _sign_at(self, pos):
-        """Visible sign under the cursor, or None."""
+        """Visible sign under the cursor, or None.
+
+        The hit zone covers the board itself and the eight tiles around the
+        sign.  A sign hidden by the fog of war (not visible in the FOV) can
+        never be clicked.
+        """
         if self.level is None or self.mode != "playing":
             return None
         canvas_pos = self._canvas_from_ui(pos)
@@ -2525,6 +2983,13 @@ class Game:
             return None
         camera = self.renderer.camera
         scale = max(0.001, camera.render_scale)
+        # World tile under the cursor (the board and its neighbour tiles).
+        world = self._world_at(pos)
+        tile = None
+        if world is not None:
+            tile = (int(world[0] // TILE), int(world[1] // TILE))
+            if not self.level.is_visible_px(world[0], world[1]):
+                tile = None
         for sign in signs:
             try:
                 if not self.level.is_visible_px(sign["ax"] * TILE,
@@ -2532,6 +2997,10 @@ class Game:
                     continue
             except Exception:
                 pass
+            if (tile is not None
+                    and abs(tile[0] - sign["tx"]) <= 1
+                    and abs(tile[1] - sign["ty"]) <= 1):
+                return sign
             # Board centre first, then the base: the whole post is clickable.
             for z, radius in ((0.52, 44.0), (0.16, 34.0)):
                 point = camera.project((sign["ax"], sign["ay"], z))
@@ -2541,29 +3010,6 @@ class Game:
                 if (canvas_pos[0] - sx) ** 2 + (canvas_pos[1] - sy) ** 2 <= radius * radius:
                     return sign
         return None
-
-    def _update_signs(self) -> None:
-        """Open a sign when the hero walks into its proximity zone."""
-        if self.level is None or self.player is None or self.sign_popup.is_open:
-            return
-        signs = getattr(self.level, "signs", None) or ()
-        if not signs:
-            return
-        px, py = self.player.x, self.player.y
-        for sign in signs:
-            key = (sign["tx"], sign["ty"])
-            sx, sy = sign["ax"] * TILE, sign["ay"] * TILE
-            distance = math.hypot(sx - px, sy - py)
-            if key in self._sign_suppressed:
-                if distance > self.SIGN_OUTER_RADIUS:
-                    self._sign_suppressed.discard(key)
-                continue
-            if distance > self.SIGN_INNER_RADIUS:
-                continue
-            if not self.level.has_los((px, py), (sx, sy)):
-                continue
-            self.open_sign(sign)
-            return
 
     # ------------------------------------------------------------------
     # Chasms: jump confirmation and the fall itself
@@ -2632,6 +3078,34 @@ class Game:
                 self.log.add("A zuhanás egy gyémántkamrában ér véget: a sarokban "
                              "csonthalom, a fal mellett gyémántzárú láda.", "loot")
                 self.notify("Gyémántkamra - a csonthalomban kulcs lapul.")
+            elif target_floor == 20 or (
+                    level.boss is not None
+                    and getattr(level, "boss_floor", False)):
+                # Chasm drop into a boss floor: land ONLY on a legal tile in
+                # the 5x5 area around the entrance stairs. Never drop into a
+                # boss's lap/aggro range and never near the exit stairs.
+                spot = self._entrance_landing_spot(level, player.radius)
+                player.x, player.y = spot
+                entrance = getattr(level, "stairs_up", None) or level.start
+                ex, ey = int(entrance[0] // TILE), int(entrance[1] // TILE)
+                tx, ty = int(spot[0] // TILE), int(spot[1] // TILE)
+                boss = getattr(level, "boss", None)
+                boss_gap = (math.hypot(spot[0] - boss.x, spot[1] - boss.y) / TILE
+                            if boss is not None else float("inf"))
+                self.chasm_landing_info = {
+                    "floor": target_floor, "entrance_tile": (ex, ey),
+                    "spot_tile": (tx, ty), "radius": self.CHASM_ENTRANCE_RADIUS,
+                    "distance_from_entrance": max(abs(tx - ex), abs(ty - ey)),
+                    "boss_distance_tiles": boss_gap,
+                }
+                self.log.add(f"[chasm] {target_floor}. szint: a bejárati lépcső "
+                             f"melletti mezőre érkezel ({tx}, {ty}); a főnök "
+                             f"{boss_gap:.1f} csempére van.", "system")
+                from game.core import boss_diag
+                boss_diag.verify_chasm_landing(level, self.chasm_landing_info,
+                                               self.engine)
+                self.log.add(f"A szakadék a(z) {target_floor}. szintre vetett.",
+                             "system")
             else:
                 spot = level.nearest_walkable(old_x, old_y, rng=self.engine.rng)
                 player.x, player.y = spot
@@ -2664,6 +3138,40 @@ class Game:
             self.notify("Vérzés és sántulás - gyógyital vagy pihenés kell.")
         return True
 
+    # Chasm drops onto a boss floor land inside this Chebyshev radius around
+    # the entrance stairs tile (5x5 block: immediately surrounding the stairs).
+    CHASM_ENTRANCE_RADIUS = 2
+
+    def _entrance_landing_spot(self, level, radius: int) -> tuple[float, float]:
+        """Chasm-drop landing restricted to the entrance-stairs surround."""
+        entrance = getattr(level, "stairs_up", None) or level.start
+        ex, ey = int(entrance[0] // TILE), int(entrance[1] // TILE)
+        boss = getattr(level, "boss", None)
+        boss_alive = boss is not None and getattr(boss, "alive", False)
+        best = None
+        for oy in range(-self.CHASM_ENTRANCE_RADIUS,
+                        self.CHASM_ENTRANCE_RADIUS + 1):
+            for ox in range(-self.CHASM_ENTRANCE_RADIUS,
+                            self.CHASM_ENTRANCE_RADIUS + 1):
+                tx, ty = ex + ox, ey + oy
+                if not level.in_bounds(tx, ty):
+                    continue
+                on_entrance = (tx, ty) == (ex, ey)
+                if level.tile(tx, ty) != FLOOR and not on_entrance:
+                    continue  # FLOOR or the entrance stairs tile itself
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if not level.is_on_floor(px, py, radius):
+                    continue
+                if boss_alive and math.hypot(px - boss.x, py - boss.y) < 6.0 * TILE:
+                    continue
+                score = abs(ox) + abs(oy)
+                if best is None or score < best[0]:
+                    best = (score, px, py)
+        if best is None:
+            return level.nearest_walkable(entrance[0], entrance[1],
+                                          rng=self.engine.rng)
+        return (best[1], best[2])
+
     def _vault_drop_spot(self, level, room, radius):
         """A free, legal tile inside the vault, closest to its centre.
 
@@ -2690,6 +3198,163 @@ class Game:
     # ------------------------------------------------------------------
     # Ankh: death is not the end while the golden cross is in the pack
     # ------------------------------------------------------------------
+    def _ankh_hostile_positions(self) -> list[tuple[float, float]]:
+        """Positions of every living hostile on the current floor."""
+        level = self.level
+        positions: list[tuple[float, float]] = []
+        if level is None:
+            return positions
+        for entity in getattr(level, "entities", ()):
+            if entity is self.player:
+                continue
+            if not getattr(entity, "alive", False):
+                continue
+            if getattr(entity, "team", "enemy") == "player":
+                continue
+            if getattr(entity, "is_mirror_image", False):
+                continue
+            positions.append((float(entity.x), float(entity.y)))
+        boss = getattr(level, "boss", None)
+        if boss is not None and getattr(boss, "alive", False):
+            point = (float(boss.x), float(boss.y))
+            if point not in positions:
+                positions.append(point)
+        return positions
+
+    def _safe_ankh_spot(self, min_tiles: float = STANDARD_ANKH_SAFE_TILES
+                        ) -> tuple[float, float]:
+        """Standard Ankh landing spot: >= ``min_tiles`` from any hostile.
+
+        Scans every walkable tile centre of the floor, keeps the candidates
+        whose nearest hostile is at least ``min_tiles`` tiles away and picks
+        the one closest to the fallen hero.  If the floor is too small, falls
+        back to the tile with the largest minimum hostile distance and logs
+        an explicit diagnostic.
+        """
+        player, level, engine = self.player, self.level, self.engine
+        if level is None or player is None or engine is None:
+            return (player.x, player.y) if player is not None else (0.0, 0.0)
+        hostiles = self._ankh_hostile_positions()
+        radius = getattr(player, "radius", 11)
+        origin = (float(player.x), float(player.y))
+        best_safe = None
+        best_safe_near = math.inf
+        best_any = None
+        best_any_dist = -1.0
+        best_any_near = math.inf
+        margin = 1
+        for ty in range(margin, level.h - margin):
+            for tx in range(margin, level.w - margin):
+                cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if not level.is_on_floor(cx, cy, radius):
+                    continue
+                if hostiles:
+                    dist = min_distance_to_hostiles_tiles(
+                        cx, cy, hostiles, TILE)
+                else:
+                    dist = float("inf")
+                near = math.hypot(cx - origin[0], cy - origin[1])
+                if dist >= float(min_tiles):
+                    if near < best_safe_near:
+                        best_safe, best_safe_near = (cx, cy), near
+                elif best_safe is None:
+                    if dist > best_any_dist or (dist == best_any_dist
+                                                and near < best_any_near):
+                        best_any, best_any_dist, best_any_near = (
+                            (cx, cy), dist, near)
+        fallback = False
+        if best_safe is not None:
+            spot = best_safe
+            chosen_dist = min_distance_to_hostiles_tiles(
+                spot[0], spot[1], hostiles, TILE) if hostiles else float("inf")
+        else:
+            fallback = True
+            spot = best_any if best_any is not None else (
+                level.start[0], level.start[1])
+            chosen_dist = min_distance_to_hostiles_tiles(
+                spot[0], spot[1], hostiles, TILE) if hostiles else float("inf")
+            self.log.add(
+                f"[ankh] nincs {min_tiles:.0f} mezős biztonságos hely ezen a "
+                f"szinten ({len(hostiles)} ellenfél); tartalék: a legtávolabbi "
+                f"ellenőrzött mező {chosen_dist:.1f} mezőre.", "system")
+        info = {
+            "kind": "standard", "min_tiles": float(min_tiles),
+            "hostiles": len(hostiles), "fallback": fallback,
+            "safe_distance_tiles": (float(chosen_dist)
+                                    if chosen_dist != float("inf") else 999.0),
+            "spot": (float(spot[0]), float(spot[1])),
+            "floor_preserved": False,
+        }
+        self.ankh_revival_info = info
+        self.log.add(
+            f"[ankh] biztonságos hely: {info['safe_distance_tiles']:.1f} "
+            f"mező a legközelebbi ellenféltől"
+            + (" (tartalék)" if fallback else ""), "system")
+        return (float(spot[0]), float(spot[1]))
+
+    def _blessed_ankh_revival(self) -> bool:
+        """Blessed Ankh: revive in place, keep the whole floor untouched."""
+        player, level, engine = self.player, self.level, self.engine
+        if player is None or level is None or engine is None:
+            return False
+        # The blessed Ankh leaves the inventory at once; the vial is already
+        # empty from the blessing.
+        player.consume("ankh")
+        player.ankh_blessed = False
+        max_hp = max(1, int(player.max_hp))
+        fraction = engine.rng.uniform(BLESSED_ANKH_REVIVE_MIN_FRACTION,
+                                      BLESSED_ANKH_REVIVE_MAX_FRACTION)
+        revived_hp = max(1, min(max_hp, int(round(max_hp * fraction))))
+        player.alive = True
+        player.death_handled = False
+        player.hp = revived_hp
+        player.statuses.clear_all()
+        player.invulnerable_timer = float(BLESSED_ANKH_INVULNERABLE_SECONDS)
+        player.pending = None
+        player.moving = False
+        player.sprinting = False
+        player.z = 0.0
+        engine.player_dead = False
+        # Rising Blessed Ankh above the hero's head: floats up and fades out
+        # over exactly 2 seconds (aged by the engine every tick).
+        fx = engine.start_blessed_ankh_fx(player.x, player.y)
+        # Golden light bursts, particles and sound.
+        engine.start_ankh_rain(player.x, player.y, BLESSED_ANKH_FX_LIFE)
+        engine.add_burst(player.x, player.y, (255, 224, 130), life=1.8,
+                         radius=3.4)
+        engine.add_burst(player.x, player.y, (252, 248, 220), life=1.3,
+                         radius=2.1)
+        engine.add_burst(player.x, player.y, (255, 198, 84), life=2.2,
+                         radius=4.0)
+        self._sfx("ankh", 0.95)
+        engine.add_floating(player.x, player.y - 44, "MEGÁLDOTT ANKH",
+                            (255, 248, 220))
+        # Floor state is preserved: no explored wipe, no enemy/loot reset, no
+        # backpack, no position change.
+        self._clear_path()
+        self.renderer.focus(player)
+        self.log.add("A megáldott Ankh arany fényben emelkedik a vándor fölé: "
+                     "az egész szint érintetlen marad, "
+                     f"{revived_hp}/{max_hp} HP-val és 5 mp "
+                     "halhatatlansággal éledsz fel.", "magic")
+        self.notify("Megáldott Ankh - helyben újjáéledtél, a szint érintetlen "
+                    f"({revived_hp}/{max_hp} HP, 5 mp halhatatlanság)")
+        self.ankh_revival_info = {
+            "kind": "blessed", "removed": True,
+            "removed_from_inventory": player.item_count("ankh") <= 0,
+            "hp_fraction": float(fraction), "hp": revived_hp,
+            "max_hp": max_hp,
+            "invulnerability": float(BLESSED_ANKH_INVULNERABLE_SECONDS),
+            "floor_preserved": True,
+            "position": (float(player.x), float(player.y)),
+            "fx_life": float(fx.get("life", BLESSED_ANKH_FX_LIFE)),
+            "fx_rise_tiles": float(fx.get("rise_tiles", 1.9)),
+            "golden_bursts": 3,
+        }
+        self.state = "playing"
+        self.paused = False
+        return True
+
     def _try_ankh_revival(self) -> bool:
         """Burn the Ankh: revive with two items, a green bag holds the rest.
 
@@ -2703,6 +3368,8 @@ class Game:
             return False
         if player.item_count("ankh") <= 0:
             return False
+        if getattr(player, "ankh_blessed", False):
+            return self._blessed_ankh_revival()
         player.consume("ankh")
 
         # Exactly two item stacks survive: the worn weapon first, then the
@@ -2740,7 +3407,12 @@ class Game:
         player.weapon_upgrades = {key: player.weapon_upgrades.get(key, 0)
                                   for key in player.weapons}
         if player.armor_key and player.armor_key not in player.inventory:
-            player.armor_key = "robes"
+            if player.is_kensai:
+                player.armor_key = ""
+            else:
+                # Fallback body wear: the shared starting cloth tunic.
+                player.armor_key = "cloth"
+                player.inventory["cloth"] = 1
         if player.shield_key and player.shield_key not in player.inventory:
             player.shield_key = None
         if player.helm_key and player.helm_key not in player.inventory:
@@ -2758,14 +3430,19 @@ class Game:
         player.sprinting = False
         self.engine.player_dead = False
 
-        # Random legal landing spot on this floor.
-        spot = level.nearest_walkable(
-            self.engine.rng.uniform(TILE, (level.w - 1) * TILE),
-            self.engine.rng.uniform(TILE, (level.h - 1) * TILE),
-            rng=self.engine.rng,
-        )
+        # Safe landing spot: no enemy, miniboss or hostile entity within a
+        # minimum radius of 20 tiles (explicitly logged fallback when the
+        # floor is too cramped to satisfy that radius).
+        spot = self._safe_ankh_spot(min_tiles=STANDARD_ANKH_SAFE_TILES)
         player.x, player.y = spot
         player.z = 0.0
+        safe_info = getattr(self, "ankh_revival_info", {})
+        safe_info.update({
+            "kind": "standard", "spot": (player.x, player.y),
+            "hp_fraction": 0.35, "invulnerability": float(
+                player.invulnerable_timer),
+        })
+        self.ankh_revival_info = safe_info
 
         # The rest of the loot waits in a green backpack, far enough that it
         # has to be searched for.
@@ -2829,7 +3506,7 @@ class Game:
             target = self._assist_attack_target(self.mouse_pos, world)
             if target is None:
                 target = self.hover_target or self.engine.nearest_enemy(world[0], world[1], 44)
-                if target is not None and not self.level.is_visible_px(target.x, target.y):
+                if target is not None and not self._enemy_visible(target):
                     target = None
             if target is not None and not self.paused \
                     and not self.engine.in_reach(self.player, target, self.player.attack_style()):
@@ -2902,9 +3579,114 @@ class Game:
         self.notify(f"{item_display_name(key, self.player)} nem dobható el most.")
         return False
 
+    # ------------------------------------------------------------------
+    # Dew Vial / Dewdrop / Ankh blessing
+    # ------------------------------------------------------------------
+    def _trample_dewdrop_roll(self, tx: int, ty: int, rng=None) -> int | None:
+        """Roll one trampled tall-grass tile: variant 0..2 or None."""
+        if rng is None:
+            rng = self.engine.rng if self.engine is not None else None
+        if rng is None:
+            return None
+        if not drop_chance_hit(rng.random()):
+            return None
+        return dewdrop_variant_for_roll(rng.random())
+
+    def collect_dewdrop(self, tx: int, ty: int, variant: int | None = None
+                        ) -> bool:
+        """Add one Dewdrop (up to 20/20) and show/log the feedback."""
+        player, engine = self.player, self.engine
+        if player is None or engine is None:
+            return False
+        if variant is None:
+            variant = dewdrop_variant_for_roll(engine.rng.random())
+        variant = max(0, min(2, int(variant)))
+        cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+        engine.spawn_dewdrop_fx(cx, cy - 10, variant)
+        before = clamp_dew(getattr(player, "dew_charge", 0))
+        if before >= DEW_VIAL_MAX:
+            engine.add_floating(cx, cy - 18, "TELI (20/20)",
+                                (170, 226, 236))
+            return False
+        after = before + 1
+        player.dew_charge = after
+        self._sfx("dewdrop", 0.7)
+        stage_before = dew_vial_stage(before)
+        stage_after = dew_vial_stage(after)
+        engine.add_floating(cx, cy - 18, f"{after}/{DEW_VIAL_MAX}",
+                            (150, 236, 246))
+        if after >= DEW_VIAL_MAX:
+            engine.add_burst(player.x, player.y, (120, 240, 238), life=1.0,
+                             radius=1.5)
+            self.log.add("Harmatcsepp: a Harmatfiola megtelt (20/20). "
+                         "Kattints az Ankh-ra a hátizsákban a megáldáshoz.",
+                         "magic")
+            self.notify("Harmatfiola megtelt (20/20) - az Ankh megáldható")
+        elif stage_after != stage_before:
+            self.log.add(f"Harmatcsepp felvéve ({after}/{DEW_VIAL_MAX}) - "
+                         f"a Harmatfiola külseje megváltozott "
+                         f"({stage_after}).", "magic")
+        else:
+            self.log.add(f"Harmatcsepp felvéve ({after}/{DEW_VIAL_MAX}).",
+                         "magic")
+        return True
+
+    def _collect_grass_tramples(self) -> None:
+        """Drain newly trampled tall-grass tiles: 10% Dewdrop chance each."""
+        level, engine = self.level, self.engine
+        if level is None or engine is None or self.player is None:
+            return
+        events = getattr(level, "trample_events", None)
+        if not events:
+            return
+        for tx, ty in events:
+            if not drop_chance_hit(engine.rng.random()):
+                continue
+            variant = dewdrop_variant_for_roll(engine.rng.random())
+            self.collect_dewdrop(tx, ty, variant)
+        events.clear()
+
+    def bless_ankh(self) -> bool:
+        """Spend a full 20/20 Dew Vial to bless the carried Ankh."""
+        player, engine = self.player, self.engine
+        if player is None:
+            return False
+        if player.item_count("ankh") <= 0:
+            self.notify("Nincs Ankh a hátizsákban.")
+            return False
+        if getattr(player, "ankh_blessed", False):
+            self.notify("Az Ankh már meg van áldva.")
+            return False
+        charge = clamp_dew(getattr(player, "dew_charge", 0))
+        if charge < DEW_VIAL_MAX:
+            message = (f"A megáldáshoz teli Harmatfiola kell "
+                       f"({charge}/{DEW_VIAL_MAX}).")
+            self.notify(message)
+            self.log.add(message, "system")
+            self._sfx("click", 0.4)
+            return False
+        player.ankh_blessed = True
+        player.dew_charge = 0
+        self._sfx("ankh", 0.9)
+        if engine is not None:
+            engine.add_burst(player.x, player.y, (250, 252, 255),
+                             life=1.3, radius=2.4)
+            engine.add_burst(player.x, player.y, (255, 226, 130),
+                             life=1.0, radius=1.6)
+            engine.add_floating(player.x, player.y - 36, "MEGÁLDVA",
+                                (255, 252, 236))
+        self.log.add("Az Ankh megáldva: a Harmatfiola kiürült (0/20), az Ankh "
+                     "fehér fénnyel villog. Halálkor az egész szint érintetlen "
+                     "marad, 70-100% HP-val és 5 mp halhatatlansággal.", "magic")
+        self.notify("Ankh megáldva - a Harmatfiola kiürült (0/20)")
+        return True
+
     def _use_item(self, key: str) -> None:
         if key == "tengu_mask":
             self._use_tengu_mask()
+            return
+        if key == "ankh":
+            self.bless_ankh()
             return
         if key in ("identify", "upgrade_scroll", "remove_curse"):
             # The three scrolls open their own menu, so the 2 second rule and
@@ -3331,6 +4113,10 @@ class Game:
             perfect = "sebzés és találat javul"
         else:
             level = self.player.upgrade_armor(key)
+            upgraded = self.player.last_upgraded_key
+            if self.player.gear_base(upgraded) in ARMORS:
+                # Choosing a body-armour row puts the improved piece on.
+                self.player.armor_key = upgraded
             name = (ARMORS if self.player.gear_base(key) in ARMORS else SHIELDS)[
                 self.player.gear_base(key)].name
             perfect = "AC javul, erőigény csökken, állapot helyreáll"
@@ -3437,17 +4223,10 @@ class Game:
             self.mouse_move = (self.mouse_move + 1) % 3
             self.persist_settings()
         elif action == "camera_toggle":
-            mode = self.renderer.camera.toggle_mode()
-            if mode == "follow" and self.player is not None:
-                self.renderer.focus(self.player)
-            elif self.level is not None:
-                self.renderer.camera.clamp_free(self.level)
-            self.notify("Kamera: követő" if mode == "follow"
-                        else "Kamera: szabad (húzd az egérrel)")
-            self.persist_settings()
+            self._toggle_camera_mode(persist=True)
         elif action in ("pitch_down", "pitch_up"):
             delta = -5.0 if action == "pitch_down" else 5.0
-            self.renderer.camera.set_pitch(self.renderer.camera.pitch_deg + delta)
+            self.renderer.camera.adjust_pitch(delta)
             self.persist_settings()
         elif action == "camzoom_in":
             self.renderer.camera.zoom(-1.0)
@@ -3464,9 +4243,18 @@ class Game:
             self.show_menu = False
             self.show_keys = True
             self._capture_action = None
+            self._capture_release_key = None
+            self.keybind_feedback = None
+            self.hud.keybind_scroll = 0.0
             self.paused = True
         elif action == "reset_keys":
             self.keybinds.reset()
+            if self.mode == "menu":
+                self.menu._set_feedback("Minden billentyű az alapértelmezésre állt.", True)
+            else:
+                self.keybind_feedback = {
+                    "message": "Minden billentyű az alapértelmezésre állt.",
+                    "ok": True, "until": pygame.time.get_ticks() + 2600}
         elif action == "save_settings":
             self.persist_settings()
             self.menu.state = "root"
@@ -3601,7 +4389,6 @@ class Game:
         self.sign_popup.reset()
         self.sign_popup.reset_run()
         self.examiner.close()
-        self._sign_suppressed = set()
         self.quit_confirm = False
         self.upgrade_menu = False
         self.curse_menu = False
@@ -3623,12 +4410,17 @@ class Game:
         if self.mode == "menu":
             self.menu.update(dt)
             return
-        # Star sparkles keep animating and fading even while the panel is up.
+        # The star swarms keep hovering around the unread signs.
         self.sign_popup.update(dt)
         if self.viewer_active:
             self.viewer.tick(dt)
         self._tick_quick_hold()
-        self.renderer.camera.update_zoom(dt)
+        modal = self.modal_active()
+        self.renderer.camera.set_input_blocked(modal)
+        if modal:
+            # No drag or manual pan may survive an overlay opening.
+            self._drag = None
+        self.renderer.camera.update(dt)
         if self.state != "playing":
             if self.player is not None:
                 self.player.moving = False
@@ -3648,6 +4440,23 @@ class Game:
             if self.player is not None:
                 self.player.moving = False
                 self.player.sprinting = False
+            return
+        if self.cutscene is not None:
+            if self.player is not None:
+                self.player.moving = False
+                self.player.sprinting = False
+            if self.cutscene.get("kind") == "gate_sink":
+                # Gate-sinking cutscene: half-side angled camera, the hero
+                # walks to 3-5 tiles from the gate, all gates sink together,
+                # then control returns cleanly.
+                self._tick_gate_cutscene(dt)
+                if self.cutscene is not None:
+                    self._sync_gate_cutscene_camera(dt)
+                return
+            # Exit cutscene: the hero stands still while the screen sinks
+            # into darkness and the next floor (Dwarf City gate) loads.
+            self._tick_cutscene(dt)
+            self._sync_camera(dt)
             return
         # A Kensai with unspent proficiency points gets the allocation popup
         # as soon as no other panel is in the way.
@@ -3678,12 +4487,13 @@ class Game:
             return
         self.elapsed += dt
         self._move_player(dt)
+        self._collect_grass_tramples()
         self._track_gear_steps()
         self._auto_open_chests()
-        self._update_signs()
         self._update_well()
         self._update_shop()
         self.engine.update(dt)
+        self._maybe_start_boss_cutscene()
         if self.viewer_active:
             self.viewer.enforce()
         self._update_hunger(dt)
@@ -3700,10 +4510,17 @@ class Game:
             # The Ankh gets the first word: it revives the hero, drops the rest
             # of the loot in a green rucksack and resets the explored map.
             if not self._try_ankh_revival():
+                self._sfx("death", 1.0)
                 self.state = "dead"
                 self.paused = False
 
     EDGE_PAN_MARGIN = 16.0
+    FREE_RETURN_DISTANCE = 6.0
+    CAMERA_LOOKAHEAD_MOVE = 0.85
+    CAMERA_LOOKAHEAD_TARGET = 0.30
+    CAMERA_LOOKAHEAD_TARGET_MAX = 1.1
+    CAMERA_LOOKAHEAD_CURSOR = 0.10
+    CAMERA_LOOKAHEAD_CURSOR_MAX = 0.45
 
     def _clamp_camera(self) -> None:
         camera = self.renderer.camera
@@ -3715,19 +4532,196 @@ class Game:
             camera.clamp_offset(self.level, self.player.x / TILE,
                                 self.player.y / TILE)
 
+    def _toggle_camera_mode(self, persist: bool = False) -> str:
+        """One-key follow/free switch without a jump or a snapped focus."""
+        camera = self.renderer.camera
+        self._drag = None
+        mode = camera.toggle_mode()
+        if mode == "follow" and self.player is not None and self.level is not None:
+            self._free_anchor = None
+            camera.follow(self.player.x / TILE, self.player.y / TILE,
+                          self.level, smooth=True, snap_on_jump=False)
+        else:
+            if self.player is not None:
+                self._free_anchor = (self.player.x, self.player.y)
+            else:
+                self._free_anchor = None
+            if self.level is not None:
+                camera.clamp_free(self.level)
+        self.notify("Kamera: követő" if mode == "follow"
+                    else "Kamera: szabad (húzd az egérrel, V: vissza)")
+        if persist:
+            self.persist_settings()
+        return mode
+
+    def _focus_on_player(self, snap: bool = False,
+                         reset_profile: bool = False) -> None:
+        """Return the camera to the hero, optionally resetting the profile."""
+        camera = self.renderer.camera
+        if reset_profile:
+            camera.reset_profile(reset_yaw=True)
+            camera.reset_offset()
+            camera.set_lookahead(0.0, 0.0)
+            camera.lookahead[0] = 0.0
+            camera.lookahead[1] = 0.0
+        camera.set_mode("follow")
+        self._free_anchor = None
+        if self.player is None or self.level is None:
+            return
+        if snap:
+            self.renderer.focus(self.player)
+            camera.reset_offset()
+        else:
+            camera.set_lookahead(0.0, 0.0)
+            camera.lookahead[0] = 0.0
+            camera.lookahead[1] = 0.0
+            camera.follow(self.player.x / TILE, self.player.y / TILE,
+                          self.level, smooth=True, snap_on_jump=False)
+
+    def _reset_camera_profile(self) -> None:
+        """Middle double-click: back to the default zoom, tilt and yaw."""
+        camera = self.renderer.camera
+        camera.reset_profile(reset_yaw=True)
+        camera.reset_offset()
+        camera.set_lookahead(0.0, 0.0)
+        camera.lookahead[0] = 0.0
+        camera.lookahead[1] = 0.0
+        self.notify("Kamera alaphelyzet")
+        self.persist_settings()
+
+    def _camera_active_target(self):
+        """The visible opponent the camera should gently frame in combat."""
+        player = self.player
+        if player is None or self.level is None:
+            return None
+        pending = getattr(player, "pending", None)
+        target = getattr(pending, "target", None) if pending is not None else None
+        if target is not None and not (getattr(target, "alive", False)
+                                       and self._enemy_visible(target)):
+            target = None
+        hover = self.hover_target
+        if target is None and hover is not None and hover.alive \
+                and self._enemy_visible(hover):
+            target = hover
+        if target is None and self.engine is not None:
+            near = self.engine.nearest_enemy(player.x, player.y, 2.8 * TILE)
+            if near is not None and near.alive and self._enemy_visible(near):
+                target = near
+        return target
+
+    def _camera_lookahead_goal(self, target):
+        """Small, damped focus offset towards motion, target or cursor."""
+        player = self.player
+        mx = my = 0.0
+        if player.moving:
+            facing = getattr(player, "facing", (0.0, 0.0))
+            mx += facing[0] * self.CAMERA_LOOKAHEAD_MOVE
+            my += facing[1] * self.CAMERA_LOOKAHEAD_MOVE
+        if target is not None:
+            dx = (target.x - player.x) / TILE
+            dy = (target.y - player.y) / TILE
+            dist = math.hypot(dx, dy)
+            if dist > 1e-3:
+                scale = min(self.CAMERA_LOOKAHEAD_TARGET,
+                            self.CAMERA_LOOKAHEAD_TARGET_MAX / dist)
+                mx += dx * scale
+                my += dy * scale
+        else:
+            cx, cy = self._mouse_canvas()
+            if (24.0 <= cx <= self.view_w - 24.0
+                    and 24.0 <= cy <= self.view_h - 24.0):
+                world = self._world_at(self.mouse_pos)
+                if world is not None:
+                    dx = (world[0] - player.x) / TILE
+                    dy = (world[1] - player.y) / TILE
+                    dist = math.hypot(dx, dy)
+                    if 0.3 < dist <= 6.0:
+                        scale = min(self.CAMERA_LOOKAHEAD_CURSOR,
+                                    self.CAMERA_LOOKAHEAD_CURSOR_MAX / dist)
+                        mx += dx * scale
+                        my += dy * scale
+        length = math.hypot(mx, my)
+        if length > LOOKAHEAD_MAX:
+            scale = LOOKAHEAD_MAX / length
+            mx *= scale
+            my *= scale
+        return mx, my
+
     def _sync_camera(self, dt: float) -> None:
         """One place decides whether the camera follows or stays put."""
         camera = self.renderer.camera
-        if camera.mode == "free":
-            camera.clamp_free(self.level)
+        if self.level is None or self.player is None:
             return
-        camera.follow(self.player.x / TILE, self.player.y / TILE, self.level)
-        if self.player.moving and self._drag is None and self._camera_manual <= 0.0:
+        player = self.player
+        hero_tx = player.x / TILE
+        hero_ty = player.y / TILE
+        target = self._camera_active_target()
+        camera.update_context(self.level, hero_tx, hero_ty,
+                              combat=target is not None)
+        last = self._camera_last_hero
+        if camera.mode == "free":
+            # A teleport scroll in free mode must not leave the camera on the
+            # old side of the floor: cut to the hero and clamp to the map.
+            if math.hypot(player.x - last[0], player.y - last[1]) > 2.75 * TILE:
+                camera.snap_to_target(hero_tx, hero_ty)
+                camera.clamp_free(self.level)
+                camera.set_lookahead(0.0, 0.0)
+                self._free_anchor = (player.x, player.y)
+            last[0] = player.x
+            last[1] = player.y
+            camera.set_lookahead(0.0, 0.0)
+            camera.clamp_free(self.level)
+            if self._free_anchor is None:
+                self._free_anchor = (player.x, player.y)
+            elif math.hypot(player.x - self._free_anchor[0],
+                            player.y - self._free_anchor[1]) > self.FREE_RETURN_DISTANCE * TILE:
+                # The hero walked far away from the free camera: glide back.
+                camera.set_mode("follow")
+                self._free_anchor = None
+                camera.follow(hero_tx, hero_ty, self.level, smooth=True,
+                              snap_on_jump=False)
+                self.notify("Kamera: követő (a hős elmozdult)")
+            return
+        last[0] = player.x
+        last[1] = player.y
+        self._free_anchor = None
+        if player.moving and self._drag is None and self._camera_manual <= 0.0:
             # A drag/edge pan is temporary: while the hero walks, the follow
             # camera glides back onto the character instead of drifting away.
             decay = max(0.0, 1.0 - 2.5 * dt)
             camera.offset[0] *= decay
             camera.offset[1] *= decay
+        look_x, look_y = self._camera_lookahead_goal(target)
+        camera.set_lookahead(look_x, look_y)
+        camera.follow(hero_tx, hero_ty, self.level, smooth=True)
+        # Death-explosion screen shake: short deterministic camera jitter.
+        engine = getattr(self, "engine", None)
+        if engine is not None and getattr(engine, "shake_timer", 0.0) > 0.0:
+            amp = float(engine.shake_strength) * min(
+                1.0, float(engine.shake_timer) / 0.25)
+            t = float(engine.shake_time)
+            camera.offset[0] += math.sin(t * 71.0) * amp
+            camera.offset[1] += math.cos(t * 57.0) * amp
+
+    def _edge_pan_dir(self, mx: float, my: float,
+                      view_w: float, view_h: float):
+        """Edge-pan strength: (side, forward) in screen space.
+
+        ``side`` > 0 is the right edge, ``forward`` > 0 is the top edge.
+        Both the pan motion and the arrow cursor read this one helper, so the
+        arrow always points where the camera actually moves.
+        """
+        margin = float(self.EDGE_PAN_MARGIN)
+        side = forward = 0.0
+        if mx < margin:
+            side = -(1.0 - max(0.0, mx) / margin)
+        elif mx > view_w - margin:
+            side = 1.0 - max(0.0, view_w - mx) / margin
+        if my < margin:
+            forward = 1.0 - max(0.0, my) / margin
+        elif my > view_h - margin:
+            forward = -(1.0 - max(0.0, view_h - my) / margin)
+        return side, forward
 
     def _update_edge_pan(self, dt: float) -> None:
         """Baldur's Gate 1 style edge panning.
@@ -3749,21 +4743,12 @@ class Game:
         view_w, view_h = float(self.view_w), float(self.view_h)
         if not (-4.0 <= mx <= view_w + 4.0 and -4.0 <= my <= view_h + 4.0):
             return
-        margin = self.EDGE_PAN_MARGIN
-        side = forward = 0.0
-        if mx < margin:
-            side = -(1.0 - max(0.0, mx) / margin)
-        elif mx > view_w - margin:
-            side = 1.0 - max(0.0, view_w - mx) / margin
-        if my < margin:
-            forward = 1.0 - max(0.0, my) / margin
-        elif my > view_h - margin:
-            forward = -(1.0 - max(0.0, view_h - my) / margin)
+        side, forward = self._edge_pan_dir(mx, my, view_w, view_h)
         if not side and not forward:
             return
         camera = self.renderer.camera
-        fx, fy = camera.forward_xz()
-        rx, ry = camera.right_xz()
+        fx, fy = camera.forward[0], camera.forward[1]
+        rx, ry = camera.right[0], camera.right[1]
         speed = 9.0 * (0.75 + 0.5 * camera.zoom_ratio)
         camera.pan((rx * side + fx * forward) * speed * dt,
                    (ry * side + fy * forward) * speed * dt)
@@ -3827,8 +4812,8 @@ class Game:
             # screen, whatever the current yaw is.  Both basis vectors are
             # horizontal (y = 0) and normalised.
             camera = self.renderer.camera
-            fx, fy = camera.forward_xz()
-            rx, ry = camera.right_xz()
+            fx, fy = camera.forward[0], camera.forward[1]
+            rx, ry = camera.right[0], camera.right[1]
             dx = fx * forward + rx * side
             dy = fy * forward + ry * side
             length = math.hypot(dx, dy)
@@ -3902,10 +4887,356 @@ class Game:
             return
         if math.hypot(self.player.x - self.level.stairs[0],
                       self.player.y - self.level.stairs[1]) < 20:
+            if self.floor == 15 and not self.level.exit_locked:
+                # DM-300 exit: fade to black and hand off to floor 21.
+                self._transition_cooldown = 0.6
+                self._begin_descent_cutscene(21)
+                return
             self.log.add(f"Lejártál a {self.floor + 1}. szintre.", "system")
             self.load_floor(self.floor + 1)
         elif self.level.exit_locked and self._stairs_note_cooldown <= 0:
             self._stairs_note_cooldown = 3.0
+
+    DESCENT_DURATION = 1.8
+    DESCENT_LOAD_AT = 0.95
+
+    def _begin_descent_cutscene(self, target_floor: int) -> None:
+        """Start the DM-300 darkness-descent exit cutscene."""
+        if self.cutscene is not None:
+            return
+        self.cutscene = {"kind": "descent", "timer": 0.0,
+                         "duration": self.DESCENT_DURATION,
+                         "load_at": self.DESCENT_LOAD_AT,
+                         "target": int(target_floor), "loaded": False}
+        if self.player is not None:
+            self.player.moving = False
+            self.player.sprinting = False
+        self._clear_path()
+        self._sfx("descend", 0.95)
+        self.log.add("Alászállsz a sötét folyosón a Dwarf City kapujához...", "system")
+
+    # ------------------------------------------------------------------
+    # Gate-sinking cutscene (half-side / angled camera)
+    # ------------------------------------------------------------------
+    GATE_CUTSCENE_LOW_TILES = 3.0
+    GATE_CUTSCENE_HIGH_TILES = 5.0
+    GATE_CUTSCENE_PITCH = 28.0
+    GATE_CUTSCENE_DISTANCE = 11.0
+
+    def _gate_center(self, level=None):
+        level = level or self.level
+        tiles = list(getattr(level, "boss_gate_tiles", ()) or ())
+        if not tiles:
+            return None
+        gx = sum(t[0] for t in tiles) / len(tiles) + 0.5
+        gy = sum(t[1] for t in tiles) / len(tiles) + 0.5
+        return (gx * TILE, gy * TILE)
+
+    def _choose_gate_cutscene_spot(self, level, gate_x: float, gate_y: float,
+                                   radius: int):
+        """Walkable, gate-seeing tile 3-5 tiles away, nearest to the hero."""
+        low = self.GATE_CUTSCENE_LOW_TILES
+        high = self.GATE_CUTSCENE_HIGH_TILES
+        best = None
+        best_any = None
+        for ty in range(level.h):
+            for tx in range(level.w):
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                dist = math.hypot(px - gate_x, py - gate_y) / TILE
+                if level.tile(tx, ty) != FLOOR:
+                    continue
+                if not level.is_on_floor(px, py, radius):
+                    continue
+                hero_gap = math.hypot(px - self.player.x, py - self.player.y)
+                if low - 0.05 <= dist <= high + 0.05:
+                    if level.has_los((px, py), (gate_x, gate_y)):
+                        if best is None or hero_gap < best[0]:
+                            best = (hero_gap, px, py, dist)
+                off = abs(dist - 4.0)
+                if best_any is None or off < best_any[0]:
+                    best_any = (off, px, py, dist)
+        if best is not None:
+            return best[1], best[2], best[3]
+        if best_any is not None:
+            return best_any[1], best_any[2], best_any[3]
+        return None
+
+    def _maybe_start_boss_cutscene(self) -> None:
+        engine = getattr(self, "engine", None)
+        level = getattr(self, "level", None)
+        if engine is None or level is None or self.cutscene is not None:
+            return
+        if self.player is None:
+            return
+        bc = getattr(engine, "boss_cutscene", None)
+        if not bc or not bc.get("active") or bc.get("kind") != "gate_sink":
+            return
+        self._begin_gate_cutscene(level, bc)
+
+    def _begin_gate_cutscene(self, level, bc) -> None:
+        gate = self._gate_center(level)
+        if gate is None:
+            return
+        picked = self._choose_gate_cutscene_spot(level, gate[0], gate[1],
+                                                 self.player.radius)
+        if picked is None:
+            picked = (self.player.x, self.player.y,
+                      math.hypot(self.player.x - gate[0],
+                                 self.player.y - gate[1]) / TILE)
+        spot = (picked[0], picked[1])
+        dist_tiles = float(picked[2])
+        cam = self.renderer.camera
+        saved = {"mode": cam.mode, "yaw": float(cam.desired_yaw),
+                 "pitch": float(cam.base_pitch),
+                 "distance": float(cam.target_distance)}
+        dx, dy = gate[0] - spot[0], gate[1] - spot[1]
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        perp_x, perp_y = -uy, ux
+        off_x = ux * 0.35 + perp_x * 0.94
+        off_y = uy * 0.35 + perp_y * 0.94
+        yaw = math.atan2(off_x, off_y)
+        self.renderer.static_light_anchor = (self.player.x / TILE,
+                                             self.player.y / TILE)
+        level.cutscene_full_visibility = True
+        self.renderer._visibility_diag_key = None
+        level.fov_locked = True
+        cam.set_mode("follow")
+        mid_x = (spot[0] + gate[0]) * 0.5 / TILE
+        mid_y = (spot[1] + gate[1]) * 0.5 / TILE
+        cam.snap_to(mid_x, mid_y)
+        cam.set_yaw(yaw, immediate=True)
+        cam.set_pitch(self.GATE_CUTSCENE_PITCH)
+        cam.zoom_to(self.GATE_CUTSCENE_DISTANCE)
+        cam.snap_profile()
+        cam.base_pitch = self.GATE_CUTSCENE_PITCH
+        cam.desired_pitch = self.GATE_CUTSCENE_PITCH
+        cam.pitch_deg = self.GATE_CUTSCENE_PITCH
+        self._clear_path()
+        self.player.moving = False
+        self.player.sprinting = False
+        gates = list(getattr(level, "boss_gate_tiles", ()) or ())
+        from game.core.pathfinding import find_path
+        path = find_path(level, self.player.x, self.player.y,
+                         spot[0], spot[1], self.player.radius,
+                         allow_chasm=False)
+        self.cutscene = {
+            "kind": "gate_sink", "timer": 0.0,
+            "spot": spot, "gate": gate, "gate_tiles": gates,
+            "distance_tiles": dist_tiles, "walked": False,
+            "path": path, "path_index": 0,
+            "sink_last": 0.0, "sink_monotonic": True, "sink_samples": 0,
+            "walk_start": (float(self.player.x), float(self.player.y)),
+            "camera": saved, "camera_yaw": yaw,
+            "camera_pitch": self.GATE_CUTSCENE_PITCH,
+        }
+        self.last_cutscene_info = {
+            "kind": "gate_sink", "hero_target": spot, "gate": gate,
+            "distance_tiles": dist_tiles, "camera_yaw": yaw,
+            "camera_pitch": self.GATE_CUTSCENE_PITCH,
+            "gate_count": len(gates), "all_sunk_together": True,
+            "gates_sunk": 0, "gates_total": len(gates),
+            "gate_sink_final": 0.0, "sink_monotonic": True,
+            "finished": False,
+        }
+        self.log.add(f"[cutscene] Féloldalas, szögletes kamera: a hős a kapu "
+                     f"elé sétál ({dist_tiles:.1f} csempe), mind a {len(gates)} "
+                     f"zárókapu egyszerre süllyed.", "system")
+
+    def _sync_gate_cutscene_camera(self, dt: float) -> None:
+        cs = self.cutscene
+        if cs is None or cs.get("kind") != "gate_sink":
+            return
+        cam = self.renderer.camera
+        spot, gate = cs["spot"], cs["gate"]
+        mid_x = (spot[0] + gate[0]) * 0.5 / TILE
+        mid_y = (spot[1] + gate[1]) * 0.5 / TILE
+        cam.set_lookahead(0.0, 0.0)
+        # Snap the framing target: the shot stays still (and cached) while
+        # the hero walks and the gates sink, instead of easing every frame.
+        cam.follow(mid_x, mid_y, self.level, smooth=False)
+        cam.desired_yaw = float(cs["camera_yaw"])
+        cam.desired_pitch = float(cs["camera_pitch"])
+
+    def _tick_gate_cutscene(self, dt: float) -> None:
+        cs = self.cutscene
+        if cs is None or cs.get("kind") != "gate_sink":
+            return
+        # Frame-time budget guard: a long stall can never skip the cutscene
+        # state machine or push the hero through the gate in one giant step.
+        dt = max(0.0, min(0.05, float(dt)))
+        cs["timer"] = min(30.0, float(cs.get("timer", 0.0)) + dt)
+        level = self.level
+        player = self.player
+        if level is not None:
+            sink = float(getattr(level, "gate_sink", 0.0))
+            if sink + 1e-9 < float(cs.get("sink_last", 0.0)):
+                cs["sink_monotonic"] = False
+            cs["sink_last"] = sink
+            cs["sink_samples"] = int(cs.get("sink_samples", 0)) + 1
+        if level is not None and player is not None:
+            if not cs.get("walked"):
+                path = cs.get("path") or []
+                index = int(cs.get("path_index", 0))
+                waypoint = path[index] if index < len(path) else cs["spot"]
+                dx, dy = waypoint[0] - player.x, waypoint[1] - player.y
+                dist = math.hypot(dx, dy)
+                step = max(1.5, player.speed * player.speed_multiplier * TILE * dt)
+                if dist <= step:
+                    player.x, player.y = waypoint
+                    if index < len(path):
+                        index += 1
+                        cs["path_index"] = index
+                    if index >= len(path) or dist <= 1.0:
+                        player.x, player.y = cs["spot"]
+                        cs["walked"] = True
+                        player.moving = False
+                else:
+                    ux, uy = dx / dist, dy / dist
+                    nx, ny = player.x + ux * step, player.y + uy * step
+                    if player.can_move_to(level, nx, ny):
+                        player.x, player.y = nx, ny
+                    elif player.can_move_to(level, nx, player.y):
+                        player.x = nx
+                    elif player.can_move_to(level, player.x, ny):
+                        player.y = ny
+                    else:
+                        player.x, player.y = cs["spot"]
+                        cs["walked"] = True
+                        player.moving = False
+                    player.facing = (ux, uy)
+                if cs.get("walked"):
+                    player.moving = False
+                    player.facing = ((cs["gate"][0] - player.x,
+                                      cs["gate"][1] - player.y))
+            # Keep the initial FOV while the hero walks inside the active
+            # room (all room tiles already render at full detail); refresh it
+            # once on arrival so the cutscene camera stays still and cached.
+            if not cs.get("fov_walk_init"):
+                level.update_fov(player.x, player.y, force=True)
+                cs["fov_walk_init"] = True
+            if cs.get("walked") and not cs.get("fov_done"):
+                level.fov_locked = False
+                level.update_fov(player.x, player.y, force=True)
+                self.renderer.static_light_anchor = (player.x / TILE,
+                                                     player.y / TILE)
+                cs["fov_done"] = True
+        if self.engine is not None:
+            self.engine.update(dt)
+        gates_done = True
+        lcs = getattr(level, "gate_cutscene", None) if level is not None else None
+        if lcs is not None:
+            gates_done = bool(lcs.get("done"))
+        seq = (getattr(self.engine, "boss_death_sequence", None)
+               if self.engine is not None else None)
+        seq_done = True if seq is None else bool(seq.get("done"))
+        if gates_done and seq_done and cs.get("walked"):
+            self._finish_gate_cutscene()
+
+    def _finish_gate_cutscene(self) -> None:
+        cs = self.cutscene
+        if cs is None:
+            return
+        self.cutscene = None
+        self.renderer.static_light_anchor = None
+        if self.level is not None:
+            self.level.fov_locked = False
+            self.level.cutscene_full_visibility = False
+            self.renderer._visibility_diag_key = None
+            self.renderer._gate_clip_log_bucket = None
+        player = self.player
+        if player is not None:
+            player.moving = False
+            player.sprinting = False
+            player.pending = None
+        cam = self.renderer.camera
+        saved = cs.get("camera") or {}
+        if saved:
+            cam.set_yaw(float(saved.get("yaw", cam.desired_yaw)), immediate=True)
+            cam.set_pitch(float(saved.get("pitch", cam.base_pitch)))
+            cam.zoom_to(float(saved.get("distance", cam.target_distance)))
+            cam.snap_profile()
+            if saved.get("mode") == "free":
+                cam.set_mode("free")
+        if player is not None and self.level is not None:
+            cam.follow(player.x / TILE, player.y / TILE, self.level)
+            cam.set_lookahead(0.0, 0.0)
+            self._camera_last_hero[0] = player.x
+            self._camera_last_hero[1] = player.y
+        self._transition_cooldown = max(self._transition_cooldown, 0.8)
+        info = getattr(self, "last_cutscene_info", None)
+        if isinstance(info, dict):
+            info["finished"] = True
+            info["hero_final"] = (player.x, player.y) if player is not None else None
+            info["elapsed"] = float(cs.get("timer", 0.0))
+            lcs = (getattr(self.level, "gate_cutscene", None)
+                   if self.level is not None else None) or {}
+            info["gate_sink_final"] = float(getattr(self.level, "gate_sink", 0.0))
+            info["gates_sunk"] = int(lcs.get("sunk", 0))
+            info["gates_total"] = int(lcs.get("gates", 0))
+            info["sink_monotonic"] = bool(cs.get("sink_monotonic", True))
+            lvl = self.level
+            info["gate_explosions"] = int(getattr(lvl, "gate_cutscene_explosions", 0))
+            info["gate_remnants"] = int(getattr(lvl, "gate_remnants", 0))
+            info["gate_blocks_left"] = len(getattr(lvl, "boss_gate_tiles", ()) or ())
+            info["gates_removed"] = len(getattr(lvl, "removed_gate_tiles", ()) or ())
+        from game.core import boss_diag
+        clip_info = dict(getattr(self.renderer, "last_gate_clip_info", None) or {})
+        lvl_after = self.level
+        if lvl_after is not None:
+            leftover = len(getattr(lvl_after, "boss_gate_tiles", ()) or ())
+            clip_info["finished"] = True
+            clip_info["leftover_blocks"] = leftover
+            clip_info["gates_remaining"] = leftover
+            clip_info["colliders_remaining"] = leftover
+            if leftover == 0:
+                clip_info["visible_faces"] = 0
+                clip_info["min_visible_z"] = 0.0
+            clip_info["ok"] = bool(
+                clip_info.get("floor_clip_z", 0.0) == 0.0
+                and float(clip_info.get("min_visible_z", 0.0)) >= -1e-6
+                and int(clip_info.get("underground_geometry_visible", 0) or 0) == 0
+                and leftover == 0)
+        clip = boss_diag.verify_gate_floor_clipping(clip_info, self.engine)
+        if isinstance(info, dict):
+            info["gate_clip_ok"] = bool(clip.get("ok"))
+            info["gate_clip_min_z"] = clip.get("min_visible_z", 0.0)
+            info["gate_underground_visible"] = clip.get(
+                "underground_geometry_visible", 0)
+            info["gate_leftover_blocks"] = clip.get("leftover_blocks", 0)
+        boss_diag.verify_gate_cutscene(info, self.engine)
+        self.log.add("[cutscene] Minden zárókapu a mélyben van - irányítás "
+                     "visszaadva.", "system")
+
+    def _tick_cutscene(self, dt: float) -> None:
+        cs = self.cutscene
+        if cs is None:
+            return
+        cs["timer"] = float(cs.get("timer", 0.0)) + dt
+        if cs.get("kind") == "descent":
+            if not cs.get("loaded") and cs["timer"] >= float(cs.get("load_at", 0.95)):
+                cs["loaded"] = True
+                target = int(cs.get("target", min(26, self.floor + 1)))
+                self.load_floor(target)
+                self.cutscene = cs
+                self._transition_cooldown = 1.2
+                self.log.add("Megérkeztél a Dwarf City kapujába.", "system")
+            if cs["timer"] >= float(cs.get("duration", 1.8)):
+                self.cutscene = None
+
+    def _cutscene_alpha(self) -> int:
+        """Black overlay opacity (0-255) of the descent cutscene."""
+        cs = self.cutscene
+        if cs is None or cs.get("kind") != "descent":
+            return 0
+        timer = float(cs.get("timer", 0.0))
+        load_at = max(0.01, float(cs.get("load_at", 0.95)))
+        duration = max(load_at + 0.01, float(cs.get("duration", 1.8)))
+        if not cs.get("loaded"):
+            ratio = min(1.0, timer / load_at)
+        else:
+            ratio = max(0.0, 1.0 - (timer - load_at) / (duration - load_at))
+        return int(max(0, min(255, round(255 * ratio))))
 
     def _update_hover(self) -> None:
         world = self._world_at(self.mouse_pos)
@@ -3914,7 +5245,7 @@ class Game:
             return
         target = self.engine.nearest_enemy(world[0], world[1], 44)
         # Never reveal a creature through the fog of war with a hover ring.
-        if target is not None and self.level.is_visible_px(target.x, target.y):
+        if target is not None and self._enemy_visible(target):
             self.hover_target = target
 
     def _begin_ui_surface(self):
@@ -3928,8 +5259,11 @@ class Game:
         if not self.ui_layer_mode or ui is self.canvas:
             return
         if self.ui_scale[1] != 1.0:
-            scaled = pygame.transform.smoothscale(
-                ui, (LOGICAL_W, self.canvas.get_height()))
+            size = (LOGICAL_W, self.canvas.get_height())
+            scaled = self._ui_scaled
+            if scaled is None or scaled.get_size() != size:
+                scaled = self._ui_scaled = pygame.Surface(size)
+            pygame.transform.smoothscale(ui, size, scaled)
             self.canvas.blit(scaled, (0, 0))
             return
         ux, uy = self.ui_offset
@@ -3957,14 +5291,15 @@ class Game:
         if not (0.0 <= cx <= view_w and 0.0 <= cy <= view_h):
             return "arrow"
         if self._can_drag_camera() and self._drag is None:
-            margin = min(30.0, float(self.EDGE_PAN_MARGIN))
-            dx = -1 if cx < margin else (1 if cx > view_w - margin else 0)
-            dy = -1 if cy < margin else (1 if cy > view_h - margin else 0)
+            side, forward = self._edge_pan_dir(cx, cy, view_w, view_h)
+            dx = 1 if side > 0.0 else (-1 if side < 0.0 else 0)
+            # Top edge pans forward, which is up on screen (negative y).
+            dy = -1 if forward > 0.0 else (1 if forward < 0.0 else 0)
             if dx or dy:
                 return ("pan", dx, dy)
         hover = self.hover_target
         if hover is not None and hover.alive and self.level is not None \
-                and self.level.is_visible_px(hover.x, hover.y):
+                and self._enemy_visible(hover):
             return "enemy"
         ui_pos = self._ui_mouse((cx, cy))
         world = self._world_at(ui_pos)
@@ -4066,7 +5401,7 @@ class Game:
             self._draw_cursor()
             return
         hover = self.hover_target if self.state == "playing" else None
-        if hover is not None and not self.level.is_visible_px(hover.x, hover.y):
+        if hover is not None and not self._enemy_visible(hover):
             hover = None
         marker = self.move_marker if self.state == "playing" else None
         # The level-up star is drawn by our own vertical-axis firework
@@ -4078,6 +5413,13 @@ class Game:
                                hover=hover, marker=marker)
         finally:
             self.engine.level_up_fx = stars
+        # Sign stars live on the world layer, right after the 3D scene and
+        # before every UI layer.  The world snapshot restores sign board
+        # pixels over the stars, so the board always covers them.
+        star_layer = None
+        if self.state == "playing":
+            star_layer = self.sign_popup.draw_stars(
+                self.canvas, self.renderer.camera, self.level)
         if stars:
             from game.ui.level_up_star import draw_level_up_stars
             draw_level_up_stars(self.canvas, self.level, self.engine,
@@ -4085,12 +5427,36 @@ class Game:
         self.minimap.draw(ui, self.level, self.player,
                           top_right=(VIEW_W - 16, 12), marker=marker)
         self.hud.draw(ui, self, self.mouse_pos)
-        self.sign_popup.draw(ui, self.mouse_pos,
-                             self.renderer.camera, self.level)
+        # The sign panel is modal UI, so only its panel is drawn here (the
+        # world-layer stars were already drawn before the HUD).
+        self.sign_popup.draw(ui, self.mouse_pos)
         self.examiner.draw(ui, self, self.mouse_pos)
+        if star_layer is not None:
+            order = list(star_layer.get("draw_order", ()))
+            order.extend(("minimap", "hud", "menus", "inventory", "shop",
+                          "console", "tooltips", "sign_panel", "examiner"))
+            star_layer["draw_order"] = order
+            stars_now = int(star_layer.get("stars_drawn", 0) or 0)
+            log_key = (stars_now > 0,
+                       int(star_layer.get("sign_mask_faces", 0) or 0) > 0)
+            if stars_now > 0 and log_key != getattr(
+                    self, "_sign_layer_log_key", None):
+                from game.core import boss_diag as _bd
+                _bd.verify_sign_star_layers(star_layer, self.engine)
+                self._sign_layer_log_key = log_key
+            elif stars_now <= 0:
+                self._sign_layer_log_key = None
         if self.viewer_active:
             self.viewer.draw(ui, self)
         self._finish_ui_surface(ui)
+        fade_alpha = self._cutscene_alpha()
+        if fade_alpha > 0:
+            size = self.canvas.get_size()
+            fade = self._fade_surface
+            if fade is None or fade.get_size() != size:
+                fade = self._fade_surface = pygame.Surface(size, pygame.SRCALPHA)
+            fade.fill((0, 0, 0, fade_alpha))
+            self.canvas.blit(fade, (0, 0))
         self._cursor_kind = self._cursor_state()
         self._draw_cursor()
 
@@ -4104,7 +5470,10 @@ class Game:
         if cw == ww and ch == wh:
             self.screen.blit(self.canvas, (0, 0))
             return
-        scaled = pygame.transform.smoothscale(self.canvas, (ww, wh))
+        scaled = self._present_surface
+        if scaled is None or scaled.get_size() != (ww, wh):
+            scaled = self._present_surface = pygame.Surface((ww, wh))
+        pygame.transform.smoothscale(self.canvas, (ww, wh), scaled)
         self.screen.blit(scaled, (0, 0))
 
 

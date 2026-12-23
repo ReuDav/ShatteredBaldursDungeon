@@ -4,7 +4,7 @@ import random
 import unittest
 from types import SimpleNamespace
 
-from game.bosses.dm300 import DM300, Crystal
+from game.bosses.dm300 import DM300, Crystal, Pylon
 from game.bosses.dwarf_king import DwarfKing
 from game.bosses.goo import Goo
 from game.bosses.tengu import Tengu
@@ -57,6 +57,8 @@ class FakeEngine:
     def spawn_circle(self, x, y, radius_tiles, delay, dice, source, **kwargs):
         circle = SimpleNamespace(x=x, y=y, radius=radius_tiles, delay=delay, dice=dice,
                                  source=source, label=kwargs.get("label", ""),
+                                 color=kwargs.get("color"),
+                                 damage_type=kwargs.get("damage_type", "physical"),
                                  status_key=kwargs.get("status_key"),
                                  status_duration=kwargs.get("status_duration", 0.0),
                                  status_guaranteed=kwargs.get("status_guaranteed", False),
@@ -204,48 +206,169 @@ class TestTengu(unittest.TestCase):
 
 
 class TestDM300(unittest.TestCase):
-    def _spawn(self):
+    def _spawn(self, x=200, y=200):
         engine = FakeEngine()
         engine.level.floor = 15
-        boss = DM300(200, 200)
+        engine.ground_effects = []
+        boss = DM300(x, y)
         engine.level.entities.append(boss)
         boss.update_boss(0.01, engine)
         return engine, boss
 
-    def test_four_crystals_and_only_the_active_one_is_vulnerable(self):
-        engine, boss = self._spawn()
-        crystals = [e for e in engine.level.entities if isinstance(e, Crystal)]
-        self.assertEqual(len(crystals), 4)
-        self.assertEqual(len(boss.crystals), 4)
+    def _awake(self, x=200, y=200):
+        engine, boss = self._spawn(x, y)
+        boss._wake(engine, boss.crystal_order[0])
+        return engine, boss
+
+    def test_base_stats_tags_and_four_sequential_thresholds(self):
+        _engine, boss = self._spawn()
+        self.assertEqual(boss.max_hp, 300)
+        self.assertEqual(boss.hp, 300)
+        self.assertEqual(boss.xp, 30)
+        self.assertEqual(boss.evasion, 15)
+        self.assertEqual(boss.accuracy, 20)
+        self.assertEqual(boss.armor, 0)
+        self.assertEqual((boss.attack.dice.count, boss.attack.dice.sides,
+                          boss.attack.dice.bonus), (2, 6, 13))  # 15-25
+        self.assertEqual(boss.tags, ("Boss", "Inorganic", "Large"))
+        self.assertAlmostEqual(boss.speed, 1.0)
+        # Sight-gated dormant state + four blue crystals: untouchable until
+        # a blue crystal enters the hero's FOV/LOS.
+        self.assertTrue(boss.dormant)
         self.assertAlmostEqual(boss.damage_multiplier(), 0.0)
-        self.assertFalse(boss.crystals[0].shielded)
-        self.assertTrue(all(c.shielded for c in boss.crystals[1:]))
-        self.assertAlmostEqual(boss.crystals[1].damage_multiplier(), 0.0)
+        self.assertTrue(boss.invulnerable)
+        self.assertEqual(boss.clamp_damage(999), 0)
+        _engine, boss = self._awake()
+        self.assertAlmostEqual(boss.damage_multiplier(), 1.0)
+        self.assertFalse(boss.invulnerable)
+        self.assertEqual(boss.thresholds, (240, 180, 120, 60))
+        self.assertEqual(len(boss.crystals), 4)
+        self.assertEqual(boss.remaining_crystals, 4)
 
-    def test_crystals_unlock_in_order_then_the_core_opens(self):
-        engine, boss = self._spawn()
-        for index in range(4):
-            self.assertFalse(boss.crystals[0].shielded)
-            boss.crystals[0].alive = False
-            boss.update_boss(0.01, engine)
-            self.assertAlmostEqual(boss.damage_multiplier(), 0.0 if index < 3 else 1.0)
-        self.assertTrue(boss.crystals_broken)
-        self.assertEqual(boss.broken_count, 4)
-        self.assertTrue(any("sebezhető" in entry.text for entry in engine.log.entries))
+    def test_badder_bosses_400_hp_and_80_hp_crystal(self):
+        from game import config as game_config
+        old = game_config.BADDER_BOSSES
+        game_config.BADDER_BOSSES = True
+        try:
+            boss = DM300(200, 200)
+            crystal = Crystal(200, 200)
+        finally:
+            game_config.BADDER_BOSSES = old
+        self.assertEqual(boss.max_hp, 400)
+        self.assertEqual(boss.thresholds, (320, 240, 160, 80))
+        self.assertEqual(crystal.max_hp, 80)
 
-    def test_slams_are_many_small_circles_with_a_long_stun_and_dust(self):
-        engine, boss = self._spawn()
-        boss.slam_timer = 0.0
+    def test_dormant_boss_never_attacks_until_awake(self):
+        engine, boss = self._spawn(300, 300)
+        engine.player.x, engine.player.y = 300, 300
+        boss.rockfall_timer = 0.0
+        for _ in range(20):
+            boss.update_boss(0.05, engine)
+        self.assertTrue(boss.dormant)
+        self.assertEqual(engine.circles, [])
+        self.assertEqual(engine.hazards, [])
+        self.assertFalse(getattr(engine, "boss_encounter_started", False))
+
+    def test_crystals_are_inanimate_and_never_evade_or_move(self):
+        engine, boss = self._awake()
+        crystal = boss.crystal_order[0]
+        self.assertIsInstance(crystal, Crystal)
+        self.assertTrue(crystal.inanimate)
+        self.assertFalse(crystal.can_evade)
+        self.assertFalse(crystal.can_be_displaced)
+        self.assertEqual(crystal.evasion, 0)
+        self.assertFalse(crystal.knockback())
+        self.assertFalse(crystal.displace())
+        x, y = crystal.x, crystal.y
+        crystal.set_active(True)
+        self.assertEqual(crystal.clamp_damage(99), 15)
+        crystal.take_damage(15)
+        self.assertEqual((crystal.x, crystal.y), (x, y))
+        self.assertEqual(crystal.hp, crystal.max_hp - 15)
+
+    def test_shielded_phases_expose_one_crystal_at_a_time(self):
+        engine, boss = self._awake()
+        boss.hp = boss.thresholds[0]
         boss.update_boss(0.01, engine)
-        self.assertGreaterEqual(len(engine.circles), 5)
-        # Every slam is small enough to step out of and stuns for 2-5 seconds.
-        for circle in engine.circles:
-            self.assertLessEqual(circle.radius, 1.2)
-            self.assertEqual(circle.status_key, "stun")
-            self.assertTrue(circle.status_guaranteed)
-            self.assertGreaterEqual(circle.status_duration, 2.0)
-            self.assertLessEqual(circle.status_duration, 5.0)
-        self.assertGreaterEqual(len(engine.quakes), len(engine.circles))
+        self.assertTrue(boss.supercharged)
+        self.assertTrue(boss.invulnerable)
+        self.assertAlmostEqual(boss.damage_multiplier(), 0.0)
+        self.assertEqual(boss.clamp_damage(999), 0)
+        crystal = boss.active_crystal
+        self.assertIs(crystal, boss.crystal_order[0])
+        self.assertFalse(crystal.shielded)
+        self.assertTrue(all(c.shielded for c in boss.crystal_order[1:]))
+        # A shielded crystal takes exactly zero damage.
+        self.assertEqual(boss.crystal_order[1].take_damage(99), 0)
+        self.assertEqual(boss.crystal_order[1].hp, boss.crystal_order[1].max_hp)
+        self.assertEqual(crystal.clamp_damage(99), 15)
+        # Destroy the active crystal -> vulnerable again, next phase ready.
+        crystal.alive = False
+        boss.update_boss(0.01, engine)
+        self.assertFalse(boss.supercharged)
+        self.assertFalse(boss.invulnerable)
+        self.assertEqual(boss.phase, 2)
+        self.assertEqual(boss.crystal_phase_index, 1)
+        self.assertEqual(boss.remaining_crystals, 3)
+        self.assertAlmostEqual(boss.speed, 1.0)
+        # Each further threshold exposes the next crystal in sequence.
+        for index in (1, 2, 3):
+            boss.hp = boss.thresholds[index]
+            boss.update_boss(0.01, engine)
+            self.assertTrue(boss.supercharged)
+            self.assertIs(boss.active_crystal, boss.crystal_order[index])
+            boss.active_crystal.alive = False
+            boss.update_boss(0.01, engine)
+            self.assertEqual(boss.crystal_phase_index, index + 1)
+        self.assertEqual(boss.remaining_crystals, 0)
+        self.assertEqual(boss.supercharge_index, 4)
+        self.assertAlmostEqual(boss.damage_multiplier(), 1.0)
+
+    def test_charge_and_crystal_strike_lock_pursuit(self):
+        engine, boss = self._awake(300, 300)
+        engine.player.x, engine.player.y = 300, 300
+        boss.hp = boss.thresholds[0]
+        boss.update_boss(0.01, engine)
+        self.assertTrue(boss.charging)
+        self.assertTrue(boss.immobile)
+        for _ in range(80):
+            boss.update_boss(0.05, engine)
+        self.assertFalse(boss.charging)
+        self.assertTrue(boss.ready_to_pursue)
+        # Charged, not yet struck: stays rooted at speed 1 until struck.
+        self.assertAlmostEqual(boss.speed, 1.0)
+        self.assertTrue(boss.immobile)
+        engine.player.x, engine.player.y = 420, 300
+        boss.on_crystal_struck(engine, boss.active_crystal, engine.player)
+        self.assertTrue(boss.pursuing)
+        self.assertEqual(boss.pursuit_target, (420, 300))
+        self.assertAlmostEqual(boss.speed, 2.0)
+
+    def test_toxic_cloud_spawns_a_ten_second_expanding_cloud(self):
+        engine, boss = self._awake(300, 300)
+        engine.player.x, engine.player.y = 300, 300
+        cloud = boss._toxic_cloud(engine)
+        self.assertIsNotNone(cloud)
+        self.assertEqual(cloud["kind"], "toxic_cloud")
+        self.assertAlmostEqual(cloud["life"], 10.0)
+        self.assertEqual(cloud["stages"], (1, 3, 4, 6))
+        self.assertAlmostEqual(cloud["stage_seconds"], 2.5)
+        self.assertEqual(cloud["tick_damage"], 4)
+        self.assertIn(cloud, engine.ground_effects)
+
+    def test_supercharge_disables_normal_abilities(self):
+        engine, boss = self._awake(300, 300)
+        engine.player.x, engine.player.y = 300, 300
+        boss.hp = boss.thresholds[0]
+        boss.update_boss(0.01, engine)
+        boss.rockfall_timer = 0.0
+        engine.circles.clear()
+        engine.hazards.clear()
+        engine.ground_effects.clear()
+        boss.update_boss(0.01, engine)
+        self.assertEqual(engine.circles, [])
+        self.assertEqual(engine.hazards, [])
+        self.assertEqual(engine.ground_effects, [])
 
     def test_model_is_proportionally_scaled(self):
         _engine, boss = self._spawn()

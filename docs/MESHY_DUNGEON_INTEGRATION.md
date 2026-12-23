@@ -56,7 +56,7 @@ csempe-mesh cache, fal-maszkok), `tests/test_meshy_asset_integration.py`.
 - **Lépcsők, ajtók, barikádok:** régiós mesh minden régióban, 3 változatban, override-őrrel (lásd 5. pont).
   A régió-barikád és a régiós lépcső nem kap 50 Face alatti far LOD-ot.
 - **Magas fű / letaposott fű:** a régiós magas fű mesh; a hero rálépésekor (`update_fov`) `Vegetation.trampled=True`
-  lesz, a renderelő erre `meshy_trampled` mesht rajzol. Rejtőzési szabály nem változott. A `trampled` bekerült a
+  lesz, a renderelő erre `meshy_trampled` mesht rajzol. A letaposatlan fű felezi a látótávolságot és rejti a hőst; a letaposott fű takarása megszűnik (`Level.tall_grass_cover`). A `trampled` bekerült a
   szint-snapshotba (3 mezős sor) és a mentésbe (18. mező).
 - **Hamufoltok:** a régiós hamu (`meshy_ash`) a leégett növényzet helyén; a könyvespolc-hamu a könyvespolc-pilot
   saját hamu mesh-e.

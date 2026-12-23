@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 GAME_TITLE = "Shattered Baldurs' Dungeon"
 
 # Native window.  The renderer letterboxes a fixed logical surface so the
@@ -16,6 +18,12 @@ HUD_H = LOGICAL_H - VIEW_H
 FPS = 60
 
 TILE = 32
+
+# SPD "Badder Bosses" variant: DM-300 has 400 HP (4 x 100) and its active
+# pylon 80 HP instead of 300 / 50.  Off by default; SBD_BADDER_BOSSES=1 turns
+# it on for a run.
+BADDER_BOSSES = os.environ.get("SBD_BADDER_BOSSES", "").strip().lower() in (
+    "1", "true", "yes", "on")
 
 # Whip model variant to show everywhere: "A" (classic braided leather),
 # "B" (reinforced steel/chain-tipped) or "C" (segmented dual-strand).

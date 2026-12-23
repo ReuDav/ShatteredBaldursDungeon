@@ -1,0 +1,45 @@
+{
+  "assets": {
+    "antler_guard_helm": {
+      "category": "helm",
+      "faces": 260,
+      "file": "helm/antler_guard_helm.json",
+      "manifest_sha256": "e6851a2215a6bb94cd3e5f3a0b6be0e76801065cda4aba90cd8c83d0120ae947",
+      "preset": "pixel_dungeon_bg_earthy_v1",
+      "seed": 50002,
+      "sha256": "853ba508ab5e4f30e7cb52f0930cfe45e73c4bd27769cf2e2524956a1682bcea",
+      "source_model_sha256": "b7969c04726b7f98635a58b44e24f5993eef44cfab3d35200c42bc7f7801ed65",
+      "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+      "target_sprite": "item_3dstack_antler_helm",
+      "texture": "helm/antler_guard_helm.png"
+    },
+    "bog_ooze": {
+      "category": "creature",
+      "faces": 252,
+      "file": "creature/bog_ooze.json",
+      "manifest_sha256": "6b893282a30c67f41967590b097c401294d4b123d2ffe6b151426bb5e9f38104",
+      "preset": "pixel_dungeon_bg_earthy_v1",
+      "seed": 50003,
+      "sha256": "4cc752bb1177d9843f97441578664ab2d14b6b96e17afa784f058761de368882",
+      "source_model_sha256": "a89fc9e3cea4195145ddf2880908b2d15fa7438653a68847e6b704e9ecc87e1e",
+      "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+      "target_sprite": "creature_3dstack_bog_ooze",
+      "texture": "creature/bog_ooze.png"
+    },
+    "iron_oathblade": {
+      "category": "weapon",
+      "faces": 166,
+      "file": "weapon/iron_oathblade.json",
+      "manifest_sha256": "1927e91117a020fe0c0fbeed29aca105aadc43ad7033b758fd37d6b505f33e40",
+      "preset": "pixel_dungeon_bg_earthy_v1",
+      "seed": 50001,
+      "sha256": "819946a1de2f8dc5d131aa0739563fae607f8c68fe1ee9ed9d31419c93489041",
+      "source_model_sha256": "c7eb2d4fa5df6d13900b4c4ec35e119ded05ea75c08cecc9223c52d94b56a0a3",
+      "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+      "target_sprite": "item_3dstack_oathblade",
+      "texture": "weapon/iron_oathblade.png"
+    }
+  },
+  "format": "sbd-mesh-v1",
+  "version": 1
+}

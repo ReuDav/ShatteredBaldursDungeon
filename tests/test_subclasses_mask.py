@@ -139,7 +139,10 @@ class TestTenguMask(unittest.TestCase):
     def test_kensai_takes_off_armor_and_helmet_and_has_zero_ac(self):
         game = headless_game()
         player = game.player
-        self.assertEqual(player.armor_key, "chain")
+        self.assertEqual(player.armor_key, "cloth")
+        self.assertIsNone(player.helm_key)
+        player.add_item("horned_helmet", 1)
+        self.assertEqual(player.equip("horned_helmet"), "horned_helmet")
         self.assertEqual(player.helm_key, "horned_helmet")
         self.assertNotEqual(player.ac_eff, 0)
         become(game, "kensai")
@@ -149,7 +152,7 @@ class TestTenguMask(unittest.TestCase):
         self.assertIsNone(player.helm_key)
         self.assertEqual(player.ac_eff, 0)
         # The removed pieces stay in the backpack, not on the hero.
-        self.assertGreaterEqual(player.item_count("chain"), 1)
+        self.assertGreaterEqual(player.item_count("cloth"), 1)
         self.assertGreaterEqual(player.item_count("horned_helmet"), 1)
         game.show_inventory = True
         surface = pygame.Surface((1280, 720))
@@ -466,7 +469,7 @@ class TestKensai(unittest.TestCase):
                 self.assertIn("kai", fresh.player.abilities)
                 self.assertEqual(fresh.player.weapon_proficiency.get("kensai_main"), 1)
                 self.assertEqual(fresh.player.proficiency_points, 1)
-                self.assertGreaterEqual(fresh.player.item_count("chain"), 1)
+                self.assertGreaterEqual(fresh.player.item_count("cloth"), 1)
 
 
 if __name__ == "__main__":

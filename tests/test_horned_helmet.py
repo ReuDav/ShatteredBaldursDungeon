@@ -45,15 +45,23 @@ class TestHornedHelmetItem(unittest.TestCase):
         self.assertFalse(is_helm("chain"))
         self.assertEqual(item_visual(HELM), "item_horned_helmet")
 
-    def test_warrior_starts_with_the_helmet_and_keeps_chain_armour(self):
+    def test_warrior_starts_without_helmet_or_shield_and_keeps_cloth_armour(self):
         warrior = Player(0, 0, "harcos")
-        self.assertEqual(warrior.helm_key, HELM)
-        self.assertEqual(warrior.armor_key, "chain")
-        self.assertEqual(warrior.item_count(HELM), 1)
-        self.assertEqual(warrior.ac_parts()["helm"], -1)
+        self.assertIsNone(warrior.helm_key)
+        self.assertIsNone(warrior.shield_key)
+        self.assertEqual(warrior.armor_key, "cloth")
+        self.assertEqual(warrior.item_count(HELM), 0)
+        self.assertEqual(warrior.item_count("buckler"), 0)
+        self.assertEqual(warrior.ac_parts()["helm"], 0)
         for key, cls in HERO_CLASSES.items():
-            if key != "harcos":
-                self.assertIsNone(cls.helm, key)
+            self.assertIsNone(cls.helm, key)
+            if key == "harcos":
+                self.assertIsNone(cls.shield, key)
+        # The deer helmet is still ordinary loot the hero can wear.
+        warrior.add_item(HELM, 1)
+        self.assertEqual(warrior.equip(HELM), HELM)
+        self.assertEqual(warrior.helm_key, HELM)
+        self.assertEqual(warrior.ac_parts()["helm"], -1)
 
     def test_other_classes_can_equip_it_without_losing_body_armour(self):
         mage = Player(0, 0, "varazslo")
@@ -181,6 +189,8 @@ class TestHornedHelmetGeometry(unittest.TestCase):
 class TestHornedHelmetOnWarrior(unittest.TestCase):
     def setUp(self):
         self.player = Player(0, 0, "harcos")
+        self.player.add_item(HELM, 1)
+        self.player.equip(HELM)
 
     def test_warrior_rig_carries_the_helmet_on_the_head(self):
         without = build_player_parts(self.player.sprite, self.player.color,
@@ -201,14 +211,15 @@ class TestHornedHelmetOnWarrior(unittest.TestCase):
 
     def test_model_for_entity_matches_the_helmed_gear_mesh(self):
         mesh, _scale = model_for_entity(self.player)
+        shield = self.player.active_shield_key
         geared = build_player_geared(self.player.sprite, self.player.color,
                                      self.player.accent_color,
-                                     self.player.armor_key, "buckler",
+                                     self.player.armor_key, shield,
                                      self.player.helm_key)
         self.assertEqual(mesh.vertices, geared.vertices)
         no_helm = build_player_geared(self.player.sprite, self.player.color,
                                       self.player.accent_color,
-                                      self.player.armor_key, "buckler")
+                                      self.player.armor_key, shield)
         self.assertGreater(len(mesh.faces), len(no_helm.faces))
 
 

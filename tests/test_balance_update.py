@@ -151,12 +151,15 @@ class TestStrengthPotions(unittest.TestCase):
             self.assertEqual(total, 2, f"region {region}")
 
     def test_strength_draught_never_hides_behind_the_key_lock(self):
+        from game.data.zones import boss_for
         for floor in (1, 2, 3, 5, 6, 7, 11, 26):
             level = DungeonGenerator(seed=4242).generate(floor)
+            if boss_for(floor) is not None:
+                self.assertEqual(level.chests, [], f"floor {floor}")
+                self.assertEqual(level.items, [], f"floor {floor}")
+                continue
             locked = [chest for chest in level.chests if chest.locked][0]
             self.assertNotIn("strength_potion", locked.loot, f"floor {floor}")
-        level = DungeonGenerator(seed=4242).generate(26)
-        self.assertFalse(any(item.key == "strength_potion" for item in level.items))
 
 
 class TestPreUpgradedWeapons(unittest.TestCase):

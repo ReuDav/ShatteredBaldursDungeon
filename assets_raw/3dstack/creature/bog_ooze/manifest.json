@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "asset_id": "bog_ooze",
+  "category": "creature",
+  "target_sprite": "creature_3dstack_bog_ooze",
+  "kind": "character",
+  "seed": 50003,
+  "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, dark dungeon bog ooze creature, squat wide gelatinous mound, three short pseudopods, two amber eyes, charcoal and dusky violet body, no green, readable silhouette, low-poly planes",
+  "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, bright green slime, transparent glass, tentacle swarm, humanoid face",
+  "preset": "pixel_dungeon_bg_earthy_v1",
+  "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+  "stack_repo": "tools/3dmodelingstack",
+  "timestamp": "2026-12-21T12:00:00+00:00",
+  "generator": "stack3d-local-procedural-pixel-bg-v1",
+  "provider": "proc-pixel-bg-local",
+  "license": "Project-local deterministic procedural fallback; original game geometry",
+  "notes": "Deterministic local procedural fallback provider; NOT TRELLIS.2 or TripoSR GPU inference.",
+  "target_height": 0.62,
+  "max_faces": 360,
+  "max_texture": 512,
+  "files": {
+    "brief": "brief.json",
+    "model": "model.glb",
+    "texture": "albedo.png"
+  },
+  "texture": {
+    "file": "albedo.png",
+    "width": 128,
+    "height": 128,
+    "format": "PNG"
+  },
+  "sha256": {
+    "brief": "95221647f4a9b3a28a8dc3894b37522cbc6ae7dfcbc9e0ee048d251f1ac64ad3",
+    "model": "a89fc9e3cea4195145ddf2880908b2d15fa7438653a68847e6b704e9ecc87e1e",
+    "texture": "d6a22d13f0ea2432c62b5a375707e584337c624f89fa5e35204907c55e33cad6"
+  }
+}

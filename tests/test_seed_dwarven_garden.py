@@ -212,5 +212,102 @@ class ModelFixTests(unittest.TestCase):
             self.assertGreaterEqual(len(mesh.faces), minimum, key)
 
 
+class TallGrassCoverTests(unittest.TestCase):
+    """Living tall grass halves sight and hides the hero and enemies."""
+
+    def _open_level(self, size: int = 25):
+        from game.config import TILE
+        from game.core.world import Level, Room
+        from game.data.zones import zone_for
+        tiles = [[WALL] * size for _ in range(size)]
+        for y in range(1, size - 1):
+            for x in range(1, size - 1):
+                tiles[y][x] = FLOOR
+        cx = cy = size // 2
+        level = Level(16, zone_for(16), tiles, [Room(1, 1, size - 2, size - 2)],
+                      ((cx + 0.5) * TILE, (cy + 0.5) * TILE),
+                      ((cx + 2.5) * TILE, (cy + 0.5) * TILE), 7)
+        return level, cx, cy, TILE
+
+    @staticmethod
+    def _grow(level, tiles):
+        level.vegetation = [Vegetation(tx=x, ty=y) for x, y in tiles]
+        level.vegetation_blocks = set(tiles)
+
+    def test_sight_halves_in_living_grass_and_recovers_when_trampled(self):
+        level, cx, cy, TILE = self._open_level()
+        hero_x, hero_y = (cx + 0.5) * TILE, (cy + 0.5) * TILE
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        self.assertIn((cx + 10, cy), level.visible)
+
+        clump = [(cx + dx, cy + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        self._grow(level, clump)
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        # Standing in the untrampled clump halves the FOV radius to 5.
+        self.assertNotIn((cx + 6, cy), level.visible)
+        self.assertNotIn((cx + 10, cy), level.visible)
+        self.assertIn((cx + 5, cy), level.visible)
+        # The clump under the hero's feet is flattened right away.
+        own = next(v for v in level.vegetation if (v.tx, v.ty) == (cx, cy))
+        self.assertTrue(own.trampled)
+        self.assertNotIn((cx, cy), level.vegetation_blocks)
+        # Two or more living neighbours still keep him covered: still halved.
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        self.assertNotIn((cx + 6, cy), level.visible)
+
+        # Walk the rest of the clump flat: cover and halving are gone.
+        for tx, ty in clump:
+            level.trample_grass(tx, ty)
+        self.assertEqual(level.vegetation_blocks, set())
+        self.assertFalse(level.tall_grass_cover(cx, cy))
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        self.assertIn((cx + 10, cy), level.visible)
+
+        # The hero is hidden while the grass stands and exposed when flat.
+        player = Player(hero_x, hero_y, "harcos")
+        engine = CombatEngine(level, player, CombatLog(), seed=3)
+        monster = make_monster("rat", (cx + 4.5) * TILE, (cy + 0.5) * TILE, 16)
+        self.assertFalse(engine._player_in_tall_grass())
+        engine.rng.random = lambda: 0.10
+        self.assertFalse(engine._vegetation_hides_player(monster))
+        self._grow(level, clump)
+        self.assertTrue(engine._player_in_tall_grass())
+        engine.rng.random = lambda: 0.10
+        self.assertTrue(engine._vegetation_hides_player(monster))
+        level.trample_grass(cx, cy - 1)
+        level.trample_grass(cx - 1, cy)
+        level.trample_grass(cx + 1, cy)
+        level.trample_grass(cx, cy + 1)
+        # Only three diagonal clumps remain: fewer than two neighbours.
+        level.vegetation_blocks = {(cx - 1, cy - 1)}
+        self.assertFalse(engine._player_in_tall_grass())
+
+    def test_enemy_in_living_grass_is_seen_only_within_half_sight(self):
+        level, cx, cy, TILE = self._open_level()
+        hero_x, hero_y = (cx + 0.5) * TILE, (cy + 0.5) * TILE
+        self._grow(level, [(cx + 8, cy), (cx + 4, cy)])
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        # 8 tiles away in grass: inside the FOV, but beyond half sight (5).
+        far_x, far_y = (cx + 8.5) * TILE, (cy + 0.5) * TILE
+        self.assertTrue(level.is_visible_px(far_x, far_y))
+        self.assertTrue(level.grass_hides_px(hero_x, hero_y, far_x, far_y))
+        self.assertFalse(level.target_visible_px(hero_x, hero_y, far_x, far_y))
+        # 4 tiles away in grass: inside the halved limit, so spotted.
+        near_x, near_y = (cx + 4.5) * TILE, (cy + 0.5) * TILE
+        self.assertFalse(level.grass_hides_px(hero_x, hero_y, near_x, near_y))
+        self.assertTrue(level.target_visible_px(hero_x, hero_y, near_x, near_y))
+        # An enemy on open floor at 8 tiles stays fully visible.
+        open_x, open_y = (cx + 8.5) * TILE, (cy + 2.5) * TILE
+        self.assertTrue(level.target_visible_px(hero_x, hero_y, open_x, open_y))
+        # Trampling the clump removes the concealment at once.
+        level.trample_grass(cx + 8, cy)
+        self.assertTrue(level.target_visible_px(hero_x, hero_y, far_x, far_y))
+        # The hero's own cover also caps his sight toward a distant enemy.
+        self._grow(level, [(cx + dx, cy + dy)
+                           for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+        level.update_fov(hero_x, hero_y, radius=10, force=True)
+        self.assertNotIn((cx + 6, cy), level.visible)
+
+
 if __name__ == "__main__":
     unittest.main()

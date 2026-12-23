@@ -200,6 +200,20 @@ class AttackRoll:
         return f"{who}{verdict}"
 
 
+def _d20_hit_chance(threshold: int, bonus: int, nat20_auto_hit: bool,
+                    nat1_auto_miss: bool) -> float:
+    """Exact hit chance over the 20 faces of a d20."""
+    hits = 0
+    for natural in range(1, 21):
+        hit = natural + bonus >= threshold
+        if natural == 20 and nat20_auto_hit:
+            hit = True
+        if natural == 1 and nat1_auto_miss:
+            hit = False
+        hits += 1 if hit else 0
+    return hits / 20.0
+
+
 def attack_roll(
     roller: DiceRoller,
     *,
@@ -211,17 +225,22 @@ def attack_roll(
     mode: str = "thac0",
     nat20_auto_hit: bool = True,
     nat1_auto_miss: bool = True,
+    hit_multiplier: float = 1.0,
+    evade_multiplier: float = 1.0,
 ) -> AttackRoll:
     """Roll a d20 attack.
 
     ``mode="thac0"``: hit when ``roll >= THAC0 - AC``.
     ``mode="ascending"``: classic attack-bonus mode; AC is converted with
     ``asc_ac = 20 - AC`` so the same descending AC values can be reused.
+    ``hit_multiplier`` / ``evade_multiplier`` scale the hit chance (and the
+    defender's dodge chance) by a factor, e.g. 1.25 for the mirror images.
     """
     if mode not in ("thac0", "ascending"):
         raise ValueError(f"unknown attack mode: {mode}")
     natural = roller.d20()
-    total = natural + int(str_hit_mod) + int(prof_bonus) + int(misc_bonus)
+    bonus = int(str_hit_mod) + int(prof_bonus) + int(misc_bonus)
+    total = natural + bonus
     threshold = int(thac0) - int(ac) if mode == "thac0" else 20 - int(ac)
     hit = total >= threshold
     crit = natural == 20
@@ -230,6 +249,19 @@ def attack_roll(
         hit = True
     if fumble and nat1_auto_miss:
         hit = False
+    if not crit and not fumble and (hit_multiplier != 1.0 or evade_multiplier != 1.0):
+        base_p = _d20_hit_chance(threshold, bonus, nat20_auto_hit,
+                                 nat1_auto_miss)
+        p = min(1.0, base_p * max(0.0, float(hit_multiplier)))
+        p = 1.0 - min(1.0, (1.0 - p) * max(0.0, float(evade_multiplier)))
+        if hit and p < base_p:
+            keep = p / base_p if base_p > 0.0 else 0.0
+            if not roller.chance(keep):
+                hit = False
+        elif not hit and p > base_p:
+            gain = (p - base_p) / (1.0 - base_p) if base_p < 1.0 else 0.0
+            if roller.chance(gain):
+                hit = True
     return AttackRoll(
         natural=natural,
         total=total,

@@ -261,3 +261,99 @@ class Monster(Entity):
     @property
     def is_undead(self) -> bool:
         return "undead" in self.traits
+
+
+class MirrorImage(Entity):
+    """A fleeting copy of the hero (Scroll of Mirror Image).
+
+    The copy fights on the hero's side, has exactly 1 HP and dies at once
+    from any damage.  It shows up at 0.75 opacity (``body_alpha`` 191) and
+    carries a 1.25x chance to hit and a 1.25x chance to dodge.  Instances are
+    pooled by the combat engine so summoning never keeps garbage alive.
+    """
+
+    is_player = False
+    is_mirror_image = True
+
+    def __init__(self, x: float = 0.0, y: float = 0.0) -> None:
+        super().__init__(
+            x, y,
+            name="Tükörkép",
+            team="player",
+            max_hp=1,
+            ac=10,
+            thac0=20,
+            speed=3.25,
+            radius=11,
+            color=(196, 212, 236),
+            sprite="player_harcos",
+            xp=0,
+        )
+        self.opacity = 0.75
+        self.body_alpha = 191          # round(0.75 * 255)
+        self.attack_chance_multiplier = 1.25
+        self.evade_multiplier = 1.25
+        self.mirror_style = None
+        self.accent_color = None
+        self.armor_key = None
+        self.helm_key = None
+        self.shield_key = None
+        self.weapon_key = None
+
+    @property
+    def active_shield_key(self):
+        return self.shield_key
+
+    def reset_copy(self, player, x: float, y: float) -> None:
+        """Re-arm a pooled copy from the hero's current look and stats."""
+        self.x, self.y, self.z = float(x), float(y), 0.0
+        self.hp = 1
+        self.max_hp = 1
+        self.alive = True
+        self.death_handled = False
+        self.pending = None
+        self.attack_cooldown = 0.35
+        self.statuses.clear_all()
+        self.ai_path = None
+        self.ai_path_goal = None
+        self.ai_path_time = -99.0
+        self.ai_timer = 0.0
+        self.facing = tuple(getattr(player, "facing", (1.0, 0.0)))
+        self.moving = False
+        self.attack_anim_elapsed = -1.0
+        self.color = tuple(getattr(player, "color", self.color))
+        self.accent_color = getattr(player, "accent_color", None)
+        self.sprite = getattr(player, "sprite", "player_harcos")
+        self.armor_key = getattr(player, "armor_key", None)
+        self.helm_key = getattr(player, "helm_key", None)
+        self.shield_key = getattr(player, "active_shield_key", None)
+        self.weapon_key = getattr(player, "weapon_key", None)
+        self.stats = dict(getattr(player, "stats", self.stats))
+        self.thac0 = int(getattr(player, "thac0", 20))
+        self.speed = float(getattr(player, "speed", 3.25))
+        self.radius = int(getattr(player, "radius", 11))
+        style = player.attack_style()
+        self.mirror_style = AttackStyle(
+            name="Tükörkép támadás",
+            dice=style.dice,
+            windup=max(0.10, float(style.windup)),
+            cooldown=max(0.65, float(style.cooldown)),
+            reach=style.reach,
+            ranged=style.ranged,
+            projectile_speed=style.projectile_speed,
+            hit_bonus=style.hit_bonus,
+            damage_type=style.damage_type,
+            status_key=style.status_key,
+            color=(196, 212, 236),
+        )
+
+    def take_damage(self, amount: int) -> int:
+        """Any damage at all dissolves the copy at once."""
+        if not self.alive:
+            return 0
+        dealt = max(1, int(round(amount)))
+        if amount <= 0:
+            return 0
+        self.hp = 0
+        self.alive = False
+        return dealt

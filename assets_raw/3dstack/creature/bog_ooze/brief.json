@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "description": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, dark dungeon bog ooze creature, squat wide gelatinous mound, three short pseudopods, two amber eyes, charcoal and dusky violet body, no green, readable silhouette, low-poly planes",
+  "kind": "character",
+  "stage": "generate",
+  "references": [],
+  "source": null,
+  "notes": "Deterministic local fallback trial asset, style: pixel_dungeon_bg_earthy_v1",
+  "inputs": {
+    "preset": "pixel_dungeon_bg_earthy_v1",
+    "category": "creature",
+    "asset_id": "bog_ooze",
+    "seed": 50003,
+    "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, dark dungeon bog ooze creature, squat wide gelatinous mound, three short pseudopods, two amber eyes, charcoal and dusky violet body, no green, readable silhouette, low-poly planes",
+    "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, bright green slime, transparent glass, tentacle swarm, humanoid face",
+    "target_sprite": "creature_3dstack_bog_ooze",
+    "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+    "max_faces": 360,
+    "target_height": 0.62,
+    "max_texture": 512
+  }
+}

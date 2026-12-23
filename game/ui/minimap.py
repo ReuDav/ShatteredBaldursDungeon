@@ -140,9 +140,10 @@ class Minimap:
             else:
                 pygame.draw.circle(surface, (200, 70, 60), (int(ex), int(ey)), 2)
 
-        # DM-300's crystals: the active one is a bright cyan diamond, the
-        # immune ones are dim grey.  Only explored tiles are marked.
-        crystals = getattr(boss, "crystals", ()) if boss is not None else ()
+        # DM-300's four blue corner crystals: the active (vulnerable) one is
+        # a bright cyan diamond, the shielded ones stay dim blue.
+        crystals = (getattr(boss, "crystals", ()) if boss is not None
+                    else tuple(getattr(level, "crystals", ()) or ()))
         for index, crystal in enumerate(crystals):
             if not crystal.alive:
                 continue
@@ -152,7 +153,7 @@ class Minimap:
             cx = offset_x + (crystal.x / 32) * cell
             cy = offset_y + (crystal.y / 32) * cell
             active = not getattr(crystal, "shielded", True)
-            color = (150, 244, 255) if active else (92, 112, 120)
+            color = (150, 244, 255) if active else (84, 122, 156)
             size = 5 if active else 3
             pygame.draw.polygon(surface, color,
                                 [(int(cx), int(cy) - size),

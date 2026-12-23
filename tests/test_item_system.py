@@ -159,6 +159,7 @@ class TestItemSystem(unittest.TestCase):
 
     def test_examiner_details_and_modal_open_close(self):
         player = self.game.player
+        player.add_item("sword", 1)
         player.known_gear.update({"sword", "leather", "horned_helmet"})
         weapon = examine_details(self.game, "weapon", "sword")
         joined = " ".join(weapon["stats"])

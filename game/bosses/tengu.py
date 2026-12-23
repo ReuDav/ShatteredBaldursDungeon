@@ -18,6 +18,8 @@ from game.core.world import FLOOR, Trap
 
 class Tengu(Boss):
     boss_key = "tengu"
+    # Explicit exception: Tengu keeps its existing one-shot God Mode behavior.
+    godmode_phase_gated = False
     # The hero must be this close *and* in line of sight before the boss
     # wakes up: entering floor 10, shooting from another room or attacking
     # through a wall is not enough.

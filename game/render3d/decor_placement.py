@@ -24,12 +24,10 @@ from game.core.world import DOOR, FLOOR, SOLID, WALL
 
 #: Selected SPD 3.3.8 boss-room decoration variants (one per element).
 BOSS_ROOM_DECOR_KEYS = {
-    "goo": "boss_decor_goo_nest_v2",
     "tengu": "boss_decor_prison_exit_gate_v1",
     "dm300": "boss_decor_pylon_conduit_v1",
     "dwarf_king": "boss_decor_summoning_pedestal_v2",
     "yog_dzewa": "boss_decor_yog_shrine_v2",
-    "sewer_exit": "boss_decor_sewer_exit_v3",
     "candle_cluster": "boss_decor_candle_cluster_v2",
 }
 
@@ -196,9 +194,9 @@ def _pick_tiles(level, rooms, count: int, salt: int, avoid,
 def place_boss_room_decor(renderer, faces, level) -> None:
     """Chosen SPD 3.3.8 boss-room decorations (see ``BOSS_ROOM_DECOR_KEYS``).
 
-    The sewer and prison exit gates stand at the down-stairs (the exit edge of
-    the hall), never in the middle next to the boss.  The Yog-Dzewa shrine
-    skips the skull pillars, the dais and every other arena prop.
+    The prison exit gate stands at the down-stairs (the exit edge of the
+    hall), never in the middle next to the boss.  The Yog-Dzewa shrine skips
+    the skull pillars, the dais and every other arena prop.
     """
     from game.data.zones import boss_for
     from game.render3d.boss_decor_props import build_boss_decor_prop
@@ -217,33 +215,15 @@ def place_boss_room_decor(renderer, faces, level) -> None:
             renderer._append_mesh(faces, mesh, (tx, ty),
                                   (tx + 0.5, ty + 0.5, 0.0), kind, glow=glow)
 
-    if boss_key == "goo":
-        nest = _free_tile(level, cx, arena.y + 2, avoid, 3)
-        if nest is not None:
-            put(keys["goo"], [nest], "goo_nest", glow=0.10)
-            avoid.add(nest)
-        gate = _free_tile(level, *_tile_of(*level.stairs), avoid, 3)
-        if gate is not None:
-            put(keys["sewer_exit"], [gate], "sewer_exit", glow=0.04)
-            avoid.add(gate)
-    elif boss_key == "tengu":
+    if boss_key == "tengu":
         gate = _free_tile(level, *_tile_of(*level.stairs), avoid, 3)
         if gate is not None:
             put(keys["tengu"], [gate], "prison_exit_gate", glow=0.04)
             avoid.add(gate)
     elif boss_key == "dm300":
-        tiles = []
-        for tx, ty in level.pylons:
-            dx = (cx > tx) - (cx < tx)
-            dy = (cy > ty) - (cy < ty)
-            for cand in ((tx + dx, ty + dy), (tx, ty)):
-                if cand in avoid or _near_door(level, *cand):
-                    continue
-                if level.tile(cand[0], cand[1]) == FLOOR:
-                    tiles.append(cand)
-                    avoid.add(cand)
-                    break
-        put(keys["dm300"], tiles, "pylon_conduit", glow=0.30)
+        # Floor 15 has no sand-coloured crystal props or pylon conduits: the
+        # four corner sockets carry only the blue Crystal entities.
+        pass
     elif boss_key == "dwarf_king":
         tiles = []
         for ox, oy in ((-4, -4), (4, -4), (-4, 4), (4, 4)):
@@ -387,6 +367,16 @@ def plan_regional_signs(level) -> list[dict]:
     on or beside a door or staircase, never on an occupied tile.  Signs have
     no collision, but they carry a tip of their region.
     """
+    from game.data.zones import boss_for
+    if (boss_for(getattr(level, "floor", 0)) is not None
+            or bool(getattr(level, "boss_floor", False))):
+        # ALL boss floors forbid tip signs, their meshes, click colliders and
+        # star emitters; strip stale entries restored from an old save too.
+        try:
+            level.signs = []
+        except Exception:
+            pass
+        return []
     signs = getattr(level, "signs", None)
     if signs is not None:
         return signs
@@ -428,9 +418,12 @@ def plan_regional_signs(level) -> list[dict]:
 
 def place_regional_signs(renderer, faces, level) -> None:
     """Regional signs standing against open walls (interactive props)."""
+    from game.data.zones import boss_for
     from game.render3d import regional_assets as RA
     zone = level.zone
-    if zone.key not in RA.ZONE_REGION:
+    if (zone.key not in RA.ZONE_REGION
+            or boss_for(getattr(level, "floor", 0)) is not None
+            or bool(getattr(level, "boss_floor", False))):
         return
     for sign in plan_regional_signs(level):
         mesh = RA.sign_mesh(zone.key, sign["variant"])

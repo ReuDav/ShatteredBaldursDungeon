@@ -109,7 +109,7 @@ class TestTorchLightZoom(unittest.TestCase):
 
 
 class TestInventoryPaging(unittest.TestCase):
-    def _fill(self, game: Game, count: int = 26) -> None:
+    def _fill(self, game: Game, count: int = 30) -> None:
         for key in list(WEAPONS)[:count]:
             game._give_item(key)
 

@@ -274,7 +274,7 @@ POTION_DECK_WEIGHTS: dict[str, int] = {
 SCROLL_DECK_WEIGHTS: dict[str, int] = {
     "identify": 2, "terror": 1, "magic_mapping": 1, "remove_curse": 2,
     "recharging": 1, "challenge": 1, "teleportation": 2,
-    "psionic_blast": 1, "lullaby": 1, "mirror_image": 1,
+    "psionic_blast": 1, "lullaby": 1, "mirror_image": 1, "rage": 1,
     "enchantment": 2, "wipe_out": 1, "healing_scroll": 1,
 }
 
@@ -481,6 +481,7 @@ SPD_EQUIVALENT: dict[str, str] = {
     # armour, shields, helm
     "studded": "leather", "hide": "leather", "splint": "scale",
     "full_plate": "plate", "epic_armor": "plate", "horned_helmet": "leather",
+    "antler_guard_helm": "leather",
     "buckler": "cloth", "small_shield": "leather", "medium_shield": "leather",
     "round_shield": "leather", "kite": "chain", "large_shield": "scale",
     "greatshield": "plate", "epic_shield": "plate",

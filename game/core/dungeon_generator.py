@@ -30,6 +30,7 @@ from game.data.items import (
 )
 from game.data.traps import TRAP_TYPES, weighted_trap_key
 from game.data.zones import BOSS_FLOORS, ZONES, boss_for, zone_for
+from game.data.spd_boss_layouts import BOSS_LAYOUTS as SPD_BOSS_LAYOUTS
 from game.core.map_profiles import profile_for
 
 WIDTH = 60
@@ -94,6 +95,23 @@ def _tile_of_obj(pos) -> tuple[int, int]:
     return int(pos[0] // TILE), int(pos[1] // TILE)
 
 
+def _nearest_reference_spot(level: Level, tx: int, ty: int,
+                            radius: int) -> tuple[float, float] | None:
+    """Nearest standable tile spot without changing the reference terrain."""
+    for ring in range(0, max(level.w, level.h)):
+        for oy in range(-ring, ring + 1):
+            for ox in range(-ring, ring + 1):
+                if max(abs(ox), abs(oy)) != ring:
+                    continue
+                nx, ny = tx + ox, ty + oy
+                if not level.in_bounds(nx, ny):
+                    continue
+                px, py = (nx + 0.5) * TILE, (ny + 0.5) * TILE
+                if level.can_stand(px, py, radius):
+                    return px, py
+    return None
+
+
 def derive_seed(base_seed: int, depth: int) -> int:
     """One stable 64-bit RNG seed for each (run seed, depth) pair.
 
@@ -132,7 +150,11 @@ def region_quota_floors(base_seed: int, zone_key: str, item_key: str) -> set[int
     zone = next((z for z in ZONES if z.key == zone_key), None)
     if zone is None:
         return set()
-    floors = list(range(zone.start_floor, zone.end_floor + 1))
+    # Boss floors are loot-banned, so limited drops are distributed only
+    # over the ordinary floors of the region.  The regional totals stay
+    # exactly the same.
+    floors = [floor for floor in range(zone.start_floor, zone.end_floor + 1)
+              if boss_for(floor) is None]
     quota = int(parity.REGION_QUOTA.get(item_key, 0))
     if zone.key == "final":
         quota = int(parity.FINAL_QUOTA.get(item_key, 0))
@@ -163,8 +185,14 @@ class DungeonGenerator:
         # The final chamber is hand-built: a room roll must never produce a
         # cramped hall with no space for Yog-Dzewa.
         level: Level | None = None
-        if boss_for(floor) == "yog_dzewa":
+        if floor == 26:
             level = self._generate_final(floor, zone)
+        elif floor in SPD_BOSS_LAYOUTS:
+            level = self._generate_spd_boss(floor, zone)
+            if level is not None:
+                self._validate_doors(level)
+                level.update_fov(level.start[0], level.start[1], radius=10, force=True)
+                return level
         if level is None:
             target = room_count_target(zone, self.seed, floor)
             # Room count is a hard promise: if the normal room size cannot fit
@@ -1871,11 +1899,13 @@ class DungeonGenerator:
     def _populate(self, level: Level, rng: random.Random, floor: int, zone,
                   start_room: Room, stairs_room: Room, arena_room: Room) -> None:
         boss_key = boss_for(floor)
-        count = 4 + floor // 2
         if boss_key:
-            # Boss halls keep a small escort even after a special room clears
-            # its own ordinary monsters.
-            count = max(6, count // 2)
+            # Boss halls host the boss alone: no ordinary escort, patrol or
+            # summonable helper is generated on a boss/miniboss floor.
+            return
+        count = 4 + floor // 2
+        # Floor-local spawn multiplier (Scroll of Rage: 1.2x), rounded.
+        count = level.scaled_spawn_budget(count)
 
         # The up-stairs chamber is a refuge: nothing is ever spawned inside it
         # and (see the engine) nothing may follow the hero into it.
@@ -1972,26 +2002,48 @@ class DungeonGenerator:
                 level.entities.append(monster)
                 placed += 1
 
-    def _place_boss(self, level: Level, boss_key: str, room: Room, floor: int) -> None:
+    def _place_boss(self, level: Level, boss_key: str, room: Room, floor: int,
+                    spot_tile: tuple[int, int] | None = None,
+                    keep_tiles: bool = False) -> None:
         """Spawn the floor's boss in ``room`` and lock the descent behind it."""
+        if boss_key == "dm300":
+            # Floor 15: DM-300 is NOT instantiated at floor build time.  The
+            # four blue crystals exist first; the engine spawns the boss
+            # opposite the hero only after a crystal enters FOV/LOS.
+            level.exit_locked = True
+            level.boss = None
+            level.deferred_boss_key = "dm300"
+            level.boss_encounter_started = False
+            return
         cx, cy = room.center
         bx, by = (cx + 0.5) * TILE, (cy + 0.5) * TILE
         boss = spawn_boss(boss_key, bx, by, floor)
+        spot = None
+        if spot_tile is not None:
+            tx, ty = spot_tile
+            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if level.can_stand(px, py, boss.radius):
+                spot = (px, py)
+            else:
+                # Reference floors never reshape the fixed terrain: use the
+                # nearest standing spot instead of clearing tiles.
+                spot = _nearest_reference_spot(level, tx, ty, boss.radius)
         # Bosses are big: prefer the free 5x5 patch nearest the room centre,
         # then a plain snap, and only then keep the centre as a last resort, so
         # a pillar or wall can never swallow the boss and lock the descent.
-        spot = self._free_boss_spot(level, room, boss.radius)
         if spot is None:
+            spot = self._free_boss_spot(level, room, boss.radius)
+        if spot is None and not keep_tiles:
             # No clean 5x5 patch: clear the rubble and columns around the
             # room centre so the boss always has solid footing.
-            cx, cy = room.center
+            tx, ty = room.center
             for ox in range(-2, 3):
                 for oy in range(-2, 3):
-                    tx, ty = cx + ox, cy + oy
-                    if level.in_bounds(tx, ty) and \
-                            level.tile(tx, ty) in (RUBBLE, PILLAR, STATUE):
-                        level.tiles[ty][tx] = FLOOR
-            spot = ((cx + 0.5) * TILE, (cy + 0.5) * TILE)
+                    nx, ny = tx + ox, ty + oy
+                    if level.in_bounds(nx, ny) and \
+                            level.tile(nx, ny) in (RUBBLE, PILLAR, STATUE):
+                        level.tiles[ny][nx] = FLOOR
+            spot = ((tx + 0.5) * TILE, (ty + 0.5) * TILE)
         if spot is not None:
             boss.x, boss.y = spot
         boss.z = 0.0
@@ -2040,6 +2092,12 @@ class DungeonGenerator:
         return table[-1][0]
 
     def _place_traps(self, level: Level, rng: random.Random, floor: int, start_room: Room) -> None:
+        # Strict zero-trap rule: Goo (5), DM-300 (15) and the Dwarf King (20)
+        # boss floors never generate traps at all.
+        from game.data.zones import boss_floor_has_no_traps
+        if boss_floor_has_no_traps(floor):
+            level.sanitize_traps()
+            return
         # A boss arena is often the only room on the floor (DM-300's hall).
         # It still gets a small trap spread instead of silently ending up with
         # no mechanisms at all; ordinary floors grow from 3 towards 9 traps.
@@ -4978,6 +5036,598 @@ class DungeonGenerator:
                 if neighbour or not (horizontal or vertical):
                     level.tiles[ty][tx] = FLOOR
 
+    # ------------------------------------------------------------------
+    # SPD 3.3.8 reference boss floors (depths 5, 10, 15, 20 and 25)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _spd_rooms(spec, tiles) -> list[Room]:
+        """Room rectangles recovered from the reference floor's floor masks."""
+        w, h = spec.width, spec.height
+        walk = {FLOOR, WATER, STAIRS}
+        seen: set[tuple[int, int]] = set()
+        rooms: list[Room] = []
+        for ty in range(h):
+            for tx in range(w):
+                if (tx, ty) in seen or tiles[ty][tx] not in walk:
+                    continue
+                queue = deque([(tx, ty)])
+                seen.add((tx, ty))
+                xs = []
+                ys = []
+                while queue:
+                    cx, cy = queue.popleft()
+                    xs.append(cx)
+                    ys.append(cy)
+                    for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        nx, ny = cx + ox, cy + oy
+                        if (nx, ny) in seen or not (0 <= nx < w and 0 <= ny < h):
+                            continue
+                        if tiles[ny][nx] not in walk:
+                            continue
+                        seen.add((nx, ny))
+                        queue.append((nx, ny))
+                if len(xs) >= 4:
+                    x0, x1 = min(xs), max(xs)
+                    y0, y1 = min(ys), max(ys)
+                    if x1 - x0 + 1 >= 3 and y1 - y0 + 1 >= 3:
+                        rooms.append(Room(x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+        if len(rooms) < 4:
+            # A single open hall: split the map into four quadrants so the
+            # room bookkeeping (loot, keys, FOV) always has usable rooms.
+            mid_x, mid_y = w // 2, h // 2
+            rooms = [Room(0, 0, mid_x, mid_y),
+                     Room(mid_x, 0, w - mid_x, mid_y),
+                     Room(0, mid_y, mid_x, h - mid_y),
+                     Room(mid_x, mid_y, w - mid_x, h - mid_y)]
+        return rooms
+
+    def _place_reference_torches(self, rng: random.Random, level: Level) -> None:
+        """Wall-side torches on plain floor, without changing any tile."""
+        spots: list[tuple[int, int]] = []
+        for ty in range(1, level.h - 1):
+            for tx in range(1, level.w - 1):
+                if level.tile(tx, ty) != FLOOR:
+                    continue
+                if (tx, ty) in (level.start_room.center, level.stairs_room.center):
+                    continue
+                if not any(level.tile(tx + ox, ty + oy) == WALL
+                           for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    continue
+                if any(abs(tx - sx) + abs(ty - sy) < 3 for sx, sy in level.torch_tiles):
+                    continue
+                spots.append((tx, ty))
+        rng.shuffle(spots)
+        for tx, ty in spots[:12]:
+            level.torches.append(((tx + 0.5) * TILE, (ty + 0.5) * TILE))
+            level.torch_tiles.add((tx, ty))
+
+    def _place_reference_locked_chest(self, rng: random.Random, level: Level,
+                                      zone) -> None:
+        """The guaranteed locked vault chest and its far-away floor key.
+
+        Uses only existing, reachable floor tiles so the reference terrain
+        stays intact; the key always lands in a different room object.
+        """
+        reachable = self._walkable_region(level, level.start,
+                                          blocked_tiles=SOLID | {CHASM})
+        trap_tiles = {(int(t.x // TILE), int(t.y // TILE)) for t in level.traps}
+
+        def usable(tx: int, ty: int) -> bool:
+            if not (0 <= tx < level.w and 0 <= ty < level.h):
+                return False
+            if (tx, ty) not in reachable or level.tile(tx, ty) != FLOOR:
+                return False
+            if (tx, ty) in level.torch_tiles or (tx, ty) in level.solid_props:
+                return False
+            if (tx, ty) in trap_tiles:
+                return False
+            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if not level.can_stand(px, py, 12):
+                return False
+            if self._near_stairs(level, px, py, 2.5 * TILE):
+                return False
+            if any(abs(t[0] - px) < 1.5 * TILE and abs(t[1] - py) < 1.5 * TILE
+                   for t in level.chests + level.bone_piles):
+                return False
+            return True
+
+        tiles = [(tx, ty) for ty in range(level.h) for tx in range(level.w)
+                 if usable(tx, ty)]
+        if not tiles:
+            return
+        start_tile = _tile_of_obj(level.start)
+        ctx, cty = max(tiles, key=lambda t: (
+            (t[0] - start_tile[0]) ** 2 + (t[1] - start_tile[1]) ** 2))
+        chest_pos = ((ctx + 0.5) * TILE, (cty + 0.5) * TILE)
+        chest_room = self._room_at(level, chest_pos[0], chest_pos[1]) or level.start_room
+        table = ZONE_LOOT.get(zone.key, ZONE_LOOT["sewers"])
+        loot = [gear_drop(rng.choice(table), rng, level.floor)
+                for _ in range(rng.randint(2, 3))]
+        loot.append(rng.choice(("healing_scroll", "holy_water", "ward_draught")))
+        if rng.random() < 0.5:
+            loot.append(weighted_food_key(rng))
+        level.chests.append(Chest(
+            x=chest_pos[0], y=chest_pos[1], loot=loot,
+            gold=max(20, rng.randint(14, 30) * max(1, level.floor // 3)),
+            locked=True, key_floor=level.floor, generated=True,
+            mimic=False, golden_mimic=False))
+        key_candidates = []
+        for t in tiles:
+            if (t[0] - ctx) ** 2 + (t[1] - cty) ** 2 < 25:
+                continue
+            room = self._room_at(level, (t[0] + 0.5) * TILE,
+                                 (t[1] + 0.5) * TILE)
+            if room is not None and room is not chest_room:
+                key_candidates.append((t, room))
+        if key_candidates:
+            (ktx, kty), key_room = max(
+                key_candidates,
+                key=lambda entry: (entry[0][0] - ctx) ** 2
+                + (entry[0][1] - cty) ** 2)
+        else:
+            far_tiles = [t for t in tiles
+                         if (t[0] - ctx) ** 2 + (t[1] - cty) ** 2 >= 25]
+            if not far_tiles:
+                far_tiles = [t for t in tiles if t != (ctx, cty)]
+            if not far_tiles:
+                return
+            ktx, kty = max(far_tiles, key=lambda t: (
+                (t[0] - ctx) ** 2 + (t[1] - cty) ** 2))
+            # One large reference hall: add a small key room around the key
+            # so the room-key invariant (key never in the chest's room) holds.
+            key_room = Room(max(0, min(level.w - 3, ktx - 1)),
+                            max(0, min(level.h - 3, kty - 1)), 3, 3)
+            level.rooms.insert(0, key_room)
+            chest_room = self._room_at(level, chest_pos[0], chest_pos[1]) \
+                or level.start_room
+        level.drop_item("floor_key", "key", (ktx + 0.5) * TILE,
+                        (kty + 0.5) * TILE)
+        if not hasattr(level, "key_rooms"):
+            level.key_rooms = {}
+        level.key_rooms["floor_key"] = key_room
+
+    @staticmethod
+    def _dm300_routes_ok(level: Level,
+                         targets: list[set[tuple[int, int]]]) -> bool:
+        """True when dry floor still reaches every target from the start.
+
+        Water is treated as blocked here, so a seeded blob can never cut the
+        hero off from a corner pylon, the metal gate, the boss or the stairs.
+        """
+        start = _tile_of_obj(level.start)
+        blocked_tiles = {WATER, PILLAR, STATUE, WALL, RUBBLE, LAVA, CHASM,
+                         SLUDGE}
+        solids = getattr(level, "solid_props", ()) or ()
+        seen = {start}
+        queue = deque([start])
+        while queue:
+            tx, ty = queue.popleft()
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = tx + ox, ty + oy
+                if (nx, ny) in seen or not level.in_bounds(nx, ny):
+                    continue
+                if (nx, ny) in solids:
+                    continue
+                if level.tile(nx, ny) in blocked_tiles:
+                    continue
+                seen.add((nx, ny))
+                queue.append((nx, ny))
+        return all(seen & target for target in targets)
+
+    def _dress_dm300_arena(self, rng: random.Random, level: Level,
+                           arena: Room,
+                           boss_tile: tuple[int, int] | None = None) -> None:
+        """Seed-variable gold ore, water blocks and exposed iron X wires.
+
+        The octagonal arena, corner pylon sockets, symmetric pillars/statues,
+        vents and gate stay fixed; only these floor features scatter over
+        valid floor tiles.  Water blobs are path-checked against the start,
+        the gate, the boss and all four pylons, and never land on a staircase,
+        gate, pylon, vent, torch, chest, boss spawn or the central plaza.
+        """
+        reserved: set[tuple[int, int]] = set()
+        reserved.update(level.boss_gate_tiles)
+        reserved.update(level.pylons)
+        reserved.update(level.vents)
+        reserved.update(level.torch_tiles)
+        reserved.update(level.solid_props)
+        reserved.update(level.carpets)
+        for tx, ty, *_rest in getattr(level, "barricades", ()):
+            reserved.add((tx, ty))
+        for trap in getattr(level, "traps", ()):
+            reserved.add(_tile_of_obj((trap.x, trap.y)))
+        for px, py in level.pylons:
+            # Keep a clear 3x3 apron around every corner pylon tower.
+            for ox in range(-1, 2):
+                for oy in range(-1, 2):
+                    reserved.add((px + ox, py + oy))
+        for sx, sy in (_tile_of_obj(level.start), _tile_of_obj(level.stairs)):
+            for ox in range(-2, 3):
+                for oy in range(-2, 3):
+                    reserved.add((sx + ox, sy + oy))
+        for chest in level.chests:
+            reserved.add(_tile_of_obj((chest.x, chest.y)))
+        for pile in level.bone_piles:
+            reserved.add(_tile_of_obj((pile.x, pile.y)))
+        if boss_tile is None:
+            boss_tile = (_tile_of_obj((level.boss.x, level.boss.y))
+                         if level.boss else arena.center)
+        # Keep the open central plaza (5x5 around DM-300) completely clear.
+        for ox in range(-2, 3):
+            for oy in range(-2, 3):
+                reserved.add((boss_tile[0] + ox, boss_tile[1] + oy))
+
+        valid = [
+            (tx, ty)
+            for ty in range(arena.y + 1, arena.y + arena.h - 1)
+            for tx in range(arena.x + 1, arena.x + arena.w - 1)
+            if level.in_bounds(tx, ty)
+            and level.tile(tx, ty) == FLOOR
+            and (tx, ty) not in reserved
+        ]
+        if not valid:
+            return
+        valid_set = set(valid)
+        rng.shuffle(valid)
+
+        # Route targets: stairs, gate, boss plaza and a dry tile beside each
+        # corner pylon (the pylon tile itself is a solid pedestal).
+        gate_target = set(level.boss_gate_tiles)
+        stairs_target = {_tile_of_obj(level.stairs)}
+        boss_target = {(boss_tile[0], boss_tile[1])}
+        pylon_targets: list[set[tuple[int, int]]] = []
+        for px, py in level.pylons:
+            pylon_targets.append({
+                (px + ox, py + oy) for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                if level.in_bounds(px + ox, py + oy)
+                and level.tile(px + ox, py + oy) == FLOOR
+                and (px + ox, py + oy) not in level.solid_props
+            })
+        route_targets = [stairs_target, boss_target] + pylon_targets
+        if gate_target:
+            route_targets.append(gate_target)
+
+        # Water blocks: 3-4 small blobs of 4-7 tiles, each path-checked.
+        water: set[tuple[int, int]] = set()
+        want_blobs = rng.randint(3, 4)
+        placed_blobs = 0
+        for _attempt in range(want_blobs * 8):
+            if placed_blobs >= want_blobs:
+                break
+            remaining = [spot for spot in valid if spot not in water]
+            if not remaining:
+                break
+            seed = rng.choice(remaining)
+            target = rng.randint(4, 7)
+            blob = [seed]
+            while len(blob) < target:
+                bx, by = rng.choice(blob)
+                options = [
+                    (bx + ox, by + oy)
+                    for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if (bx + ox, by + oy) in valid_set
+                    and (bx + ox, by + oy) not in water
+                    and (bx + ox, by + oy) not in blob
+                ]
+                if not options:
+                    break
+                blob.append(rng.choice(options))
+            if len(blob) < 3:
+                continue
+            for tx, ty in blob:
+                level.tiles[ty][tx] = WATER
+            if self._dm300_routes_ok(level, route_targets):
+                water.update(blob)
+                placed_blobs += 1
+            else:
+                for tx, ty in blob:
+                    level.tiles[ty][tx] = FLOOR
+
+        # Exposed iron X wires: 6-8 markers spread over dry floor, never on
+        # water, reserved tiles or each other (Manhattan spacing >= 3).
+        dry = [spot for spot in valid if spot not in water]
+        wires: list[tuple[int, int]] = []
+        wire_target = min(len(dry), rng.randint(6, 8))
+        for spot in dry:
+            if len(wires) >= wire_target:
+                break
+            if all(abs(spot[0] - wx) + abs(spot[1] - wy) >= 3
+                   for wx, wy in wires):
+                wires.append(spot)
+        if len(wires) < wire_target:
+            for spot in dry:
+                if len(wires) >= wire_target:
+                    break
+                if spot not in wires:
+                    wires.append(spot)
+        wire_set = set(wires)
+        level.exposed_wires = sorted(wires)
+
+        # Gold ore: 9-13 nuggets in the rocky perimeter band of the arena.
+        def _edge_distance(spot: tuple[int, int]) -> int:
+            tx, ty = spot
+            return min(tx - arena.x, arena.x + arena.w - 1 - tx,
+                       ty - arena.y, arena.y + arena.h - 1 - ty)
+
+        dry_clear = [spot for spot in valid if spot not in water
+                     and spot not in wire_set]
+        ore_pool = [spot for spot in dry_clear if _edge_distance(spot) <= 4]
+        rng.shuffle(ore_pool)
+        ore_count = rng.randint(9, 13)
+        if len(ore_pool) < ore_count:
+            fallback = [spot for spot in dry_clear if spot not in set(ore_pool)]
+            rng.shuffle(fallback)
+            ore_pool.extend(fallback[:ore_count - len(ore_pool)])
+        level.gold_ore = sorted(ore_pool[:ore_count])
+        if not self._dm300_routes_ok(level, route_targets):
+            # Defensive fallback: a dry safety floor if a future change ever
+            # breaks a route target; keeps the arena playable.
+            for tx, ty in water:
+                level.tiles[ty][tx] = FLOOR
+            level.exposed_wires = []
+
+    @staticmethod
+    def _spawn_dm300_crystals(level: Level, spec) -> None:
+        """Spawn ONLY the four blue corner crystals of floor 15."""
+        from game.bosses.dm300 import Crystal
+        crystals = []
+        for index, (tx, ty) in enumerate(spec.pylons[:4]):
+            crystal = Crystal((tx + 0.5) * TILE, (ty + 0.5) * TILE,
+                              index, level.floor)
+            crystal.z = 0.0
+            crystal.set_active(False)
+            crystal.uid = level.next_uid
+            level.next_uid += 1
+            level.entities.append(crystal)
+            crystals.append(crystal)
+        level.crystals = crystals
+        boss = getattr(level, "boss", None)
+        if boss is not None and hasattr(boss, "crystal_order"):
+            boss.crystals = list(crystals)
+            boss.crystal_order = list(crystals)
+            boss.remaining_crystals = len(crystals)
+
+    def _generate_spd_boss(self, floor: int, zone) -> Level | None:
+        """Build a boss floor from the 100-seed SPD reference mask."""
+        spec = SPD_BOSS_LAYOUTS[floor]
+        is_boss_floor = boss_for(floor) is not None
+        tiles = [[WALL for _ in range(spec.width)] for _ in range(spec.height)]
+        grass: list[tuple[int, int]] = []
+        gate_tiles: list[tuple[int, int]] = []
+        shelf_cells: list[tuple[int, int]] = []
+        for ty, row in enumerate(spec.rows):
+            for tx, ch in enumerate(row):
+                if ch == "W":
+                    tile = WALL
+                elif ch == "B":
+                    # Reference bookshelf cells: masonry wall plus a real
+                    # Bookshelf entity (mesh, collider, occlusion, placement).
+                    tile = WALL
+                    shelf_cells.append((tx, ty))
+                elif ch == "C":
+                    # Chasm cells are masonry here: a boss hall never holds
+                    # a chasm.
+                    tile = WALL
+                elif ch == "A":
+                    tile = WATER
+                elif ch == "D":
+                    tile = DOOR
+                elif ch == "P":
+                    tile = PILLAR
+                elif ch == "T":
+                    tile = STATUE
+                elif ch == "G":
+                    tile = FLOOR
+                    grass.append((tx, ty))
+                elif ch == "=":
+                    # DM-300's fixed metal gate: floor tile, blocked while the
+                    # boss lives and opened (with the red carpet) on death.
+                    tile = FLOOR
+                    gate_tiles.append((tx, ty))
+                else:  # '.', 'S' entrance/exit markers become floor
+                    tile = FLOOR
+                tiles[ty][tx] = tile
+        sx, sy = spec.start
+        gx, gy = spec.stairs
+        # The stair markers are world-pixel anchors (the renderer paints the
+        # staircases when the boss falls); the tile stays walkable floor.
+        tiles[sy][sx] = FLOOR
+        tiles[gy][gx] = FLOOR
+
+        rooms = self._spd_rooms(spec, tiles)
+        arena = Room(*spec.arena)
+        if arena not in rooms:
+            rooms.append(arena)
+        start_room = next((r for r in rooms if r.contains(sx, sy)), None)
+        if start_room is None:
+            start_room = Room(sx, sy, 1, 1)
+            rooms.insert(0, start_room)
+        if not is_boss_floor:
+            # Floor 25 is a normal progression floor: the refuge is only the
+            # small entrance chamber around the up-stairs, not the whole hall.
+            start_room = Room(max(0, sx - 2), max(0, sy - 2), 5, 4)
+        start = ((sx + 0.5) * TILE, (sy + 0.5) * TILE)
+        stairs = ((gx + 0.5) * TILE, (gy + 0.5) * TILE)
+        level = Level(floor, zone, tiles, rooms, start, stairs,
+                      self.seed * 1000 + floor)
+        level.stairs_up = start
+        level.start_room = start_room
+        level.stairs_room = arena if is_boss_floor else start_room
+        level.arena_room = arena if is_boss_floor else None
+        level.small_torches = zone.key == "prison"
+        level.boss_floor = is_boss_floor
+        level.room_scale = 1.0
+        level.lush = random.Random(
+            derive_seed(self.seed, floor) ^ 0x9E3779B9).random() < 0.10
+        level.spd_reference = True
+        # Reference bookshelves (depth_20): real wall-mounted Bookshelf props
+        # on the B cells, facing the nearest open floor tile. The wall cell
+        # stays solid masonry, so collision, light and sight parity hold.
+        for tx, ty in shelf_cells:
+            ox, oy = self._shelf_facing(tiles, tx, ty, spec.width, spec.height)
+            level.bookshelves.append(Bookshelf(tx=tx, ty=ty, ox=ox, oy=oy))
+
+        rng = random.Random(derive_seed(self.seed, floor))
+        self._place_reference_torches(rng, level)
+        self._place_hanging_skeletons(rng, level)
+
+        # Reference-specific prop dressing (never mutates the terrain mask).
+        if spec.boss_key == "goo":
+            for tx, ty in grass:
+                veg = Vegetation(tx=tx, ty=ty,
+                                 height=0.94 + 0.26 * ((tx * 7 + ty * 13) % 5) / 4.0)
+                level.vegetation.append(veg)
+                level.vegetation_blocks.add((tx, ty))
+        elif spec.boss_key == "dm300":
+            level.pylons = list(spec.pylons)
+            level.crystal_tiles = list(spec.pylons)
+            level.vents = list(spec.vents)
+            level.boss_gate_tiles = list(gate_tiles or spec.gate)
+            # The four corner crystal tiles stay walkable floor: ONLY the four
+            # blue Crystal entities anchor there (no sand crystal props, no
+            # static socket colliders or spawners).
+            # One-tile-wide red carpet strip: stairs -> north corridor -> gate.
+            # It is laid from the start so it is visible during the fight,
+            # the gate-sink cutscene and after the exit opens.
+            if level.boss_gate_tiles:
+                gate_row = min(gy for _gx, gy in level.boss_gate_tiles)
+                carpet_x = spec.stairs[0]
+                strip: list[tuple[int, int]] = []
+                for ty in range(spec.stairs[1], gate_row + 1):
+                    if (level.in_bounds(carpet_x, ty)
+                            and level.tile(carpet_x, ty) == FLOOR
+                            and (carpet_x, ty) not in level.solid_props):
+                        strip.append((carpet_x, ty))
+                level.boss_carpet_tiles = strip
+                # The dwarven carpet blocks around the gate stay visible for
+                # the whole encounter: boss fight, cutscene and after.
+                for tile in strip:
+                    level.carpets[tile] = "hall"
+            # The reference torch scatter runs before this branch: keep the
+            # fixed mechanics tiles (pylon sockets, vents, gate, carpet strip
+            # and the boss's 3x3 patch) free of torches so nothing covers the
+            # arena features.
+            protected = set(level.pylons) | set(level.vents) \
+                | set(level.boss_gate_tiles) | set(level.boss_carpet_tiles)
+            protected.add(spec.stairs)
+            protected.add(spec.start)
+            for cx_t, cy_t in level.pylons:
+                for ox in range(-1, 2):
+                    for oy in range(-1, 2):
+                        protected.add((cx_t + ox, cy_t + oy))
+            for ox in range(-1, 2):
+                for oy in range(-1, 2):
+                    protected.add((spec.boss_tile[0] + ox, spec.boss_tile[1] + oy))
+                    protected.add((spec.start[0] + ox, spec.start[1] + oy))
+            level.torch_tiles.difference_update(protected)
+            level.torches = [
+                (tx, ty) for tx, ty in level.torches
+                if (int(tx // TILE), int(ty // TILE)) not in protected
+            ]
+            self._dress_dm300_arena(rng, level, arena, spec.boss_tile)
+        elif spec.boss_key == "dwarf_king":
+            # The throne element sits at the Dwarf King's own reference tile
+            # (the head of the upper hall). The king spawns on this exact
+            # tile and stays pinned to it while his throne shield is active.
+            tx, ty = spec.boss_tile
+            if level.tile(tx, ty) == FLOOR:
+                level.throne = (tx, ty)
+            else:
+                spot = _nearest_reference_spot(level, tx, ty, 16)
+                if spot is not None:
+                    level.throne = (int(spot[0] // TILE), int(spot[1] // TILE))
+            for ty_c in range(39, 44):
+                for tx_c in (6, 7, 8):
+                    if level.tile(tx_c, ty_c) == FLOOR and (tx_c, ty_c) != level.throne:
+                        level.carpets[(tx_c, ty_c)] = "hall"
+            start_anchor = Room(sx, sy, 1, 1)
+            self._place_dwarven_carpets(rng, level, start_anchor, arena)
+            if level.throne is not None:
+                level.carpets.pop(level.throne, None)
+            self._place_broken_walls(rng, level)
+        elif spec.boss_key == "halls":
+            # Floor 25: final Demon Halls floor before Yog-Dzewa, rebuilt
+            # from the depth_25 reference maps. Seeded water pools are the
+            # reference's main hazard (about 15% water per map).
+            self._paint_reference_water(rng, level, spec)
+
+        # Boss floors have zero traps and zero loot/containers; ordinary
+        # reference floors (25) keep their full trap, chest and loot spread.
+        if not is_boss_floor:
+            self._place_traps(level, rng, floor, start_room)
+            self._place_reference_locked_chest(rng, level, zone)
+            self._place_loot(level, rng, zone, start_room)
+            self._enforce_spd_parity(rng, level)
+            self._ensure_food_supply(rng, level)
+        self._fill_prop_grid(level)
+
+        # The boss is the only generated enemy on the boss floors; DM-300's
+        # four blue corner crystals are spawned as inanimate structures.
+        # Floor 25 is a normal Demon Halls floor: it gets the regular roster
+        # and traps, zero boss entity and zero Yog-Dzewa trigger.
+        if is_boss_floor:
+            self._place_boss(level, spec.boss_key, arena, floor,
+                             spot_tile=spec.boss_tile, keep_tiles=True)
+            if spec.boss_key == "dm300":
+                self._spawn_dm300_crystals(level, spec)
+        else:
+            level.boss = None
+            level.exit_locked = False
+            level.boss_floor = False
+            self._populate(level, rng, floor, zone, start_room, start_room,
+                           start_room)
+        # Strict zero-trap/zero-loot rule on EVERY boss floor.
+        level.sanitize_boss_floor()
+        if not self._connected(level, level.start, level.stairs):
+            return None
+        level.update_fov(level.start[0], level.start[1], radius=10, force=True)
+        return level
+
+    @staticmethod
+    def _shelf_facing(tiles, tx: int, ty: int, w: int, h: int) -> tuple[float, float]:
+        """Direction from a wall shelf cell toward the nearest open floor."""
+        for ring in range(1, 5):
+            for oy in range(-ring, ring + 1):
+                for ox in range(-ring, ring + 1):
+                    if max(abs(ox), abs(oy)) != ring:
+                        continue
+                    nx, ny = tx + ox, ty + oy
+                    if 0 <= nx < w and 0 <= ny < h and tiles[ny][nx] == FLOOR:
+                        length = math.hypot(ox, oy) or 1.0
+                        return (ox / length, oy / length)
+        return (0.0, 1.0)
+
+    def _paint_reference_water(self, rng: random.Random, level: Level, spec) -> None:
+        """Seeded depth_25 water pools with start/stairs and routes kept clear."""
+        area = Room(4, 6, spec.width - 8, spec.height - 10)
+        sx, sy = spec.start
+        gx, gy = spec.stairs
+        for _ in range(14):
+            px = rng.randint(area.x + 2, area.x + area.w - 3)
+            py = rng.randint(area.y + 2, area.y + area.h - 3)
+            if abs(px - sx) <= 2 and abs(py - sy) <= 2:
+                continue
+            if abs(px - gx) <= 2 and abs(py - gy) <= 2:
+                continue
+            self._paint_blob(rng, level, area, WATER, (px, py),
+                             rng.randint(10, 18))
+        # Never flood the entrance chamber, the stairs' approach or a torch.
+        for cx, cy in ((sx, sy), (gx, gy)):
+            for oy in range(-1, 2):
+                for ox in range(-1, 2):
+                    nx, ny = cx + ox, cy + oy
+                    if level.in_bounds(nx, ny) and level.tile(nx, ny) == WATER:
+                        level.tiles[ny][nx] = FLOOR
+        for tx, ty in getattr(level, "torch_tiles", ()):
+            if level.in_bounds(tx, ty) and level.tile(tx, ty) == WATER:
+                level.tiles[ty][tx] = FLOOR
+        if not self._connected(level, level.start, level.stairs):
+            for ty in range(level.h):
+                for tx in range(level.w):
+                    if level.tiles[ty][tx] == WATER:
+                        level.tiles[ty][tx] = FLOOR
+        level.reference_water_tiles = sum(row.count(WATER) for row in level.tiles)
+
     def _generate_final(self, floor: int, zone) -> Level | None:
         tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
         arena = Room(*self.FINAL_ARENA)
@@ -5066,11 +5716,9 @@ class DungeonGenerator:
             level.next_uid += 1
             level.entities.append(guard)
 
-        # Every floor keeps its one locked vault chest (with its key on the
-        # far side) and its depth-weighted trap spread.
-        self._place_vault(rng, level, start_room, stair_room)
-        self._place_traps(level, rng, floor, start_room)
+        # Floor 26 is a boss floor: zero chests, zero loose loot, zero traps.
         self._place_boss(level, "yog_dzewa", arena, floor)
+        level.sanitize_boss_floor()
         if not self._connected(level, level.start, level.stairs):
             return None
         level.update_fov(level.start[0], level.start[1], radius=12, force=True)
@@ -5098,14 +5746,14 @@ class DungeonGenerator:
             self._scatter_consumable(level, [room], rng, rng.choice(SCROLL_KEYS))
         for _ in range(3):
             self._scatter_consumable(level, [room], rng, rng.choice(FOOD_KEYS))
-        # Even the emergency floor carries its depth-weighted traps; a bad
-        # boss-layout roll must not silently produce a trap-free level.
-        self._place_traps(level, rng, floor, room)
         # A boss floor that had to fall back still needs its boss: without one
         # the descent would never unlock and the run could not continue.
         boss_key = boss_for(floor)
         if boss_key:
             self._place_boss(level, boss_key, room, floor)
             level.boss_floor = True
+        else:
+            self._place_traps(level, rng, floor, room)
+        level.sanitize_boss_floor()
         level.update_fov(start[0], start[1], 12, force=True)
         return level

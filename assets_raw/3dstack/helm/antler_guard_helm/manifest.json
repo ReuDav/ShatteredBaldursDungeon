@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "asset_id": "antler_guard_helm",
+  "category": "helm",
+  "target_sprite": "item_3dstack_antler_helm",
+  "kind": "prop",
+  "seed": 50002,
+  "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, BG1-inspired antler guard helmet, rounded steel dome, dark brow band, nasal bar, two short bone antlers, symmetric, readable eye opening",
+  "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, full face visor, giant elk antlers, glowing eyes",
+  "preset": "pixel_dungeon_bg_earthy_v1",
+  "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+  "stack_repo": "tools/3dmodelingstack",
+  "timestamp": "2026-12-21T12:00:00+00:00",
+  "generator": "stack3d-local-procedural-pixel-bg-v1",
+  "provider": "proc-pixel-bg-local",
+  "license": "Project-local deterministic procedural fallback; original game geometry",
+  "notes": "Deterministic local procedural fallback provider; NOT TRELLIS.2 or TripoSR GPU inference.",
+  "target_height": 0.52,
+  "max_faces": 420,
+  "max_texture": 512,
+  "files": {
+    "brief": "brief.json",
+    "model": "model.glb",
+    "texture": "albedo.png"
+  },
+  "texture": {
+    "file": "albedo.png",
+    "width": 128,
+    "height": 128,
+    "format": "PNG"
+  },
+  "sha256": {
+    "brief": "44f4ae13e18f81d0f8f32f4c3e9719fbd12341d580064405502b6121b70b62af",
+    "model": "b7969c04726b7f98635a58b44e24f5993eef44cfab3d35200c42bc7f7801ed65",
+    "texture": "446fa3550d9c82f0f8946c4d003763952b7e02a8e49474fdea22d35e2d23fcf9"
+  }
+}

@@ -42,9 +42,9 @@ from game.render3d.decor_placement import (
     place_sewer_barrels,
 )
 from game.render3d.geometry import (
-    Color, Face, Mesh, cone, cylinder, mix, octahedron, ring, shade, sphere,
+    Color, Face, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
 )
-from game.render3d.enemy_lod import LOD_SKIP_PX, select_enemy_mesh
+from game.render3d.enemy_lod import LOD_FAR_PX, LOD_NEAR_PX, LOD_SKIP_PX, select_enemy_mesh
 from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     model_for_entity, two_handed_grip_delta,
@@ -56,6 +56,7 @@ from game.render3d.bookshelf_pilot_v2 import build_bookshelf
 from game.render3d.overrides import (
     apply_overrides, has_overrides, overrides_signature,
 )
+from game.render3d.projectile_sphere import draw_projectile_sphere
 
 
 # The 10 Hz static shading refresh is split into this many groups: each
@@ -350,34 +351,43 @@ _GLOW_CACHE: dict[int, pygame.Surface] = {}
 _ENCHANT_GLOW_CACHE: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
 _FOG_CACHE: dict[tuple[int, int, int], pygame.Surface] = {}
 _LOD_CACHE: dict[tuple[str, tuple[int, int, int]], Mesh] = {}
-_FACE_DATA: dict[int, list] = {}
-_FACE_RECORDS: dict[int, list] = {}
+_FACE_DATA: dict[int, tuple[Mesh, list]] = {}
+_FACE_RECORDS: dict[int, tuple[Mesh, list]] = {}
+_FACE_CACHE_LIMIT = 512
+
+
+def _face_cache_put(cache: dict, mesh: Mesh, value: list) -> None:
+    """Store a mesh reference so its id cannot be reused by a new mesh."""
+    if len(cache) >= _FACE_CACHE_LIMIT:
+        for key in list(cache)[: _FACE_CACHE_LIMIT // 2]:
+            cache.pop(key, None)
+    cache[id(mesh)] = (mesh, value)
 
 
 def _mesh_face_data(mesh: Mesh) -> list:
     """Local-space normals and centres, computed once per cached mesh."""
     cached = _FACE_DATA.get(id(mesh))
-    if cached is not None:
-        return cached
+    if cached is not None and cached[0] is mesh:
+        return cached[1]
     data = []
     for face in mesh.faces:
         verts = tuple(mesh.vertices[index] for index in face.indices)
         data.append(_normal_and_center(verts))
-    _FACE_DATA[id(mesh)] = data
+    _face_cache_put(_FACE_DATA, mesh, data)
     return data
 
 
 def _mesh_face_records(mesh: Mesh) -> list:
     """Per-face (indices, normal, centre, colour, glow) for the hot loop."""
     cached = _FACE_RECORDS.get(id(mesh))
-    if cached is not None:
-        return cached
+    if cached is not None and cached[0] is mesh:
+        return cached[1]
     normals = _mesh_face_data(mesh)
     cached = []
     for index, face in enumerate(mesh.faces):
         normal, center = normals[index]
         cached.append((face.indices, normal, center, face.color, face.glow))
-    _FACE_RECORDS[id(mesh)] = cached
+    _face_cache_put(_FACE_RECORDS, mesh, cached)
     return cached
 
 
@@ -575,6 +585,96 @@ def _tinted_glow(radius: int, color) -> pygame.Surface:
     return surface
 
 
+_DM300_PROP_MESHES: dict[str, Mesh] = {}
+_DM300_GATE_ARRAYS = None
+
+
+def _clip_polygon_z(vertices, z_floor: float = 0.0):
+    """Clip a world-space polygon against the floor plane z >= z_floor.
+
+    The descending DM-300 gates may never show geometry below the ground:
+    every face is cut exactly at z = 0 and the underground pieces are dropped.
+    """
+    if not vertices:
+        return []
+    out = []
+    px, py, pz = vertices[-1]
+    prev_in = pz >= z_floor
+    for cx, cy, cz in vertices:
+        cur_in = cz >= z_floor
+        if cur_in != prev_in:
+            dz = cz - pz
+            t = (z_floor - pz) / dz if abs(dz) > 1e-12 else 0.0
+            out.append((px + (cx - px) * t, py + (cy - py) * t, z_floor))
+        if cur_in:
+            out.append((cx, cy, cz))
+        px, py, pz = cx, cy, cz
+        prev_in = cur_in
+    return out
+
+
+def _dm300_prop_mesh(kind: str) -> Mesh:
+    """Cached static meshes for DM-300's reference arena props."""
+    cached = _DM300_PROP_MESHES.get(kind)
+    if cached is not None:
+        return cached
+    mesh = Mesh()
+    if kind == "gate":
+        iron = (78, 82, 92)
+        dark = (52, 56, 64)
+        brass = (182, 148, 78)
+        for sx in (-0.44, 0.44):
+            mesh.add(box(0.10, 0.16, 1.32, iron), offset=(sx, 0.0, 0.0),
+                     _record=False)
+            mesh.add(box(0.16, 0.22, 0.10, dark), offset=(sx, 0.0, 0.0),
+                     _record=False)
+            mesh.add(box(0.14, 0.20, 0.08, brass), offset=(sx, 0.0, 0.40),
+                     _record=False)
+            mesh.add(box(0.14, 0.20, 0.08, brass), offset=(sx, 0.0, 1.02),
+                     _record=False)
+        mesh.add(box(0.98, 0.12, 0.10, dark), offset=(0.0, 0.0, 0.62),
+                 _record=False)
+        mesh.add(box(0.98, 0.12, 0.10, dark), offset=(0.0, 0.0, 1.08),
+                 _record=False)
+        mesh.add(box(0.98, 0.16, 0.08, brass), offset=(0.0, 0.0, 1.28),
+                 _record=False)
+        for bx in (-0.30, -0.15, 0.0, 0.15, 0.30):
+            mesh.add(box(0.055, 0.10, 1.16, iron), offset=(bx, 0.0, 0.06),
+                     _record=False)
+            mesh.add(box(0.09, 0.12, 0.14, brass), offset=(bx, 0.0, 1.26),
+                     _record=False)
+    elif kind == "vent":
+        base = (58, 62, 70)
+        slot = (20, 22, 26)
+        slat = (116, 120, 130)
+        mesh.add(box(0.74, 0.74, 0.055, base), _record=False)
+        mesh.add(box(0.60, 0.60, 0.02, slot, z0=0.055), _record=False)
+        for off in (-0.24, -0.08, 0.08, 0.24):
+            mesh.add(box(0.60, 0.06, 0.035, slat, z0=0.075),
+                     offset=(0.0, off, 0.0), _record=False)
+    elif kind == "wire":
+        dark = (46, 52, 62)
+        copper = (212, 176, 92)
+        mesh.add(box(0.70, 0.70, 0.02, dark), _record=False)
+        for angle in (math.pi / 4, -math.pi / 4):
+            bar = box(0.84, 0.09, 0.055, copper, z0=0.02).rotated_z(angle)
+            mesh.add(bar, _record=False)
+    else:  # gold ore nugget cluster
+        gold = (228, 186, 72)
+        gold_dark = (168, 126, 44)
+        bright = (250, 222, 120)
+        mesh.add(box(0.22, 0.16, 0.14, gold), offset=(-0.10, -0.08, 0.0),
+                 _record=False)
+        mesh.add(box(0.14, 0.12, 0.10, gold_dark), offset=(0.14, 0.04, 0.0),
+                 _record=False)
+        mesh.add(box(0.12, 0.10, 0.09, bright), offset=(0.02, 0.18, 0.0),
+                 _record=False)
+        mesh.add(box(0.10, 0.10, 0.08, gold), offset=(-0.16, 0.14, 0.0),
+                 _record=False)
+    _DM300_PROP_MESHES[kind] = mesh
+    return mesh
+
+
 def _enchant_color(key: str | None) -> tuple[int, int, int] | None:
     """Colour of an enchanted piece, or ``None`` when the piece is plain."""
     enchant = enchantment_of(key) if key else None
@@ -660,14 +760,35 @@ class Renderer3D:
         self._swing_track = None
         self._static: list[StaticFace] = []
         self._static_level = None
-        # Boss state changes hide or reveal the staircases, so a change has to
-        # rebuild the cached static geometry of the same level.
+        # Boss state changes hide or reveal the staircases, and DM-300's wall
+        # breaking changes tiles, so a change has to rebuild the cached static
+        # geometry of the same level.
         self._static_boss_alive = None
+        self._static_topo = -1
         self._static_faces_by_tile: dict[tuple[int, int], list] = {}
         self._static_grid: dict[tuple[int, int], tuple] = {}
         self._static_grid_far: dict[tuple[int, int], tuple] = {}
-        # Vectorised full-detail static path (gameplay view, no distance LOD).
+        # Vectorised static path: near tiles full detail, far tiles proxy.
         self._np_tile_cache: dict[tuple[int, int], object] = {}
+        self._np_tile_cache_far: dict[tuple[int, int], object] = {}
+        self._np_tile_cache_lod: dict[tuple[int, int], object] = {}
+        self._np_tile_cache_muted: dict[tuple[int, int], object] = {}
+        self._active_room_key = None
+        self._active_room_cache = frozenset()
+        self._render_tiles_key = None
+        self._render_tiles = frozenset()
+        self._frame_active_tiles = frozenset()
+        self._frame_boss_fog = False
+        self._frame_cutscene_override = False
+        self._cutscene_tiles_key = None
+        self._cutscene_arena_key = None
+        self._cutscene_arena_tiles = frozenset()
+        self._cutscene_tiles = frozenset()
+        self.last_gate_clip_info: dict | None = None
+        self.last_prewarm_ms = 0.0
+        self.last_frame_ms = 0.0
+        self._visibility_diag_key = None
+        self.last_visibility_info = None
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
@@ -695,6 +816,21 @@ class Renderer3D:
         self._frame_phase = 0
         self._static_light_sig = None
         self._shade_vis_sig = None
+        self._vis_src = None
+        self._vis_len = -1
+        self._vis_ver = -1
+        self._vis_level = None
+        self._vis_sig = None
+        self._explored_src = None
+        self._explored_len = -1
+        self._explored_ver = -1
+        self._explored_level = None
+        self._explored_sig = None
+        # Reusable small alpha layer for translucent creatures (mirror copies,
+        # the Goo): only the creature's bounding box is blended and blitted.
+        self._alpha_surface = None
+        self._alpha_ox = 0
+        self._alpha_oy = 0
         self._proj_sorted = None
         self._proj_dirty = [True] * _SHADE_GROUPS
         # Cached far part of the static scene (see draw): far faces never
@@ -706,6 +842,10 @@ class Renderer3D:
         self._bg_surface = None
         self._bg_cache = None
         self._halo_canvas = pygame.Surface((VIEW_W, VIEW_H), pygame.SRCALPHA)
+        # Cached alpha layer for the dark descent corridor (DM-300 exit).
+        self._dark_surface = None
+        self._dark_key = None
+        self._dark_rect = None
         self._fog_level = None
         # The 3D pass can run below the logical resolution and is upscaled to
         # the canvas afterwards, which keeps the HUD, menu and minimap sharp.
@@ -731,7 +871,14 @@ class Renderer3D:
         self.spectator = False
         # Ground loot rest geometry, rebuilt only when the floor changes.
         self._item_cache: dict[tuple[int, bool], tuple] = {}
+        self._item_screen_cache: dict = {}
         self._item_level = None
+        # Cached full static scene surface (used on a still camera) plus the
+        # dynamic face groups of the current frame for depth-correct patches.
+        self._scene_cache: dict | None = None
+        self._frame_groups: list[tuple[int, int]] = []
+        self._baked_carpets: set[tuple[int, int]] = set()
+        self.static_light_anchor = None
 
     def set_spectator(self, enabled: bool = True) -> None:
         self.spectator = bool(enabled)
@@ -758,6 +905,25 @@ class Renderer3D:
         self._static_grid = {}
         self._static_grid_far = {}
         self._np_tile_cache = {}
+        self._np_tile_cache_far = {}
+        self._np_tile_cache_lod = {}
+        self._np_tile_cache_muted = {}
+        self._active_room_key = None
+        self._active_room_cache = frozenset()
+        self._render_tiles_key = None
+        self._render_tiles = frozenset()
+        self._frame_active_tiles = frozenset()
+        self._frame_boss_fog = False
+        self._frame_cutscene_override = False
+        self._cutscene_tiles_key = None
+        self._cutscene_arena_key = None
+        self._cutscene_arena_tiles = frozenset()
+        self._cutscene_tiles = frozenset()
+        self.last_gate_clip_info: dict | None = None
+        self.last_prewarm_ms = 0.0
+        self.last_frame_ms = 0.0
+        self._visibility_diag_key = None
+        self.last_visibility_info = None
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
@@ -776,16 +942,189 @@ class Renderer3D:
         self._fog_level = None
         self._static_light_sig = None
         self._shade_vis_sig = None
+        self._vis_src = None
+        self._vis_len = -1
+        self._vis_ver = -1
+        self._vis_level = None
+        self._vis_sig = None
+        self._explored_src = None
+        self._explored_len = -1
+        self._explored_ver = -1
+        self._explored_level = None
+        self._explored_sig = None
         self._proj_sorted = None
         self._proj_dirty = [True] * _SHADE_GROUPS
         self._hero_geo = {}
         self._bg_cache = None
+        self._scene_cache = None
+        self._frame_groups = []
+        self._baked_carpets = set()
+        self._ground_ring_buffer = [None] * 30
+        self.static_light_anchor = None
         self._item_cache.clear()
+        self._item_screen_cache.clear()
         self._item_level = None
 
     # ------------------------------------------------------------------
+    def _active_room_tiles(self, level, player) -> frozenset:
+        """All tiles of the room that contains the hero (cached per room)."""
+        tx, ty = int(player.x // TILE), int(player.y // TILE)
+        topo = getattr(level, "topology_version", 0)
+        room = None
+        for candidate in getattr(level, "rooms", ()) or ():
+            if candidate.contains(tx, ty):
+                room = candidate
+                break
+        if room is None:
+            key = (id(level), "corridor", tx, ty,
+                   getattr(level, "fov_version", 0), topo)
+        else:
+            key = (id(level), room.x, room.y, room.w, room.h, topo)
+        if key == self._active_room_key:
+            return self._active_room_cache
+        if room is None:
+            tiles = frozenset(level.visible)
+        else:
+            tiles = frozenset(
+                (x, y)
+                for y in range(max(0, room.y), min(level.h, room.y + room.h))
+                for x in range(max(0, room.x), min(level.w, room.x + room.w)))
+        self._active_room_key = key
+        self._active_room_cache = tiles
+        return tiles
+
+    def _render_tiles_for(self, level, explored, active_tiles, hero_tile,
+                          explored_sig, room_key) -> frozenset:
+        """Active room + discovered tiles near the hero; nothing unexplored."""
+        key = (id(level), hero_tile, room_key, explored_sig)
+        if key == self._render_tiles_key:
+            return self._render_tiles
+        hx, hy = hero_tile
+        tiles = set(active_tiles)
+        for tile in explored:
+            tx, ty = tile
+            if abs(tx - hx) <= 18 and abs(ty - hy) <= 18:
+                tiles.add(tile)
+        self._render_tiles_key = key
+        self._render_tiles = frozenset(tiles)
+        return self._render_tiles
+
+    def _cutscene_render_tiles(self, level, visible) -> frozenset:
+        """Arena floor/wall blocks plus visible corridor for the death shot."""
+        topo = getattr(level, "topology_version", 0)
+        arena_key = (id(level), topo)
+        if arena_key != self._cutscene_arena_key:
+            tiles = set()
+            room = getattr(level, "arena_room", None)
+            if room is not None:
+                for ty in range(max(0, room.y - 1),
+                                min(level.h, room.y + room.h + 1)):
+                    for tx in range(max(0, room.x - 1),
+                                    min(level.w, room.x + room.w + 1)):
+                        tiles.add((tx, ty))
+            stairs_tx = int(getattr(level, "stairs", (0, 0))[0] // TILE)
+            gate_row = min((gy for _gx, gy in
+                            (getattr(level, "boss_gate_tiles", ()) or ())),
+                           default=0)
+            top_y = max(0, room.y - 2) if room is not None else 0
+            for ty in range(0, min(level.h, gate_row + 2)):
+                for tx in range(max(0, stairs_tx - 5),
+                                min(level.w, stairs_tx + 6)):
+                    tiles.add((tx, ty))
+            if not tiles:
+                tiles = {(x, y) for y in range(top_y, level.h)
+                         for x in range(level.w)}
+            self._cutscene_arena_key = arena_key
+            self._cutscene_arena_tiles = frozenset(tiles)
+        vis_sig = frozenset(visible or ())
+        key = (arena_key, vis_sig)
+        if key != self._cutscene_tiles_key:
+            self._cutscene_tiles_key = key
+            self._cutscene_tiles = self._cutscene_arena_tiles | vis_sig
+        return self._cutscene_tiles
+
+    def _tile_is_active(self, tile) -> bool:
+        return self.spectator or tile in self._frame_active_tiles
+
+    def _tile_is_discovered(self, level, tile) -> bool:
+        if self._frame_boss_fog:
+            # Boss floors render only FOV-visible tiles; everything else is
+            # pure-black fog, never coarse explored geometry.
+            return tile in self._frame_active_tiles
+        return tile in self._frame_active_tiles or tile in level.explored
+
+    def _note_visibility(self, level, engine, active_tiles, render_tiles,
+                         background, boss_fog: bool = False,
+                         cutscene_override: bool = False) -> None:
+        """Log the render visibility states when they change.
+
+        Boss floors use the pure-black override: only FOV-visible tiles are
+        rendered and every occluded/out-of-FOV tile stays hidden over the
+        #000000 background.  During the DM-300 post-death cutscene the
+        override is disabled: every arena floor and wall tile renders at full
+        detail with readable lighting over a non-black background.  Normal
+        floors keep their active-room/discovered low-res/unexplored rule.
+        """
+        if render_tiles is None:
+            render_tiles = active_tiles
+        unexplored_exists = len(level.explored) < level.w * level.h
+        discovered_exists = len(render_tiles) > len(active_tiles)
+        room_key = self._active_room_key
+        if room_key is not None and len(room_key) > 1 and room_key[1] == "corridor":
+            room_key = None
+        key = (id(level), bool(active_tiles), discovered_exists,
+               unexplored_exists, tuple(background), room_key, bool(boss_fog),
+               bool(cutscene_override))
+        if key == self._visibility_diag_key:
+            return
+        self._visibility_diag_key = key
+        discovered = render_tiles - active_tiles
+        unexplored_rendered = discovered - level.explored
+        active_missing = active_tiles - render_tiles
+        active_states = {"full"} if active_tiles and not active_missing else set()
+        if cutscene_override:
+            lowres_states = set()
+            black_states = set()
+            discovered_tiles = 0
+            unexplored_rendered = set()
+            background = tuple(background)
+        elif boss_fog:
+            # Classic black shading: explored but non-visible tiles are black,
+            # never coarse colour geometry.
+            nonvisible = set(level.explored) - set(active_tiles)
+            lowres_states = set()
+            black_states = {"black"} if (nonvisible or unexplored_exists) else set()
+            discovered_tiles = len(nonvisible)
+            background = (0, 0, 0)
+        else:
+            lowres_states = ({"lowres_muted"}
+                             if discovered and not unexplored_rendered else set())
+            black_states = {"black"} if unexplored_exists else set()
+            discovered_tiles = len(discovered)
+        info = {"active_states": active_states,
+                "lowres_states": lowres_states,
+                "black_states": black_states,
+                "background": tuple(background),
+                "boss_fog_override": bool(boss_fog),
+                "cutscene_override": bool(cutscene_override),
+                "active_tiles": len(active_tiles),
+                "discovered_tiles": discovered_tiles,
+                "nonvisible_blacked": discovered_tiles if boss_fog else 0,
+                "unexplored_rendered": len(unexplored_rendered),
+                "active_missing": len(active_missing),
+                "cutscene_black_tiles": len(black_states),
+                "cutscene_fogged_tiles": len(lowres_states),
+                "cutscene_missing_tiles": len(active_missing) if cutscene_override else 0}
+        self.last_visibility_info = info
+        if engine is not None:
+            from game.core import boss_diag
+            if cutscene_override:
+                boss_diag.verify_dm300_cutscene_visibility(info, engine)
+            else:
+                boss_diag.verify_render_visibility(info, engine)
+
     def focus(self, player) -> None:
-        self.camera.snap_to(player.x / TILE, player.y / TILE)
+        self.camera.snap_to_target(player.x / TILE, player.y / TILE)
 
     def screen_to_world(self, pos) -> tuple[float, float]:
         return self.camera.screen_to_world(pos[0], pos[1])
@@ -793,18 +1132,30 @@ class Renderer3D:
     # ------------------------------------------------------------------
     # Vectorised full-detail static path (gameplay view)
     # ------------------------------------------------------------------
-    def _np_tile_entry(self, tile):
-        """Cache a tile's full-detail faces as NumPy arrays for the hot path."""
-        cached = self._np_tile_cache.get(tile, ...)
+    def _np_tile_entry(self, tile, far: bool = False, muted: bool = False):
+        """Cache a tile's faces as NumPy arrays for the hot path.
+
+        ``muted`` builds the coarse discovered/occluded proxy; active-room
+        tiles keep the unmuted full-detail path.
+        """
+        cache = (self._np_tile_cache_muted if muted
+                 else (self._np_tile_cache_lod if far else self._np_tile_cache))
+        cached = cache.get(tile, ...)
         if cached is not ...:
             return cached
-        packed = self._static_grid.get(tile)
+        if muted:
+            packed = (self._static_grid_far.get(tile)
+                      or self._static_grid.get(tile))
+        else:
+            packed = (self._static_grid_far if far else self._static_grid).get(tile)
+            if not packed and far:
+                packed = self._static_grid.get(tile)
         if not packed:
-            self._np_tile_cache[tile] = None
+            cache[tile] = None
             return None
         tile_verts, bucket = packed
         if not tile_verts or not bucket:
-            self._np_tile_cache[tile] = None
+            cache[tile] = None
             return None
         V = np.asarray(tile_verts, dtype=np.float64)
         count = len(bucket)
@@ -821,6 +1172,7 @@ class Renderer3D:
         GLOW = np.empty(count, dtype=np.float64)
         COL = np.empty((count, 3), dtype=np.float64)
         FLG = np.empty(count, dtype=np.int32)
+        MUTE = np.full(count, bool(muted), dtype=bool)
         TID = np.full(count, tile[0] * 4096 + tile[1], dtype=np.int32)
         for k, record in enumerate(bucket):
             indices, normal, center, two_sided, flags, glow, base_color, _slot = record
@@ -836,18 +1188,36 @@ class Renderer3D:
             GLOW[k] = glow
             COL[k] = base_color
             FLG[k] = flags
-        entry = (V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID)
-        self._np_tile_cache[tile] = entry
+        entry = (V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID, MUTE)
+        cache[tile] = entry
         return entry
 
-    def _np_prepare_view(self, visible_tiles, key):
-        """Assemble the visible tiles' full-detail arrays into one batch."""
+    def _np_prepare_view(self, visible_tiles, key, focus=None,
+                         active_tiles=None, render_tiles=None,
+                         far_beyond: int | None = None):
+        """Assemble the visible tiles' arrays into one batch.
+
+        Active-room tiles always keep the full native mesh; discovered or
+        occluded tiles outside the room use the coarse muted Base proxy.
+        On a crowded visible boss floor ``far_beyond`` uses the coarse
+        full-colour proxy only for distant visible tiles, keeping the near
+        area at native detail while the moving camera stays fast.
+        """
         if self._np_view_key == key and self._np_view is not None:
             return self._np_view
+        if active_tiles is None:
+            active_tiles = frozenset(visible_tiles or ())
+        if render_tiles is None:
+            render_tiles = active_tiles | frozenset(visible_tiles or ())
         entries = []
         width = 4
-        for tile in sorted(visible_tiles):
-            entry = self._np_tile_entry(tile)
+        for tile in sorted(render_tiles):
+            is_active = tile in active_tiles
+            use_far = bool(
+                is_active and far_beyond is not None and focus is not None
+                and max(abs(tile[0] - focus[0]), abs(tile[1] - focus[1]))
+                > far_beyond)
+            entry = self._np_tile_entry(tile, far=use_far, muted=not is_active)
             if entry is None:
                 continue
             entries.append(entry)
@@ -864,9 +1234,10 @@ class Renderer3D:
         colparts = []
         fparts = []
         tidparts = []
+        muteparts = []
         offset = 0
         for entry in entries:
-            V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID = entry
+            V, I, L, M, NRM, CEN, TWO, GLOW, COL, FLG, TID, MUTE = entry
             if len(V) == 0:
                 continue
             vparts.append(V)
@@ -888,6 +1259,7 @@ class Renderer3D:
                 colparts.append(COL)
                 fparts.append(FLG)
                 tidparts.append(TID)
+                muteparts.append(MUTE)
             offset += len(V)
         if vparts:
             V = np.concatenate(vparts, axis=0)
@@ -904,6 +1276,7 @@ class Renderer3D:
             COL = np.concatenate(colparts, axis=0)
             FLG = np.concatenate(fparts, axis=0)
             TID = np.concatenate(tidparts, axis=0)
+            MUTE = np.concatenate(muteparts, axis=0)
         else:
             I = np.empty((0, 4), dtype=np.int32)
             L = np.empty(0, dtype=np.int32)
@@ -915,10 +1288,12 @@ class Renderer3D:
             COL = np.empty((0, 3), dtype=np.float64)
             FLG = np.empty(0, dtype=np.int32)
             TID = np.empty(0, dtype=np.int32)
+            MUTE = np.empty(0, dtype=bool)
         view = {
             "V": V, "I": I, "L": L, "M": M,
             "NRM": NRM, "CEN": CEN, "TWO": TWO,
             "GLOW": GLOW, "COL": COL, "FLG": FLG, "TID": TID,
+            "MUTE": MUTE,
             # Python copies of the static index table: the per-frame hot path
             # only needs face ids, never another full index-list conversion.
             "I_list": I.tolist(), "L_list": L.tolist(),
@@ -968,21 +1343,37 @@ class Renderer3D:
                            atten * 0.35)
             brightness = brightness + np.where(ok, add, 0.0)
         brightness = np.minimum(2.1, brightness + GLOW * 0.55)
+        if getattr(self, "_frame_cutscene_override", False):
+            # Full readable lighting for every cutscene floor and wall tile.
+            brightness = np.maximum(brightness, 0.82)
         r = np.minimum(255, (COL[:, 0] * brightness * 1.02).astype(np.int32))
         g = np.minimum(255, (COL[:, 1] * brightness * 0.99).astype(np.int32))
         b = np.minimum(255, (COL[:, 2] * brightness * 0.92).astype(np.int32))
+        muted = view.get("MUTE")
+        if muted is not None and bool(np.any(muted)):
+            # Discovered/occluded proxy: muted tint, never pure black.
+            r[muted] = (r[muted] * 0.55 + 26).astype(np.int32)
+            g[muted] = (g[muted] * 0.55 + 24).astype(np.int32)
+            b[muted] = (b[muted] * 0.50 + 22).astype(np.int32)
         self._np_lit = np.stack((r, g, b), axis=1)
         self._np_light_sig = light_sig
         return True
 
-    def _np_compute_colors(self, view, order, depth, fog, now):
+    def _np_compute_colors(self, view, order, depth, fog, now, indices=None):
         """Fog blend plus animated water/lava/waterfall/well tint."""
+        if indices is not None:
+            order = order[indices]
+            depth = depth[indices]
         lit = self._np_lit[order]
-        amt = (depth - _FOG_START) / _FOG_SPAN
-        amt = np.minimum(amt, _FOG_MAX)
-        amt = np.maximum(amt, 0.0)
-        active = amt > _FOG_MIN_AMOUNT
-        blend = np.where(active, amt, 0.0)
+        if getattr(self, "_frame_cutscene_override", False):
+            # No depth fog / occlusion darkening during the death cutscene.
+            blend = np.zeros(len(order), dtype=np.float64)
+        else:
+            amt = (depth - _FOG_START) / _FOG_SPAN
+            amt = np.minimum(amt, _FOG_MAX)
+            amt = np.maximum(amt, 0.0)
+            active = amt > _FOG_MIN_AMOUNT
+            blend = np.where(active, amt, 0.0)
         fr, fg, fb = fog
         colors = np.stack((
             lit[:, 0] + (fr - lit[:, 0]) * blend,
@@ -1026,6 +1417,18 @@ class Renderer3D:
         b = np.clip(colors[:, 2], 0, 255).astype(np.int32)
         return (r * 65536 + g * 256 + b).tolist()
 
+    def _np_animate_colors(self, view, np_static, fog, now) -> None:
+        """Re-tint only the animated static faces; the rest stay cached."""
+        anim_idx = np_static.get("anim_idx")
+        if anim_idx is None or len(anim_idx) == 0:
+            return
+        packed = self._np_compute_colors(
+            view, np_static["order"], np_static["depth_arr"], fog, now,
+            anim_idx)
+        colors = np_static["colors"]
+        for pos, val in zip(anim_idx.tolist(), packed):
+            colors[pos] = val
+
     def _np_project(self, view, fog, opened_doors, boss_stairs_hidden, now):
         """Project, cull, shade, fog and depth-sort all visible static faces."""
         cam = self.camera
@@ -1040,7 +1443,8 @@ class Renderer3D:
         FLG = view["FLG"]
         empty = {"depths": [], "depth_arr": np.empty(0),
                  "colors": [], "xy": [], "order": np.empty(0, dtype=np.int32),
-                 "order_list": [], "has_anim": False}
+                 "order_list": [], "has_anim": False,
+                 "anim_idx": np.empty(0, dtype=np.int32)}
         if len(V) == 0 or len(I) == 0:
             return empty
         dx = V[:, 0] - cpx
@@ -1063,6 +1467,26 @@ class Renderer3D:
         vz = cpz - CEN[:, 2]
         front = (NRM[:, 0] * vx + NRM[:, 1] * vy + NRM[:, 2] * vz) > 0.0
         valid = face_near & (view["TWO"] | front)
+        # Screen-space frustum culling: a moving cutscene camera otherwise
+        # sends thousands of off-screen polygons through the Python draw loop.
+        fx0 = sx[c0]; fx1 = sx[c1]; fx2 = sx[c2]; fx3 = sx[c3]
+        fy0 = sy[c0]; fy1 = sy[c1]; fy2 = sy[c2]; fy3 = sy[c3]
+        min_x = np.minimum(np.minimum(fx0, fx1), np.minimum(fx2, fx3))
+        max_x = np.maximum(np.maximum(fx0, fx1), np.maximum(fx2, fx3))
+        min_y = np.minimum(np.minimum(fy0, fy1), np.minimum(fy2, fy3))
+        max_y = np.maximum(np.maximum(fy0, fy1), np.maximum(fy2, fy3))
+        if len(long_rows):
+            long_sx = sx[I[long_rows]]
+            long_sy = sy[I[long_rows]]
+            min_x[long_rows] = long_sx.min(axis=1)
+            max_x[long_rows] = long_sx.max(axis=1)
+            min_y[long_rows] = long_sy.min(axis=1)
+            max_y[long_rows] = long_sy.max(axis=1)
+        margin = 24
+        sw = float(cam.viewport_w)
+        sh = float(cam.viewport_h)
+        valid &= ((max_x >= -margin) & (min_x <= sw + margin)
+                  & (max_y >= -margin) & (min_y <= sh + margin))
         if boss_stairs_hidden:
             valid &= (FLG & _STAIRS) == 0
         if opened_doors:
@@ -1087,10 +1511,198 @@ class Renderer3D:
         depth_arr = vdf[order]
         colors = self._np_compute_colors(view, order, depth_arr, fog, now)
         xy = np.column_stack((sx, sy)).tolist()
-        has_anim = bool(np.any(FLG & _ANIM_MASK))
+        anim_idx = np.flatnonzero(FLG[order] & _ANIM_MASK)
+        has_anim = bool(len(anim_idx))
         return {"depths": depth_arr.tolist(), "depth_arr": depth_arr,
                 "colors": colors, "xy": xy, "order": order,
-                "order_list": order.tolist(), "has_anim": has_anim}
+                "order_list": order.tolist(), "has_anim": has_anim,
+                "anim_idx": anim_idx}
+
+    # ------------------------------------------------------------------
+    # Full static-scene cache for a still camera
+    # ------------------------------------------------------------------
+    _SCENE_CELL = 24
+
+    def _frame_group_boxes(self, faces) -> list[tuple[float, int, int, int, int]]:
+        """Depth/screen box of each dynamic object group in this frame."""
+        out = []
+        for start, end in self._frame_groups:
+            if end <= start or end > len(faces):
+                continue
+            chunk = faces[start:end]
+            max_depth = max(face[0] for face in chunk)
+            gx0 = gy0 = 1 << 30
+            gx1 = gy1 = -(1 << 30)
+            for _depth, points, _color in chunk:
+                for px_, py_ in points:
+                    if px_ < gx0:
+                        gx0 = px_
+                    if px_ > gx1:
+                        gx1 = px_
+                    if py_ < gy0:
+                        gy0 = py_
+                    if py_ > gy1:
+                        gy1 = py_
+            if gx1 >= gx0 and gy1 >= gy0:
+                out.append((max_depth, int(gx0), int(gy0),
+                            int(gx1), int(gy1)))
+        return out
+
+    def _build_scene_cache(self, view, np_static, s_colors, size, bg_color,
+                           polygon):
+        """Bake every static face once; animated faces stay per-frame."""
+        s_xy = np_static["xy"]
+        s_order = np_static["order_list"]
+        i_list = view["I_list"]
+        l_list = view["L_list"]
+        FLG = view["FLG"]
+        slen = len(s_order)
+        bg = self._bg_surface
+        if bg is None or bg.get_size() != size:
+            bg = pygame.Surface(size)
+        bg.fill(bg_color)
+        anim: list[int] = []
+        for index in range(slen):
+            face_id = s_order[index]
+            if FLG[face_id] & _ANIM_MASK:
+                anim.append(index)
+                continue
+            ids = i_list[face_id]
+            ln = l_list[face_id]
+            col = s_colors[index]
+            if ln == 4:
+                polygon(bg, col, [s_xy[ids[0]], s_xy[ids[1]],
+                                  s_xy[ids[2]], s_xy[ids[3]]])
+            elif ln == 3:
+                polygon(bg, col, [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]])
+            else:
+                polygon(bg, col, [s_xy[i] for i in ids[:ln]])
+        self._bg_surface = bg
+        bboxes = []
+        if np is not None and slen:
+            xy_np = np.asarray(s_xy, dtype=np.int32)
+            face_idx = np.asarray(s_order, dtype=np.int32)
+            pts = xy_np[view["I"][face_idx]]
+            xs = pts[:, :, 0]
+            ys = pts[:, :, 1]
+            arr = np.stack((xs.min(axis=1), ys.min(axis=1),
+                            xs.max(axis=1), ys.max(axis=1)), axis=1)
+            bboxes = [(int(row[0]), int(row[1]), int(row[2]), int(row[3]))
+                      for row in arr.tolist()]
+        else:
+            for index in range(slen):
+                face_id = s_order[index]
+                ids = i_list[face_id][:l_list[face_id]]
+                xs = [s_xy[i][0] for i in ids]
+                ys = [s_xy[i][1] for i in ids]
+                bboxes.append((min(xs), min(ys), max(xs), max(ys)))
+        cell = self._SCENE_CELL
+        anim_set = set(anim)
+        grid: dict[tuple[int, int], list[int]] = {}
+        min_cx = min_cy = 1 << 30
+        max_cx = max_cy = -(1 << 30)
+        for si, (x0, y0, x1, y1) in enumerate(bboxes):
+            if si in anim_set:
+                continue
+            for cx in range(x0 // cell, x1 // cell + 1):
+                if cx < min_cx:
+                    min_cx = cx
+                if cx > max_cx:
+                    max_cx = cx
+                for cy in range(y0 // cell, y1 // cell + 1):
+                    if cy < min_cy:
+                        min_cy = cy
+                    if cy > max_cy:
+                        max_cy = cy
+                    key = (cx, cy)
+                    bucket = grid.get(key)
+                    if bucket is None:
+                        grid[key] = [si]
+                    else:
+                        bucket.append(si)
+        if not grid:
+            min_cx = min_cy = max_cx = max_cy = 0
+        cache = {"np_static": np_static, "lit": self._np_lit, "size": size,
+                 "bg_color": bg_color, "grid": grid, "bboxes": bboxes,
+                 "bg": bg, "anim": anim,
+                 "bounds": (min_cx, min_cy, max_cx, max_cy)}
+        self._scene_cache = cache
+        return cache
+
+    def _draw_scene_cache(self, surface, view, np_static, s_colors, faces,
+                          groups, polygon, cache) -> None:
+        """Draw dynamic and animated faces over the baked static scene."""
+        s_depths = np_static["depths"]
+        s_xy = np_static["xy"]
+        s_order = np_static["order_list"]
+        i_list = view["I_list"]
+        l_list = view["L_list"]
+        bboxes = cache["bboxes"]
+        grid = cache["grid"]
+        anim = cache["anim"]
+        cell = self._SCENE_CELL
+        bmin_cx, bmin_cy, bmax_cx, bmax_cy = cache["bounds"]
+        occ: set[int] = set()
+        queries = list(groups)
+        for si in anim:
+            bx0, by0, bx1, by1 = bboxes[si]
+            queries.append((s_depths[si], bx0, by0, bx1, by1))
+        for max_depth, gx0, gy0, gx1, gy1 in queries:
+            if gx1 < gx0 or gy1 < gy0:
+                continue
+            cx0 = max(gx0 // cell, bmin_cx)
+            cx1 = min(gx1 // cell, bmax_cx)
+            if cx0 > cx1:
+                continue
+            cy0 = max(gy0 // cell, bmin_cy)
+            cy1 = min(gy1 // cell, bmax_cy)
+            if cy0 > cy1:
+                continue
+            for cx in range(cx0, cx1 + 1):
+                for cy in range(cy0, cy1 + 1):
+                    bucket = grid.get((cx, cy))
+                    if not bucket:
+                        continue
+                    for si in bucket:
+                        if si in occ or s_depths[si] >= max_depth:
+                            continue
+                        bx0, by0, bx1, by1 = bboxes[si]
+                        if (bx1 < gx0 or bx0 > gx1
+                                or by1 < gy0 or by0 > gy1):
+                            continue
+                        occ.add(si)
+        if not occ and not anim:
+            for _depth, points, color in faces:
+                polygon(surface, color, points)
+            return
+        combined = list(faces)
+        for index in sorted(occ):
+            face_id = s_order[index]
+            ids = i_list[face_id]
+            ln = l_list[face_id]
+            if ln == 4:
+                points = [s_xy[ids[0]], s_xy[ids[1]],
+                          s_xy[ids[2]], s_xy[ids[3]]]
+            elif ln == 3:
+                points = [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]]
+            else:
+                points = [s_xy[i] for i in ids[:ln]]
+            combined.append((s_depths[index], points, s_colors[index]))
+        for index in anim:
+            face_id = s_order[index]
+            ids = i_list[face_id]
+            ln = l_list[face_id]
+            if ln == 4:
+                points = [s_xy[ids[0]], s_xy[ids[1]],
+                          s_xy[ids[2]], s_xy[ids[3]]]
+            elif ln == 3:
+                points = [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]]
+            else:
+                points = [s_xy[i] for i in ids[:ln]]
+            combined.append((s_depths[index], points, s_colors[index]))
+        combined.sort(key=_FIRST_ITEM, reverse=True)
+        for _depth, points, color in combined:
+            polygon(surface, color, points)
 
     # ------------------------------------------------------------------
     def draw(self, surface, level, engine, player, hover=None,
@@ -1108,46 +1720,47 @@ class Renderer3D:
         # spectator); the renderer only refreshes the cached basis.
         self.camera._ensure()
         boss_alive = level.boss_alive()
+        gate_cs = getattr(level, "gate_cutscene", None) or {}
+        cutscene_override = bool(
+            getattr(level, "floor", 0) == 15 and (
+                getattr(level, "cutscene_full_visibility", False)
+                or (gate_cs and not gate_cs.get("done"))))
+        self._frame_cutscene_override = cutscene_override
+        topo_version = getattr(level, "topology_version", 0)
         if self._refresh_overrides():
             self._static_level = None
-        if self._static_level is not level or self._static_boss_alive != boss_alive:
-            self._static = self._build_static(level)
-            # Pack every face into a draw record once per floor: the hot loop
-            # then unpacks a tuple and tests integer flags instead of reading
-            # dataclass fields and comparing kind strings ~1500 times a frame.
-            # ``_static`` itself stays for the public shape and the tests.
-            self._static_faces_by_tile = {}
-            for face in self._static:
-                self._static_faces_by_tile.setdefault(face.tile, []).append(face)
-            self._static_grid = {tile: self._pack_static(bucket)
-                                 for tile, bucket in self._static_faces_by_tile.items()}
-            self._static_grid_far = {
-                tile: self._pack_static(self._coarse_faces(bucket, tile))
-                for tile, bucket in self._static_faces_by_tile.items()}
-            self._static_level = level
-            self._static_boss_alive = boss_alive
-            self._dynamic_cache_state = self._dynamic_states(level)
-            self._static_version += 1
-            self._static_proj_key = None
-            self._proj_sorted = None
-            self._np_tile_cache = {}
-            self._np_view_key = None
-            self._np_view = None
-            self._np_light_sig = None
-            self._np_lit = None
-            self._np_proj = None
-            self._bg_cache = None
+        if self._static_level is not level:
+            self._ensure_static(level)
+        elif getattr(self, "_static_topo", -1) != topo_version:
+            # A DM-300 wall break changes one tile.  Rebuild only that tile
+            # and its wall neighbours instead of the whole level geometry,
+            # which used to freeze the frame for ~600 ms per break.
+            self._sync_topology(level, topo_version)
+            self._sync_dynamic_cache(level)
+            self._sync_level_visuals(level)
         else:
             self._sync_dynamic_cache(level)
+            self._sync_level_visuals(level)
 
         surface = self._begin_3d_frame(surface)
         surface.set_clip(pygame.Rect(0, 0, surface.get_width(),
                                     surface.get_height()))
         fog = level.zone.fog
-        bg_color = tuple(max(0, int(c * 0.35)) for c in fog)
+        # Unexplored space is pure black (#000000); only discovered areas get
+        # geometry, so no unvisited tile can glow through the fog of war.
+        cutscene_bg = (30, 25, 22)
+        if cutscene_override:
+            bg_color = cutscene_bg
+        elif not self.spectator:
+            bg_color = (0, 0, 0)
+        else:
+            bg_color = tuple(max(0, int(c * 0.35)) for c in fog)
         surface.fill(bg_color)
 
         lights = self._lights(level, engine, player)
+        static_lights = self._lights(level, engine, player, flicker=False,
+                                     anchor=self.static_light_anchor,
+                                     static_only=True)
         # Static faces only need new lighting when the light rig or their
         # visibility changes; fog is applied every frame from the cached lit
         # colour, so the camera orbit position, target and zoom never force
@@ -1156,7 +1769,7 @@ class Renderer3D:
         light_sig = tuple(
             (round(light.x, 1), round(light.y, 1), round(light.z, 1),
              round(light.intensity, 1), round(light.radius, 1))
-            for light in lights
+            for light in static_lights
         )
         if light_sig != self._static_light_sig:
             self._static_light_sig = light_sig
@@ -1183,51 +1796,154 @@ class Renderer3D:
             # Content snapshots, not id/len: a same-length swap of visible
             # cells (or an in-place edit with a recycled set id) must still
             # invalidate the projection cache and the static shading cache.
-            vis_sig = frozenset(visible_tiles)
-            explored_sig = frozenset(explored)
+            # The FOV updater bumps its version and edits the set in place, so
+            # an unchanged mask reuses the cached snapshot with zero alloc.
+            vis_ver = getattr(level, "fov_version", 0)
+            vis_len = len(visible_tiles)
+            if (self._vis_level is level and self._vis_src is visible_tiles
+                    and self._vis_len == vis_len and self._vis_ver == vis_ver):
+                vis_sig = self._vis_sig
+            else:
+                vis_sig = frozenset(visible_tiles)
+                self._vis_level = level
+                self._vis_src = visible_tiles
+                self._vis_len = vis_len
+                self._vis_ver = vis_ver
+                self._vis_sig = vis_sig
+            explored_ver = getattr(level, "explored_version", 0)
+            explored_len = len(explored)
+            if (self._explored_level is level and self._explored_src is explored
+                    and self._explored_len == explored_len
+                    and self._explored_ver == explored_ver):
+                explored_sig = self._explored_sig
+            else:
+                explored_sig = frozenset(explored)
+                self._explored_level = level
+                self._explored_src = explored
+                self._explored_len = explored_len
+                self._explored_ver = explored_ver
+                self._explored_sig = explored_sig
+
+        if self.spectator:
+            active_tiles = frozenset()
+            render_tiles = None
+            room_key = None
+            self._frame_active_tiles = active_tiles
+            self._frame_boss_fog = False
+        else:
+            from game.data.zones import boss_for
+            boss_floor = (boss_for(getattr(level, "floor", 0)) is not None
+                          or bool(getattr(level, "boss_floor", False)))
+            boss_fog = boss_floor and not cutscene_override
+            self._frame_boss_fog = boss_fog
+            if cutscene_override:
+                # Post-death cutscene: no black fog, no muted proxies.  Every
+                # arena floor and wall tile renders at full detail with full
+                # readable lighting on a non-black background.
+                active_tiles = self._cutscene_render_tiles(
+                    level, vis_sig if vis_sig is not None else visible_tiles)
+                self._frame_active_tiles = active_tiles
+                hero_tile = (int(player.x // TILE), int(player.y // TILE))
+                room_key = (id(level), "cutscene", hero_tile)
+                self._active_room_key = room_key
+                render_tiles = active_tiles
+                bg_color = cutscene_bg
+            elif boss_fog:
+                # Boss-floor override: FOV/LOS frustum culling only.  Any
+                # non-visible tile (occluded or out of FOV) is pure black.
+                active_tiles = frozenset(vis_sig or ())
+                self._frame_active_tiles = active_tiles
+                hero_tile = (int(player.x // TILE), int(player.y // TILE))
+                room_key = (id(level), "boss_fog", hero_tile)
+                self._active_room_key = room_key
+                render_tiles = active_tiles
+                bg_color = (0, 0, 0)
+            else:
+                active_tiles = self._active_room_tiles(level, player)
+                self._frame_active_tiles = active_tiles
+                hero_tile = (int(player.x // TILE), int(player.y // TILE))
+                room_key = self._active_room_key
+                render_tiles = self._render_tiles_for(
+                    level, explored, active_tiles, hero_tile, explored_sig, room_key)
+            self._note_visibility(level, engine, active_tiles, render_tiles,
+                                  bg_color, boss_fog=boss_fog,
+                                  cutscene_override=cutscene_override)
 
         opened_doors = getattr(level, "opened_doors", ())
         # A boss floor hides the descent until its boss falls: the stair model
-        # is skipped entirely, not merely dimmed.
-        boss_stairs_hidden = boss_alive
+        # is skipped entirely, not merely dimmed.  Floor 15 also hides it while
+        # DM-300 is still deferred (not spawned yet).
+        boss_stairs_hidden = (boss_alive or
+                              (getattr(level, "deferred_boss_key", None) == "dm300"
+                               and not getattr(level, "boss_defeated", False)))
+        # Crowded boss-floor arena: after wall breaks the visible FOV can grow
+        # past 150 tiles.  Keep the near ring at native detail and draw only
+        # the distant visible tiles with the coarse full-colour proxy so a
+        # moving cutscene camera still holds 60 FPS.
+        lod_beyond = None
+        if cutscene_override:
+            # Keep the gate/hero red-carpet zone at native detail; distant
+            # arena tiles use the opaque full-colour coarse proxy (same lit
+            # floor/wall colours, no fog) so the whole arena stays readable
+            # and the cutscene camera holds 60 FPS over ~960 tiles.
+            lod_beyond = 3
+        elif self._frame_boss_fog and len(active_tiles) > 72:
+            lod_beyond = 2 if len(active_tiles) > 120 else 4
         # Per-kind draw radius, resolved once per frame instead of for every
         # one of the ~1500 faces that reach the projection step.
         zoom = self.camera.zoom_ratio
         detail_limit = (5.2 if zoom < 0.35 else 6.5) * self._detail_scale
         scenery_limit = 8.0 + 3.5 * zoom
+        focus_t = (int(px), int(py))
         cache_key = (
-            id(level), self._static_version, px, py,
+            id(level), self._static_version,
             cam_x, cam_y, cam_z, self.camera.yaw, self.camera.pitch_deg,
             self.camera.distance, tuple(self.camera.offset),
             tuple(self.camera.target), self.render_scale, self.spectator,
             boss_stairs_hidden,
             vis_sig,
             explored_sig,
+            room_key,
+            focus_t,
             tuple(sorted(opened_doors)),
+            cutscene_override,
         )
         use_np = np is not None and not self.spectator
         np_static = None
         refreshed = False
         use_lod = self.spectator
         if use_np:
-            view_key = (self._static_version, vis_sig)
-            view = self._np_prepare_view(visible_tiles, view_key)
-            lit_changed = self._np_refresh_lit(view, lights, sig_obj)
-            if cache_key == self._static_proj_key and self._np_proj is not None:
+            lod_focus = focus_t
+            if lod_beyond is not None:
+                target = self.camera.target
+                lod_focus = (int(round(target[0])), int(round(target[1])))
+            view_key = (self._static_version, vis_sig, explored_sig, room_key,
+                        focus_t, lod_beyond, lod_focus, cutscene_override)
+            view = self._np_prepare_view(visible_tiles, view_key, lod_focus,
+                                         active_tiles=active_tiles,
+                                         render_tiles=render_tiles,
+                                         far_beyond=lod_beyond)
+            lit_changed = self._np_refresh_lit(
+                view, static_lights, (sig_obj, cutscene_override))
+            proj_hit = (cache_key == self._static_proj_key
+                        and self._np_proj is not None)
+            if proj_hit:
                 np_static = self._np_proj
-                if lit_changed or np_static.get("has_anim"):
+                if lit_changed:
                     np_static["colors"] = self._np_compute_colors(
                         view, np_static["order"], np_static["depth_arr"],
                         fog, self.time)
-                    if lit_changed:
-                        self._bg_cache = None
-                        refreshed = True
+                    self._bg_cache = None
+                    refreshed = True
+                elif np_static.get("has_anim"):
+                    self._np_animate_colors(view, np_static, fog, self.time)
             else:
                 np_static = self._np_project(
                     view, fog, opened_doors, boss_stairs_hidden, self.time)
                 self._np_proj = np_static
                 self._static_proj_key = cache_key
                 self._bg_cache = None
+                self._scene_cache = None
                 refreshed = True
         else:
             proj_hit = cache_key == self._static_proj_key
@@ -1249,6 +1965,8 @@ class Renderer3D:
                     tile_iter = ((tx, ty)
                                  for ty in range(max(0, ty0), min(level.h, ty1))
                                  for tx in range(max(0, tx0), min(level.w, tx1)))
+                elif render_tiles is not None:
+                    tile_iter = sorted(render_tiles)
                 else:
                     tile_iter = sorted(visible_tiles)
                 in_view = self.camera.in_view
@@ -1270,20 +1988,23 @@ class Renderer3D:
                             packed = self._static_grid.get(tile)
                         else:
                             packed = self._static_grid_far.get(tile)
+                    elif active_tiles is not None and tile not in active_tiles:
+                        # Discovered/occluded area: coarse proxy, muted tint.
+                        packed = self._static_grid_far.get(tile) or self._static_grid.get(tile)
                     else:
-                        # Gameplay: every tile inside the hero's visibility
-                        # mask (room + LOS) keeps its full Base+Detail mesh.
+                        # Active room: every tile at full native detail.
                         packed = self._static_grid.get(tile)
                     if not packed:
                         continue
                     tile_verts, bucket = packed
                     if not bucket:
                         continue
-                    if explored is not None and tile not in explored:
+                    is_active = self.spectator or active_tiles is None or tile in active_tiles
+                    if not is_active and (explored is None or tile not in explored):
                         continue
                     if not in_view((tx + 0.5, ty + 0.5, 0.7), 1.8):
                         continue
-                    is_visible = True
+                    is_visible = is_active
                     door_opened = tile in opened_doors
                     tile_pts = [None] * len(tile_verts)
                     tile_dep = [0.0] * len(tile_verts)
@@ -1423,12 +2144,24 @@ class Renderer3D:
                     color = shade(color, 1.0 + pulse)
                 append((depth, points, color))
 
+        self._frame_groups = []
         self._add_shadows(faces, level, player)
         self._add_entities(faces, level, engine, player, lights, fog, hover)
         self._add_items(faces, level, player, lights, fog)
         self._add_corpses(faces, level, player, lights, fog)
         self._add_props(faces, level, player, lights, fog)
+        self._add_gates(faces, level, player, lights, fog)
+        if (cutscene_override and engine is not None
+                and self.last_gate_clip_info is not None):
+            clip_info = self.last_gate_clip_info
+            bucket = (int(float(clip_info.get("gate_sink", 0.0)) * 8),
+                      bool(clip_info.get("finished")))
+            if bucket != getattr(self, "_gate_clip_log_bucket", None):
+                self._gate_clip_log_bucket = bucket
+                from game.core import boss_diag as _bd
+                _bd.verify_gate_floor_clipping(clip_info, engine)
         self._add_traps(faces, level, player, lights, fog)
+        groups = self._frame_group_boxes(faces)
 
         faces.sort(key=_FIRST_ITEM, reverse=True)
         polygon = pygame.draw.polygon
@@ -1451,59 +2184,81 @@ class Renderer3D:
             l_list = view["L_list"]
             slen = len(s_depths)
             if not has_clear:
-                start = 0
+                cached = False
                 if (not refreshed
                         and not (surface.get_flags() & pygame.SRCALPHA)):
-                    # Prepared background for the far static prefix (see the
-                    # legacy path): one blit replaces the deepest polygons.
                     size = surface.get_size()
-                    dmax = faces[0][0] if faces else 0.0
-                    bg = self._bg_surface
-                    cache = self._bg_cache
-                    if (cache is not None and len(cache) == 6
-                            and cache[0] is np_static
-                            and cache[1] is s_colors
-                            and cache[2] >= dmax and cache[4] == size
-                            and cache[5] == bg_color):
-                        start = cache[3]
-                    else:
-                        count = 0
-                        for depth in s_depths:
-                            if depth < dmax:
-                                break
-                            count += 1
-                        if count:
-                            if bg is None or bg.get_size() != size:
-                                bg = pygame.Surface(size)
-                            bg.fill(bg_color)
-                            for index in range(count):
-                                face_id = s_order[index]
-                                ids = i_list[face_id]
-                                ln = l_list[face_id]
-                                if ln == 4:
-                                    polygon(bg, s_colors[index],
-                                            [s_xy[ids[0]], s_xy[ids[1]],
-                                             s_xy[ids[2]], s_xy[ids[3]]])
-                                elif ln == 3:
-                                    polygon(bg, s_colors[index],
-                                            [s_xy[ids[0]], s_xy[ids[1]],
-                                             s_xy[ids[2]]])
-                                else:
-                                    polygon(bg, s_colors[index],
-                                            [s_xy[i] for i in ids[:ln]])
-                            self._bg_surface = bg
-                            self._bg_cache = (np_static, s_colors, dmax,
-                                              count, size, bg_color)
-                            start = count
+                    cache = self._scene_cache
+                    if (cache is not None and cache["np_static"] is np_static
+                            and cache["lit"] is self._np_lit
+                            and cache["size"] == size
+                            and cache["bg_color"] == bg_color):
+                        surface.blit(cache["bg"], (0, 0))
+                        self._draw_scene_cache(surface, view, np_static,
+                                               s_colors, faces, groups,
+                                               polygon, cache)
+                        cached = True
+                    elif proj_hit:
+                        cache = self._build_scene_cache(
+                            view, np_static, s_colors, size, bg_color, polygon)
+                        surface.blit(cache["bg"], (0, 0))
+                        self._draw_scene_cache(surface, view, np_static,
+                                               s_colors, faces, groups,
+                                               polygon, cache)
+                        cached = True
+                if not cached:
+                    di = 0
+                    dlen = len(faces)
+                    si = 0
+                    while si < slen or di < dlen:
+                        if di >= dlen or (si < slen and s_depths[si] >= faces[di][0]):
+                            face_id = s_order[si]
+                            ids = i_list[face_id]
+                            ln = l_list[face_id]
+                            col = s_colors[si]
+                            if ln == 4:
+                                polygon(surface, col,
+                                        [s_xy[ids[0]], s_xy[ids[1]],
+                                         s_xy[ids[2]], s_xy[ids[3]]])
+                            elif ln == 3:
+                                polygon(surface, col,
+                                        [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]])
+                            else:
+                                polygon(surface, col, [s_xy[i] for i in ids[:ln]])
+                            si += 1
                         else:
-                            self._bg_cache = None
-                    if start:
-                        surface.blit(bg, (0, 0))
-                si = start
+                            d = faces[di]
+                            di += 1
+                            polygon(surface, d[2], d[1])
+            else:
+                # Translucent creatures: keep the pre-sorted static/dynamic
+                # merge instead of rebuilding and re-sorting every static
+                # face.  The alpha faces blend on a small clipped layer that
+                # is inserted at the same depth as the old overlay.
+                clear = []
+                opaque = []
+                for face in faces:
+                    col = face[2]
+                    if (isinstance(col, (tuple, list)) and len(col) == 4):
+                        clear.append(face)
+                    else:
+                        opaque.append(face)
+                layer = self._prepare_alpha_overlay(surface, clear)
+                cut = max(face[0] for face in clear)
+                inserted = layer is None
+                if inserted is False:
+                    ax = self._alpha_ox
+                    ay = self._alpha_oy
+                si = 0
                 di = 0
-                dlen = len(faces)
+                dlen = len(opaque)
                 while si < slen or di < dlen:
-                    if di >= dlen or (si < slen and s_depths[si] >= faces[di][0]):
+                    s_depth = s_depths[si] if si < slen else -1.0e30
+                    d_depth = opaque[di][0] if di < dlen else -1.0e30
+                    if not inserted and max(s_depth, d_depth) < cut:
+                        surface.blit(layer, (ax, ay))
+                        inserted = True
+                    if si < slen and (di >= dlen or s_depth >= d_depth):
                         face_id = s_order[si]
                         ids = i_list[face_id]
                         ln = l_list[face_id]
@@ -1519,44 +2274,11 @@ class Renderer3D:
                             polygon(surface, col, [s_xy[i] for i in ids[:ln]])
                         si += 1
                     else:
-                        d = faces[di]
+                        d = opaque[di]
                         di += 1
                         polygon(surface, d[2], d[1])
-            else:
-                combined = []
-                append_c = combined.append
-                for index in range(slen):
-                    face_id = s_order[index]
-                    ids = i_list[face_id]
-                    ln = l_list[face_id]
-                    if ln == 4:
-                        pts = [s_xy[ids[0]], s_xy[ids[1]],
-                               s_xy[ids[2]], s_xy[ids[3]]]
-                    elif ln == 3:
-                        pts = [s_xy[ids[0]], s_xy[ids[1]], s_xy[ids[2]]]
-                    else:
-                        pts = [s_xy[i] for i in ids[:ln]]
-                    append_c((s_depths[index], pts, s_colors[index]))
-                combined.extend(faces)
-                combined.sort(key=_FIRST_ITEM, reverse=True)
-                clear = [face for face in combined
-                         if isinstance(face[2], (tuple, list))
-                         and len(face[2]) == 4]
-                opaque = [face for face in combined
-                          if not (isinstance(face[2], (tuple, list))
-                                  and len(face[2]) == 4)]
-                overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-                for _depth, points, color in clear:
-                    polygon(overlay, color, points)
-                cut = max(face[0] for face in clear)
-                inserted = False
-                for _depth, points, color in opaque:
-                    if not inserted and _depth < cut:
-                        surface.blit(overlay, (0, 0))
-                        inserted = True
-                    polygon(surface, color, points)
                 if not inserted:
-                    surface.blit(overlay, (0, 0))
+                    surface.blit(layer, (ax, ay))
         elif not has_clear:
             start = 0
             if (proj_hit and not refreshed
@@ -1641,10 +2363,15 @@ class Renderer3D:
                 surface.blit(overlay, (0, 0))
 
         self._draw_effects(surface, level, engine)
+        self._draw_life_links(surface, level)
+        self._draw_dm300_electric(surface, level, engine)
         self._draw_ground_effects(surface, level, engine)
+        self._draw_descent_darkness(surface, level, player)
         self._draw_fire_smoke(surface, level, player)
         self._draw_quakes(surface, level, engine)
         self._draw_ankh_rain(surface, level, engine)
+        self._draw_dewdrop_fx(surface, level, engine)
+        self._draw_blessed_ankh_fx(surface, level, engine)
         self._draw_well_particles(surface, level)
         self._draw_chasm_particles(surface, level, player)
         self._draw_heal_effects(surface, engine)
@@ -1684,6 +2411,54 @@ class Renderer3D:
             target.blit(surface, (0, 0))
             return
         pygame.transform.scale(surface, target.get_size(), target)
+
+    def _prepare_alpha_overlay(self, surface, clear):
+        """Draw translucent faces into a small reusable SRCALPHA layer.
+
+        Blending every translucent polygon on a full-screen overlay and
+        blitting that overlay cost several milliseconds per frame while two
+        mirror copies were alive.  The layer is clipped to the creatures'
+        screen bounding box and its surface is reused across frames.
+        """
+        min_x = min_y = 1.0e9
+        max_x = max_y = -1.0e9
+        for _depth, points, _color in clear:
+            for px, py in points:
+                if px < min_x:
+                    min_x = px
+                if px > max_x:
+                    max_x = px
+                if py < min_y:
+                    min_y = py
+                if py > max_y:
+                    max_y = py
+        sw, sh = surface.get_size()
+        if max_x < 0 or max_y < 0 or min_x >= sw or min_y >= sh:
+            return None
+        ox = max(0, int(min_x) - 1)
+        oy = max(0, int(min_y) - 1)
+        w = min(sw, int(max_x) + 2) - ox
+        h = min(sh, int(max_y) + 2) - oy
+        if w <= 0 or h <= 0:
+            return None
+        layer = self._alpha_surface
+        if layer is None or layer.get_width() < w or layer.get_height() < h:
+            alloc_w = max(w, 1)
+            alloc_h = max(h, 1)
+            # Quantise the reusable layer so a moving camera does not create
+            # a new surface every frame.
+            alloc_w = min(sw, ((alloc_w + 127) // 128) * 128)
+            alloc_h = min(sh, ((alloc_h + 127) // 128) * 128)
+            layer = pygame.Surface((alloc_w, alloc_h), pygame.SRCALPHA)
+            self._alpha_surface = layer
+        else:
+            layer.fill((0, 0, 0, 0))
+        polygon = pygame.draw.polygon
+        for _depth, points, color in clear:
+            polygon(layer, color, [(px - ox, py - oy) for px, py in points])
+        self._alpha_ox = ox
+        self._alpha_oy = oy
+        return layer
 
     # ------------------------------------------------------------------
     # Static geometry
@@ -1765,10 +2540,26 @@ class Renderer3D:
         """
         floor_faces = [face for face in bucket if face.kind == "floor"]
         wall_faces = [face for face in bucket if face.kind == "wall"]
-        if not floor_faces and not wall_faces:
+        statue_faces = [face for face in bucket if face.kind == "statue"]
+        if not floor_faces and not wall_faces and not statue_faces:
             return bucket
         tx, ty = tile
-        out = [face for face in bucket if face.kind not in ("floor", "wall")]
+        out = [face for face in bucket
+               if face.kind not in ("floor", "wall", "statue")]
+        if statue_faces:
+            # A carved statue carries ~220 faces: far away it becomes a
+            # low-poly silhouette (plinth, body, beard, axe) in the same
+            # stone tones, while the hero's neighbourhood keeps the detail.
+            from game.render3d.models import build_dwarf_statue_lod
+            mesh = build_dwarf_statue_lod()
+            face_data = _mesh_face_data(mesh)
+            cx, cy = tx + 0.5, ty + 0.5
+            for face, (normal, local_center) in zip(mesh.faces, face_data):
+                verts = tuple((cx + mesh.vertices[i][0], cy + mesh.vertices[i][1],
+                               mesh.vertices[i][2]) for i in face.indices)
+                center = (cx + local_center[0], cy + local_center[1], local_center[2])
+                out.append(StaticFace(verts, face.color, normal, center, tile,
+                                      "statue"))
         if len(floor_faces) <= 8:
             out.extend(floor_faces)
             floor_faces = []
@@ -1776,40 +2567,31 @@ class Renderer3D:
             out.extend(wall_faces)
             wall_faces = []
         if floor_faces:
-            acc = [0.0] * 16
+            acc = [0.0] * 4
             for face in floor_faces:
                 weight = cls._face_area(face)
                 if weight <= 0.0:
                     continue
-                cx, cy, _cz = face.center
-                cell = (0 if cx - tx < 0.5 else 1) + (0 if cy - ty < 0.5 else 2)
-                offset = cell * 4
                 r, g, b = face.color
-                acc[offset] += weight
-                acc[offset + 1] += weight * r
-                acc[offset + 2] += weight * g
-                acc[offset + 3] += weight * b
-            for cell in range(4):
-                offset = cell * 4
-                if acc[offset] <= 0.0:
-                    continue
-                x0 = tx + (cell & 1) * 0.5
-                y0 = ty + (cell >> 1) * 0.5
-                color = cls._avg_color(acc, offset)
-                verts = ((x0, y0, 0.0), (x0 + 0.5, y0, 0.0),
-                         (x0 + 0.5, y0 + 0.5, 0.0), (x0, y0 + 0.5, 0.0))
+                acc[0] += weight
+                acc[1] += weight * r
+                acc[2] += weight * g
+                acc[3] += weight * b
+            if acc[0] > 0.0:
+                color = cls._avg_color(acc, 0)
+                verts = ((tx, ty, 0.0), (tx + 1.0, ty, 0.0),
+                         (tx + 1.0, ty + 1.0, 0.0), (tx, ty + 1.0, 0.0))
                 out.append(StaticFace(verts, color, (0.0, 0.0, 1.0),
-                                      (x0 + 0.25, y0 + 0.25, 0.0), tile,
+                                      (tx + 0.5, ty + 0.5, 0.0), tile,
                                       "floor", two_sided=True))
         if wall_faces:
             zmin = min(v[2] for face in wall_faces for v in face.verts)
             zmax = max(v[2] for face in wall_faces for v in face.verts)
             zspan = zmax - zmin or 1.0
-            # Side keys: 0=-X, 1=+X, 2=-Y, 3=+Y.  Each side keeps an 8x3
-            # colour grid: eight narrow columns preserve the rib / recess /
-            # panel rhythm of the native wall, three rows keep the base,
-            # panel and top course tones.
-            cols, rows = 8, 3
+            # Side keys: 0=-X, 1=+X, 2=-Y, 3=+Y.  Each side keeps a 4x2
+            # colour grid: four columns preserve the main rib / recess rhythm
+            # and two rows keep the base and top course tones.
+            cols, rows = 4, 2
             cell_count = cols * rows
             side_acc: dict[int, list] = {}
             top = [0.0] * 4
@@ -1979,6 +2761,86 @@ class Renderer3D:
         self._append_mesh(faces, mesh, tile,
                           (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
 
+    def _capture_visual_state(self, level) -> None:
+        """Remember the boss/carpet state baked into the static buckets."""
+        self._static_boss_alive = level.boss_alive()
+        self._baked_carpets = set(getattr(level, "carpets", ()) or ())
+
+    def _sync_level_visuals(self, level) -> None:
+        """Add/remove only staircase and unlocked carpet tiles locally."""
+        boss_alive = level.boss_alive()
+        old_alive = self._static_boss_alive
+        carpets = getattr(level, "carpets", {}) or {}
+        current_carpets = set(carpets.keys())
+        old_carpets = self._baked_carpets
+        carpet_changed = current_carpets != old_carpets
+        stairs_changed = old_alive is not None and bool(old_alive) != bool(boss_alive)
+        if not (carpet_changed or stairs_changed):
+            return
+        buckets = self._static_faces_by_tile
+        dirty: set[tuple[int, int]] = set()
+        if carpet_changed:
+            for tx, ty in old_carpets ^ current_carpets:
+                tile = (tx, ty)
+                old = buckets.get(tile, [])
+                built = [f for f in old if f.kind != "carpet"]
+                variant = carpets.get(tile)
+                if variant is not None:
+                    self._append_carpet(built, tx, ty, variant, tile)
+                if built:
+                    buckets[tile] = built
+                else:
+                    buckets.pop(tile, None)
+                dirty.add(tile)
+        if stairs_changed:
+            up_x, up_y = level.stairs_up
+            down_x, down_y = level.stairs
+            up_key = (int(up_x // TILE), int(up_y // TILE))
+            down_key = (int(down_x // TILE), int(down_y // TILE))
+            for tile in (up_key, down_key):
+                if tile in buckets:
+                    buckets[tile] = [f for f in buckets[tile]
+                                     if f.kind not in ("stairs_up", "stairs_down")]
+                dirty.add(tile)
+            if not boss_alive:
+                built = []
+                self._append_mesh(built, self._stairs_mesh(level.zone, "up", up_key),
+                                  up_key, (up_x / TILE, up_y / TILE, 0.0),
+                                  "stairs_up", glow=0.2)
+                if down_key != up_key:
+                    self._append_mesh(built,
+                                      self._stairs_mesh(level.zone, "down", down_key),
+                                      down_key, (down_x / TILE, down_y / TILE, 0.0),
+                                      "stairs_down", glow=0.15)
+                for face in built:
+                    buckets.setdefault(face.tile, []).append(face)
+        for tile in dirty:
+            bucket = buckets.get(tile, [])
+            if bucket:
+                self._static_grid[tile] = self._pack_static(bucket)
+                self._static_grid_far[tile] = self._pack_static(
+                    self._coarse_faces(bucket, tile))
+            else:
+                self._static_grid.pop(tile, None)
+                self._static_grid_far.pop(tile, None)
+            self._np_tile_cache.pop(tile, None)
+            self._np_tile_cache_far.pop(tile, None)
+            self._np_tile_cache_lod.pop(tile, None)
+            self._np_tile_cache_muted.pop(tile, None)
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj = None
+        self._bg_cache = None
+        self._scene_cache = None
+        self._static = [face for bucket in buckets.values() for face in bucket]
+        self._static_version += 1
+        self._static_proj_key = None
+        self._proj_sorted = None
+        self._baked_carpets = current_carpets
+        self._static_boss_alive = boss_alive
+
     def _sync_dynamic_cache(self, level) -> None:
         """Refresh only changed shelf/grass buckets and wall-floor topology."""
         old = self._dynamic_cache_state
@@ -2036,16 +2898,182 @@ class Renderer3D:
             self._static_grid_far[tile] = self._pack_static(
                 self._coarse_faces(bucket, tile))
             self._np_tile_cache.pop(tile, None)
+            self._np_tile_cache_far.pop(tile, None)
+            self._np_tile_cache_lod.pop(tile, None)
         self._np_view_key = None
         self._np_view = None
         self._np_light_sig = None
         self._np_lit = None
         self._np_proj = None
         self._bg_cache = None
+        self._scene_cache = None
         self._static = [face for bucket in buckets.values() for face in bucket]
         self._static_version += 1
         self._static_proj_key = None
         self._dynamic_cache_state = new
+
+    def _sync_topology(self, level, topo_version: int) -> None:
+        """Incrementally rebuild tiles changed by a boss wall break."""
+        broken = set(getattr(level, "destroyed_walls", ()) or ())
+        if not broken or any(not (0 <= tx < level.w and 0 <= ty < level.h)
+                             for tx, ty in broken):
+            self._ensure_static(level)
+            return
+        buckets = self._static_faces_by_tile
+        zone = level.zone
+        dirty: set[tuple[int, int]] = set()
+        wall_tiles: set[tuple[int, int]] = set()
+        for tx, ty in broken:
+            wall_tiles.update(((tx - 1, ty), (tx + 1, ty),
+                               (tx, ty - 1), (tx, ty + 1)))
+        for tx, ty in wall_tiles:
+            if not (0 <= tx < level.w and 0 <= ty < level.h):
+                continue
+            tile = (tx, ty)
+            previous = buckets.get(tile, [])
+            kept = [face for face in previous if face.kind != "wall"]
+            built: list[StaticFace] = []
+            if level.tile(tx, ty) == WALL and self._wall_visible(level, tx, ty):
+                self._append_wall_tile(built, level, tx, ty, zone, tile)
+            buckets[tile] = kept + built
+            if not buckets[tile]:
+                buckets.pop(tile, None)
+            dirty.add(tile)
+        for tx, ty in broken:
+            tile = (tx, ty)
+            previous = buckets.get(tile, [])
+            kept = [face for face in previous if face.kind != "wall"]
+            built = []
+            current = level.tile(tx, ty)
+            if current == FLOOR:
+                color = shade(zone.floor if (tx + ty) % 2 else zone.floor_alt,
+                              0.94 + 0.08 * ((tx * 13 + ty * 7) % 3))
+                shop_room = getattr(level, "shop_room", None)
+                if shop_room is not None and shop_room.contains(tx, ty):
+                    color = self._shop_floor_color(level, zone, tx, ty, color)
+                if (level.tile(tx + 1, ty) == WATER
+                        or level.tile(tx - 1, ty) == WATER
+                        or level.tile(tx, ty + 1) == WATER
+                        or level.tile(tx, ty - 1) == WATER):
+                    color = mix(shade(color, 0.9), zone.water, 0.24)
+                if not self._append_floor_tile(built, level, tx, ty, zone, tile):
+                    self._append_quad(built, tx, ty, 0.0, color, tile, "floor")
+                carpets = getattr(level, "carpets", None) or {}
+                carpet = carpets.get(tile)
+                if carpet is not None:
+                    self._append_carpet(built, tx, ty, carpet, tile)
+            elif current == WALL and self._wall_visible(level, tx, ty):
+                self._append_wall_tile(built, level, tx, ty, zone, tile)
+            buckets[tile] = kept + built
+            if not buckets[tile]:
+                buckets.pop(tile, None)
+            dirty.add(tile)
+        for tile in dirty:
+            bucket = buckets.get(tile, [])
+            if bucket:
+                self._static_grid[tile] = self._pack_static(bucket)
+                self._static_grid_far[tile] = self._pack_static(
+                    self._coarse_faces(bucket, tile))
+            else:
+                self._static_grid.pop(tile, None)
+                self._static_grid_far.pop(tile, None)
+            self._np_tile_cache.pop(tile, None)
+            self._np_tile_cache_far.pop(tile, None)
+            self._np_tile_cache_lod.pop(tile, None)
+            self._np_tile_cache_muted.pop(tile, None)
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj = None
+        self._bg_cache = None
+        self._scene_cache = None
+        self._static = [face for bucket in buckets.values() for face in bucket]
+        self._static_version += 1
+        self._static_proj_key = None
+        self._proj_sorted = None
+        self._static_topo = int(topo_version)
+        self._capture_visual_state(level)
+
+    def _ensure_static(self, level) -> None:
+        """Build/pack static geometry once per floor (or topology change)."""
+        topo_version = int(getattr(level, "topology_version", 0))
+        self._static = self._build_static(level)
+        # Pack every face into a draw record once per floor: the hot loop
+        # then unpacks a tuple and tests integer flags instead of reading
+        # dataclass fields and comparing kind strings ~1500 times a frame.
+        # ``_static`` itself stays for the public shape and the tests.
+        self._static_faces_by_tile = {}
+        for face in self._static:
+            self._static_faces_by_tile.setdefault(face.tile, []).append(face)
+        self._static_grid = {tile: self._pack_static(bucket)
+                             for tile, bucket in self._static_faces_by_tile.items()}
+        self._static_grid_far = {
+            tile: self._pack_static(self._coarse_faces(bucket, tile))
+            for tile, bucket in self._static_faces_by_tile.items()}
+        self._static_level = level
+        self._static_topo = topo_version
+        self._capture_visual_state(level)
+        self._dynamic_cache_state = self._dynamic_states(level)
+        self._static_version += 1
+        self._static_proj_key = None
+        self._proj_sorted = None
+        self._np_tile_cache = {}
+        self._np_tile_cache_far = {}
+        self._np_tile_cache_lod = {}
+        self._np_tile_cache_muted = {}
+        self._np_view_key = None
+        self._np_view = None
+        self._np_light_sig = None
+        self._np_lit = None
+        self._np_proj = None
+        self._bg_cache = None
+        self._scene_cache = None
+
+    def prewarm_level(self, level, player=None) -> float:
+        """Pre-warm static geometry, tile proxies and boss VFX resources.
+
+        Called on floor load so the first crystal sight, toxic-cloud cast or
+        DM-300 spawn never pays the mesh/proxy build cost on the main thread.
+        """
+        import time as _time
+        started = _time.perf_counter()
+        try:
+            if (self._static_level is not level
+                    or getattr(self, "_static_topo", -1) != int(
+                        getattr(level, "topology_version", 0))):
+                self._ensure_static(level)
+            # Build every NumPy tile batch now (full + coarse) for all tiles
+            # that carry geometry, so later FOV changes reuse cached arrays.
+            for tile in self._static_faces_by_tile:
+                self._np_tile_entry(tile, muted=False)
+                self._np_tile_entry(tile, muted=True)
+                if int(getattr(level, "floor", 0)) == 15:
+                    self._np_tile_entry(tile, far=True, muted=False)
+            if int(getattr(level, "floor", 0)) == 15:
+                # Warm the boss/effect models used by crystal sight, arcs and
+                # the toxic cloud without adding geometry to the floor.
+                try:
+                    from game.render3d import models as _models
+                    for name in ("dm300", "crystal", "toxic_cloud"):
+                        try:
+                            _models.build_model(name)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            if player is not None:
+                self._frame_boss_fog = True
+                view_key = (self._static_version, None, None, None,
+                            (int(player.x // TILE), int(player.y // TILE)))
+                self._np_prepare_view(
+                    frozenset(getattr(level, "visible", ())), view_key,
+                    active_tiles=frozenset(getattr(level, "visible", ())),
+                    render_tiles=frozenset(getattr(level, "visible", ())))
+        except Exception:
+            pass
+        self.last_prewarm_ms = (_time.perf_counter() - started) * 1000.0
+        return self.last_prewarm_ms
 
     def _build_static(self, level) -> list[StaticFace]:
         faces: list[StaticFace] = []
@@ -2343,11 +3371,28 @@ class Renderer3D:
         return color
 
     def _append_arena_decor(self, faces, level) -> None:
-        """Draw the boss-hall props: pylons, throne, skull columns, dais steps."""
+        """Draw the boss-hall props: throne, skull columns, dais steps.
+
+        DM-300's four corner crystals are real blue Crystal entities (drawn
+        through the dynamic entity pass); the old sand-coloured static pylon
+        meshes and socket colliders are gone.
+        """
         from game.render3d.geometry import box
-        for tx, ty in level.pylons:
-            self._append_mesh(faces, build_model("pylon"), (tx, ty),
-                              (tx + 0.5, ty + 0.5, 0.0), "pylon", glow=0.45)
+        # DM-300 reference arena: fixed vents + gate, seeded ore and wires.
+        for tx, ty in getattr(level, "gold_ore", ()) or ():
+            if level.tile(tx, ty) == FLOOR:
+                self._append_mesh(faces, _dm300_prop_mesh("ore"), (tx, ty),
+                                  (tx + 0.5, ty + 0.5, 0.0), "ore", glow=0.24)
+        for tx, ty in getattr(level, "vents", ()) or ():
+            if level.tile(tx, ty) == FLOOR:
+                self._append_mesh(faces, _dm300_prop_mesh("vent"), (tx, ty),
+                                  (tx + 0.5, ty + 0.5, 0.0), "vent", glow=0.08)
+        for tx, ty in getattr(level, "exposed_wires", ()) or ():
+            if level.tile(tx, ty) == FLOOR:
+                self._append_mesh(faces, _dm300_prop_mesh("wire"), (tx, ty),
+                                  (tx + 0.5, ty + 0.5, 0.0), "wire", glow=0.10)
+        # The sealing gates and the unlocked boss carpet are drawn per frame
+        # in _add_gates so the sinking cutscene never rebuilds static tiles.
         if level.throne is not None:
             tx, ty = level.throne
             self._append_mesh(faces, build_model("throne"), (tx, ty),
@@ -2743,8 +3788,13 @@ class Renderer3D:
     # ------------------------------------------------------------------
     # Lighting
     # ------------------------------------------------------------------
-    def _lights(self, level, engine, player) -> list[Light]:
-        lights = [Light(player.x / TILE, player.y / TILE, 1.15, 1.15, 10.5,
+    def _lights(self, level, engine, player, flicker: bool = True,
+                anchor=None, static_only: bool = False) -> list[Light]:
+        if anchor is not None:
+            px_t, py_t = anchor
+        else:
+            px_t, py_t = player.x / TILE, player.y / TILE
+        lights = [Light(px_t, py_t, 1.15, 1.15, 10.5,
                         (255, 216, 168))]
         # A pulled-back camera shows whole halls at once: dozens of overlapping
         # torch halos would drown the map in glow, so torch light fades out with
@@ -2755,7 +3805,6 @@ class Renderer3D:
         zoom = self.camera.zoom_ratio
         torch_glow = min(1.0, max(0.0, (0.70 - zoom) / 0.25))
         torch_lights: list[Light] = []
-        px_t, py_t = player.x / TILE, player.y / TILE
         for torch_x, torch_y in (level.torches if torch_glow > 0 else ()):
             tx, ty = torch_x / TILE, torch_y / TILE
             tile = (int(torch_x // TILE), int(torch_y // TILE))
@@ -2764,8 +3813,13 @@ class Renderer3D:
                 continue
             if abs(tx - px_t) > 20 or abs(ty - py_t) > 20:
                 continue
-            flicker = 0.9 + 0.1 * math.sin(self.time * 9.0 + torch_x)
-            torch_lights.append(Light(tx, ty, 1.2, 0.95 * flicker * torch_glow,
+            if flicker:
+                flame = 0.9 + 0.1 * math.sin(self.time * 9.0 + torch_x)
+            else:
+                # Stable torch intensity for the baked static scene: dynamic
+                # objects keep the flame shimmer without rebaking every frame.
+                flame = 0.9
+            torch_lights.append(Light(tx, ty, 1.2, 0.95 * flame * torch_glow,
                                       6.0, (255, 176, 96)))
         # Only the closest torches contribute: distant ones are invisible under
         # the fog anyway and every extra light costs per-face shading.
@@ -2774,14 +3828,18 @@ class Renderer3D:
                               (light.y - py_t) ** 2)
             del torch_lights[6:]
         lights.extend(torch_lights)
-        for projectile in engine.projectiles:
-            lights.append(Light(projectile.x / TILE, projectile.y / TILE, 0.65,
-                                0.65, 2.8, projectile.color))
-        boss = getattr(level, "boss", None)
-        if boss is not None and getattr(boss, "alive", False) and \
-                (int(boss.x // TILE), int(boss.y // TILE)) in level.explored:
-            lights.append(Light(boss.x / TILE, boss.y / TILE, 1.4, 0.9, 8.0,
-                                getattr(boss, "color", (220, 130, 220))))
+        if not static_only:
+            # Moving lights only shade dynamic objects; putting a moving boss
+            # or projectile into the static light rig rebaked the whole scene
+            # every frame and dropped the boss fight to ~45 FPS.
+            for projectile in engine.projectiles:
+                lights.append(Light(projectile.x / TILE, projectile.y / TILE, 0.65,
+                                    0.65, 2.8, projectile.color))
+            boss = getattr(level, "boss", None)
+            if boss is not None and getattr(boss, "alive", False) and \
+                    (int(boss.x // TILE), int(boss.y // TILE)) in level.explored:
+                lights.append(Light(boss.x / TILE, boss.y / TILE, 1.4, 0.9, 8.0,
+                                    getattr(boss, "color", (220, 130, 220))))
         # Burning shelves and grass cast a small, warm local light.
         fire_lights: list[Light] = []
         for shelf in getattr(level, "bookshelves", ()):
@@ -2844,6 +3902,8 @@ class Renderer3D:
             else:
                 brightness += atten * 0.35
         brightness = min(2.1, brightness + glow * 0.55)
+        if getattr(self, "_frame_cutscene_override", False):
+            brightness = max(brightness, 0.82)
         r = min(255, int(base[0] * brightness * 1.02))
         g = min(255, int(base[1] * brightness * 0.99))
         b = min(255, int(base[2] * brightness * 0.92))
@@ -2853,8 +3913,9 @@ class Renderer3D:
             b = int(b * 0.42)
         return (r, g, b)
 
-    @staticmethod
-    def _apply_fog(color: Color, depth: float, fog: Color) -> Color:
+    def _apply_fog(self, color: Color, depth: float, fog: Color) -> Color:
+        if getattr(self, "_frame_cutscene_override", False):
+            return color
         fog_amount = (depth - _FOG_START) / _FOG_SPAN
         if fog_amount > _FOG_MAX:
             fog_amount = _FOG_MAX
@@ -2883,6 +3944,7 @@ class Renderer3D:
         shadowed = sorted((e for e in level.entities if e.alive and
                            (int(e.x // TILE), int(e.y // TILE)) in visible),
                           key=lambda e: (e.x - player.x) ** 2 + (e.y - player.y) ** 2)[:8]
+        start = len(faces)
         for entity in shadowed:
             if not entity.alive:
                 continue
@@ -2909,6 +3971,8 @@ class Renderer3D:
             points, depth = projected
             color = shade(level.zone.floor, 0.30)
             faces.append((depth, points, color))
+        if len(faces) > start:
+            self._frame_groups.append((start, len(faces)))
 
     def _add_entities(self, faces, level, engine, player, lights, fog, hover) -> None:
         anchor_x, anchor_y = ((self.camera.target[0], self.camera.target[1])
@@ -2917,25 +3981,49 @@ class Renderer3D:
         for entity in level.entities:
             if not entity.alive or entity is player:
                 continue
+            # Active room: every enemy in it is full detail.  Discovered
+            # areas outside the room or behind shadows: low-res coarse LOD
+            # with a muted tint.  Unexplored: not rendered (pure black).
             tile = (int(entity.x // TILE), int(entity.y // TILE))
-            # Selector rings, health bars and models only exist for creatures
-            # the hero can actually see right now (never through fog/walls).
-            if not self.spectator and tile not in level.visible:
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
                 continue
             if abs(entity.x / TILE - anchor_x) > 18 or \
                     abs(entity.y / TILE - anchor_y) > 18:
                 continue
-            self._append_entity(faces, entity, level, lights, fog)
-        self._append_entity(faces, player, level, lights, fog)
+            start = len(faces)
+            self._append_entity(faces, entity, level, lights, fog,
+                                active=active)
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
+        start = len(faces)
+        self._append_entity(faces, player, level, lights, fog, active=True)
+        if len(faces) > start:
+            self._frame_groups.append((start, len(faces)))
 
-    def _append_entity(self, faces, entity, level, lights, fog) -> None:
+    @staticmethod
+    def _entity_surface_y(level, entity) -> float:
+        """Top of the tile surface beneath an entity (floor or water sheet)."""
+        from game.core.world import WATER
+        if level is not None:
+            tile = (int(entity.x // TILE), int(entity.y // TILE))
+            if level.tile(*tile) == WATER:
+                return float(getattr(level, "water_surface_y", 0.0))
+        return float(getattr(level, "floor_surface_y", 0.0)) if level is not None else 0.0
+
+    def _append_entity(self, faces, entity, level, lights, fog,
+                       active: bool = True) -> None:
         if getattr(entity, "is_player", False):
             self._append_player(faces, entity, level, lights, fog)
             return
         mesh, scale = model_for_entity(entity)
-        # A half-submerged boss (Goo) is lowered into the floor; its faces that
-        # end up below ground are dropped so the blob reads as rising out of it.
+        # Vertical anchor: model-space ground is the top of the tile surface
+        # (floor or water sheet), never a lowered mesh vertex.  Goo adds its
+        # own base clearance so the whole blob stands above the water blocks.
         sink = float(getattr(entity, "body_sink", 0.0) or 0.0)
+        base_clearance = float(getattr(entity, "base_clearance", 0.0) or 0.0)
+        surface_y = self._entity_surface_y(level, entity)
+        anchor_z = surface_y + base_clearance
         ex, ey = entity.x / TILE, entity.y / TILE
         if not self.camera.in_view((ex, ey, 0.9 * scale), 1.0 + scale):
             return
@@ -2946,6 +4034,8 @@ class Renderer3D:
         anim_lean = 0.0
         anim_lift = 0.0
         anim_scale = 1.0
+        is_ooze = (getattr(entity, "sprite", "") == "goo"
+                   or "ooze" in (getattr(entity, "traits", ()) or ()))
         anim_elapsed = float(getattr(entity, "attack_anim_elapsed", -1.0))
         anim_total = float(getattr(entity, "attack_anim_total", 0.0))
         if anim_elapsed >= 0.0 and anim_total > 0.0:
@@ -2953,7 +4043,9 @@ class Renderer3D:
             snap = max(0.06, min(0.12, anim_total - windup))
             sprite_key = getattr(entity, "sprite", "")
             traits = getattr(entity, "traits", ()) or ()
-            if (getattr(entity, "is_boss", False)
+            if is_ooze:
+                profile = "ooze"
+            elif (getattr(entity, "is_boss", False)
                     or "construct" in traits or sprite_key in ("golem", "dm100", "dm200", "dm201", "dm300", "dwarf_king")):
                 profile = "heavy"
             elif (getattr(entity, "attack", None) is not None
@@ -2967,7 +4059,12 @@ class Renderer3D:
             if anim_elapsed < windup:
                 u = anim_elapsed / windup
                 ease = u * u
-                if profile == "heavy":
+                if profile == "ooze":
+                    # Swells upward from the surface: no lean or negative lift.
+                    anim_lunge = -0.02 * ease
+                    anim_scale = 1.0 + 0.05 * ease
+                    anim_lift = 0.02 * ease
+                elif profile == "heavy":
                     anim_lunge = -0.10 * ease
                     anim_lean = -0.18 * ease
                     anim_scale = 1.0 + 0.05 * ease
@@ -2987,7 +4084,11 @@ class Renderer3D:
             elif anim_elapsed < windup + snap:
                 u = (anim_elapsed - windup) / snap
                 ease = 1.0 - (1.0 - u) * (1.0 - u)
-                if profile == "heavy":
+                if profile == "ooze":
+                    anim_lunge = -0.02 + 0.06 * ease
+                    anim_scale = 1.05 + 0.07 * math.sin(u * math.pi)
+                    anim_lift = 0.03 + 0.03 * math.sin(u * math.pi)
+                elif profile == "heavy":
                     anim_lunge = -0.10 + 0.34 * ease
                     anim_lean = -0.18 + 0.50 * ease
                     anim_scale = 1.05 + 0.07 * math.sin(u * math.pi)
@@ -3007,7 +4108,11 @@ class Renderer3D:
             else:
                 u = min(1.0, (anim_elapsed - windup - snap) / max(0.02, anim_total - windup - snap))
                 ease = 1.0 - u
-                if profile == "heavy":
+                if profile == "ooze":
+                    anim_lunge = 0.04 * ease
+                    anim_scale = 1.0 + 0.04 * ease
+                    anim_lift = 0.02 * ease
+                elif profile == "heavy":
                     anim_lunge = 0.24 * ease
                     anim_lean = 0.32 * ease
                     anim_scale = 1.0 + 0.05 * ease
@@ -3041,11 +4146,18 @@ class Renderer3D:
         if probe is None:
             return
         pixel_height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
-        if pixel_height < LOD_SKIP_PX:
+        if not active and pixel_height < LOD_SKIP_PX:
             return
+        lod_height = pixel_height
+        if not active:
+            # Discovered/occluded proxy: force the coarse low-poly mesh.
+            lod_height = min(lod_height, LOD_FAR_PX - 1.0)
+        elif not self.spectator:
+            # Active room: every enemy keeps the full-detail mesh.
+            lod_height = max(lod_height, LOD_NEAR_PX)
         mesh = select_enemy_mesh(getattr(entity, "sprite", "humanoid"),
                                  entity.color, getattr(entity, "accent_color", None),
-                                 mesh, pixel_height)
+                                 mesh, lod_height)
         angle = entity_yaw(getattr(entity, "sprite", ""), entity.facing)
         ca, sa = math.cos(angle), math.sin(angle)
         use_scale = anim_scale
@@ -3054,14 +4166,17 @@ class Renderer3D:
             rx = vx * ca - vy * sa
             ry = vx * sa + vy * ca
             forward = rx * fx + ry * fy
-            z = vz * use_scale - sink + anim_lift
+            z = vz * use_scale - sink + anchor_z + anim_lift
             if anim_lean:
                 z += anim_lean * forward * use_scale
+            if is_ooze:
+                # Never let a tilted/pulsing vertex dip under the surface.
+                z = max(z, anchor_z)
             world.append((ex_anim + rx * use_scale,
                           ey_anim + ry * use_scale, z))
         face_data = _mesh_face_records(mesh)
         tile = (int(entity.x // TILE), int(entity.y // TILE))
-        visible = tile in level.visible
+        visible = bool(active)
         cam = self.camera.position
         project = self.camera.project_face
         shade_dynamic = self._shade_dynamic
@@ -3077,7 +4192,7 @@ class Renderer3D:
             rc_y = local_center[0] * sa + local_center[1] * ca
             center = (ex_anim + rc_x * use_scale,
                       ey_anim + rc_y * use_scale,
-                      local_center[2] * use_scale - sink + anim_lift
+                      local_center[2] * use_scale - sink + anchor_z + anim_lift
                       + anim_lean * (rc_x * fx + rc_y * fy) * use_scale)
             if (nx * (cam[0] - center[0]) +
                     ny * (cam[1] - center[1]) +
@@ -3187,7 +4302,7 @@ class Renderer3D:
             two_hand_data = (basis, origin, left_ik, right_ik)
 
         tile = (int(player.x // TILE), int(player.y // TILE))
-        visible = tile in level.visible
+        visible = True
         cam0, cam1, cam2 = self.camera.position
         # Camera basis unpacked once: every rig face projects its vertices
         # inline, and a mesh vertex shared by several faces is projected once.
@@ -3476,83 +4591,150 @@ class Renderer3D:
     def _add_items(self, faces, level, player, lights, fog) -> None:
         if self._item_level is not level:
             self._item_cache.clear()
+            self._item_screen_cache.clear()
             self._item_level = level
         cache = self._item_cache
+        screen_cache = self._item_screen_cache
         append = faces.append
         project = self.camera.project_face
         in_view = self.camera.in_view
         shade_dynamic = self._shade_dynamic
+        cam = self.camera
+        cam._ensure()
+        pos = cam._position
+        look = cam._look
+        focal = cam._focal
+        up_z = cam._up[2]
+        look_z = look[2]
+        cy = cam.center_y
+        cam_sig = (pos[0], pos[1], pos[2], look[0], look[1], look[2],
+                   focal, cam.center_x, cy, self.render_scale,
+                   self._static_version)
+        light_sig = self._static_light_sig
+        stamp = self._stamp
         for item in level.items:
             tile = (int(item.x // TILE), int(item.y // TILE))
-            if tile not in level.visible:
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
                 continue
             if abs(item.x - player.x) > 12 * TILE or abs(item.y - player.y) > 12 * TILE:
                 continue
-            # Only loot right under the hero pays for the detailed model: a
-            # few tiles away the silhouette reads the same at a fraction of
-            # the polygon cost.
-            near = abs(item.x - player.x) <= 3 * TILE and abs(item.y - player.y) <= 3 * TILE
+            # Active room loot always keeps the full model; discovered or
+            # occluded loot uses the coarse low-poly sprite with a muted tint.
+            near = active
             ox, oy = item.x / TILE, item.y / TILE
             if not in_view((ox, oy, 0.4), 0.7):
                 continue
-            # Ground loot never moves: its world-space rest geometry is built
-            # once and only the small bob is added per frame.  The identity
-            # check keeps a recycled id() from reusing another item's cache.
             key = (id(item), near)
-            entry = cache.get(key)
-            if entry is None or entry[0] is not item:
-                try:
-                    color = item_display_color(item.key, player)
-                except KeyError:
-                    color = (220, 180, 90)
-                sprite = item_visual(item.key, player)
-                if not near:
-                    sprite = whip_fx.lod_sprite(sprite) or "item_lod"
-                mesh = build_model(sprite, color)
-                base = [(ox + vx, oy + vy, 0.16 + vz)
-                        for vx, vy, vz in mesh.vertices]
-                entry = (item, base, _mesh_face_records(mesh))
-                cache[key] = entry
-            _owner, base, records = entry
-            enchant = enchantment_of(item.key)
+            probe = cam.project((ox, oy, 0.5))
+            if probe is None:
+                continue
             bob = 0.06 * math.sin(self.time * 3.0 + item.x)
-            world = [(wx, wy, wz + bob) for wx, wy, wz in base]
-            for face_index, (indices, normal, local_center, face_color,
-                             face_glow) in enumerate(records):
-                count = len(indices)
-                if count == 3:
-                    verts = (world[indices[0]], world[indices[1]], world[indices[2]])
-                elif count == 4:
-                    verts = (world[indices[0]], world[indices[1]],
-                             world[indices[2]], world[indices[3]])
+            screen = screen_cache.get(key)
+            rebuild = (screen is None or screen[0] is not item
+                       or screen[1] != cam_sig or screen[2] != item.x
+                       or screen[3] != item.y or screen[4] != active
+                       or screen[5] != light_sig)
+            if rebuild:
+                # Ground loot never moves: its world-space rest geometry is
+                # built once per floor, and its full-detail screen geometry
+                # is cached while the camera and lighting stay fixed.
+                entry = cache.get(key)
+                if entry is None or entry[0] is not item:
+                    try:
+                        color = item_display_color(item.key, player)
+                    except KeyError:
+                        color = (220, 180, 90)
+                    sprite = item_visual(item.key, player)
+                    if not near:
+                        sprite = whip_fx.lod_sprite(sprite) or "item_lod"
+                    mesh = build_model(sprite, color)
+                    base = [(ox + vx, oy + vy, 0.16 + vz)
+                            for vx, vy, vz in mesh.vertices]
+                    entry = (item, base, _mesh_face_records(mesh))
+                    cache[key] = entry
+                _owner, base, records = entry
+                enchant = enchantment_of(item.key)
+                face_data = []
+                for face_index, (indices, normal, local_center, face_color,
+                                 face_glow) in enumerate(records):
+                    count = len(indices)
+                    if count == 3:
+                        verts = (base[indices[0]], base[indices[1]],
+                                 base[indices[2]])
+                    elif count == 4:
+                        verts = (base[indices[0]], base[indices[1]],
+                                 base[indices[2]], base[indices[3]])
+                    else:
+                        verts = tuple(base[i] for i in indices)
+                    projected = project(verts)
+                    if projected is None:
+                        continue
+                    points, depth = projected
+                    center = (ox + local_center[0], oy + local_center[1],
+                              local_center[2] + 0.16)
+                    tint = face_color
+                    if enchant is not None:
+                        tint = _enchant_coat(face_color, enchant.color, center,
+                                             self.time)
+                    color = shade_dynamic(item, face_index, tint, normal,
+                                          center, lights, fog, active,
+                                          0.6, depth)
+                    face_data.append([face_index, depth, points, normal,
+                                      center, face_color, face_glow, color])
+                screen = [item, cam_sig, item.x, item.y, active, light_sig,
+                          stamp, face_data, {}]
+                screen_cache[key] = screen
+            elif screen[6] != stamp:
+                enchant = enchantment_of(item.key)
+                for fd in screen[7]:
+                    face_index, depth, _points, normal, center, face_color, \
+                        _glow, _old = fd
+                    tint = face_color
+                    if enchant is not None:
+                        tint = _enchant_coat(face_color, enchant.color, center,
+                                             self.time)
+                    fd[7] = shade_dynamic(item, face_index, tint, normal,
+                                          center, lights, fog, active,
+                                          0.6, depth)
+                screen[6] = stamp
+                screen[8].clear()
+            face_dz = -bob * focal / max(0.5, probe[2]) * (
+                up_z + ((probe[1] - cy) / focal) * look_z)
+            dy = int(round(face_dz))
+            face_data = screen[7]
+            variant = screen[8].get(dy)
+            if variant is None:
+                if dy == 0:
+                    variant = [(fd[1], fd[2], fd[7]) for fd in face_data]
                 else:
-                    verts = tuple(world[i] for i in indices)
-                center = (ox + local_center[0], oy + local_center[1],
-                          local_center[2] + 0.16 + bob)
-                projected = project(verts)
-                if projected is None:
-                    continue
-                points, depth = projected
-                tint = face_color
-                if enchant is not None:
-                    tint = _enchant_coat(face_color, enchant.color, center,
-                                         self.time)
-                append((depth, points,
-                        shade_dynamic(item, face_index, tint, normal,
-                                      center, lights, fog, True,
-                                      0.6, depth)))
+                    variant = [(fd[1], [(px_, py_ + dy) for px_, py_ in fd[2]],
+                                fd[7]) for fd in face_data]
+                screen[8][dy] = variant
+            start = len(faces)
+            faces.extend(variant)
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
 
     def _add_corpses(self, faces, level, player, lights, fog) -> None:
+        px, py = player.x / TILE, player.y / TILE
         for corpse in level.corpses:
             tile = (int(corpse.x // TILE), int(corpse.y // TILE))
-            if tile not in level.visible:
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
                 continue
-            if not self.camera.in_view((corpse.x / TILE, corpse.y / TILE, 0.3), 0.9):
+            ox, oy = corpse.x / TILE, corpse.y / TILE
+            if abs(ox - px) > 17 or abs(oy - py) > 17:
+                continue
+            if not self.camera.in_view((ox, oy, 0.3), 0.9):
                 continue
             mesh = build_model("corpse")
-            ox, oy = corpse.x / TILE, corpse.y / TILE
+            if not active:
+                base = mesh.faces[0].color if mesh.faces else (120, 90, 60)
+                mesh = _lod_mesh("pile", base)
             world = [(ox + vx, oy + vy, vz) for vx, vy, vz in mesh.vertices]
             face_data = _mesh_face_data(mesh)
+            start = len(faces)
             for face_index, face in enumerate(mesh.faces):
                 verts = tuple(world[i] for i in face.indices)
                 normal, local_center = face_data[face_index]
@@ -3563,26 +4745,30 @@ class Renderer3D:
                 points, depth = projected
                 faces.append((depth, points,
                               self._shade_dynamic(corpse, face_index, face.color,
-                                                  normal, center, lights, fog, True,
+                                                  normal, center, lights, fog, active,
                                                   0.0, depth)))
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
 
     def _add_props(self, faces, level, player, lights, fog) -> None:
         px, py = player.x / TILE, player.y / TILE
 
         def append(owner, mesh, ox, oy, scale, tile, glow=0.0, lod="chest",
                    z_offset=0.0):
-            if tile not in level.visible:
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
                 return
             if abs(ox - px) > 17 or abs(oy - py) > 17:
                 return
-            # Distant legacy props use a two-box silhouette; regional assets
-            # pass lod=None and always keep their full >= 50-face mesh.
-            if lod and (ox - px) ** 2 + (oy - py) ** 2 > 24.0:
+            # Discovered/occluded legacy props use a two-box silhouette;
+            # active-room props and regional assets keep their full mesh.
+            if lod and not active:
                 base = mesh.faces[0].color if mesh.faces else (120, 90, 60)
                 mesh = _lod_mesh(lod, base)
             world = [(ox + vx * scale, oy + vy * scale, vz * scale + z_offset)
                      for vx, vy, vz in mesh.vertices]
             face_data = _mesh_face_data(mesh)
+            start = len(faces)
             for face_index, face in enumerate(mesh.faces):
                 verts = tuple(world[i] for i in face.indices)
                 normal, local_center = face_data[face_index]
@@ -3593,8 +4779,10 @@ class Renderer3D:
                     continue
                 points, depth = projected
                 color = self._shade_dynamic(owner, face_index, face.color, normal,
-                                            center, lights, fog, True, glow, depth)
+                                            center, lights, fog, active, glow, depth)
                 faces.append((depth, points, color))
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
 
         for chest in level.chests:
             if getattr(chest, "consumed", False):
@@ -3671,7 +4859,7 @@ class Renderer3D:
                 tile = (int(sx), int(sy))
                 append(entry, build_model("pedestal"), sx, sy, 1.0, tile,
                        glow=0.12, lod="pile")
-                far_whip = (sx - px) ** 2 + (sy - py) ** 2 > 20.0
+                far_whip = not self._tile_is_active(tile)
                 if entry.get("sold"):
                     # A sold ware is put out on a pedestal emptied by a
                     # purchase, so the keeper's second-hand stock is visible.
@@ -3694,6 +4882,216 @@ class Renderer3D:
                                    item_display_color(stock_key, player))
                 append(entry, mesh, sx, sy, 0.85, tile, glow=0.22, lod="pile",
                        z_offset=0.70)
+
+    def _add_gates(self, faces, level, player, lights, fog) -> None:
+        """Draw DM-300's sealing gates sliding smoothly into the ground.
+
+        Every face is clipped against the floor plane z = 0, so no part of
+        the gate can ever render below the ground.  Motion uses the exact
+        continuous sink value (not 8 coarse steps) for an even descent.
+        """
+        gate_tiles = getattr(level, "boss_gate_tiles", ()) or ()
+        sink = float(getattr(level, "gate_sink", 0.0) or 0.0)
+        leftover = len(gate_tiles)
+        if not (gate_tiles and getattr(level, "exit_locked", False)
+                and sink < 1.0):
+            finished = bool(sink >= 1.0 or not getattr(level, "exit_locked", False))
+            self.last_gate_clip_info = {
+                "active": False, "finished": finished, "gate_sink": sink,
+                "floor_clip_z": 0.0, "min_visible_z": 0.0,
+                "visible_faces": 0, "clipped_faces": 0,
+                "underground_faces": 0, "underground_geometry_visible": 0,
+                "leftover_blocks": leftover, "gates_remaining": leftover,
+                "colliders_remaining": leftover,
+                "ok": (sink >= 1.0 and leftover == 0) if finished else True,
+            }
+            return
+        cam = self.camera
+        flags = tuple((self._tile_is_active(t),
+                       self._tile_is_discovered(level, t))
+                      for t in gate_tiles)
+        px, py = player.x / TILE, player.y / TILE
+        mesh = _dm300_prop_mesh("gate")
+        z_off = -2.6 * sink
+        shade_dynamic = self._shade_dynamic
+        project = cam.project_face
+        clipped_count = 0
+        underground_faces = 0
+        underground_visible = 0
+        min_visible_z = None
+        visible_count = 0
+        tiles = tuple(gate_tiles)
+        if np is not None:
+            arrays = _DM300_GATE_ARRAYS
+            if arrays is None:
+                face_data = _mesh_face_data(mesh)
+                colors = tuple(face.color for face in mesh.faces)
+                V = np.asarray(mesh.vertices, dtype=np.float64)
+                F = np.asarray([face.indices for face in mesh.faces],
+                               dtype=np.int32)
+                NRM = np.asarray([item[0] for item in face_data],
+                                 dtype=np.float64)
+                LC = np.asarray([item[1] for item in face_data],
+                                dtype=np.float64)
+                arrays = (V, F, NRM, LC, colors,
+                          tuple(tuple(v) for v in mesh.vertices),
+                          tuple(tuple(n) for n in NRM.tolist()),
+                          tuple(tuple(c) for c in LC.tolist()),
+                          F.tolist())
+                globals()["_DM300_GATE_ARRAYS"] = arrays
+            V, F, NRM, LC, colors, local_verts, nrm_list, lc_list, F_list = arrays
+            offsets = np.asarray([(t[0] + 0.5, t[1] + 0.5, z_off)
+                                  for t in tiles], dtype=np.float64)
+            Vw = V[None, :, :] + offsets[:, None, :]
+            cpx, cpy, cpz = cam._position
+            dx = Vw[:, :, 0] - cpx
+            dy = Vw[:, :, 1] - cpy
+            dz = Vw[:, :, 2] - cpz
+            lx, ly, lz = cam._look
+            rx, ry, rz = cam._right
+            ux, uy, uz = cam._up
+            focal = cam._focal
+            depths = dx * lx + dy * ly + dz * lz
+            near_vert = depths > NEAR
+            safe = np.where(near_vert, depths, 1.0)
+            sx = (cam.center_x + (dx * rx + dy * ry + dz * rz)
+                  / safe * focal).astype(np.int32).tolist()
+            sy = (cam.center_y - (dx * ux + dy * uy + dz * uz)
+                  / safe * focal).astype(np.int32).tolist()
+            face_depth = depths[:, F].mean(axis=2).tolist()
+            near_face = near_vert[:, F].all(axis=2).tolist()
+            zfaces = Vw[:, :, 2][:, F]
+            minz = zfaces.min(axis=2).tolist()
+            maxz = zfaces.max(axis=2).tolist()
+            centers = LC[None, :, :] + offsets[:, None, :]
+            to_cam = np.asarray([cpx, cpy, cpz])[None, None, :] - centers
+            front = ((to_cam * NRM[None, :, :]).sum(axis=2) > 0.0).tolist()
+            face_count = len(F_list)
+            for ti, tile in enumerate(tiles):
+                tx, ty = tile
+                ox, oy = tx + 0.5, ty + 0.5
+                tile_faces: list = []
+                active, discovered = flags[ti]
+                if (abs(ox - px) <= 17 and abs(oy - py) <= 17
+                        and (active or discovered)):
+                    sxl = sx[ti]
+                    syl = sy[ti]
+                    front_t = front[ti]
+                    minz_t = minz[ti]
+                    maxz_t = maxz[ti]
+                    depth_t = face_depth[ti]
+                    near_t = near_face[ti]
+                    for face_index in range(face_count):
+                        mx = maxz_t[face_index]
+                        if mx <= 0.0:
+                            underground_faces += 1
+                            continue
+                        if not front_t[face_index]:
+                            continue
+                        mn = minz_t[face_index]
+                        if mn >= 0.0:
+                            if not near_t[face_index]:
+                                continue
+                            idx4 = F_list[face_index]
+                            points = [
+                                (sxl[idx4[0]], syl[idx4[0]]),
+                                (sxl[idx4[1]], syl[idx4[1]]),
+                                (sxl[idx4[2]], syl[idx4[2]]),
+                                (sxl[idx4[3]], syl[idx4[3]]),
+                            ]
+                            depth = depth_t[face_index]
+                            lc = lc_list[face_index]
+                            center = (ox + lc[0], oy + lc[1], lc[2] + z_off)
+                        else:
+                            raw = [(ox + local_verts[i][0],
+                                    oy + local_verts[i][1],
+                                    local_verts[i][2] + z_off)
+                                   for i in F_list[face_index]]
+                            verts = _clip_polygon_z(raw, 0.0)
+                            if len(verts) < 3:
+                                underground_faces += 1
+                                continue
+                            clipped_count += 1
+                            if any(v[2] < -1e-6 for v in verts):
+                                underground_visible += 1
+                            nv = len(verts)
+                            sx_ = sy_ = sz_ = 0.0
+                            mn2 = 0.0
+                            for v_i, v in enumerate(verts):
+                                sx_ += v[0]
+                                sy_ += v[1]
+                                sz_ += v[2]
+                                if v_i == 0 or v[2] < mn2:
+                                    mn2 = v[2]
+                            center = (sx_ / nv, sy_ / nv, sz_ / nv)
+                            mn = mn2
+                            projected = project(verts)
+                            if projected is None:
+                                continue
+                            points, depth = projected
+                        if min_visible_z is None or mn < min_visible_z:
+                            min_visible_z = mn
+                        color = shade_dynamic(
+                            tile, face_index, colors[face_index],
+                            nrm_list[face_index], center, lights,
+                            fog, active, 0.05, depth)
+                        tile_faces.append((depth, points, color))
+                        visible_count += 1
+                if tile_faces:
+                    start = len(faces)
+                    faces.extend(tile_faces)
+                    self._frame_groups.append((start, len(faces)))
+        else:
+            face_data = _mesh_face_data(mesh)
+            for ti, tile in enumerate(tiles):
+                tx, ty = tile
+                ox, oy = tx + 0.5, ty + 0.5
+                tile_faces = []
+                active, discovered = flags[ti]
+                if (abs(ox - px) <= 17 and abs(oy - py) <= 17
+                        and (active or discovered)):
+                    world = [(ox + vx, oy + vy, vz + z_off)
+                             for vx, vy, vz in mesh.vertices]
+                    for face_index, face in enumerate(mesh.faces):
+                        verts = _clip_polygon_z(
+                            tuple(world[i] for i in face.indices), 0.0)
+                        if len(verts) < 3:
+                            underground_faces += 1
+                            continue
+                        clipped_count += 1
+                        if any(v[2] < -1e-6 for v in verts):
+                            underground_visible += 1
+                        low_z = min(v[2] for v in verts)
+                        if min_visible_z is None or low_z < min_visible_z:
+                            min_visible_z = low_z
+                        projected = project(verts)
+                        if projected is None:
+                            continue
+                        points, depth = projected
+                        normal, local_center = face_data[face_index]
+                        center = (ox + local_center[0], oy + local_center[1],
+                                  local_center[2] + z_off)
+                        color = shade_dynamic(
+                            tile, face_index, face.color, normal, center,
+                            lights, fog, active, 0.05, depth)
+                        tile_faces.append((depth, points, color))
+                        visible_count += 1
+                if tile_faces:
+                    start = len(faces)
+                    faces.extend(tile_faces)
+                    self._frame_groups.append((start, len(faces)))
+        if min_visible_z is None:
+            min_visible_z = 0.0
+        self.last_gate_clip_info = {
+            "active": True, "finished": False, "gate_sink": sink,
+            "floor_clip_z": 0.0, "min_visible_z": min_visible_z,
+            "visible_faces": visible_count, "clipped_faces": clipped_count,
+            "underground_faces": underground_faces,
+            "underground_geometry_visible": underground_visible,
+            "leftover_blocks": leftover, "gates_remaining": leftover,
+            "colliders_remaining": leftover,
+            "ok": min_visible_z >= -1e-6 and underground_visible == 0,
+        }
 
     def _draw_move_marker(self, surface, marker) -> None:
         """The click-to-move target cross, turned 45 degrees on the ground.
@@ -3743,20 +5141,14 @@ class Renderer3D:
         px, py = player.x / TILE, player.y / TILE
         for trap in level.traps:
             tile = (int(trap.x // TILE), int(trap.y // TILE))
-            if tile not in level.visible:
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
                 continue
             ox, oy = trap.x / TILE, trap.y / TILE
             if abs(ox - px) > 9 or abs(oy - py) > 9:
                 continue
             if not self.camera.in_view((ox, oy, 0.25), 0.6):
                 continue
-            mesh = build_model(f"trap_{trap.key}", trap_color(trap.key))
-            # A per-trap yaw derived from the key and its tile keeps a room of
-            # identical mechanisms from looking stamped.
-            yaw = (TRAP_YAW.get(trap.key, 0.0)
-                   + (int(trap.x / TILE) * 7 + int(trap.y / TILE) * 3) * 0.41)
-            ca, sa = math.cos(yaw), math.sin(yaw)
-            face_data = _mesh_face_data(mesh)
             state = trap.state
             if state == "undiscovered":
                 # Barely lifted, dim and without glow: part of the floor.
@@ -3769,8 +5161,16 @@ class Renderer3D:
                 flash = max(0.0, trap.trigger_anim / 0.75)
                 dim = 1.0 if flash else 0.86
                 glow = 1.9 * flash if flash else -0.08
+            mesh = build_model(f"trap_{trap.key}", trap_color(trap.key))
+            # A per-trap yaw derived from the key and its tile keeps a room of
+            # identical mechanisms from looking stamped.
+            yaw = (TRAP_YAW.get(trap.key, 0.0)
+                   + (int(trap.x / TILE) * 7 + int(trap.y / TILE) * 3) * 0.41)
+            ca, sa = math.cos(yaw), math.sin(yaw)
+            face_data = _mesh_face_data(mesh)
             world = [(ox + vx * ca - vy * sa, oy + vx * sa + vy * ca, vz * lift)
                      for vx, vy, vz in mesh.vertices]
+            start = len(faces)
             for face_index, face in enumerate(mesh.faces):
                 verts = tuple(world[i] for i in face.indices)
                 normal, local_center = face_data[face_index]
@@ -3788,7 +5188,9 @@ class Renderer3D:
                 # instead of using the 10 Hz moving-prop colour cache.
                 faces.append((depth, points,
                               self._shade(base_color, normal, center, lights,
-                                           fog, True, glow, depth)))
+                                           fog, active, glow, depth)))
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
 
     # ------------------------------------------------------------------
     # 2D overlays for gameplay clarity
@@ -3829,8 +5231,12 @@ class Renderer3D:
             if not level.is_visible_px(quake["x"], quake["y"]):
                 continue
             life = max(0.01, float(quake.get("life", 0.7)))
-            progress = min(1.0, float(quake.get("age", 0.0)) / life)
+            age = float(quake.get("age", 0.0)) - float(quake.get("delay", 0.0))
+            if age < 0.0:
+                continue
+            progress = min(1.0, age / life)
             fade = max(0.0, 1.0 - progress)
+            line_width = int(quake.get("width", 2))
             color = tuple(int(c * (0.45 + 0.55 * fade))
                           for c in quake.get("color", (206, 170, 96)))
             base = float(quake.get("radius", 2.4 * TILE)) / TILE
@@ -3847,7 +5253,7 @@ class Renderer3D:
                     break
                 points.append((int(projected[0]), int(projected[1])))
             if len(points) >= 3:
-                pygame.draw.lines(surface, color, True, points, 2)
+                pygame.draw.lines(surface, color, True, points, line_width)
                 inner = []
                 for index in range(26):
                     angle = math.tau * index / 26
@@ -3900,6 +5306,116 @@ class Renderer3D:
             if index % 4 == 0 and phase < 0.35:
                 pygame.draw.circle(surface, (255, 244, 190),
                                    (int(point[0]), int(point[1])), 2)
+
+    def _fx_overlay_surface(self, surface):
+        """Reusable SRCALPHA overlay for short-lived 3D pickup/revive FX."""
+        overlay = getattr(self, "_fx_overlay", None)
+        if overlay is None or overlay.get_size() != surface.get_size():
+            overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+            self._fx_overlay = overlay
+        overlay.fill((0, 0, 0, 0))
+        return overlay
+
+    def _draw_fx_model(self, surface, sprite: str, wx: float, wy: float,
+                       wz: float, scale: float, alpha: float) -> None:
+        """Project one cached 3D mesh at tile coords (wx, wy) + height wz."""
+        if alpha <= 0.01:
+            return
+        mesh = build_model(sprite)
+        project = self.camera.project
+        faces = []
+        for face in mesh.faces:
+            pts = []
+            depth = 0.0
+            for index in face.indices:
+                vx, vy, vz = mesh.vertices[index]
+                point = project((wx + vx * scale, wy + vy * scale,
+                                 wz + vz * scale))
+                if point is None:
+                    pts = None
+                    break
+                pts.append((int(point[0]), int(point[1])))
+                depth += float(point[2])
+            if pts is None or len(pts) < 3:
+                continue
+            faces.append((depth / len(pts), pts, face.color, face.glow))
+        if not faces:
+            return
+        faces.sort(key=lambda item: item[0], reverse=True)
+        overlay = self._fx_overlay_surface(surface)
+        a = max(0, min(255, int(255 * alpha)))
+        for _depth, pts, color, glow in faces:
+            boost = 0.78 + 0.22 * min(1.0, glow + 0.35)
+            r = min(255, int(color[0] * boost + 46 * glow))
+            g = min(255, int(color[1] * boost + 46 * glow))
+            b = min(255, int(color[2] * boost + 46 * glow))
+            try:
+                pygame.draw.polygon(overlay, (r, g, b, a), pts)
+            except (TypeError, ValueError):  # pragma: no cover - degenerate
+                continue
+        surface.blit(overlay, (0, 0))
+
+    def _draw_dewdrop_fx(self, surface, level, engine) -> None:
+        """Collected Dewdrops float up from the trampled grass and fade."""
+        effects = getattr(engine, "dewdrop_fx", None)
+        if not effects:
+            return
+        for effect in effects:
+            x, y = effect.get("x", 0.0), effect.get("y", 0.0)
+            if not level.is_visible_px(x, y):
+                continue
+            age = float(effect.get("age", 0.0))
+            life = max(0.05, float(effect.get("life", 0.55)))
+            t = max(0.0, min(1.0, age / life))
+            alpha = 1.0 - t * t
+            wx, wy = x / TILE, y / TILE
+            z = 0.35 + 1.05 * t
+            variant = max(0, min(2, int(effect.get("variant", 0))))
+            self._draw_fx_model(surface, f"dewdrop_{variant + 1}", wx, wy,
+                                z, 1.0, alpha)
+            if t < 0.65:
+                point = self.camera.project((wx, wy, z + 0.1))
+                if point is not None:
+                    pygame.draw.circle(surface, (226, 250, 255),
+                                       (int(point[0]), int(point[1])), 2)
+
+    def _draw_blessed_ankh_fx(self, surface, level, engine) -> None:
+        """Rising Blessed Ankh above the hero's head: 2 s float and fade."""
+        effect = getattr(engine, "blessed_ankh_fx", None)
+        if effect is None:
+            return
+        x, y = float(effect.get("x", 0.0)), float(effect.get("y", 0.0))
+        if not level.is_visible_px(x, y):
+            return
+        age = float(effect.get("age", 0.0))
+        life = max(0.05, float(effect.get("life", 2.0)))
+        t = max(0.0, min(1.0, age / life))
+        rise = float(effect.get("rise_tiles", 1.9))
+        alpha = 1.0 - t * t
+        wx, wy = x / TILE, y / TILE
+        z = 1.45 + rise * t
+        pulse = 0.88 + 0.12 * math.sin(self.time * 12.0)
+        # Luminous white/gold particles drifting around the rising Ankh.
+        for index in range(16):
+            phase = (t * 1.7 + index / 16.0) % 1.0
+            angle = index * 2.399 + self.time * 1.1
+            radius = 0.16 + 0.40 * ((index * 7) % 5) / 4.0
+            p = self.camera.project((
+                wx + math.cos(angle) * radius,
+                wy + math.sin(angle) * radius,
+                z + 0.20 + phase * 0.95))
+            if p is None:
+                continue
+            strength = alpha * (1.0 - phase)
+            if strength <= 0.05:
+                continue
+            col = ((255, 252, 232) if index % 2
+                   else (255, 230, 154))
+            col = tuple(int(c * (0.55 + 0.45 * strength)) for c in col)
+            pygame.draw.circle(surface, col, (int(p[0]), int(p[1])),
+                               2 if phase < 0.5 else 1)
+        self._draw_fx_model(surface, "item_ankh_blessed", wx, wy, z,
+                            1.25 * pulse, alpha)
 
     def _draw_well_particles(self, surface, level) -> None:
         """Red '+' motes float up from a healing well that still has power."""
@@ -4219,46 +5735,176 @@ class Renderer3D:
                                          (int(center[0]), int(center[1])),
                                          (int(projected[0]), int(projected[1])), 1)
 
+        # DM-300 supercharge: jagged electric arcs from the machine to the
+        # active pylon (list on the engine, capped at 36).
+        for arc in getattr(engine, "energy_arcs", ()):
+            life = max(0.01, float(arc.get("life", 0.22)))
+            fade = max(0.0, 1.0 - float(arc.get("age", 0.0)) / life)
+            if fade <= 0.02:
+                continue
+            start = self.camera.project((arc["x"] / TILE, arc["y"] / TILE, 0.95))
+            end = self.camera.project((arc["tx"] / TILE, arc["ty"] / TILE, 0.85))
+            if start is None or end is None:
+                continue
+            ax, ay = int(start[0]), int(start[1])
+            bx, by = int(end[0]), int(end[1])
+            dx, dy = bx - ax, by - ay
+            length = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / length, dx / length
+            seed = self.time * 17.0 + arc["x"] * 0.01
+            points = [(ax, ay)]
+            for step in range(1, 4):
+                ratio = step / 4.0
+                off = math.sin(seed + step * 2.7) * 14.0
+                points.append((int(ax + dx * ratio + nx * off),
+                               int(ay + dy * ratio + ny * off)))
+            points.append((bx, by))
+            color = tuple(int(c * (0.45 + 0.55 * fade))
+                          for c in arc.get("color", (140, 226, 255)))
+            pygame.draw.lines(surface, (30, 84, 130), False, points, 5)
+            pygame.draw.lines(surface, color, False, points, 2)
+            pygame.draw.circle(surface, (236, 250, 255), (bx, by), 4)
+
+        self._draw_projectiles_3d(surface, level, engine)
+
+    def _draw_life_links(self, surface, level) -> None:
+        """Pink necromancer-like Life Link beams from the Dwarf King."""
+        boss = getattr(level, "boss", None)
+        if boss is None or not getattr(boss, "alive", False):
+            return
+        links = getattr(boss, "life_links", None)
+        if not links:
+            return
+        if not level.is_visible_px(boss.x, boss.y):
+            return
+        bx, by = boss.x / TILE, boss.y / TILE
+        entities = level.entities
+        for index, target in enumerate(links):
+            if target is None or not getattr(target, "alive", False):
+                continue
+            if target not in entities:
+                continue
+            if not level.is_visible_px(target.x, target.y):
+                continue
+            start = self.camera.project((bx, by, 0.86))
+            end = self.camera.project((target.x / TILE, target.y / TILE, 0.62))
+            if start is None or end is None:
+                continue
+            a = (int(start[0]), int(start[1]))
+            b = (int(end[0]), int(end[1]))
+            pulse = 0.5 + 0.5 * math.sin(self.time * 7.0 + index * 1.7)
+            # Translucent, pulsing outer halo + soft magenta body + pale core.
+            outer = (int(96 + 30 * pulse), int(14 + 20 * pulse),
+                     int(84 + 28 * pulse))
+            pygame.draw.line(surface, outer, a, b, int(10 + 5 * pulse))
+            mid = (int(224 + 24 * pulse), int(64 + 42 * pulse),
+                   int(190 + 30 * pulse))
+            pygame.draw.line(surface, mid, a, b, 5)
+            pygame.draw.line(surface, (255, 190, 242), a, b, 2)
+            # Small cached glow sprites at both ends (no per-frame
+            # surface).  Kept small so the beam stays a beam and not a blob.
+            for px, py, size in ((a[0], a[1], 11), (b[0], b[1], 9)):
+                glow = _tinted_glow(size, (255, 96, 220))
+                glow.set_alpha(int(55 + 55 * pulse))
+                surface.blit(glow, (px - size, py - size),
+                             special_flags=pygame.BLEND_RGBA_ADD)
+            # Drifting soul motes along the beam.
+            for k in range(3):
+                t = (self.time * (0.9 + 0.15 * index) + k / 3.0
+                     + index * 0.21) % 1.0
+                mx = int(a[0] + (b[0] - a[0]) * t)
+                my = int(a[1] + (b[1] - a[1]) * t
+                         - 6 * math.sin(t * math.pi))
+                pygame.draw.circle(surface, (255, 236, 250), (mx, my), 2)
+                pygame.draw.circle(surface, (255, 130, 224), (mx, my), 4, 1)
+
+    def _draw_dm300_electric(self, surface, level, engine) -> None:
+        """Pulsing blue lightning over electrified wires and water tiles."""
+        boss = getattr(level, "boss", None)
+        if boss is None or not getattr(boss, "alive", False):
+            return
+        if not getattr(boss, "supercharged", False):
+            return
+        player = getattr(engine, "player", None)
+        if player is None:
+            return
+        px, py = player.x / TILE, player.y / TILE
+        wires = getattr(level, "exposed_wires", ()) or ()
+        visible = level.visible
+        candidates: list[tuple[int, int]] = [
+            tile for tile in wires
+            if tile in visible and abs(tile[0] + 0.5 - px) <= 10
+            and abs(tile[1] + 0.5 - py) <= 10
+        ]
+        if len(candidates) < 34:
+            for ty in range(max(0, int(py) - 8), min(level.h, int(py) + 9)):
+                for tx in range(max(0, int(px) - 8), min(level.w, int(px) + 9)):
+                    if (tx, ty) in visible and level.tile(tx, ty) == WATER \
+                            and (tx, ty) not in wires:
+                        candidates.append((tx, ty))
+                        if len(candidates) >= 44:
+                            break
+                if len(candidates) >= 44:
+                    break
+        for tx, ty in candidates[:44]:
+            base = self.camera.project((tx + 0.5, ty + 0.5, 0.05))
+            if base is None:
+                continue
+            pulse = 0.55 + 0.45 * math.sin(self.time * 9.0 + tx * 1.7 + ty * 2.3)
+            bolt = (int(110 + 120 * pulse), int(210 + 40 * pulse), 255)
+            points = [(int(base[0]), int(base[1]))]
+            for seg in (1, 2, 3):
+                z = 0.05 + 0.90 * seg / 3.0
+                jitter = 0.16 * math.sin(
+                    self.time * 13.0 + tx * 3.1 + ty * 1.3 + seg * 2.0)
+                point = self.camera.project((tx + 0.5 + jitter,
+                                             ty + 0.5 - jitter * 0.6, z))
+                if point is not None:
+                    points.append((int(point[0]), int(point[1])))
+            if len(points) >= 3:
+                pygame.draw.lines(surface, (36, 92, 150), False, points, 5)
+                pygame.draw.lines(surface, bolt, False, points, 2)
+            if (tx, ty) in wires:
+                pygame.draw.circle(surface, bolt,
+                                   (int(base[0]), int(base[1])), 6, 2)
+
+    def _draw_projectiles_3d(self, surface, level, engine) -> None:
+        """Draw flying projectiles: cached spheres, ammo meshes for bows.
+
+        A thrown weapon keeps ``projectile.model_key`` for its durability and
+        landing logic, but its flight visual is always a round shaded sphere
+        (cached per colour and radius) rather than the weapon's inventory
+        model.  Bow/crossbow/sling ammunition keeps its tiny arrow/stone mesh.
+        """
         for projectile in engine.projectiles:
             if not level.is_visible_px(projectile.x, projectile.y):
                 continue
-            if projectile.model_key or projectile.ammo_key:
-                # A thrown weapon, or the dart/stone of a bow, crossbow or
-                # sling, is not a glowing pellet: its own low-poly mesh
-                # tumbles through the air.
+            if projectile.ammo_key:
                 self._draw_thrown_weapon(surface, projectile)
                 continue
             projected = self.camera.project((projectile.x / TILE,
                                              projectile.y / TILE, 0.42))
             if projected is None:
                 continue
-            x, y = int(projected[0]), int(projected[1])
             radius = 9 if projectile.radius >= 8 else 6
-            pygame.draw.circle(surface, (20, 14, 10), (x + 2, y + 3), radius + 1)
-            pygame.draw.circle(surface, projectile.color, (x, y), radius)
-            pygame.draw.circle(surface, (255, 250, 230), (x, y), max(2, radius // 2))
+            draw_projectile_sphere(surface, int(projected[0]),
+                                   int(projected[1]), projectile.color, radius)
 
     def _draw_thrown_weapon(self, surface, projectile) -> None:
-        """Draw a hurled weapon's real 3D model, tumbling along its flight."""
+        """Draw bow/crossbow/sling ammunition as its small 3D mesh."""
         cache = getattr(self, "_thrown_mesh_cache", None)
         if cache is None:
             cache = {}
             self._thrown_mesh_cache = cache
-        model_key = projectile.model_key or projectile.ammo_key
+        model_key = projectile.ammo_key
         key = (model_key, tuple(projectile.color))
         mesh = cache.get(key)
         if mesh is None:
             try:
-                if projectile.model_key:
-                    from game.data.items import find_item, item_visual
-                    color = getattr(find_item(projectile.model_key), "color",
-                                    projectile.color)
-                    mesh = build_model(item_visual(projectile.model_key), color)
-                else:
-                    # Ammunition names its own mesh directly (item_dart,
-                    # item_sling_stone) and is never an inventory item.
-                    mesh = build_model(str(projectile.ammo_key),
-                                       projectile.color)
+                # Ammunition names its own mesh directly (item_dart,
+                # item_sling_stone) and is never an inventory item.
+                mesh = build_model(str(projectile.ammo_key),
+                                   projectile.color)
             except Exception:
                 mesh = build_model("item_lod", projectile.color)
             cache[key] = mesh
@@ -4320,6 +5966,84 @@ class Renderer3D:
         for _depth, points, color in faces:
             pygame.draw.polygon(surface, color, points)
 
+    def _draw_descent_darkness(self, surface, level, player) -> None:
+        """DM-300 exit: black tiles with escalating opacity into darkness.
+
+        Active once the boss is dead and the gate has opened: each corridor
+        tile toward the stairs gets a darker black block, so the way out
+        reads as a descent into the dark toward Dwarf City.
+        """
+        darkness = getattr(level, "descent_darkness", None)
+        if (not darkness or getattr(level, "exit_locked", False)
+                or getattr(self, "_frame_cutscene_override", False)):
+            self._dark_key = None
+            self._dark_rect = None
+            return
+        px = player.x / TILE if player is not None else 0.0
+        py = player.y / TILE if player is not None else 0.0
+        size = surface.get_size()
+        cam = self.camera
+        key = (id(darkness), id(level), size,
+               getattr(level, "explored_version", 0),
+               getattr(level, "fov_version", 0),
+               cam._position, cam._look, cam._right, cam._up,
+               cam._focal, cam.center_x, cam.center_y,
+               int(px * 4), int(py * 4), self.render_scale)
+        if key == self._dark_key:
+            rect = self._dark_rect
+            if rect is not None:
+                surface.blit(self._dark_surface, rect.topleft, rect)
+            return
+        self._dark_key = key
+        self._dark_rect = None
+        overlay = self._dark_surface
+        if overlay is None or overlay.get_size() != size:
+            overlay = self._dark_surface = pygame.Surface(size, pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 0))
+        explored = level.explored
+        drew = False
+        minx, miny = size[0], size[1]
+        maxx = maxy = 0
+        for (tx, ty), opacity in darkness.items():
+            if (tx, ty) not in explored and not level.is_visible_px(
+                    (tx + 0.5) * TILE, (ty + 0.5) * TILE):
+                continue
+            if abs(tx + 0.5 - px) > 14 or abs(ty + 0.5 - py) > 18:
+                continue
+            points = []
+            for cx_, cy_ in ((tx, ty), (tx + 1, ty),
+                             (tx + 1, ty + 1), (tx, ty + 1)):
+                projected = cam.project((cx_, cy_, 0.035))
+                if projected is None:
+                    points = []
+                    break
+                points.append((int(projected[0]), int(projected[1])))
+            if len(points) < 4:
+                continue
+            alpha = int(max(0, min(255, float(opacity) * 255.0)))
+            if alpha <= 0:
+                continue
+            pygame.draw.polygon(overlay, (0, 0, 0, alpha), points)
+            for pt in points:
+                if pt[0] < minx:
+                    minx = pt[0]
+                elif pt[0] > maxx:
+                    maxx = pt[0]
+                if pt[1] < miny:
+                    miny = pt[1]
+                elif pt[1] > maxy:
+                    maxy = pt[1]
+            drew = True
+        if drew:
+            x0 = max(0, minx)
+            y0 = max(0, miny)
+            x1 = min(size[0], maxx + 1)
+            y1 = min(size[1], maxy + 1)
+            if x1 > x0 and y1 > y0:
+                rect = pygame.Rect(x0, y0, x1 - x0, y1 - y0)
+                self._dark_rect = rect
+                surface.blit(overlay, rect.topleft, rect)
+
     def _draw_ground_effects(self, surface, level, engine) -> None:
         """Lingering pools left by thrown harmful draughts.
 
@@ -4333,6 +6057,9 @@ class Renderer3D:
             ex = float(effect["x"]) / TILE
             ey = float(effect["y"]) / TILE
             radius = float(effect["radius"]) / TILE
+            # Frustum cull the whole cloud before projecting its rings/puffs.
+            if not self.camera.in_view((ex, ey, 0.4), radius + 1.0):
+                continue
             kind = effect["kind"]
             life = max(0.01, float(effect["life"]))
             progress = min(1.0, float(effect.get("age", 0.0)) / life)
@@ -4345,8 +6072,9 @@ class Renderer3D:
                 color, inner = (163, 230, 53), (232, 255, 150)
             else:
                 color, inner = (132, 180, 84), (178, 216, 128)
+            ring_buffer = self._ground_ring_buffer
             for ring_index, factor in ((0, 1.0), (1, 0.62)):
-                points = []
+                ok = True
                 for index in range(30):
                     angle = math.tau * index / 30
                     projected = self.camera.project((
@@ -4354,13 +6082,14 @@ class Renderer3D:
                         ey + math.sin(angle) * radius * factor,
                         0.04 + ring_index * 0.012))
                     if projected is None:
-                        points = []
+                        ok = False
                         break
-                    points.append((int(projected[0]), int(projected[1])))
-                if len(points) < 3:
+                    ring_buffer[index] = (int(projected[0]), int(projected[1]))
+                if not ok:
                     continue
                 tint = tuple(int(c * (0.35 + 0.65 * fade)) for c in color)
-                pygame.draw.lines(surface, tint, True, points, 2 + ring_index)
+                pygame.draw.lines(surface, tint, True, ring_buffer,
+                                  2 + ring_index)
             # Fire gets licking flame tongues; the gas clouds get drifting
             # bubbles and puffs, so the two hazards read differently at once.
             if kind == "fire":
@@ -4573,6 +6302,8 @@ class Renderer3D:
                          special_flags=pygame.BLEND_RGBA_ADD)
 
     def _draw_fog(self, surface, level) -> None:
+        if getattr(self, "_frame_cutscene_override", False):
+            return
         fog = tuple(level.zone.fog)
         width, height = self.camera.view_w, self.camera.view_h
         cache_key = (fog, width, height)
@@ -4633,7 +6364,12 @@ class Renderer3D:
             rect = pygame.Rect(x - width // 2, y - 8, width, 5)
             pygame.draw.rect(surface, (36, 22, 20), rect)
             fill = int(width * entity.hp_ratio)
-            color = (168, 52, 42) if entity.team != "player" else (92, 156, 74)
+            if getattr(entity, "invulnerable", False):
+                color = (136, 134, 140)
+            elif entity.team != "player":
+                color = (168, 52, 42)
+            else:
+                color = (92, 156, 74)
             if fill:
                 pygame.draw.rect(surface, color, (rect.x, rect.y, fill, rect.h))
             pygame.draw.rect(surface, (128, 100, 54), rect, 1)

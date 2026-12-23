@@ -315,11 +315,16 @@ class SaveData:
     gear_walk: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     equipped_helm: str | None = None
+    # Dew Vial fill (0..20) and whether the carried Ankh is blessed.
+    dew_charge: int = 0
+    ankh_blessed: bool = False
     # Tengu-mask Harcos path: unspent proficiency points and category levels.
     proficiency_points: int = 0
     weapon_proficiency: dict[str, int] = field(default_factory=dict)
     # Total enemies defeated in the run (kept in sync with the HUD).
     kills: int = 0
+    # Per-floor paused buffs/debuffs: floor -> key -> effect fields.
+    floor_effects: dict[int, dict[str, dict]] = field(default_factory=dict)
 
 
 @dataclass
@@ -382,6 +387,8 @@ def serialize_game(game) -> str:
         "KEYS=" + ",".join(str(int(floor)) for floor in
                            sorted(getattr(player, "keys", set()))),
         f"FINAL_BOSS_DEFEATED={1 if getattr(game, 'final_boss_defeated', False) else 0}",
+        f"DEW_CHARGE={max(0, min(20, int(getattr(player, 'dew_charge', 0))))}",
+        f"ANKH_BLESSED={1 if getattr(player, 'ankh_blessed', False) else 0}",
         "IDENTIFIED_POTIONS=" + ",".join(
             sorted(getattr(player, "identified_potions", set()))),
         "IDENTIFIED_SCROLLS=" + ",".join(
@@ -404,6 +411,7 @@ def serialize_game(game) -> str:
     for stat in STAT_KEYS:
         lines.append(f"{stat}={player.stats.get(stat, 10)}")
     lines.append(f"ACTIVE_EFFECTS={effects}")
+    lines.append("FLOOR_EFFECTS=" + _encode_floor_effects(game))
     lines.append("WEAPONS=" + ",".join(player.weapons))
     upgrades = getattr(player, "weapon_upgrades", {}) or {}
     lines.append("WEAPON_UPGRADES=" + ",".join(
@@ -423,6 +431,54 @@ def serialize_game(game) -> str:
     for state in _floor_state_lines(game):
         lines.append(state)
     return "\n".join(lines) + "\n"
+
+
+def _encode_floor_effects(game) -> str:
+    """Serialize the paused buffs/debuffs of the floors the hero left."""
+    store = getattr(game, "floor_effects", None) or {}
+    current = game.level.floor if getattr(game, "level", None) is not None else None
+    chunks: list[str] = []
+    for floor in sorted(store):
+        if floor == current:
+            continue          # the live floor's effects travel in ACTIVE_EFFECTS
+        for key, effect in sorted(store[floor].items()):
+            chunks.append("@".join((
+                str(int(floor)), key, f"{float(effect.remaining):.2f}",
+                f"{float(effect.tick_timer):.2f}", str(int(effect.potency)),
+                f"{float(effect.duration):.2f}", str(int(effect.ac_mod)),
+                f"{float(effect.speed_mult):.3f}",
+                "1" if effect.stunned else "0", str(int(effect.tick_damage)),
+                f"{float(effect.tick_interval):.2f}",
+            )))
+    return "|".join(chunks)
+
+
+def _decode_floor_effects(payload: str) -> dict[int, dict[str, dict]]:
+    """Parse FLOOR_EFFECTS back into floor -> key -> saved fields."""
+    table: dict[int, dict[str, dict]] = {}
+    for chunk in str(payload or "").split("|"):
+        parts = chunk.strip().split("@")
+        if len(parts) < 3:
+            continue
+        try:
+            floor = max(1, min(26, int(parts[0])))
+            key = parts[1].strip()
+            make_effect(key)
+            info = {
+                "remaining": max(0.05, float(parts[2])),
+                "tick_timer": max(0.0, float(parts[3])) if len(parts) > 3 else 0.0,
+                "potency": int(parts[4]) if len(parts) > 4 else 0,
+                "duration": float(parts[5]) if len(parts) > 5 else 0.0,
+                "ac_mod": int(parts[6]) if len(parts) > 6 else 0,
+                "speed_mult": float(parts[7]) if len(parts) > 7 else 1.0,
+                "stunned": parts[8] == "1" if len(parts) > 8 else False,
+                "tick_damage": int(parts[9]) if len(parts) > 9 else 0,
+                "tick_interval": float(parts[10]) if len(parts) > 10 else 1.0,
+            }
+        except (KeyError, TypeError, ValueError):
+            continue
+        table.setdefault(floor, {})[key] = info
+    return table
 
 
 def _clean(text: str) -> str:
@@ -732,6 +788,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
             warnings.append(f"Ismeretlen státuszhatás kihagyva: {key}")
             continue
         effects[key] = max(0.0, _float(seconds or "0", "ACTIVE_EFFECTS"))
+    floor_effects = _decode_floor_effects(raw.get("FLOOR_EFFECTS", ""))
 
     items: dict[str, int] = {}
     for chunk in items_raw:
@@ -897,6 +954,10 @@ def parse_save(text: str, source: str = "") -> SaveData:
         keys=keys,
         final_boss_defeated=_int(raw.get("FINAL_BOSS_DEFEATED", "0"),
                                  "FINAL_BOSS_DEFEATED") != 0,
+        dew_charge=max(0, min(20, _int(raw.get("DEW_CHARGE", "0"),
+                                        "DEW_CHARGE"))),
+        ankh_blessed=_int(raw.get("ANKH_BLESSED", "0"),
+                          "ANKH_BLESSED") != 0,
         weapon_upgrades=weapon_upgrades,
         floor_states={},
         identified_potions=tuple(sorted({
@@ -924,6 +985,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         proficiency_points=proficiency_points,
         weapon_proficiency=weapon_proficiency,
         kills=max(0, _int(raw.get("KILLS", "0"), "KILLS")),
+        floor_effects=floor_effects,
     )
     for payload in floor_state_raw:
         state = _decode_floor_state(payload)
@@ -948,12 +1010,12 @@ def parse_save(text: str, source: str = "") -> SaveData:
         "VERSION", "SAVED_AT", "SEED", "DUNGEON_LEVEL", "ZONE_NAME", "CLASS",
         "CLASS_NAME", "NAME", "LEVEL", "XP", "KILLS", "HP", "MAX_HP", "THAC0", "BASE_AC",
         "MISC_AC", "GOLD", "ELAPSED", "HUNGER", "STAMINA", "MAX_STAMINA", "KEYS",
-        "FINAL_BOSS_DEFEATED", "POS_X", "POS_Y",
+        "FINAL_BOSS_DEFEATED", "DEW_CHARGE", "ANKH_BLESSED", "POS_X", "POS_Y",
                         "POS_Z", "ACTIVE_EFFECTS", "WEAPONS", "WEAPON_UPGRADES", "EQUIPPED_WEAPON",
                 "EQUIPPED_ARMOR", "EQUIPPED_HELM", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
-                "PROFICIENCY_POINTS", "PROFICIENCY",
+                "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
         data.warnings.append(f"Ismeretlen mező figyelmen kívül hagyva: {extra}")
@@ -992,6 +1054,7 @@ def apply_save(game, data: SaveData) -> None:
     game.player.total_kills = max(0, int(getattr(data, "kills", 0)))
     game.levels = {}
     game.floor_states = dict(data.floor_states)
+    game.floor_effects = {}
     game.load_floor(data.floor, intro=False)
 
     player = game.player
@@ -1030,6 +1093,9 @@ def apply_save(game, data: SaveData) -> None:
     # The plain healing draught is always known, even in an older save.
     player.identified_potions = {"heal_potion"} | set(
         getattr(data, "identified_potions", ()))
+    # Dew Vial charge and blessed Ankh survive a save/load round trip.
+    player.dew_charge = max(0, min(20, int(getattr(data, "dew_charge", 0))))
+    player.ankh_blessed = bool(getattr(data, "ankh_blessed", False))
     player.identified_scrolls = set(getattr(data, "identified_scrolls", ()))
     player.weapon_upgrades = {key: split_upgrade(key)[1] for key in player.weapons}
     for key, upgrade_level in data.weapon_upgrades.items():
@@ -1059,6 +1125,10 @@ def apply_save(game, data: SaveData) -> None:
         if key and enchantment_of(key) is not None
     }
     player.inventory = dict(data.items)
+    # The reusable Dew Vial is always carried (older saves predate it).
+    player.inventory.setdefault("dew_vial", 1)
+    if player.item_count("ankh") <= 0:
+        player.ankh_blessed = False
     player.armor_upgrades = {
         key: split_upgrade(key)[1] for key in player.inventory
         if split_upgrade(key)[1] and (split_upgrade(key)[0] in ARMORS
@@ -1081,6 +1151,27 @@ def apply_save(game, data: SaveData) -> None:
             continue
         effect.remaining = max(0.05, remaining)
         player.statuses.effects[key] = effect
+    for floor, entries in (getattr(data, "floor_effects", {}) or {}).items():
+        table = {}
+        for key, info in entries.items():
+            try:
+                effect = make_effect(key)
+            except KeyError:
+                continue
+            effect.remaining = max(0.05, float(info.get("remaining", 0.05)))
+            effect.tick_timer = max(0.0, float(info.get("tick_timer", 0.0)))
+            effect.potency = int(info.get("potency", effect.potency))
+            if float(info.get("duration", 0.0)) > 0.0:
+                effect.duration = float(info["duration"])
+            effect.ac_mod = int(info.get("ac_mod", effect.ac_mod))
+            effect.speed_mult = float(info.get("speed_mult", effect.speed_mult))
+            effect.stunned = bool(info.get("stunned", effect.stunned))
+            effect.tick_damage = int(info.get("tick_damage", effect.tick_damage))
+            effect.tick_interval = float(info.get("tick_interval",
+                                            effect.tick_interval))
+            table[key] = effect
+        if table:
+            game.floor_effects[int(floor)] = table
     game.player.x, game.player.y = data.pos[0], data.pos[1]
     game.player.z = 0.0
     # The save container is signed, so a valid file carries the hero's real

@@ -19,6 +19,7 @@ from game.core.world import (
     DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE, STAIRS, WALL, WATER,
 )
 from game.data.items import find_item
+from game.render3d.projectile_sphere import draw_projectile_sphere
 from game.ui import theme as T
 
 _LIGHT_CACHE: dict[int, pygame.Surface] = {}
@@ -343,8 +344,9 @@ class WorldRenderer:
             return
         width = max(26, r * 2)
         rect = pygame.Rect(x - width // 2, y - r - 16, width, 4)
-        T.hp_bar(surface, rect, entity.hp_ratio,
-                 T.HP_GREEN if entity.team != "player" else T.HP_RED)
+        color = (T.INVULN_GREY if getattr(entity, "invulnerable", False)
+                 else (T.HP_GREEN if entity.team != "player" else T.HP_RED))
+        T.hp_bar(surface, rect, entity.hp_ratio, color)
         if entity.statuses.effects:
             dot_x = x - len(entity.statuses.effects) * 3
             for effect in list(entity.statuses.effects.values())[:5]:
@@ -625,28 +627,14 @@ class WorldRenderer:
         for projectile in engine.projectiles:
             x = int(projectile.x - cam_x)
             y = int(projectile.y - cam_y)
-            if projectile.model_key:
-                # A hurled weapon keeps its own long, pointed shape instead of
-                # flying as a glowing round pellet.
-                angle = math.atan2(projectile.vy, projectile.vx)
-                ca, sa = math.cos(angle), math.sin(angle)
-                long_axis = max(8, projectile.radius + 4)
-                short_axis = 3
-                points = [
-                    (int(x + ca * long_axis), int(y + sa * long_axis)),
-                    (int(x - sa * short_axis), int(y + ca * short_axis)),
-                    (int(x - ca * long_axis), int(y - sa * long_axis)),
-                    (int(x + sa * short_axis), int(y - ca * short_axis)),
-                ]
-                shadow = [(px + 2, py + 2) for px, py in points]
-                pygame.draw.polygon(surface, (20, 16, 12), shadow)
-                pygame.draw.polygon(surface, projectile.color, points)
-                continue
-            pygame.draw.circle(surface, (0, 0, 0), (x + 2, y + 2), projectile.radius + 1)
-            pygame.draw.circle(surface, projectile.color, (x, y), projectile.radius)
-            pygame.draw.circle(surface, (255, 255, 240), (x, y), max(2, projectile.radius // 2))
-            pygame.draw.line(surface, _shade(projectile.color, 0.7),
-                             (x - projectile.vx * 0.02, y - projectile.vy * 0.02), (x, y), 2)
+            # Hurled weapons fly as a cached shaded sphere, never their
+            # inventory weapon sprite.
+            draw_projectile_sphere(surface, x, y, projectile.color,
+                                   projectile.radius)
+            if abs(projectile.vx) + abs(projectile.vy) > 1e-6:
+                pygame.draw.line(surface, _shade(projectile.color, 0.7),
+                                 (x - projectile.vx * 0.02,
+                                  y - projectile.vy * 0.02), (x, y), 2)
 
     def _draw_telegraphs(self, surface, engine, camera) -> None:
         cam_x, cam_y = camera

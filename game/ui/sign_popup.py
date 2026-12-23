@@ -1,12 +1,11 @@
-"""Interactive regional sign popup: centred panel and pooled star sparkles.
+"""Interactive regional sign popup and star swarms.
 
-The panel takes the colours and inlay of the regional sign meshes
-(``game.render3d.meshy_signs``).  Yellow four-armed stars float around the
-sign while the panel is open and fade out slowly after closing; the fade
-completes in ``CLOSE_SECONDS`` (1.15 s) and then every particle slot is
-cleared.  Particle parameters, the dim layer, panel backgrounds and star
-sprites are created once and reused, so a frame allocates no new objects for
-the effect.
+A sign is read by clicking on it: the board itself or the eight tiles next to
+it.  Unread signs in view carry a swarm of 10-30 tiny yellow four-armed stars
+that hover and dart around the board like flies and never leave a half-tile
+reach.  The first click opens the centred tip panel and switches the swarm off
+at once: there is no fade.  Star sprites, the dim layer and the panel
+backgrounds are cached; swarm parameters are plain tuples made once per sign.
 """
 
 from __future__ import annotations
@@ -22,6 +21,9 @@ from game.ui import theme as T
 
 #: Four-armed yellow star sprites, cached by (radius, alpha level 0..15).
 _STAR_SPRITES: dict[tuple[int, int], tuple[pygame.Surface, int]] = {}
+
+#: Camera near plane (game.render3d.camera.NEAR) as a plain local constant.
+_NEAR_DEPTH = 0.16
 
 
 def _star_sprite(radius: int, alpha: int):
@@ -72,12 +74,47 @@ def sign_screen_point(camera, sign: dict, z: float = 0.52):
     return _tile_screen_point(camera, sign["ax"], sign["ay"], z)
 
 
+def star_offset(star, t: float) -> tuple[float, float, float]:
+    """Tile-space offset (x, y, z) of one swarm star at time ``t``.
+
+    The orbit is irregular like a fly around a lamp: the angle wobbles with two
+    harmonics, the orbit radius breathes, a small dart crosses the path and the
+    height wanders.  The returned x and y stay inside +-0.5 tile of the sign.
+    """
+    phase = star[0]
+    speed = star[1]
+    swirl = star[2]
+    angle = (phase + swirl * speed * t
+             + 1.35 * math.sin(t * 2.3 * speed + phase * 1.7)
+             + 0.55 * math.sin(t * 5.1 * speed + phase))
+    radius = (star[3] + star[4] * math.sin(t * star[5] + phase * 2.3)
+              + 0.05 * math.sin(t * star[5] * 3.7 + phase))
+    if radius < 0.06:
+        radius = 0.06
+    elif radius > 0.48:
+        radius = 0.48
+    ox = (math.cos(angle) * radius
+          + star[8] * math.sin(t * star[9] + star[10]))
+    oy = (math.sin(angle) * radius
+          + star[8] * math.cos(t * star[9] * 0.83 + star[10] * 1.4))
+    if ox < -0.5:
+        ox = -0.5
+    elif ox > 0.5:
+        ox = 0.5
+    if oy < -0.5:
+        oy = -0.5
+    elif oy > 0.5:
+        oy = 0.5
+    z = (0.44 + star[6] * math.sin(t * star[7] + phase * 1.3)
+         + 0.07 * math.sin(t * star[7] * 2.9 + phase))
+    return ox, oy, z
+
+
 class SignPopup:
-    """State of the open sign tip, the panel and the pooled star effect."""
+    """State of the open sign tip, the panel and the star swarms."""
 
     PANEL = pygame.Rect(260, 165, 760, 390)     # centred on 1280 x 720
     CLOSE_RECT = pygame.Rect(260 + 760 - 62, 165 + 18, 44, 44)
-    CLOSE_SECONDS = 1.15
     STAR_MIN_COUNT = 10
     STAR_MAX_COUNT = 30
     STAR_REACH_TILES = 0.5          # stars stay within +-0.5 tile of the sign
@@ -91,27 +128,39 @@ class SignPopup:
         self._tip_text = ""
         self._tip_lines: list[str] = []
         self._content: pygame.Surface | None = None
-        self._fx_time: float | None = None
-        self._closing = False
-        self._closing_elapsed = 0.0
+        self._clock = 0.0
         # Per-region draw bags: each tip is drawn once per run, without
         # replacement, and the bag refills only after all 15 tips were seen.
         self._tip_bags: dict[str, list[int]] = {}
         self._rng = random.Random()
-        self._star_count = 0
-        self._stars: tuple = ()
+        # Star swarms: one slot per unread sign, dropped when read.
+        self._swarms: dict[tuple[int, int], dict] = {}
+        self._read: set[tuple[int, int]] = set()
         self._dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         self._dim.fill((0, 0, 0, self.DIM_ALPHA))
         self._panel_cache: dict[str, pygame.Surface] = {}
+        # Star layer ordering: stars draw on the world surface before every
+        # UI layer, then the sign board silhouette restores the world pixels
+        # over them so stars are always behind the board from any angle.
+        self._sign_mesh_cache: dict[tuple, tuple] = {}
+        self._star_snapshot: pygame.Surface | None = None
+        self._star_mask: pygame.Surface | None = None
+        self._star_restore: pygame.Surface | None = None
+        self.last_layer_info: dict = {
+            "stars_drawn": 0, "sign_mask_faces": 0,
+            "draw_order": [], "behind_ui": True,
+            "behind_sign_mesh": True,
+        }
 
     # ------------------------------------------------------------------
     @property
     def is_open(self) -> bool:
-        return self._sign is not None and not self._closing
+        return self._sign is not None
 
     @property
     def stars_alive(self) -> bool:
-        return self._fx_time is not None
+        """True while at least one unread sign still carries its swarm."""
+        return bool(self._swarms)
 
     @property
     def region(self) -> str | None:
@@ -122,17 +171,22 @@ class SignPopup:
         return self._sign
 
     def active_star_count(self) -> int:
-        """Slots still visible: the drawn count until the fade ends."""
-        if self._fx_time is None or self._closing_elapsed >= self.CLOSE_SECONDS:
-            return 0
-        return self._star_count
+        """Slots still visible around the unread signs."""
+        return sum(slot["count"] for slot in self._swarms.values())
+
+    def star_count_for(self, sign: dict) -> int:
+        slot = self._swarms.get((sign["tx"], sign["ty"]))
+        return int(slot["count"]) if slot is not None else 0
+
+    def stars_for_sign(self, sign: dict) -> tuple:
+        slot = self._swarms.get((sign["tx"], sign["ty"]))
+        return slot["stars"] if slot is not None else ()
 
     def reset_run(self) -> None:
         """Start a fresh run: every regional draw bag forgets its old tips."""
         self._tip_bags.clear()
 
-    def reset(self) -> None:
-        """Clear the panel and every particle slot at once."""
+    def _clear_panel(self) -> None:
         self._sign = None
         self._region = None
         self._tip_index = 0
@@ -140,11 +194,53 @@ class SignPopup:
         self._tip_text = ""
         self._tip_lines = []
         self._content = None
-        self._fx_time = None
-        self._closing = False
-        self._closing_elapsed = 0.0
-        self._stars = ()
-        self._star_count = 0
+
+    def reset(self) -> None:
+        """Clear the panel and switch every star swarm off at once."""
+        self._clear_panel()
+        self._swarms.clear()
+        self._read.clear()
+
+    # --- star swarms ---------------------------------------------------
+    def _make_swarm(self, sign: dict) -> dict:
+        """Make one swarm slot (10-30 stars) for an unread sign."""
+        key = (sign["tx"], sign["ty"])
+        rng = random.Random((key[0] * 73856093) ^ (key[1] * 19349663) ^ 0x5BD1)
+        count = rng.randint(self.STAR_MIN_COUNT, self.STAR_MAX_COUNT)
+        tau = math.tau
+        stars = tuple(
+            (
+                rng.uniform(0.0, tau),               # phase
+                rng.uniform(0.55, 1.45),             # angular speed
+                1.0 if rng.random() < 0.72 else -1.0,  # swirl direction
+                0.16 + rng.random() * 0.18,          # base orbit radius
+                0.05 + rng.random() * 0.10,          # radius wobble
+                rng.uniform(1.4, 3.4),               # radius wobble speed
+                rng.uniform(0.10, 0.22),             # height wobble
+                rng.uniform(1.6, 4.2),               # height wobble speed
+                rng.uniform(0.04, 0.10),             # dart amplitude
+                rng.uniform(3.0, 7.5),               # dart speed
+                rng.uniform(0.0, tau),               # dart phase
+                rng.randint(3, 5),                   # star radius in pixels
+            )
+            for _ in range(count)
+        )
+        return {"sign": sign, "key": key, "stars": stars,
+                "count": count, "active": True}
+
+    def deactivate_swarm(self, sign: dict) -> None:
+        """Switch the sign's stars off at once."""
+        key = (sign["tx"], sign["ty"])
+        self._read.add(key)
+        self._swarms.pop(key, None)
+
+    def _slot_for(self, sign: dict) -> dict:
+        key = (sign["tx"], sign["ty"])
+        slot = self._swarms.get(key)
+        if slot is None:
+            slot = self._make_swarm(sign)
+            self._swarms[key] = slot
+        return slot
 
     def _draw_tip(self, region: str) -> tuple[int, int]:
         """Draw one tip index from the region bag (no repeats in a run)."""
@@ -158,27 +254,11 @@ class SignPopup:
         number = len(tips) - len(bag)
         return index, number
 
-    def _make_stars(self) -> None:
-        """One particle program per open: 10-30 tiny star slots."""
-        count = self._rng.randint(self.STAR_MIN_COUNT, self.STAR_MAX_COUNT)
-        tau = math.tau
-        self._stars = tuple(
-            (
-                self._rng.uniform(0.0, tau),
-                1.0 if i % 2 == 0 else -1.0,
-                0.55 + self._rng.random() * 0.45,
-                0.55 + self._rng.random() * 0.45,
-                0.10 + self._rng.random() * 0.12,
-                self._rng.uniform(0.0, tau),
-                1.6 + self._rng.random() * 1.4,
-                3 + self._rng.randint(0, 3),
-            )
-            for i in range(count)
-        )
-        self._star_count = count
-
     def open(self, sign: dict, zone_key: str | None = None) -> None:
         from game.render3d.regional_assets import ZONE_REGION
+        # The click that opens the panel also switches the sign's swarm off:
+        # no star stays behind and no fade-out starts.
+        self.deactivate_swarm(sign)
         region = sign.get("region") or ZONE_REGION.get(zone_key or "", "halls")
         tips = tips_for(region)
         stored = sign.get("tip_index")
@@ -200,29 +280,19 @@ class SignPopup:
         self._tip_lines = T.wrap_text(self._tip_text, T.get_font(26),
                                       self.PANEL.width - 120)
         self._content = self._compose_content(region, number, self._tip_text)
-        self._make_stars()
-        self._fx_time = 0.0
-        self._closing = False
-        self._closing_elapsed = 0.0
 
     def close(self) -> None:
-        if not self.is_open:
+        """Close the panel at once; the read sign never gets its stars back."""
+        if self._sign is None:
             return
-        self._closing = True
-        self._closing_elapsed = 0.0
+        self._clear_panel()
 
     def hit_close(self, pos) -> bool:
         return self.is_open and self.CLOSE_RECT.collidepoint(pos)
 
     def update(self, dt: float) -> None:
-        if self._fx_time is None:
-            return
         if dt > 0.0:
-            self._fx_time += dt
-        if self._closing:
-            self._closing_elapsed += max(0.0, dt)
-            if self._closing_elapsed >= self.CLOSE_SECONDS:
-                self.reset()
+            self._clock += dt
 
     # ------------------------------------------------------------------
     def _panel_background(self, region: str) -> pygame.Surface:
@@ -319,58 +389,141 @@ class SignPopup:
         T.text(surface, "X", (close.centerx, close.y + 6), 24,
                style["title"], bold=True, align="center")
 
-    def _draw_stars(self, surface, camera, level) -> None:
-        if self._fx_time is None or self._sign is None:
-            return
-        sign = self._sign
-        if level is not None:
+    def _sign_board_faces(self, zone_key: str, sign: dict):
+        """Cached world-space vertices and face indices of a sign mesh."""
+        from game.render3d import regional_assets as RA
+        yaw = math.atan2(-sign["ox"], sign["oy"])
+        cache_key = (zone_key, int(sign["variant"]), round(yaw, 4))
+        cached = self._sign_mesh_cache.get(cache_key)
+        if cached is None:
+            mesh = RA.sign_mesh(zone_key, int(sign["variant"])).rotated_z(yaw)
+            vertices = tuple(mesh.vertices)
+            faces = tuple(tuple(face.indices) for face in mesh.faces)
+            cached = (vertices, faces)
+            self._sign_mesh_cache[cache_key] = cached
+        return cached
+
+    def _mask_sign_boards(self, surface, camera, signs, level) -> int:
+        """Build a silhouette mask and restore world pixels over sign boards."""
+        size = surface.get_size()
+        if (self._star_snapshot is None
+                or self._star_snapshot.get_size() != size):
+            self._star_snapshot = pygame.Surface(size)
+            self._star_mask = pygame.Surface(size, pygame.SRCALPHA)
+            self._star_restore = pygame.Surface(size, pygame.SRCALPHA)
+        mask = self._star_mask
+        restore = self._star_restore
+        mask.fill((0, 0, 0, 0))
+        zone_key = getattr(level.zone, "key", "")
+        drawn = 0
+        white = (255, 255, 255, 255)
+        for sign in signs:
+            vertices, faces = self._sign_board_faces(zone_key, sign)
+            ax, ay = sign["ax"], sign["ay"]
+            projected = []
+            for vx, vy, vz in vertices:
+                projected.append(camera.project((ax + vx, ay + vy, vz)))
+            for indices in faces:
+                points = []
+                ok = True
+                for index in indices:
+                    point = projected[index]
+                    if point is None:
+                        ok = False
+                        break
+                    points.append((int(point[0]), int(point[1])))
+                if ok and len(points) >= 3:
+                    pygame.draw.polygon(mask, white, points)
+                    drawn += 1
+        if drawn:
+            restore.blit(self._star_snapshot, (0, 0))
+            restore.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            surface.blit(restore, (0, 0))
+        return drawn
+
+    def draw_stars(self, surface, camera, level, canvas_to_ui=None) -> dict:
+        """Draw star swarms on the world layer, behind sign boards.
+
+        Call this right after the 3D world render and before the HUD/menus/
+        inventory/tooltips.  The world snapshot lets the sign board hide any
+        star pixel that overlaps the board from the current camera angle.
+        """
+        signs = getattr(level, "signs", None) or ()
+        info = {"stars_drawn": 0, "sign_mask_faces": 0,
+                "draw_order": [], "behind_ui": True,
+                "behind_sign_mesh": True}
+        self.last_layer_info = info
+        if not signs:
+            return info
+        visible_signs = []
+        for sign in signs:
+            key = (sign["tx"], sign["ty"])
+            if key in self._read:
+                continue
             try:
-                if not level.is_visible_px(sign["ax"] * TILE, sign["ay"] * TILE):
-                    return
+                if not level.is_visible_px(sign["ax"] * TILE,
+                                           sign["ay"] * TILE):
+                    continue
             except Exception:
                 pass
-        center = sign_screen_point(camera, sign, 0.52)
-        if center is None:
-            return
-        cx, cy = center
-        # Screen-space reach of +-0.5 tile around the sign, projected with the
-        # live camera so no star drifts farther than half a tile from the sign.
-        half_tile = self.STAR_REACH_TILES
-        hx = _tile_screen_point(camera, sign["ax"] + half_tile, sign["ay"], 0.52)
-        hy = _tile_screen_point(camera, sign["ax"], sign["ay"] + half_tile, 0.52)
-        reach_x = math.hypot(hx[0] - cx, hx[1] - cy) if hx is not None else 22.0
-        reach_y = math.hypot(hy[0] - cx, hy[1] - cy) if hy is not None else 18.0
-        reach_x = max(10.0, min(70.0, reach_x))
-        reach_y = max(8.0, min(54.0, reach_y))
-        fade = 1.0
-        if self._closing:
-            k = max(0.0, min(1.0, self._closing_elapsed / self.CLOSE_SECONDS))
-            fade = (1.0 - k) ** 1.25
-        if fade <= 0.02:
-            return
-        shrink = 0.35 + 0.65 * fade
-        t = self._fx_time
-        for star in self._stars:
-            angle = star[0] + star[1] * t * star[2]
-            pulse_ring = 1.0 + 0.10 * math.sin(t * 1.8 + star[5])
-            ox = (math.cos(angle) * reach_x * star[3] * pulse_ring
-                  + star[4] * reach_x * 0.14 * math.sin(t * star[6] + star[5])) * shrink
-            oy = (math.sin(angle) * reach_y * star[4] * pulse_ring
-                  + star[4] * reach_y * 0.14 * math.sin(t * star[6] * 0.9 + star[5])) * shrink
-            x = cx + max(-reach_x, min(reach_x, ox))
-            y = cy + max(-reach_y, min(reach_y, oy))
-            pulse = 0.72 + 0.28 * math.sin(t * star[6] * 1.8 + star[5])
-            alpha = int(255 * fade * pulse)
-            if alpha <= 8:
-                continue
-            radius = max(2, int(round(star[7] * (0.65 + 0.35 * pulse) * shrink)))
-            sprite, half = _star_sprite(radius, alpha)
-            if sprite is not None:
-                surface.blit(sprite, (int(x - half), int(y - half)))
+            visible_signs.append(sign)
+        if not visible_signs:
+            return info
+        size = surface.get_size()
+        if (self._star_snapshot is None
+                or self._star_snapshot.get_size() != size):
+            self._star_snapshot = pygame.Surface(size)
+            self._star_mask = pygame.Surface(size, pygame.SRCALPHA)
+            self._star_restore = pygame.Surface(size, pygame.SRCALPHA)
+        self._star_snapshot.blit(surface, (0, 0))
+        camera._ensure()
+        px, py, pz = camera._position
+        lx, ly, lz = camera._look
+        rx, ry, rz = camera._right
+        ux, uy, uz = camera._up
+        focal = camera._focal
+        cx0 = camera.center_x
+        cy0 = camera.center_y
+        inv_scale = 1.0 / max(0.001, camera.render_scale)
+        t = self._clock
+        drawn = 0
+        for sign in visible_signs:
+            slot = self._slot_for(sign)
+            ax = sign["ax"]
+            ay = sign["ay"]
+            for star in slot["stars"]:
+                ox, oy, z = star_offset(star, t)
+                dx = ax + ox - px
+                dy = ay + oy - py
+                dz = z - pz
+                depth = dx * lx + dy * ly + dz * lz
+                if depth <= _NEAR_DEPTH:
+                    continue
+                sx = (cx0 + (dx * rx + dy * ry + dz * rz) / depth * focal) * inv_scale
+                sy = (cy0 - (dx * ux + dy * uy + dz * uz) / depth * focal) * inv_scale
+                if canvas_to_ui is not None:
+                    sx, sy = canvas_to_ui((sx, sy))
+                # Twinkle: bright enough to mark the sign, never fully dark.
+                pulse = 0.68 + 0.32 * math.sin(t * star[1] * 2.6 + star[0] * 3.0)
+                alpha = int(25 + 230 * pulse)
+                radius = max(2, int(round(star[11] * (0.7 + 0.3 * pulse))))
+                sprite, half = _star_sprite(radius, alpha)
+                if sprite is not None:
+                    surface.blit(sprite, (int(sx - half), int(sy - half)))
+                    drawn += 1
+        mask_faces = self._mask_sign_boards(
+            surface, camera, visible_signs, level)
+        info["stars_drawn"] = drawn
+        info["sign_mask_faces"] = mask_faces
+        info["draw_order"] = (["renderer", "sign_stars", "sign_board_mask"]
+                              if drawn else ["renderer"])
+        info["behind_sign_mesh"] = bool(drawn == 0 or mask_faces > 0)
+        return info
 
-    def draw(self, surface, mouse_pos, camera=None, level=None) -> None:
+    def draw(self, surface, mouse_pos, camera=None, level=None,
+             canvas_to_ui=None) -> None:
+        if camera is not None and level is not None:
+            self.draw_stars(surface, camera, level, canvas_to_ui)
         if self.is_open:
             surface.blit(self._dim, (0, 0))
             self._draw_panel(surface, mouse_pos)
-        if camera is not None and level is not None and self.stars_alive:
-            self._draw_stars(surface, camera, level)

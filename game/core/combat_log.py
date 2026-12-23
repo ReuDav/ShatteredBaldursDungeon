@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-CATEGORIES = ("combat", "damage", "magic", "boss", "loot", "warning", "system")
+CATEGORIES = ("combat", "damage", "magic", "boss", "loot", "warning",
+              "break", "system")
 CATEGORY_LABELS = {
     "all": "Mind",
     "combat": "Harc",
@@ -16,6 +17,7 @@ CATEGORY_LABELS = {
     "boss": "Boss",
     "loot": "Zsákmány",
     "warning": "Figyelem",
+    "break": "Törés",
     "system": "Rendszer",
 }
 

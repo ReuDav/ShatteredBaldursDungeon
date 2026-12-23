@@ -19,6 +19,10 @@ class TestCursedPickupRules(unittest.TestCase):
         self.game = Game(seed=61)
         self.game.start_new_game("harcos", seed=61)
         self.player = self.game.player
+        # The warrior no longer starts with a shield: give him one for the
+        # cursed-shield rule below.
+        self.player.add_item("buckler", 1)
+        self.player.equip("buckler")
 
     def tearDown(self):
         self.game.audio.shutdown()

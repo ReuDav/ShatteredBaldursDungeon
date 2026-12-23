@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "format": "sbd-asset-registry-v1",
+  "style_preset": "pixel_dungeon_bg_earthy_v1",
+  "sprite_bindings": {
+    "creature_3dstack_bog_ooze": "bog_ooze",
+    "item_3dstack_oathblade": "iron_oathblade",
+    "item_3dstack_antler_helm": "antler_guard_helm",
+    "item_antler_guard_helm": "antler_guard_helm"
+  },
+  "asset_aliases": {
+    "3dstack_bog_ooze": "bog_ooze",
+    "3dstack_oathblade": "iron_oathblade",
+    "3dstack_antler_helm": "antler_guard_helm"
+  }
+}

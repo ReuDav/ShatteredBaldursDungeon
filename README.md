@@ -276,15 +276,17 @@ tölthető be.
 | `Shift` (tartva, WASD mellett vagy kattintásos séta közben) | **futás**: 1,65× sebesség, fogyó staminával; kifulladva visszaáll sétára, gyalog/állva újratöltődik |
 | `godmode` begépelve (játékmenetben) | **God Mode** be/ki: sebezhetetlenség, végtelen stamina, 999 sebzés |
 | Bal/jobb egér a talajon | **kattintásos mozgás** A* útvonallal; a célon zöld kereszt |
-| Jobb / középső egér **húzása** | 3D kamera forgatása (a rövid kattintás továbbra is mozgat/támad) |
+| Jobb / középső egér **húzása** | 3D kamera forgatása: jobbra húzás jobbra (CW), balra húzás balra (CCW) (a rövid kattintás továbbra is mozgat/támad) |
 | `Shift` + egérhúzás | a kamera eltolása a játékostól (pásztázás) |
+| `V` (átállítható) vagy HUD `Követő`/`Szabad` gomb | kamera mód váltása egy gombbal, ugrásmentesen (a `yaw`, `pitch` és zoom megmarad) |
+| dupla középső klikk | kamera gyors visszaállítása az alap-profilra (zoom, dőlésszög, nézőszög) |
 | Kattintás ellenségre | közelről támadás, távolról odamegy és támad |
 | Kattintás tárgyra / ládára / csontkupacra | odamegy, majd felveszi / kinyitja / átkutatja |
 | `E` (átállítható) | közeli interakció: láda, csontkupac, tárgy, ghoul-tetem, valamint **ajtó nyitása/becsukása** (a bezárt ajtó újra elzárja a rálátást) |
 | `F` (átállítható) | **célzás/támadás billentyűzetről**: a látott célpontra támad (szakadék közelében sem kattint félre); ha nincs célpont, eldobott tárgyat vesz fel – eldobott holmit kizárólag ez a gomb vesz fel |
 | `G` (átállítható) | **tárgy eldobása** a hátizsákból a karakter elé a 3D pályára (a kurzor alatti tárgy, saját 3D modellel) |
 | Kattintás a **minimapra** | **séta** a már felderített, fizikailag járható cellára; a célpont zöld keresztet kap a minimapon és a talajon is (nincs teleport; fekete vagy nem járható pontra nem indul el). **Elmevízió alatt** az élő ellenségek és a lépcsők akkor is megjelennek a minimapon, ha a csempéjüket még nem tártad fel (a lejárat a boss legyőzéséig rejtett marad); ez csak a jelöléseket tárja fel, a kattintásos séta továbbra is csak felderített, járható cellára indul. |
-| Kamera | **követő módban** folyamatosan, simán követi a hőst (a karakter mellkasára fókuszálva); **szabad módban** a játékos által húzott helyen marad, pályahatárral ütközés-ellenőrizve |
+| Kamera | **követő módban** csillapított követés a hősre, mozgás- és harcirányú look-aheaddel, küszöbös holtzónával; **szabad módban** a játékos által húzott helyen marad, pályahatárral ütközés-ellenőrizve, és a hős 6 csempénél távolabbi elmozdulásakor visszatér követésbe |
 | `Esc` → játékmenü | kamera mód, dőlésszög, zoom, egérérzékenység, zene és **minden billentyű átállítása** játék közben is |
 | `1` | alap támadás a kurzor irányába |
 | `2` | **1. kaszt-képesség** (Harcos: Erőteljes csapás; Kóborló: Célzott lövés; Varázsló: Varázslövedék; Zsivány: Orvtámadás) |
@@ -297,21 +299,28 @@ tölthető be.
 | szünetben kattintás / 1–7 | parancs rögzítése; feloldáskor végrehajtás |
 | `Q` | fegyvercsere (a hátizsákban lévő fegyverek között) |
 | `E` | ghoul-tetem végleges megsemmisítése / közeli interakció |
-| `I` | felszerelés / hátizsák ablak (tárgy fölé húzva: 3D tooltip; `G` eldobás) |
+| `I` | felszerelés / hátizsák ablak: forgatható hősmodell, 7 felszerelési slot, jobb oldali 5×6-os (5×30-as) rács drag-and-drop-pal; `G` eldobás |
 | `L` | harci napló szűrője (Mind / Harc / Sebzés / Mágia / Boss / Zsákmány / Rendszer) |
 | egérgörgő | 3D kamera sima zoom (min/max között) |
 | `Ctrl` + egérgörgő | harci napló görgetése |
 | kurzor a képernyő szélén | **BG1-es képernyőtolás**: bal/jobb a kamera jobb vektorán, fel/le az előre vektorán, pályahatáron belül |
 | `F1` | súgó (képletekkel) |
 | `F2` | debug overlay |
-| `,` / `.` | 3D kamera forgatása balra / jobbra |
-| `PageUp` / `PageDown` | 3D kamera zoom ki / be |
-| `Home` | kamera visszaállítása a játékosra (forgatás és eltolás törlése) |
+| `,` / `.` | 3D kamera forgatása balra (CCW) / jobbra (CW) — a `WASD`/nyilak a kamera nézetéhez igazodnak |
+| `PageUp` / `PageDown` | 3D kamera zoom ki / be (kézi zoom azonnal érvényesül) |
+| `Home` | sima visszatérés a játékosra és az alap-profilra (forgatás, dőlésszög, zoom) |
 | HUD `Mentés` / `Menü` gomb | mentési slot választó (1–3, felülíráskor megerősítés) / játékmenü |
 | `Esc` | játékmenü (folytatás, mentési slot választó, főmenü, kilépés), illetve overlay bezárása |
 | `Esc` → `Kilépés a játékból`, vagy az ablak **X** gombja | megerősítő ablak minden módban: **Mégse / Játék mentése / Kilépés** (a mentés slotválasztót nyit, majd kilép) |
 | Inventory jobb klikk | a kiválasztott tárgy eldobása a 3D pályára (visszavétel: `F`) |
 | Beállítások → Billentyűkiosztás | minden fenti akció (mozgás, szünet, interakció, képességek, kamera, menü) átköthető és mentődik |
+
+### Kamera-rendszer
+
+- **Adaptív profilok menü nélkül:** szűk folyosón közelebb és laposabb dőlésszöggel, nagy/nyílt csarnokban és arénában finom távolodással és meredekebb felülnézettel; harcban finom fókusz a hős és az aktív célpont körül. A kamera `yaw` és `pitch` értéke külön van korlátozva (pitch 20–70°).
+- **Kézi felülbírálás:** görgő, `PageUp`/`PageDown`, illetve egér- és billentyűs forgatás azonnal érvényesül; a kézi zoom, dőlésszög és érzékenység a munkamenet alatt és a beállításokban megmarad.
+- **Szoba- és FOV-kímélő frissítés:** a láthatósági maszk csak a ténylegesen változó cellákra frissül, a statikus geometria és a szobák kontextusa csak szükség esetén számolódik újra; teleportnál, lépcsőnél és szintváltásnál a kamera azonnal az új pozícióra vág.
+- **Átlátszó lények:** a Tükörkép-másolatok és a Goo egy kis, újrahasznált átlátszó rétegen blendelődnek, így nem terhelik a teljes képernyős kompozitálást.
 
 ### Debug / fejlesztői eszközök (`F2` bekapcsolása után)
 
@@ -891,10 +900,10 @@ Mindkettő) szintén itt állítható. A kiosztás a `settings.json`-ba mentődi
 
 | Kaszt | STR / DEX / CON / INT / WIS / CHA | HP | THAC0 | Kezdőfelszerelés | Egyedi képességek (2 / 3 / 5) |
 |---|---|---|---|---|---|
-| **Harcos** | 17 / 13 / 16 / 9 / 10 / 10 | 48 | 19 | ősi kard, láncing, kis pajzs, gyógyitalok | Erőteljes csapás / Pajzslökés / Csatakiáltás |
-| **Kóborló** | 14 / 17 / 14 / 10 / 13 / 11 | 38 | 19 | mérgezett tőr, vadász íj, bőrvért, kis pajzs, ellenméreg | Célzott lövés / Csapda / Vadászjel |
-| **Varázsló** | 9 / 14 / 12 / 17 / 13 / 11 | 26 | 20 | szikra-pálca, vándorköpeny, nagy gyógyital | Varázslövedék / Fagyhullám / Láncvillám |
-| **Zsivány** | 11 / 18 / 12 / 12 / 10 / 14 | 32 | 20 | mérgezett tőr, bőrvért, italok | Orvtámadás / Füstbomba / Árnyéklépés |
+| **Harcos** | 10 / 13 / 16 / 9 / 10 / 10 | 48 | 19 | kopott rövidkard, tőr, vászon ruha (sisak és pajzs nélkül), gyógyitalok | Erőteljes csapás / Pajzslökés / Csatakiáltás |
+| **Kóborló** | 10 / 17 / 14 / 10 / 13 / 11 | 38 | 19 | rövid íj, tőr, vászon ruha, kis pajzs, ellenméreg | Célzott lövés / Csapda / Vadászjel |
+| **Varázsló** | 10 / 14 / 12 / 17 / 13 / 11 | 26 | 20 | szikra-pálca, tőr, vászon ruha, vándorköpeny, nagy gyógyital | Varázslövedék / Fagyhullám / Láncvillám |
+| **Zsivány** | 10 / 18 / 12 / 12 / 10 / 14 | 32 | 20 | tőr, vászon ruha, italok | Orvtámadás / Füstbomba / Árnyéklépés |
 
 A kaszt a statokat, HP-t, THAC0-t, a kezdő fegyvert/páncélt/pajzsot, a
 kezdőtárgyakat és a 3D sziluettet is meghatározza; **minden kasztnak saját,
@@ -988,8 +997,14 @@ ITEM=poisoned_dagger|QTY=2
 
 ![Felszerelés és hátizsák nézet 3D tárgykártyával](docs/screenshot_inventory.png)
 
-*A felszerelés/hátizsák nézet (`I`): bal klikk felszerelés vagy használat, jobb
-klikk eldobás, a kurzor alatti tárgyról 3D kártya és tooltip nyílik.*
+*A felszerelés/hátizsák nézet (`I`): a bal oldali színpadon a hős 3D modellje
+húzással 360°-ban forgatható, alatta a hét felszerelési slot (fej, pajzs/bal
+kéz, páncél, fegyver/jobb kéz, nyaklánc, két gyűrű). A jobb oldali 5×6-os
+rácsból (legfeljebb 5 oldal = 5×30) a tárgy a hozzá illő slotra húzható: a
+legális célslot halvány citromsárgával világít, és a hősmodell azonnal
+frissül. Kétkezes fegyvernél a pajzshelyen piros X jelzi, hogy a második kéz
+foglalt. Bal klikk használat/felszerelés, jobb klikk eldobás, Shift vagy
+középső klikk vizsgálat.*
 
 * **Kategóriák:** italok (gyógyital, nagy gyógyital, **ellenméreg ital**, védőital,
 **erő itala**), tekercsek (gyógyító, **fejlesztési**), fegyverek (kard, tőr,
@@ -1008,9 +1023,13 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   használat kényelmét (STR-követelmény, stílus) befolyásolja.
 * **Felszerelés kézzel:** felvételkor a fegyver/páncél/pajzs **soha nem
   szerelődik fel automatikusan**, és a korábbi darab sem törlődik. Az `I`
-  ablakban a bal oldali felszerelési listán minden birtokolt páncél és pajzs
-  kiválasztható, a jobb oldali hátizsákban `[X]` jelzi a viselt darabot, a
-  lecserélt felszerelés `xN`-ként megmarad.
+  ablakban a bal oldali karakterpanel hét slotja mutatja a viselt darabokat:
+  a jobb oldali rácsból a tárgy a slotjára húzható (a legális célpont halvány
+  citromsárga kiemelést kap), vagy bal klikkel felszerelhető. A rácsban `[X]`
+  jelzi a viselt darabot, a lecserélt felszerelés `xN`-ként megmarad. A
+  szűrőgomb a rácsot Mind / Fegyver / Páncél / Tárgy nézetre váltja, a
+  színpadon a hős húzással forgatható, a pajzsot vagy sisakot a rácsra
+  húzva le lehet venni.
 * **Átkozott tárgy felvétele és levétele:** a felvett átkozott felszerelés a
   hátizsákba kerül, és a sora azonnal piros lesz (a `-N` mérték továbbra is
   csak teljes azonosítás után látszik). Az átok büntetése (THAC0, sebzés, AC)
@@ -1019,10 +1038,11 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   33% eséllyel Fejlesztési tekercs) fel nem oldja. A hátizsákban lévő átkozott
   példány simán eldobható. Átoktöréskor a `-N` büntetés `+N` fejlesztéssé
   válik, és a tárgy visszakerül a hátizsákba.
-* **3D páncélréteg:** a karakter modellje a viselt páncélhoz (vászon, bőr,
-  szegecselt, lánc, pikkely, lemez) és pajzshoz igazodó réteget kap;
-  páncélcsere/levétel után a sziluett a következő képkockán azonnal visszaáll
-  az alap állapotra.
+* **3D páncélréteg és élő modell:** a karakter modellje a viselt páncélhoz
+  (vászon, bőr, szegecselt, lánc, pikkely, lemez), pajzshoz, sisakhoz és a
+  kézben tartott fegyverhez igazodó réteget kap; csere/levétel után a
+  sziluett az inventory színpadán és a 3D pályán is a következő képkockán
+  azonnal frissül.
 * **Ajtók és rálátás:** a csukott ajtó elzárja a látót (fal, lény, fáklya és
   piros karika sem látszik mögötte); rálépéssel vagy `E`-vel kinyílik, és
   `E`-vel ismét be lehet csukni (a mögötte lévő terem újra rejtve). Az ajtó
@@ -1060,9 +1080,10 @@ kerül a hátizsákba és a boltba, így soha nem olvad össze a `+0` példánny
   **szuperképesség-panel** mutatja a kaszt különleges képességeit; két slot
   kattintással felcserélhető, és a gyorshelyek ezzel szinkronban maradnak.
   Dobófegyvert (dárda, shuriken, hajítólándzsa, hajítóbalta, bumeráng) a
-  gyorshely nem szerel fel, hanem **eldob**: a fegyver saját 3D modellje repül
-  a cél felé, találatnál kopik, és ha még bírja, a földre esik (`F`). Ha a
-  tartóssága elfogy, **eltörik** és megsemmisül. Az étel és minden **megivott**
+  gyorshely nem szerel fel, hanem **eldob**: a cél felé poolozott, árnyalt
+  **gömb** repül (nem a fegyver 3D modellje), találatnál kopik, és ha még bírja,
+  a földre esik (`F`). A tartósság `.../1` állapotánál a napló figyelmeztet;
+  ha elfogy, piros **ELTÖRT** jelenik meg, és a fegyver véglegesen megsemmisül. Az étel és minden **megivott**
   potion használata (gyorshelyről vagy inventoryból) **2 mp cooldownnal** jár;
   az ártalmas italok (Folyékony láng itala, Bénító gáz itala, Mérgező gáz
   itala, Maró gáz itala) **ismeretlenként megivásra kerülnek**, ismertként pedig

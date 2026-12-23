@@ -337,15 +337,19 @@ class TestLayoutSafetyRules(unittest.TestCase):
             for tx, ty, *_rest in level.decor_props:
                 self.assertIn((tx, ty), level.solid_props,
                               "decor prop must be a solid prop")
+            # Floor 15's corner sockets carry blue Crystal entities instead
+            # of static sand-coloured pylon props/colliders.
             for tx, ty in level.pylons:
-                self.assertIn((tx, ty), level.solid_props,
-                              "pylon must be a solid prop")
+                self.assertNotIn((tx, ty), level.solid_props,
+                                 "crystal socket must stay walkable floor")
             for tx, ty in level.skull_pillars:
                 self.assertIn((tx, ty), level.solid_props,
                               "skull pillar must be a solid prop")
             if level.throne is not None:
-                self.assertIn(level.throne, level.solid_props,
-                              "throne must be a solid prop")
+                # The shielded Dwarf King stands on the throne tile itself,
+                # so the throne is a walkable dais, not a solid blocker.
+                self.assertNotIn(level.throne, level.solid_props,
+                                 "throne must stay walkable for the king")
 
             for tx, ty in sorted(level.solid_props):
                 cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE

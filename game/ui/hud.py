@@ -7,8 +7,11 @@ import math
 import pygame
 
 from game.config import VIEW_H, VIEW_W, LOGICAL_W, LOGICAL_H, HUD_H, TILE
+from game.core.dew import (
+    DEW_VIAL_MAX, clamp_dew, dew_vial_heal_amount, dew_vial_stage,
+)
 from game.core.dice_and_rules import ability_mod
-from game.core.keybinds import ACTION_LABELS, SETTINGS_ACTIONS, key_name
+from game.core.keybinds import ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS, key_name
 from game.core.save_txt import list_slots, save_block_reason
 from game.core.gladiator import (COMBO_DEFS, COMBO_TIMEOUT, unlocked_combos)
 from game.data.abilities import ability_damage_text
@@ -24,16 +27,117 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
                             item_display_name, item_name, item_tier,
                             item_unknown_for_player, item_visual,
                             protection_text, resolve_shortcut_icon, split_upgrade,
-                            upgrade_labels)
+                            thrown_durability, upgrade_labels)
 from game.data.item_lore import (item_description,
                                  unknown_potion_description)
 from game.paths import save_dir
-from game.render3d.preview import draw_item_preview
+from game.render3d.preview import draw_character_preview, draw_item_preview
 from game.ui import theme as T
+from game.ui.inventory_panel import draw_inventory_panel
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 UPGRADE_GREEN = (124, 224, 128)
 HIDDEN_UPGRADE_TEXT = "A fejlesztési szint rejtve"
+# Pale lemon yellow: a legal equip target while dragging an item.
+LEGAL_SLOT_FILL = (252, 246, 166, 64)
+LEGAL_SLOT_BORDER = (255, 250, 184)
+LEGAL_SLOT_HOVER = (255, 252, 202)
+RED_X = (232, 58, 50)
+
+
+def boss_bar_color(boss):
+    """Grey while invulnerable, red while the boss can be hurt."""
+    return T.INVULN_GREY if getattr(boss, "invulnerable", False) else T.BLOOD
+
+
+def boss_bar_engaged(level, boss, player) -> bool:
+    """True when the boss fight is joined and the HP bar should be shown."""
+    if boss is None or not getattr(boss, "alive", False):
+        return False
+    # A dormant boss (DM-300 before any blue crystal enters the hero's
+    # FOV/LOS) never shows the boss HP bar or a combat trigger.
+    if getattr(boss, "dormant", False):
+        return False
+    engaged = bool(getattr(boss, "aggro", False)) \
+        or boss.hp < boss.max_hp
+    if not engaged and player is not None:
+        try:
+            engaged = (math.hypot(boss.x - player.x, boss.y - player.y)
+                       <= 18 * 32 and
+                       level.has_los((boss.x, boss.y), (player.x, player.y)))
+        except (AttributeError, TypeError):
+            engaged = True
+    return bool(engaged)
+
+# The seven visible equipment slots on the left character panel.
+EQUIP_SLOT_DEFS = (
+    ("helm", "FEJ"),
+    ("shield", "PAJZS"),
+    ("armor", "PÁNCÉL"),
+    ("weapon", "FEGYVER"),
+    ("necklace", "NYAK"),
+    ("ring_1", "GYŰRŰ 1"),
+    ("ring_2", "GYŰRŰ 2"),
+)
+SLOT_DISPLAY_NAMES = {
+    "helm": "Sisak",
+    "shield": "Pajzs / bal kéz",
+    "armor": "Páncél",
+    "weapon": "Fegyver / jobb kéz",
+    "necklace": "Nyaklánc",
+    "ring_1": "Gyűrű 1",
+    "ring_2": "Gyűrű 2",
+}
+
+
+def equipment_slot_kind(key: str | None) -> str | None:
+    """Which of the seven slots a gear key belongs to."""
+    if not key:
+        return None
+    base = split_upgrade(key)[0]
+    if base in WEAPONS:
+        return "weapon"
+    if base in ARMORS:
+        return "helm" if is_helm(base) else "armor"
+    if base in SHIELDS:
+        return "shield"
+    return None
+
+
+def equipped_key_for_slot(player, slot: str) -> str | None:
+    if player is None:
+        return None
+    if slot == "weapon":
+        return getattr(player, "weapon_key", None) or None
+    if slot == "armor":
+        return getattr(player, "armor_key", None) or None
+    if slot == "helm":
+        return getattr(player, "helm_key", None) or None
+    if slot == "shield":
+        return getattr(player, "shield_key", None) or None
+    if slot == "necklace":
+        return getattr(player, "necklace_key", None) or None
+    if slot == "ring_1":
+        return getattr(player, "ring_key_1", None) or None
+    if slot == "ring_2":
+        return getattr(player, "ring_key_2", None) or None
+    return None
+
+
+def slot_allows_item(player, slot: str, kind: str | None, key: str) -> bool:
+    """True when ``key`` can legally be dropped into ``slot`` right now."""
+    if player is None or not key or slot not in SLOT_DISPLAY_NAMES:
+        return False
+    if not player.item_count(key):
+        return False
+    if equipment_slot_kind(key) != slot:
+        return False
+    try:
+        if player.equip_block_reason(key):
+            return False
+    except Exception:
+        return False
+    return True
 
 DAMAGE_TYPE_TEXT = {
     "physical": "fizikai",
@@ -51,6 +155,7 @@ LOG_COLORS = {
     "boss": (224, 138, 222),
     "loot": (226, 198, 110),
     "warning": (238, 168, 74),
+    "break": (240, 78, 70),
     "system": (164, 196, 156),
 }
 
@@ -141,6 +246,18 @@ class HUD:
         self.inventory_page = 0
         self.inventory_pages = 1
         self.inventory_nav: list[tuple[pygame.Rect, int]] = []
+        # New character panel: seven slot hit boxes, the rotatable model stage
+        # and the right-hand grid area (target for slot-to-grid unequip).
+        self.inventory_equip_slots: list[tuple[pygame.Rect, str]] = []
+        self.inventory_legal_slots: list[str] = []
+        self.inventory_x_slots: list[str] = []
+        self.inventory_model_rect = pygame.Rect(0, 0, 0, 0)
+        self.inventory_grid_rect = pygame.Rect(0, 0, 0, 0)
+        self.inventory_filter_rect = pygame.Rect(0, 0, 0, 0)
+        self.inventory_filter_index = 0
+        self.inventory_yaw = 0.0
+        self.inventory_filters = (("Mind", None), ("Fegyver", "weapon"),
+                                  ("Páncél", "gear"), ("Tárgy", "item"))
         self.shop_page = 0
         self.shop_pages = 1
         self.shop_sell_page = 0
@@ -159,7 +276,17 @@ class HUD:
         self.identify_scroll = 0
         self.identify_scroll_max = 0
         self.keybind_rows: list[tuple[pygame.Rect, str]] = []
+        self.keybind_headers: list[tuple[pygame.Rect, str]] = []
         self.keybind_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.keybind_scroll = 0.0
+        self.keybind_scroll_max = 0.0
+        self.keybind_collapsed: set[str] = set()
+        self.last_keybind_layout = {"ok": True, "clipped": [], "overlaps": [],
+                                    "count": 0}
+        self.last_inventory_layout = {"ok": True, "clipped": [], "overlaps": [],
+                                      "count": 0}
+        self.last_shop_layout = {"ok": True, "clipped": [], "overlaps": [],
+                                 "count": 0}
         # Gladiator combo bar slots (1-7), Kensai armour/helmet block slots and
         # the proficiency allocation popup rows.
         self.combo_rects: list[tuple[pygame.Rect, int]] = []
@@ -169,6 +296,21 @@ class HUD:
         self.proficiency_page = 0
 
     # ------------------------------------------------------------------
+    def refresh_inventory(self) -> None:
+        """Forget transient row/slot hit boxes before the next HUD draw.
+
+        Called after item knowledge changes (for example the debug
+        'experienced' command) so the equipment slots, backpack rows, hover
+        tooltip and rotatable doll are rebuilt from the live player state.
+        """
+        for attr in ("slot_rects", "inventory_rows", "inventory_equip_slots",
+                     "inventory_legal_slots", "inventory_x_slots",
+                     "shop_rows", "quick_swap_item_rows"):
+            value = getattr(self, attr, None)
+            if isinstance(value, list):
+                value.clear()
+        self.shop_hover = None
+
     def slot_at(self, pos):
         for rect, key in self.slot_rects:
             if rect.collidepoint(pos):
@@ -180,6 +322,21 @@ class HUD:
             if rect.collidepoint(pos):
                 return kind, key
         return None
+
+    def inventory_slot_at(self, pos):
+        """Equipment slot id under the cursor, or None."""
+        for rect, slot in self.inventory_equip_slots:
+            if rect.collidepoint(pos):
+                return slot
+        return None
+
+    def inventory_filter_at(self, pos) -> bool:
+        return self.inventory_filter_rect.collidepoint(pos)
+
+    def cycle_inventory_filter(self) -> None:
+        self.inventory_filter_index = ((self.inventory_filter_index + 1)
+                                       % len(self.inventory_filters))
+        self.inventory_page = 0
 
     def super_slot_at(self, pos):
         for rect, index in self.super_slot_rects:
@@ -345,6 +502,22 @@ class HUD:
                 return action
         return None
 
+    def keybind_header_at(self, pos):
+        for rect, section_id in self.keybind_headers:
+            if rect.collidepoint(pos):
+                return section_id
+        return None
+
+    def toggle_keybind_section(self, section_id: str) -> None:
+        if section_id in self.keybind_collapsed:
+            self.keybind_collapsed.discard(section_id)
+        else:
+            self.keybind_collapsed.add(section_id)
+
+    def scroll_keybinds(self, step: float) -> None:
+        self.keybind_scroll = max(0.0, min(self.keybind_scroll_max,
+                                           self.keybind_scroll + step * 42.0))
+
     def keybind_close_at(self, pos) -> bool:
         return self.keybind_close_rect.collidepoint(pos)
 
@@ -488,6 +661,9 @@ class HUD:
         self.slot_rects = []
         self.inventory_rows = []
         self.inventory_nav = []
+        self.inventory_equip_slots = []
+        self.inventory_legal_slots = []
+        self.inventory_x_slots = []
         self.end_screen_buttons = []
         self.top_buttons = []
         self.game_menu_buttons = []
@@ -501,6 +677,8 @@ class HUD:
         self.throw_rows = []
         self.throw_cancel_rect = None
         self.shop_rows = []
+        self.keybind_rows = []
+        self.keybind_headers = []
         self.save_slot_buttons = []
         self.save_slot_actions = []
         self.popup_buttons = []
@@ -576,7 +754,8 @@ class HUD:
         pygame.draw.line(surface, T.GOLD, (0, rect.y), (LOGICAL_W, rect.y), 2)
         font = T.get_mono_font(15)
         small = T.get_mono_font(12)
-        hint = "PARANCSOK · Enter: futtatás · Tab: kiegészítés · 0/Esc: bezárás"
+        hint = ("PARANCSOK · Enter: futtatás (üres sor: bezárás) · Tab: "
+                "kiegészítés · Esc: bezárás")
         surface.blit(small.render(hint, True, T.GOLD_DIM), (14, rect.y + 6))
         # Last answers, oldest first, just above the input line.
         lines = list(getattr(console, "output", []))[-4:]
@@ -613,10 +792,10 @@ class HUD:
         T.text(surface, f"{level.floor}. szint / 26", (28, 18), 12, T.PARCHMENT_DIM)
         T.text(surface, level.zone.name, (28, 34), 19, T.GOLD, bold=True)
 
-        if game.paused and game.state == "playing":
-            pulse = 0.6 + 0.4 * math.sin(pygame.time.get_ticks() * 0.006)
+        if (game.paused and game.state == "playing"
+                and not (game.show_menu or game.show_keys)):
             T.text(surface, "SZÜNET", (VIEW_W // 2, 18), 30,
-                   tuple(int(c * pulse) for c in T.GOLD_BRIGHT), bold=True, align="center")
+                   T.GOLD_BRIGHT, bold=True, align="center")
             sub = "Space: folytatás · a parancsok sorba állnak"
             if game.queued_orders:
                 sub = f"{len(game.queued_orders)} parancs vár feloldásra · Space: folytatás"
@@ -627,26 +806,26 @@ class HUD:
             # The boss bar appears only once the fight is joined: either the
             # boss is wounded, it has noticed the hero, or the two can see
             # each other.  A boss behind a closed door stays hidden.
-            engaged = boss.hp < boss.max_hp or bool(getattr(boss, "aggro", False))
-            if not engaged and player is not None:
-                try:
-                    engaged = (math.hypot(boss.x - player.x, boss.y - player.y)
-                               <= 18 * 32 and
-                               level.has_los((boss.x, boss.y), (player.x, player.y)))
-                except (AttributeError, TypeError):
-                    engaged = True
-            if engaged:
+            if boss_bar_engaged(level, boss, player):
                 bar_rect = pygame.Rect(VIEW_W // 2 - 270, VIEW_H - 58, 540, 16)
+                invulnerable = bool(getattr(boss, "invulnerable", False))
                 T.text(surface, boss.name, (bar_rect.centerx, bar_rect.y - 22), 17,
                        T.GOLD_BRIGHT, bold=True, align="center")
-                T.hp_bar(surface, bar_rect, boss.hp_ratio, T.BLOOD)
+                # Invulnerable bosses (Dwarf King's throne shield, DM-300
+                # supercharge) show a grey bar; vulnerable again -> red.
+                T.hp_bar(surface, bar_rect, boss.hp_ratio, boss_bar_color(boss))
                 label = f"{boss.hp} / {boss.max_hp}"
-                if hasattr(boss, "phase"):
+                if hasattr(boss, "phase_label"):
+                    label += f"   ·   {boss.phase_label()}"
+                elif hasattr(boss, "phase"):
                     label += f"   ·   {boss.phase}. fázis"
-                if boss.damage_multiplier() < 1.0:
+                if invulnerable:
+                    label += "   ·   SEBEZHETETLEN"
+                elif boss.damage_multiplier() < 1.0:
                     label += "   ·   PAJZS AKTÍV"
                 T.text(surface, label, (bar_rect.centerx, bar_rect.bottom + 2), 12,
-                       T.PARCHMENT, align="center")
+                       T.PARCHMENT if not invulnerable else T.INVULN_GREY,
+                       align="center")
 
         # Already looted bone heaps carry a small, permanent label so the
         # player can tell at a glance that there is nothing left to search.
@@ -670,7 +849,9 @@ class HUD:
             panel = pygame.Rect(16, 74, 262, 64)
             T.panel(surface, panel, (24, 21, 17), T.GOLD_DIM, 2)
             T.text(surface, target.name, (28, 80), 15, T.PARCHMENT, bold=True)
-            T.hp_bar(surface, (28, 100, 168, 10), target.hp_ratio, T.BLOOD)
+            T.hp_bar(surface, (28, 100, 168, 10), target.hp_ratio,
+                     T.INVULN_GREY if getattr(target, "invulnerable", False)
+                     else T.BLOOD)
             T.text(surface, f"{target.hp}/{target.max_hp}", (204, 97), 11, T.PARCHMENT)
             T.text(surface, f"AC {target.ac_eff}  ·  THAC0 {target.thac0}  ·  "
                             f"{target.distance_tiles(player):.1f} csempe",
@@ -684,11 +865,14 @@ class HUD:
         # clicking it only reports why (no slot picker, no file).
         blocked = save_block_reason(game) is not None
         modal = game.modal_active()
+        camera_label = ("Követő" if getattr(game, "camera_mode", "follow") == "follow"
+                        else "Szabad")
         entries = (
+            ("camera", camera_label, False),
             ("save", "Mentés", blocked),
             ("menu", "Menü", False),
         )
-        x = VIEW_W - 224
+        x = VIEW_W - 336
         for action, label, disabled in entries:
             rect = pygame.Rect(x, 176, 104, 24)
             hover = rect.collidepoint(mouse_pos) and not disabled
@@ -871,7 +1055,7 @@ class HUD:
                 defs.append((key, ability.name, hotkey, description))
             elif base in WEAPONS:
                 if is_thrown_weapon(key):
-                    hint = (" Gyorshelyről eldobható: saját 3D modellje repül, "
+                    hint = (" Gyorshelyről eldobható: gömb repül a cél felé, "
                             "találatonként kopik, és ha bírja, a földre esik.")
                 else:
                     hint = " Gyorshelyről felszerelhető."
@@ -1101,288 +1285,12 @@ class HUD:
             y -= line_height
         surface.set_clip(None)
         if log.scroll:
-            T.text(surface, f"↑ {log.scroll} sor", (rect.right - 10, rect.bottom - 15), 11,
+            T.text(surface, f"+{log.scroll} sor", (rect.right - 10, rect.bottom - 15), 11,
                    T.GOLD_DIM, align="right")
 
     # ------------------------------------------------------------------
     def _draw_inventory(self, surface, game, mouse_pos) -> None:
-        player = game.player
-        dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 150))
-        surface.blit(dim, (0, 0))
-        panel = pygame.Rect(226, 78, 828, 584)
-        self.inventory_panel = panel
-        T.panel(surface, panel, (28, 24, 20), T.GOLD, 3)
-        T.text(surface, "Felszerelés és hátizsák", (panel.centerx, panel.y + 14), 24,
-               T.GOLD_BRIGHT, bold=True, align="center")
-        T.text(surface, "I vagy Esc: bezárás", (panel.right - 18, panel.y + 20), 12,
-               T.PARCHMENT_DIM, align="right")
-        synergies = player.gear_synergies()
-        if synergies:
-            labels = []
-            for rule in synergies:
-                effects = []
-                if rule.ac:
-                    effects.append(f"{rule.ac:+d} AC")
-                if rule.hit:
-                    effects.append(f"{rule.hit:+d} találat")
-                if rule.damage:
-                    effects.append(f"{rule.damage:+d} sebzés")
-                labels.append(f"{rule.name} ({', '.join(effects)})")
-            T.text(surface, f"Különleges bónusz: {', '.join(labels)[:62]}",
-                   (panel.right - 18, panel.y + 42), 10, (150, 200, 140),
-                   align="right", shadow=False)
-        sheet = pygame.Rect(panel.x + 18, panel.y + 10, 66, 78)
-        T.panel(surface, sheet, (16, 14, 12), T.GOLD_DIM, 1, inner=False)
-        sheet_image = class_portrait(player.hero_class, sheet.size, mode="contain")
-        if sheet_image is not None:
-            surface.blit(sheet_image, sheet.topleft)
-        pygame.draw.rect(surface, T.GOLD_DIM, sheet, 1)
-
-        left = pygame.Rect(panel.x + 24, panel.y + 94, 300, 438)
-        T.panel(surface, left, (22, 19, 16), T.GOLD_DIM, 2)
-        T.text(surface, player.name, (left.x + 14, left.y + 12), 18, T.GOLD, bold=True)
-        T.text(surface, f"{player.level}. szintű {player.class_name}",
-               (left.x + 14, left.y + 36), 12, T.PARCHMENT_DIM)
-        T.text(surface, player.ac_breakdown(), (left.x + 14, left.y + 66), 12, T.PARCHMENT)
-        T.text(surface, f"THAC0 {player.thac0} · Támadóbónusz +{player.prof_bonus} · "
-                        f"STR mód {ability_mod(player.stats['STR']):+d}",
-               (left.x + 14, left.y + 86), 12, T.PARCHMENT)
-        T.text(surface, f"HP {player.hp}/{player.max_hp} · ST "
-                        f"{int(player.stamina)}/{player.max_stamina} · XP {player.xp} · "
-                        f"{player.gold} arany",
-               (left.x + 14, left.y + 106), 12, T.PARCHMENT_DIM)
-        keys = ", ".join(f"{floor}. szint" for floor in sorted(player.keys))
-        T.text(surface, f"Szintkulcs: {keys or 'nincs'}", (left.x + 14, left.y + 121),
-               10, (214, 186, 110))
-        pygame.draw.line(surface, T.GOLD_DIM, (left.x + 12, left.y + 136),
-                         (left.right - 12, left.y + 136), 1)
-
-        weapon_known = player.gear_fully_identified(player.weapon_key)
-        armor_known = player.gear_fully_identified(player.armor_key)
-        equipped_upgrade = player.weapon_upgrade() if weapon_known else 0
-        equipped_name = item_display_name(player.weapon_key, player)
-        armor_upgrade = player.armor_upgrade() if armor_known else 0
-        if not player.shield_key:
-            shield_detail = "nincs felszerelve"
-        elif player.two_handed:
-            shield_detail = "Kétkezes fegyver mellett nem ad védelmet"
-        else:
-            shield_detail = protection_text(player.shield_ac_mod(), 0)
-            if player.shield_curse():
-                shield_detail += f" · átok -{player.shield_curse()}"
-        waiting = HIDDEN_UPGRADE_TEXT
-        equipment = [
-            ("Fegyver", equipped_name,
-             (f"{damage_range_text(player.weapon.dice, equipped_upgrade, player.gear_bonus_total('damage'), player.weapon_curse())} · "
-              f"{player.weapon.windup:.2f}s windup · támadás "
-              f"{player.weapon.hit_bonus + equipped_upgrade - player.weapon_curse() + player.weapon_strength_penalty():+d}")
-             if weapon_known else waiting,
-             equipped_upgrade),
-            ("Páncél", item_display_name(player.armor_key, player)
-             if player.armor_key else "—",
-             (((protection_text(player.armor_ac_mod(), 0)
-               + (f" · átok -{player.armor_curse()}" if player.armor_curse() else "")
-               + (
-                   f" · STR {player.armor_str_req()}" if player.armor_str_req()
-                   else "") + (
-                   f" ({player.armor_strength_penalty():+d} nehéz)"
-                   if player.armor_strength_penalty() else ""))
-              if armor_known else waiting)
-             if player.armor_key else "nincs felszerelve"), armor_upgrade),
-            ("Sisak", item_display_name(player.helm_key, player)
-             if player.helm_key else "—",
-             ((protection_text(player.helm_ac_mod(), 0)
-               + (f" · átok -{player.helm_curse()}" if player.helm_curse() else ""))
-              if player.gear_fully_identified(player.helm_key) else waiting)
-             if player.helm_key else "nincs felszerelve",
-             (player.helm_upgrade() if player.gear_fully_identified(player.helm_key)
-              else 0) if player.helm_key else 0),
-            ("Pajzs", item_display_name(player.shield_key, player) if player.shield_key else "—",
-             (shield_detail if player.gear_fully_identified(player.shield_key)
-              else waiting) if player.shield_key else shield_detail,
-             (player.armor_upgrade(player.shield_key)
-              if player.gear_fully_identified(player.shield_key) else 0)
-             if player.shield_key else 0),
-        ]
-        y = left.y + 140
-        equipment_keys = (player.weapon_key, player.armor_key,
-                          player.helm_key, player.shield_key)
-        for eq_index, (slot, name, detail, upgrade) in enumerate(equipment):
-            eq_key = equipment_keys[eq_index] if eq_index < len(equipment_keys) else None
-            cursed_slot = bool(eq_key and is_cursed(eq_key)
-                               and gear_curse_visible(eq_key, player))
-            if cursed_slot:
-                layer = pygame.Surface((left.width - 16, 36), pygame.SRCALPHA)
-                layer.fill((178, 38, 44, 110))
-                surface.blit(layer, (left.x + 8, y - 4))
-            T.text(surface, slot, (left.x + 14, y), 12,
-                   (242, 132, 118) if cursed_slot else T.GOLD_DIM)
-            if player.is_kensai and slot in ("Páncél", "Sisak"):
-                # Kensai: a red X on every armour and helmet slot; clicking
-                # the row opens a popup that says why it cannot be worn.
-                rect = pygame.Rect(left.x + 8, y - 4, left.width - 16, 36)
-                self.kensai_slots.append((rect, slot))
-                red = (226, 54, 48)
-                cx, cy = left.x + 98, y + 10
-                pygame.draw.line(surface, red, (cx - 9, cy - 9), (cx + 9, cy + 9), 3)
-                pygame.draw.line(surface, red, (cx - 9, cy + 9), (cx + 9, cy - 9), 3)
-                T.text(surface, "Páncél és sisak tiltva",
-                       (left.x + 118, y - 2), 11, red)
-                T.text(surface, "Kattints a részletekért",
-                       (left.x + 118, y + 14), 10, T.PARCHMENT_DIM)
-                y += 40
-                continue
-            T.text(surface, name[:24], (left.x + 86, y - 2), 14,
-                   (242, 132, 118) if cursed_slot else
-                   (UPGRADE_GREEN if upgrade else T.PARCHMENT))
-            T.text(surface, detail, (left.x + 86, y + 15), 11,
-                   (214, 142, 132) if cursed_slot else T.PARCHMENT_DIM)
-            y += 40
-
-        # The left column is the hero sheet only: exactly the one weapon, the
-        # one body armour and the one shield the hero is wearing, listed above.
-        # Every other owned piece belongs to the backpack pages on the right.
-        y += 24
-        T.text(surface, "Tulajdonságok", (left.x + 14, y + 8), 13, T.GOLD, bold=True)
-        y += 28
-        from game.core.dice_and_rules import STAT_KEYS, STAT_NAMES
-        for index, stat in enumerate(STAT_KEYS):
-            col = index % 3
-            row = index // 3
-            value = player.stats[stat]
-            T.text(surface, f"{stat} {value} ({ability_mod(value):+d})",
-                   (left.x + 14 + col * 94, y + row * 22), 12, T.PARCHMENT)
-
-        right = pygame.Rect(left.right + 18, panel.y + 94, panel.width - left.width - 66, 438)
-        T.panel(surface, right, (22, 19, 16), T.GOLD_DIM, 2)
-        T.text(surface, "Hátizsák — kattints: felszerelés / használat",
-               (right.x + 12, right.y + 10), 13, T.GOLD, bold=True)
-
-        def upgrade_of(key: str) -> int:
-            return gear_visible_upgrade(key, player)
-
-        equipped_keys = {player.weapon_key, player.armor_key,
-                         player.helm_key, player.shield_key}
-        equipped_keys.discard(None)
-        last_upgraded = getattr(player, "last_upgraded_key", None)
-        weapons: list[tuple[str, str]] = []
-        gear_rows: list[tuple[str, str]] = []
-        consumables: list[tuple[str, str]] = []
-        for weapon_key in player.weapons:
-            if player.item_count(weapon_key) > 0:
-                weapons.append(("weapon", weapon_key))
-        for key in sorted(player.inventory):
-            if player.item_count(key) <= 0:
-                continue
-            base = player.gear_base(key)
-            if base in ARMORS or base in SHIELDS:
-                kind = ("helm" if is_helm(base) else
-                        ("armor" if base in ARMORS else "shield"))
-                gear_rows.append((kind, key))
-        for key in sorted(player.inventory):
-            if player.item_count(key) <= 0:
-                continue
-            base = player.gear_base(key)
-            if base in CONSUMABLES or (base in KEYS and base != "floor_key"):
-                consumables.append(("consumable" if base in CONSUMABLES else "key", key))
-
-        def gear_order(pair):
-            key = pair[1]
-            return (0 if key == last_upgraded else 1,
-                    0 if key in equipped_keys else 1,
-                    -item_tier(key), split_upgrade(key)[0], key)
-
-        weapons.sort(key=gear_order)
-        gear_rows.sort(key=gear_order)
-        consumables.sort(key=lambda pair: pair[1])
-        entries = weapons + gear_rows + consumables
-
-        # Paging, not scrolling: a 5 x 6 icon grid per page (30 cells), up to
-        # five pages (5 x 30 = 150 slots).  Only pages that hold items exist,
-        # so the counter never promises an empty page.
-        per_page = self.GRID_PER_PAGE
-        pages = max(1, min(self.GRID_MAX_PAGES,
-                           -(-len(entries) // per_page) if entries else 1))
-        self.inventory_pages = pages
-        self.inventory_page = max(0, min(pages - 1, self.inventory_page))
-        page_entries = entries[self.inventory_page * per_page:
-                               (self.inventory_page + 1) * per_page]
-        area = pygame.Rect(right.x + 10, right.y + 34,
-                           right.width - 20, right.height - 34 - 36)
-        cells = self._grid_cells(area)
-        hovered: tuple[str, str] | None = None
-        for index, (kind, key) in enumerate(page_entries):
-            if index >= len(cells):
-                break
-            cell = cells[index]
-            hover = cell.collidepoint(mouse_pos)
-            level = upgrade_of(key)
-            base = player.gear_base(key)
-            equipped = ((key == player.weapon_key) if kind == "weapon" else
-                        (key == player.armor_key) if kind == "armor" else
-                        (key == player.helm_key) if kind == "helm" else
-                        (key == player.shield_key) if kind == "shield" else False)
-            unknown = item_unknown_for_player(key, player)
-            is_gear = kind in ("weapon", "armor", "shield", "helm")
-            self._inventory_row_fill(
-                surface, cell, level, unknown, hover,
-                UPGRADE_GREEN if level else
-                (T.GOLD_BRIGHT if equipped else
-                 (T.GOLD_DIM if hover else (52, 46, 38))),
-                cursed=is_gear and is_cursed(key) and not unknown,
-                blue=is_gear and not unknown and gear_row_blue(key, player))
-            self._grid_icon(surface, kind, key, player, cell)
-            if equipped:
-                T.text(surface, "X", (cell.x + 5, cell.y + 3), 12,
-                       T.GOLD_BRIGHT, bold=True, shadow=False)
-            if level:
-                T.text(surface, f"+{level}", (cell.right - 4, cell.y + 2), 11,
-                       UPGRADE_GREEN, bold=True, align="right", shadow=False)
-            elif (is_gear and is_cursed(key)
-                  and gear_curse_visible(key, player)
-                  and not _gear_fully_identified(key, player)):
-                # A hidden curse shows the red wash and a mark, never -N.
-                T.text(surface, "!", (cell.right - 5, cell.y + 2), 12,
-                       (250, 150, 140), bold=True, align="right", shadow=False)
-            count = player.item_count(key)
-            if count > 1:
-                T.text(surface, f"x{count}", (cell.right - 4, cell.bottom - 15),
-                       11, T.PARCHMENT, bold=True, align="right", shadow=False)
-            if player.is_kensai and kind in ("armor", "helm"):
-                red = (226, 54, 48)
-                cx, cy = cell.x + 12, cell.centery
-                pygame.draw.line(surface, red, (cx - 6, cy - 6), (cx + 6, cy + 6), 2)
-                pygame.draw.line(surface, red, (cx - 6, cy + 6), (cx + 6, cy - 6), 2)
-            entry = None
-            if kind == "weapon":
-                entry = WEAPONS.get(base)
-            elif kind in ("armor", "helm"):
-                entry = ARMORS.get(base)
-            elif kind == "shield":
-                entry = SHIELDS.get(base)
-            else:
-                entry = CONSUMABLES.get(base) or KEYS.get(base)
-            name = entry.name if entry is not None else base
-            self.inventory_rows.append((cell, kind, key, name))
-            if hover:
-                hovered = (kind, key)
-        if not entries:
-            T.text(surface, "Üres.", (right.centerx, right.y + 120), 14,
-                   T.PARCHMENT_DIM, align="center")
-        elif len(entries) > self.GRID_MAX_PAGES * per_page:
-            T.text(surface, "A hátizsák megtelt - a további tárgyak nem férnek el.",
-                   (right.centerx, right.y + 18), 10, (226, 138, 116),
-                   align="center")
-        self.inventory_nav += self._draw_pager(
-            surface, mouse_pos, right.centerx, right.bottom - 28,
-            self.inventory_page, pages)
-        if hovered is not None:
-            self._item_tooltip(surface, game, mouse_pos, hovered[0], hovered[1])
-        T.text(surface, "Bal klikk: felszerelés / használat · Jobb klikk: eldobás · "
-                        "Shift+klikk vagy középső klikk: vizsgálat · G: eldobás · "
-                        "1-6 hosszan: gyorshely-csere",
-               (panel.centerx, panel.bottom - 26), 11, T.PARCHMENT_DIM, align="center")
+        draw_inventory_panel(self, surface, game, mouse_pos)
 
     def _draw_super_panel(self, surface, game, mouse_pos) -> None:
         """Separate super ability panel below the backpack.
@@ -1715,6 +1623,10 @@ class HUD:
         if self.shop_hover is not None:
             self._item_tooltip(surface, game, mouse_pos, *self.shop_hover[:2],
                                footer=self.shop_hover[2])
+        controls = ([rect for rect, _tag, _index in self.shop_rows]
+                    + [rect for rect, _tag, _delta in self.shop_nav]
+                    + [close])
+        self.last_shop_layout = T.validate_layout(controls, panel)
 
 
     @staticmethod
@@ -1786,6 +1698,11 @@ class HUD:
             color = entry.color
             title = item_display_name(key, player)
             description = item_description(key)
+            dur_left, dur_max = thrown_durability(key, player)
+            if dur_max:
+                warn = " (hamarosan eltörik!)" if dur_left <= 1 else ""
+                description = (f"Tartósság: {dur_left}/{dur_max} találat"
+                               f"{warn}. " + description)
             enchant = enchantment_of(key)
             if enchant is not None:
                 description = f"{enchant.name} bűvölet: {enchant.description} {description}"
@@ -1810,9 +1727,6 @@ class HUD:
                              f"hatótáv {max(1.0, entry.reach - min(0.2, 0.1 * curse)):.1f}")
                 if owned:
                     stat_line += f" · készlet {owned}"
-                if getattr(entry, "durability", 0):
-                    left = player.thrown_uses.get(key, entry.durability)
-                    stat_line += f" · tartósság {left}/{entry.durability}"
                 required = int(getattr(entry, "str_req", 0))
                 if required:
                     penalty = player.weapon_strength_penalty(key)
@@ -1876,6 +1790,18 @@ class HUD:
                 description = ("Ismeretlen tekercs. A felirata még nem "
                                "olvasható, a hatása az első felolvasásig rejtve marad.")
             stat_line = f"Készlet: {player.item_count(key)}"
+            blessed_ankh = (base == "ankh"
+                            and getattr(player, "ankh_blessed", False))
+            if blessed_ankh:
+                stat_line = (f"MEGÁLDOTT · fehér fénnyel villog · "
+                             f"készlet {player.item_count(key)}")
+            elif base == "dew_vial":
+                charge = clamp_dew(getattr(player, "dew_charge", 0))
+                stat_line = (f"Töltet: {charge}/{DEW_VIAL_MAX} "
+                             f"({dew_vial_stage(charge)}) · gyógyítás: "
+                             f"+{dew_vial_heal_amount(player.max_hp, charge)} HP")
+                if charge >= DEW_VIAL_MAX:
+                    stat_line += " · 20/20: Ankh megáldható"
             upgrade = 0
 
         width = 404
@@ -1908,6 +1834,17 @@ class HUD:
                           pygame.time.get_ticks() / 900.0,
                           relative=split_upgrade(key)[0] in WEAPONS,
                           enchant=preview_coat)
+        blessed_ankh_row = (split_upgrade(key)[0] == "ankh"
+                            and getattr(player, "ankh_blessed", False))
+        blink_pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 160.0)
+        if blessed_ankh_row:
+            # Pulsing white halo around the preview while the Ankh is blessed.
+            halo_w = int(160 + 95 * blink_pulse)
+            pygame.draw.rect(surface, (halo_w, halo_w, min(255, halo_w + 6)),
+                             preview.inflate(4, 4), 2)
+            glow_c = (255, 255, 255)
+            pygame.draw.circle(surface, glow_c, (preview.right - 14, preview.y + 14),
+                               max(2, int(2 + 3 * blink_pulse)))
         if enchant is not None or curse:
             # A small badge in the model's bottom-right corner: green/coloured
             # for a blessing, blood red for a curse.
@@ -1922,8 +1859,12 @@ class HUD:
             shown_title = shown_title[:-1]
         if shown_title != title:
             shown_title = shown_title[:-1] + "…"
+        title_color = UPGRADE_GREEN if upgrade else T.GOLD_BRIGHT
+        if blessed_ankh_row:
+            white_w = int(205 + 50 * blink_pulse)
+            title_color = (white_w, white_w, min(255, white_w + 8))
         T.text(surface, shown_title, (tx, rect.y + 8), 15,
-               UPGRADE_GREEN if upgrade else T.GOLD_BRIGHT, bold=True)
+               title_color, bold=True)
         line_y = rect.y + 32
         for line in stat_lines:
             # The wrapper already fits the width; a hard slice cut words.
@@ -2500,45 +2441,112 @@ class HUD:
                align="center")
 
     def _draw_keybinds(self, surface, game, mouse_pos) -> None:
-        """In-game key remapping: every action is rebindable while paused."""
+        """In-game key remapping: collapsible sections, scrolling, conflicts."""
         self.keybind_rows = []
+        self.keybind_headers = []
+        ticks = pygame.time.get_ticks()
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 185))
         surface.blit(dim, (0, 0))
-        panel = pygame.Rect(LOGICAL_W // 2 - 400, 62, 800, 596)
+        panel = pygame.Rect(220, 48, 840, 624)
         T.panel(surface, panel, (28, 24, 19), T.GOLD, 3)
         T.text(surface, "BILLENTYŰKIOSZTÁS", (panel.centerx, panel.y + 10), 26,
                T.GOLD_BRIGHT, bold=True, align="center")
-        T.text(surface, "Kattints a gombra, majd nyomd le az újat. A módosítás "
-                        "azonnal mentődik.",
+        T.text(surface, "Kattints a gombra, majd nyomd le az újat · a módosítás azonnal mentődik",
                (panel.centerx, panel.y + 42), 11, T.PARCHMENT_DIM, align="center")
-        actions = SETTINGS_ACTIONS
-        half = (len(actions) + 1) // 2
-        for index, action in enumerate(actions):
-            col = 0 if index < half else 1
-            row = index if col == 0 else index - half
-            rect = pygame.Rect(panel.x + 24 + col * 386, panel.y + 70 + row * 24,
-                               368, 21)
-            T.text(surface, ACTION_LABELS.get(action, action), (rect.x + 6, rect.y + 3),
-                   11, T.PARCHMENT)
-            key_rect = pygame.Rect(rect.right - 120, rect.y, 118, 20)
-            active = game._capture_action == action
-            hover = key_rect.collidepoint(mouse_pos)
-            T.panel(surface, key_rect, (62, 50, 30) if active else
-                    ((45, 38, 28) if hover else (22, 19, 16)),
-                    T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1,
-                    inner=False)
-            label = "Nyomj gombot…" if active else key_name(game.keybinds.key(action))
-            T.text(surface, label, (key_rect.centerx, key_rect.y + 3), 10,
-                   T.GOLD_BRIGHT if active else T.PARCHMENT, align="center")
-            self.keybind_rows.append((rect, action))
-        close = pygame.Rect(panel.centerx - 90, panel.bottom - 48, 180, 34)
+        feedback = getattr(game, "keybind_feedback", None)
+        fb_y = panel.y + 60
+        if isinstance(feedback, dict) and ticks < int(feedback.get("until", 0)):
+            T.text(surface, str(feedback.get("message", ""))[:110],
+                   (panel.centerx, fb_y), 11,
+                   (150, 212, 140) if feedback.get("ok", True)
+                   else (226, 130, 112), align="center")
+        elif getattr(game, "_capture_action", None):
+            action = game._capture_action
+            T.text(surface, f"Nyomj új gombot ehhez: {ACTION_LABELS.get(action, action)}",
+                   (panel.centerx, fb_y), 11, T.GOLD_BRIGHT, align="center")
+        else:
+            T.text(surface, "Szekcióra kattintva nyitható/zárható · görgő: lista · Esc: vissza",
+                   (panel.centerx, fb_y), 11, T.PARCHMENT_DIM, align="center")
+
+        viewport = pygame.Rect(panel.x + 20, panel.y + 82,
+                               panel.width - 60, panel.height - 160)
+        T.panel(surface, viewport, (20, 18, 15), T.GOLD_DIM, 1, inner=False)
+        content_w = viewport.width - 16
+        col_w = (content_w - 14) // 2
+        total_h = 0
+        for section_id, _title, actions in KEY_SECTIONS:
+            total_h += 30
+            if section_id not in self.keybind_collapsed:
+                total_h += ((len(actions) + 1) // 2) * 26 + 8
+        self.keybind_scroll_max = max(0.0, float(total_h - viewport.height + 8))
+        self.keybind_scroll = max(0.0, min(self.keybind_scroll_max,
+                                           self.keybind_scroll))
+        old_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        y = viewport.y + 4 - int(self.keybind_scroll)
+        for section_id, title, actions in KEY_SECTIONS:
+            header = pygame.Rect(viewport.x + 2, y, content_w, 26)
+            collapsed = section_id in self.keybind_collapsed
+            h_hover = header.collidepoint(mouse_pos)
+            if header.bottom >= viewport.y and header.y <= viewport.bottom:
+                T.panel(surface, header, (42, 35, 27) if h_hover else (30, 26, 21),
+                        T.GOLD_BRIGHT if h_hover else T.GOLD_DIM, 1, inner=False)
+                arrow = "+" if collapsed else "−"
+                T.text(surface, arrow, (header.x + 8, header.y + 4), 13,
+                       T.GOLD_BRIGHT, bold=True, shadow=False)
+                T.text(surface, f"{title}  ({len(actions)})",
+                       (header.x + 26, header.y + 6), 12, T.GOLD, bold=True,
+                       shadow=False)
+                if viewport.contains(header):
+                    self.keybind_headers.append((header, section_id))
+            y += 30
+            if collapsed:
+                continue
+            for index, action in enumerate(actions):
+                col = index % 2
+                row = index // 2
+                rect = pygame.Rect(viewport.x + 4 + col * (col_w + 14),
+                                   y + row * 26, col_w, 23)
+                if rect.bottom < viewport.y or rect.y > viewport.bottom:
+                    continue
+                key_rect = pygame.Rect(rect.right - 142, rect.y, 138, 22)
+                label_rect = pygame.Rect(rect.x + 4, rect.y, rect.width - 154, 23)
+                active = getattr(game, "_capture_action", None) == action
+                hover = key_rect.collidepoint(mouse_pos)
+                T.panel(surface, key_rect,
+                        (64, 52, 30) if active else
+                        ((46, 38, 28) if hover else (24, 21, 17)),
+                        T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1,
+                        inner=False)
+                label = ACTION_LABELS.get(action, action)
+                size = 11
+                while size > 9 and T.text_width(label, size) > label_rect.width:
+                    size -= 1
+                T.text(surface, label, (label_rect.x, label_rect.y + 4), size,
+                       T.PARCHMENT, shadow=False)
+                value = "Nyomj gombot…" if active else key_name(game.keybinds.key(action))
+                T.text(surface, value, (key_rect.centerx, key_rect.y + 4), 10,
+                       T.GOLD_BRIGHT if active else T.PARCHMENT, align="center",
+                       shadow=False)
+                if viewport.contains(key_rect):
+                    self.keybind_rows.append((key_rect, action))
+            y += ((len(actions) + 1) // 2) * 26 + 8
+        surface.set_clip(old_clip)
+        track = pygame.Rect(viewport.right + 6, viewport.y, 12, viewport.height)
+        T.draw_scrollbar(surface, track, int(self.keybind_scroll),
+                         int(total_h + 8), viewport.height)
+        close = pygame.Rect(panel.centerx - 90, panel.bottom - 46, 180, 34)
         self.keybind_close_rect = close
         hover = close.collidepoint(mouse_pos)
         T.panel(surface, close, (52, 42, 30) if hover else (34, 29, 23),
                 T.GOLD_BRIGHT if hover else T.GOLD_DIM, 2)
         T.text(surface, "Vissza", (close.centerx, close.y + 6), 14, T.PARCHMENT,
                bold=True, align="center")
+        controls = ([rect for rect, _action in self.keybind_rows]
+                    + [rect for rect, _sid in self.keybind_headers] + [close])
+        self.last_keybind_layout = T.validate_layout(
+            controls, pygame.Rect(0, 0, LOGICAL_W, LOGICAL_H))
 
     def _draw_combo_bar(self, surface, game, mouse_pos) -> None:
         """Gladiator combo counter (..X), 7.5 s timer and the 1-7 combo bar."""
@@ -2675,13 +2683,13 @@ class HUD:
             ("Szünetben a parancsok sorba állnak", T.PARCHMENT_DIM),
             ("Q — fegyvercsere · E — ghoul-tetem", T.PARCHMENT),
             ("I — hátizsák · L — naplószűrő", T.PARCHMENT),
-            ("Görgő — kamera zoom (Ctrl+görgő: napló)", T.PARCHMENT),
+            ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
+            ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
             ("Egér a képernyő szélén — BG1 kamera tolás", T.PARCHMENT),
             ("Esc — játékmenü (mentés, főmenü)", T.PARCHMENT),
             ("Bal/jobb kattintás — mozgás, zöld kereszt", T.PARCHMENT),
             ("Kattints tárgyra/ládára/csontra — odamegy", T.PARCHMENT),
-            (", / . — 3D kamera forgatása", T.PARCHMENT),
-            ("PageUp/PageDown — kamera zoom", T.PARCHMENT),
+            (", / . — kamera forgatás · PageUp/PageDown — zoom", T.PARCHMENT),
             ("HUD Mentés gomb — mentési slot választása", T.PARCHMENT),
             ("", T.PARCHMENT),
             ("Debug (F2)", T.GOLD),
@@ -2713,8 +2721,9 @@ class HUD:
             ("5-5-5 perc: jóllakott / éhes / éhező.", T.PARCHMENT),
             ("Jóllakott: +1 HP / 10-15 mp; éhes: / 30-45 mp.", T.PARCHMENT),
             ("Éhező: -1 HP / 15-20 mp - egyél, mielőtt kifogysz.", T.PARCHMENT),
-            ("DM-300-nál csak a világító kristály sebezhető.", T.PARCHMENT),
-            ("Az Ankh halálkor 2 tárggyal éleszt fel.", T.PARCHMENT),
+            ("DM-300-nál csak az aktív pilon sebezhető.", T.PARCHMENT),
+            ("Az Ankh halálkor 2 tárggyal éleszt fel; 20/20", T.PARCHMENT),
+            ("Harmatfoliával megáldva a szint érintetlen marad.", T.PARCHMENT),
         ]
         for column, lines in enumerate((left_lines, right_lines)):
             x = panel.x + 30 + column * 400

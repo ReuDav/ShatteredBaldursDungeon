@@ -1,0 +1,27 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+workspace/
+build/
+dist/
+.env
+.env.*
+!.env.example
+*-oauth.json
+.private-*
+remote-budget.json
+remote-operations/
+credentials/
+tokens/
+# Local provider installation and machine-specific settings
+local-models/
+providers.json
+providers.json.tmp
+generated_images/
+
+# Private asset inputs
+upload/
+
+# Local character baseline output
+character-run/

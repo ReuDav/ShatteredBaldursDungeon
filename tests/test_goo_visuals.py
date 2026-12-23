@@ -35,12 +35,13 @@ class TestGooLook(unittest.TestCase):
         self.assertLess(green, 40)
         self.assertTrue(goo.body_alpha < 255)
 
-    def test_the_body_sits_half_under_the_floor(self):
-        # The renderer lowers the mesh by this much and clips what is buried,
-        # so the lower half of the ooze is below the ground plane.
+    def test_the_body_stands_above_the_floor_and_water(self):
+        # The blob must not sink into the floor/water: its anchor is the
+        # surface height plus a positive base clearance.
         goo = Goo(100, 100)
-        self.assertGreater(goo.body_sink, 0.0)
-        self.assertLess(goo.body_sink, 0.30)
+        self.assertEqual(goo.body_sink, 0.0)
+        self.assertGreater(goo.base_clearance, 0.0)
+        self.assertGreaterEqual(goo.ground_anchor_z(), goo.base_clearance)
 
     def test_model_palette_holds_no_green(self):
         for face in goo_faces():

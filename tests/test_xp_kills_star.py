@@ -84,7 +84,7 @@ class TestEnemyXpTable(unittest.TestCase):
             "goo_boss": 8, "skeleton": 5, "crazy_thief": 5,
             "crazy_bandit": 5, "dm100": 6, "tengu_boss": 12,
             "gnoll_shaman": 6, "gnoll_brute": 8, "cave_spinner": 9,
-            "dm300_boss": 15, "elemental_fire": 10, "dwarf_monk": 11,
+            "dm300_boss": 30, "elemental_fire": 10, "dwarf_monk": 11,
             "dwarf_warlock": 12, "golem": 12, "succubus": 12,
             "evil_eye": 13, "scorpio": 14, "acidic_scorpio": 14,
             "yog_dzewa": 0,
@@ -119,7 +119,7 @@ class TestEnemyXpTable(unittest.TestCase):
     def test_bosses_and_minions(self):
         self.assertEqual(Goo(0, 0).xp, 8)
         self.assertEqual(Tengu(0, 0).xp, 12)
-        self.assertEqual(DM300(0, 0).xp, 15)
+        self.assertEqual(DM300(0, 0).xp, 30)
         self.assertEqual(Crystal(0, 0).xp, 0)
         self.assertEqual(DwarfKing(0, 0).xp, 20)
         self.assertEqual(YogDzewa(0, 0).xp, 0)

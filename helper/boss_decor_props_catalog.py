@@ -6,7 +6,7 @@ Futtatás a projekt gyökeréből:
 
 A szkript:
   * ellenőrzi, hogy minden generált variáns eléri-e a face-korlátot (200, hordó: 250),
-  * kirajzol egy 9 sor x 3 oszlopos előnézeti lapot (docs/boss_decor_props_preview.png),
+  * kirajzol egy 7 sor x 3 oszlopos előnézeti lapot (docs/boss_decor_props_preview.png),
   * elemenként külön képet készít (docs/boss_decor_props_preview/<elem>.png),
   * kiírja a markdown katalógust (docs/SPD_BOSS_DECOR_PROPS_KATALOGUS.md).
 

@@ -40,11 +40,13 @@ from game.data.items import (
     curse_level,
     enchantment_of,
     gear_bonuses,
+    gear_curse_visible,
     is_cursed,
     item_is_equipment,
     proficiency_bonuses,
     proficiency_category,
     split_upgrade,
+    thrown_durability,
     upgraded_key,
     weapon_is_two_handed,
     with_curse,
@@ -126,7 +128,17 @@ class Player(Entity):
         self.armor_key = chosen.armor
         self.shield_key = chosen.shield
         self.helm_key = chosen.helm
+        if chosen.key == "kensai":
+            # Kensai wears no armour and no helmet: the shared starting cloth
+            # armour is never put on (and never lands in the backpack).
+            self.armor_key = ""
+            self.helm_key = None
         self.inventory: dict[str, int] = dict(chosen.inventory)
+        # Every hero carries the reusable Dew Vial (0..20 Dewdrops) and the
+        # blessed state of a carried Ankh.
+        self.inventory.setdefault("dew_vial", 1)
+        self.dew_charge: int = 0
+        self.ankh_blessed: bool = False
         # Hunger clock (seconds since the last meal) and its two tickers.
         self.hunger = 0.0
         self.starving_timer = 0.0
@@ -167,6 +179,9 @@ class Player(Entity):
         self.known_gear: set[str] = set()
         self.equipped_gear_seen: set[str] = set()
         self.identified_gear: set[str] = set()
+        # Items whose full sheet (name, description, stats) has been examined
+        # in this run, including the debug 'experienced' reveal.
+        self.examined_items: set[str] = set()
         self.gear_walk: dict[str, float] = {}
         self.gear_id_thresholds: dict[str, int] = {}
         self.gear_id_events: list[str] = []
@@ -1055,6 +1070,74 @@ class Player(Entity):
         """Mark a piece as known (starter kit, shop ware or full identification)."""
         if item_is_equipment(key):
             self.known_gear.add(key)
+
+    def item_metadata_complete(self, key: str | None) -> bool:
+        """True when every hidden field of this item key is already revealed."""
+        key = str(key or "")
+        if not key:
+            return True
+        base = split_upgrade(key)[0]
+        if base in POTION_KEYS:
+            return base in self.identified_potions
+        if base in SCROLL_KEYS:
+            return base in self.identified_scrolls
+        if not item_is_equipment(key):
+            return True
+        if not gear_curse_visible(key, self):
+            return False
+        if not self.gear_fully_identified(key):
+            return False
+        if enchantment_of(key) is not None and base not in self.known_enchantments:
+            return False
+        return True
+
+    def reveal_gear_metadata(self, key: str) -> bool:
+        """Reveal the name, upgrade, curse, enchantment and durability state."""
+        if not item_is_equipment(key):
+            return False
+        changed = False
+        for bucket in (self.known_gear, self.identified_gear,
+                       self.equipped_gear_seen):
+            if key not in bucket:
+                bucket.add(key)
+                changed = True
+        base = split_upgrade(key)[0]
+        if enchantment_of(key) is not None and base not in self.known_enchantments:
+            self.known_enchantments.add(base)
+            changed = True
+        threshold = float(self.gear_id_threshold(key))
+        if self.gear_walk.get(key, 0.0) < threshold:
+            self.gear_walk[key] = threshold
+            changed = True
+        # Surface the remaining uses of thrown weapons as known durability.
+        left, maximum = thrown_durability(key, self)
+        if maximum > 0 and key not in self.thrown_uses:
+            self.thrown_uses[key] = max(0, min(int(left), int(maximum)))
+            changed = True
+        return changed
+
+    def reveal_item_metadata(self, key: str) -> bool:
+        """Reveal every hidden field of one item key.
+
+        Returns True when the item was not fully known before the call, so
+        the debug 'experienced' command can report the newly identified
+        count.  Works for potions, scrolls and all equipment suffixes
+        (``+N``, ``!curseN`` and ``~enchant``).
+        """
+        key = str(key or "")
+        if not key:
+            return False
+        was_hidden = not self.item_metadata_complete(key)
+        base = split_upgrade(key)[0]
+        if base in POTION_KEYS:
+            self.identified_potions.add(base)
+        elif base in SCROLL_KEYS:
+            self.identified_scrolls.add(base)
+        elif item_is_equipment(key):
+            self.reveal_gear_metadata(key)
+        self.examined_items.add(key)
+        self.examined_items.add(base)
+        return was_hidden
 
     def gear_fully_identified(self, key: str | None) -> bool:
         if not item_is_equipment(key or ""):

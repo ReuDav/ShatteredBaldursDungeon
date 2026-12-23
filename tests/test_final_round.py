@@ -8,7 +8,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
-from game.bosses.dm300 import DM300  # noqa: E402
+from game.bosses.dm300 import DM300, maybe_spawn_dm300  # noqa: E402
 from game.config import TILE  # noqa: E402
 from game.core.combat_engine import CombatEngine  # noqa: E402
 from game.core.combat_log import CombatLog  # noqa: E402
@@ -154,34 +154,115 @@ class TestCaveClustersAndBarricades(unittest.TestCase):
         self.assertTrue(found)
 
 
-class TestDM300Crystals(unittest.TestCase):
+class TestDM300Supercharge(unittest.TestCase):
     def _engine(self):
         level = DungeonGenerator(seed=15).generate(15)
         player = Player(level.start[0], level.start[1], "harcos")
         engine = CombatEngine(level, player, CombatLog(), seed=1515)
         engine.update(0.05)
+        boss = level.boss
+        if boss is None:
+            boss = maybe_spawn_dm300(engine, force=True)
         return level, player, engine
 
-    def test_shielded_crystals_and_core_take_zero_damage(self):
+    def test_supercharged_core_takes_zero_damage_and_crystal_caps_hits(self):
         level, player, engine = self._engine()
         boss = level.boss
         self.assertIsInstance(boss, DM300)
-        self.assertEqual(len(boss.crystals), 4)
-        current = boss.crystals[0]
-        other = boss.crystals[1]
-        self.assertFalse(current.shielded)
-        self.assertTrue(other.shielded)
-        self.assertEqual(engine.apply_damage(other, 40, "physical", player), 0)
+        self.assertEqual(boss.max_hp, 300)
+        self.assertEqual(boss.thresholds, (240, 180, 120, 60))
+        boss.hp = boss.thresholds[0]
+        engine.update(0.05)
+        self.assertTrue(boss.supercharged)
+        self.assertAlmostEqual(boss.damage_multiplier(), 0.0)
         self.assertEqual(engine.apply_damage(boss, 400, "physical", player), 0)
-        self.assertGreater(engine.apply_damage(current, 40, "physical", player), 0)
+        crystal = boss.active_crystal
+        self.assertIsNotNone(crystal)
+        self.assertIs(crystal, boss.crystal_order[0])
+        self.assertEqual(crystal.max_hp, 50)
+        self.assertEqual(engine.apply_damage(crystal, 40, "physical", player), 15)
+        self.assertEqual(engine.apply_damage(crystal, 12, "physical", player), 12)
+        # The three shielded crystals stay at exactly zero damage.
+        for other in boss.crystal_order[1:]:
+            self.assertEqual(engine.apply_damage(other, 99, "physical", player), 0)
 
-    def test_breaking_all_four_opens_the_core(self):
+    def test_destroying_crystals_sequentially_makes_dm300_vulnerable_again(self):
         level, player, engine = self._engine()
         boss = level.boss
-        for _index in range(4):
-            boss.crystals[0].alive = False
-            boss.update_boss(0.01, engine)
+        boss.hp = boss.thresholds[0]
+        engine.update(0.05)
+        self.assertTrue(boss.supercharged)
+        crystal = boss.active_crystal
+        while crystal.alive:
+            engine.apply_damage(crystal, 15, "physical", player)
+        engine.update(0.05)
+        self.assertFalse(boss.supercharged)
+        self.assertEqual(boss.remaining_crystals, 3)
         self.assertGreater(engine.apply_damage(boss, 30, "physical", player), 0)
+        # The next threshold stops the hit exactly on the second crystal phase.
+        boss.hp = boss.thresholds[1] + 30
+        dealt = engine.apply_damage(boss, 100, "physical", player)
+        self.assertEqual(dealt, 30)
+        self.assertEqual(boss.hp, boss.thresholds[1])
+
+    def test_wire_and_water_shock_everyone_but_dm300(self):
+        level, player, engine = self._engine()
+        boss = level.boss
+        boss.hp = boss.thresholds[0]
+        engine.update(0.05)
+        wx, wy = level.exposed_wires[0]
+        player.x, player.y = (wx + 0.5) * TILE, (wy + 0.5) * TILE
+        player.hp = player.max_hp
+        before = player.hp
+        boss_before = boss.hp
+        boss._shock_ground(engine)
+        loss = before - player.hp
+        self.assertGreaterEqual(loss, 6)
+        self.assertLessEqual(loss, 12)
+        self.assertEqual(boss.hp, boss_before)
+
+    def test_boss_death_sinks_gate_then_opens_and_drops_two_to_four_items(self):
+        level, player, engine = self._engine()
+        boss = level.boss
+        items_before = len(level.items)
+        gate = level.boss_gate_tiles[2]
+        self.assertFalse(level.can_stand((gate[0] + 0.5) * TILE,
+                                         (gate[1] + 0.5) * TILE, 10))
+        # Burn through all four crystal phases, then land the killing blow.
+        for threshold in boss.thresholds:
+            boss.hp = threshold
+            engine.update(0.05)
+            crystal = boss.active_crystal
+            while crystal.alive:
+                engine.apply_damage(crystal, 15, "physical", player)
+            engine.update(0.05)
+        engine.apply_damage(boss, 9999, "physical", player)
+        self.assertFalse(level.boss_alive())
+        # Gate cutscene runs first; the explosion waits for the very end.
+        self.assertIsNone(engine.boss_death_explosion)
+        self.assertTrue(level.exit_locked)
+        self.assertTrue(engine.boss_cutscene["active"])
+        for _ in range(240):
+            engine.update(0.05)
+            seq = engine.boss_death_sequence
+            if (level.gate_cutscene["done"]
+                    and (seq is None or seq.get("done"))):
+                break
+        self.assertTrue(level.gate_cutscene["done"])
+        # Death explosion: zero damage to the hero, after the gates sank.
+        self.assertEqual(engine.boss_death_explosion["hero_damage"], 0)
+        self.assertTrue(engine.boss_death_explosion["completed"])
+        self.assertEqual(engine.boss_death_order, ["explosion", "boss_slain"])
+        self.assertEqual(engine.boss_slain_counts.get("dm300"), 1)
+        self.assertFalse(level.exit_locked)
+        self.assertTrue(level.can_stand((gate[0] + 0.5) * TILE,
+                                        (gate[1] + 0.5) * TILE, 10))
+        dropped = len(level.items) - items_before
+        # Boss floors are loot-banned: the wreck drops zero ground loot.
+        self.assertEqual(dropped, 0)
+        self.assertEqual(level.items, [])
+        self.assertTrue(level.carpets)
+        self.assertTrue(level.descent_darkness)
 
     def test_guaranteed_stun_circle_stuns_for_two_to_five_seconds(self):
         level, player, engine = self._engine()

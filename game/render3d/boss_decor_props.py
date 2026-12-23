@@ -52,11 +52,6 @@ _WAX_DARK = (176, 160, 126)
 _FLAME_OUT = (236, 104, 34)
 _FLAME_MID = (255, 158, 48)
 _FLAME_IN = (255, 222, 112)
-_OOZE = (74, 118, 66)
-_OOZE_DARK = (40, 62, 42)
-_OOZE_LIGHT = (128, 178, 96)
-_OOZE_GLOW = (156, 226, 112)
-_SLIME_EGG = (176, 206, 118)
 _WATER = (98, 170, 190)
 _WATER_DARK = (60, 104, 112)
 _SPARK = (150, 232, 255)
@@ -159,164 +154,7 @@ def _gear(mesh: Mesh, x: float, y: float, z: float, radius: float,
 
 
 # ---------------------------------------------------------------------------
-# 1. Goo-fészek (SewerBossLevel, GooBossRoom.GooNest, 4x4 / 5x5)
-# ---------------------------------------------------------------------------
-
-def _goo_nest_v1(color: Color = _OOZE, accent: Color | None = None) -> Mesh:
-    """Alacsony nyálkadomb bugyborékoló gömbökkel, kőperemmel és csontokkal."""
-    mesh = Mesh()
-    mesh.add(sphere(0.46, 0.42, 0.16, _OOZE_DARK, segments=12, rings=6, z0=0.0))
-    mesh.add(sphere(0.30, 0.28, 0.10, _OOZE, segments=10, rings=5, z0=0.10))
-    bubbles = ((0.00, 0.00, 0.24, 0.15), (-0.22, 0.10, 0.18, 0.11),
-               (0.20, 0.14, 0.18, 0.10), (0.16, -0.20, 0.17, 0.12),
-               (-0.16, -0.18, 0.16, 0.09), (0.02, 0.26, 0.15, 0.08))
-    for bx, by, bz, br in bubbles:
-        mesh.add(_glow(sphere(br, br, br * 0.72, _OOZE_LIGHT, segments=8, rings=4, z0=0.0), 0.22),
-                 offset=(bx, by, bz))
-    for index in range(8):
-        angle = math.tau * index / 8 + 0.3
-        stone = box(0.16, 0.12, 0.09, _STONE_DARK if index % 2 else _STONE, z0=0.0)
-        stone = stone.rotated_z(angle)
-        mesh.add(stone, offset=(math.cos(angle) * 0.46, math.sin(angle) * 0.46, 0.0))
-    for bx, by, spin in ((-0.30, 0.24, 0.5), (0.32, -0.10, -0.4), (0.10, 0.34, 0.9)):
-        bone = box(0.22, 0.045, 0.045, _BONE, z0=0.0).rotated_z(spin)
-        mesh.add(bone, offset=(bx, by, 0.05))
-    for dx, dy in ((-0.34, -0.26), (0.36, 0.28)):
-        mesh.add(cone(0.05, 0.12, _OOZE, segments=6, z0=0.0), offset=(dx, dy, 0.02))
-    return mesh
-
-
-def _goo_nest_v2(color: Color = _OOZE, accent: Color | None = None) -> Mesh:
-    """Kráterszerű fészek nyálkatóval, kőgyűrűvel és négy petével."""
-    mesh = Mesh()
-    mesh.add(_glow(cylinder(0.40, 0.05, _OOZE_DARK, segments=16, z0=0.0), 0.10))
-    mesh.add(_glow(cylinder(0.30, 0.02, _OOZE, segments=14, z0=0.05), 0.18))
-    for index in range(10):
-        angle = math.tau * index / 10
-        stone = box(0.18, 0.14, 0.11 + 0.03 * (index % 3), _STONE if index % 2 else _STONE_DARK,
-                    z0=0.0).rotated_z(angle)
-        mesh.add(stone, offset=(math.cos(angle) * 0.44, math.sin(angle) * 0.44, 0.0))
-    eggs = ((0.00, 0.00, 0.07), (-0.20, 0.14, 0.06), (0.20, 0.12, 0.06), (0.02, -0.22, 0.06))
-    for ex, ey, ez in eggs:
-        mesh.add(_glow(sphere(0.11, 0.11, 0.13, _SLIME_EGG, segments=10, rings=5, z0=0.0), 0.16),
-                 offset=(ex, ey, ez))
-    for bx, by in ((-0.28, -0.16), (0.30, -0.20), (-0.10, 0.30), (0.26, 0.28)):
-        mesh.add(_glow(sphere(0.05, 0.05, 0.04, _OOZE_LIGHT, segments=6, rings=3, z0=0.0), 0.25),
-                 offset=(bx, by, 0.06))
-    for bx, by, spin in ((-0.34, 0.06, 0.7), (0.34, 0.02, -0.5)):
-        mesh.add(box(0.20, 0.04, 0.04, _BONE, z0=0.0).rotated_z(spin), offset=(bx, by, 0.06))
-    return mesh
-
-
-def _goo_nest_v3(color: Color = _OOZE, accent: Color | None = None) -> Mesh:
-    """Magas nyálkadomb központi oszloppal, csápokkal és koponyával."""
-    mesh = Mesh()
-    mesh.add(sphere(0.40, 0.38, 0.22, _OOZE_DARK, segments=12, rings=6, z0=0.0))
-    mesh.add(cylinder(0.14, 0.28, _OOZE, segments=10, z0=0.18))
-    mesh.add(_glow(sphere(0.18, 0.18, 0.14, _OOZE_LIGHT, segments=10, rings=5, z0=0.42), 0.22))
-    for index, (tx, ty, tilt_x, tilt_y) in enumerate((
-            (0.26, 0.10, 0.55, 0.0), (-0.24, 0.16, 0.50, 0.0), (0.04, -0.28, -0.55, 0.0))):
-        _tentacle(mesh, tx, ty, 0.10, 0.30, 0.07, _OOZE, tilt_x=tilt_x, tilt_y=tilt_y)
-    for bx, by, bz, br in ((0.00, 0.00, 0.56, 0.07), (-0.30, -0.12, 0.14, 0.06),
-                           (0.32, -0.16, 0.13, 0.055), (-0.10, 0.34, 0.12, 0.05),
-                           (0.22, 0.30, 0.11, 0.045)):
-        mesh.add(_glow(sphere(br, br, br * 0.8, _OOZE_GLOW, segments=6, rings=3, z0=0.0), 0.30),
-                 offset=(bx, by, bz))
-    _skull(mesh, -0.26, -0.22, 0.10, size=0.085)
-    for index in range(4):
-        angle = math.tau * index / 4 + 0.6
-        stone = box(0.16, 0.12, 0.09, _STONE_DARK, z0=0.0).rotated_z(angle)
-        mesh.add(stone, offset=(math.cos(angle) * 0.44, math.sin(angle) * 0.44, 0.0))
-    return mesh
-
-
-# ---------------------------------------------------------------------------
-# 2. Csatorna-boss kijárat (SewerBossExitRoom.SewerExit + SewerExitOverhang)
-# ---------------------------------------------------------------------------
-
-def _sewer_exit_v1(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Kerek vaskarikás csatornafedél keresztráccsal, rivetekkel és állvánnyal."""
-    mesh = Mesh()
-    mesh.add(ring(0.42, 0.06, _IRON, segments=20, z0=0.0))
-    mesh.add(cylinder(0.36, 0.06, _IRON_DARK, segments=16, z0=0.0))
-    mesh.add(cylinder(0.26, 0.03, _IRON, segments=16, z0=0.06))
-    mesh.add(box(0.62, 0.07, 0.03, _IRON_LIGHT, z0=0.09))
-    mesh.add(box(0.07, 0.62, 0.03, _IRON_LIGHT, z0=0.09))
-    for index in range(8):
-        angle = math.tau * index / 8 + 0.2
-        _bolt(mesh, math.cos(angle) * 0.33, math.sin(angle) * 0.33, 0.09)
-    mesh.add(box(0.16, 0.08, 0.10, _IRON_DARK, z0=0.0), offset=(-0.46, 0.0, 0.0))
-    mesh.add(box(0.16, 0.08, 0.10, _IRON_DARK, z0=0.0), offset=(0.46, 0.0, 0.0))
-    for sign in (-1, 1):
-        mesh.add(box(0.08, 0.08, 0.70, _STONE_DARK, z0=0.0), offset=(sign * 0.44, 0.34, 0.0))
-    mesh.add(box(1.02, 0.12, 0.10, _STONE, z0=0.70), offset=(0.0, 0.34, 0.0))
-    for rung in range(3):
-        mesh.add(box(0.34, 0.05, 0.04, _IRON_LIGHT, z0=0.0), offset=(0.0, -0.36, 0.10 + rung * 0.14))
-    mesh.add(ring(0.08, 0.02, _IRON_LIGHT, segments=10, z0=0.0).rotated_x(math.pi / 2),
-             offset=(0.0, -0.30, 0.30))
-    return mesh
-
-
-def _sewer_exit_v2(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Négyzetes rácsfedél zárókerékkel, rivetekkel és kifolyó csővel."""
-    mesh = Mesh()
-    mesh.add(box(0.86, 0.86, 0.05, _STONE_DARK, z0=0.0))
-    for sign in (-1, 1):
-        mesh.add(box(0.10, 0.86, 0.08, _IRON, z0=0.05), offset=(sign * 0.38, 0.0, 0.0))
-        mesh.add(box(0.86, 0.10, 0.08, _IRON, z0=0.05), offset=(0.0, sign * 0.38, 0.0))
-    for index in range(6):
-        mesh.add(box(0.06, 0.70, 0.05, _IRON_DARK, z0=0.05),
-                 offset=(-0.25 + index * 0.10, 0.0, 0.0))
-    mesh.add(box(0.70, 0.06, 0.04, _IRON_LIGHT, z0=0.10))
-    mesh.add(box(0.70, 0.06, 0.04, _IRON_LIGHT, z0=0.10), offset=(0.0, 0.0, 0.0))
-    mesh.add(ring(0.10, 0.025, _BRASS, segments=12, z0=0.14))
-    for index in range(4):
-        angle = math.tau * index / 4
-        mesh.add(box(0.16, 0.025, 0.025, _BRASS, z0=0.14).rotated_z(angle))
-    mesh.add(cylinder(0.04, 0.03, _BRASS_DARK, segments=8, z0=0.14))
-    for index in range(8):
-        angle = math.tau * index / 8 + 0.4
-        _bolt(mesh, math.cos(angle) * 0.38, math.sin(angle) * 0.38, 0.13)
-    mesh.add(cylinder(0.05, 0.35, _IRON, segments=8, z0=0.0).rotated_x(math.pi / 2),
-             offset=(0.0, -0.50, 0.14))
-    for py in (-0.36, -0.64):
-        mesh.add(cylinder(0.08, 0.03, _IRON_LIGHT, segments=8, z0=0.0).rotated_x(math.pi / 2),
-                 offset=(0.0, py, 0.14))
-    mesh.add(_glow(cylinder(0.03, 0.22, _WATER, segments=6, z0=0.0).rotated_x(math.pi / 2), 0.20),
-             offset=(0.0, -0.74, 0.10))
-    return mesh
-
-
-def _sewer_exit_v3(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Boltíves csatornakijárat ráccsal és szelepkerékkel (kék víztócsa nélkül)."""
-    mesh = Mesh()
-    for sign in (-1, 1):
-        mesh.add(box(0.16, 0.20, 0.40, _STONE_DARK, z0=0.0), offset=(sign * 0.40, 0.0, 0.0))
-        mesh.add(box(0.20, 0.24, 0.12, _STONE, z0=0.40), offset=(sign * 0.40, 0.0, 0.0))
-    mesh.add(box(0.96, 0.22, 0.12, _STONE, z0=0.52))
-    mesh.add(box(0.70, 0.18, 0.10, _STONE_LIGHT, z0=0.64))
-    for index in range(8):
-        mesh.add(cylinder(0.025, 0.50, _IRON_DARK, segments=6, z0=0.0),
-                 offset=(-0.28 + index * 0.08, 0.0, 0.0))
-    mesh.add(box(0.62, 0.05, 0.05, _IRON, z0=0.16))
-    mesh.add(box(0.62, 0.05, 0.05, _IRON, z0=0.38))
-    mesh.add(ring(0.12, 0.03, _BRASS, segments=14, z0=0.0).rotated_x(math.pi / 2),
-             offset=(0.0, -0.14, 0.30))
-    for index in range(4):
-        angle = math.tau * index / 4
-        mesh.add(box(0.20, 0.025, 0.025, _BRASS, z0=0.0).rotated_z(angle),
-                 offset=(0.0, -0.14, 0.30))
-    mesh.add(cylinder(0.05, 0.04, _BRASS_DARK, segments=8, z0=0.0).rotated_x(math.pi / 2),
-             offset=(0.0, -0.14, 0.30))
-    _chain(mesh, 0.34, -0.14, 0.52, 0.34, radius=0.035, width=0.012)
-    for index in range(4):
-        angle = math.tau * index / 4 + 0.5
-        _bolt(mesh, math.cos(angle) * 0.40, -0.12, 0.44)
-    return mesh
-
-
-# ---------------------------------------------------------------------------
-# 3. Börtön-boss kijárat (PrisonBossLevel.ExitVisual / ExitVisualWalls)
+# 1. Börtön-boss kijárat (PrisonBossLevel.ExitVisual / ExitVisualWalls)
 # ---------------------------------------------------------------------------
 
 def _prison_exit_gate_v1(color: Color = _IRON, accent: Color | None = None) -> Mesh:
@@ -393,7 +231,7 @@ def _prison_exit_gate_v3(color: Color = _IRON, accent: Color | None = None) -> M
 
 
 # ---------------------------------------------------------------------------
-# 4. Barlangi boss-kapu (CavesBossLevel.gate, 5x1 CUSTOM_DECO)
+# 2. Barlangi boss-kapu (CavesBossLevel.gate, 5x1 CUSTOM_DECO)
 # ---------------------------------------------------------------------------
 
 def _cave_gate_v1(color: Color = _STONE, accent: Color | None = None) -> Mesh:
@@ -467,7 +305,7 @@ def _cave_gate_v3(color: Color = _STONE, accent: Color | None = None) -> Mesh:
 
 
 # ---------------------------------------------------------------------------
-# 5. Pilon-energia vezetékcsomópont (CavesBossLevel.ArenaVisuals, INACTIVE_TRAP)
+# 3. Pilon-energia vezetékcsomópont (CavesBossLevel.ArenaVisuals, INACTIVE_TRAP)
 # ---------------------------------------------------------------------------
 
 def _pylon_conduit_v1(color: Color = _IRON, accent: Color | None = None) -> Mesh:
@@ -540,7 +378,7 @@ def _pylon_conduit_v3(color: Color = _IRON, accent: Color | None = None) -> Mesh
 
 
 # ---------------------------------------------------------------------------
-# 6. Törp Király idéző talapzata (CityBossLevel.pedestals[4], PEDESTAL)
+# 4. Törp Király idéző talapzata (CityBossLevel.pedestals[4], PEDESTAL)
 # ---------------------------------------------------------------------------
 
 def _summoning_pedestal_v1(color: Color = _STONE, accent: Color | None = None) -> Mesh:
@@ -605,7 +443,7 @@ def _summoning_pedestal_v3(color: Color = _STONE, accent: Color | None = None) -
 
 
 # ---------------------------------------------------------------------------
-# 7. Yog-Dzewa központi szentély (HallsBossLevel.CenterPieceVisuals/Walls)
+# 5. Yog-Dzewa központi szentély (HallsBossLevel.CenterPieceVisuals/Walls)
 # ---------------------------------------------------------------------------
 
 def _yog_shrine_v1(color: Color = _FLESH, accent: Color | None = None) -> Mesh:
@@ -675,7 +513,7 @@ def _yog_shrine_v3(color: Color = _FLESH, accent: Color | None = None) -> Mesh:
 
 
 # ---------------------------------------------------------------------------
-# 8. Amulett-gyertyakör (LastLevel.CustomFloor, CANDLES 7x7)
+# 6. Amulett-gyertyakör (LastLevel.CustomFloor, CANDLES 7x7)
 # ---------------------------------------------------------------------------
 
 def _candle_cluster_v1(color: Color = _WAX, accent: Color | None = None) -> Mesh:
@@ -739,7 +577,7 @@ def _candle_cluster_v3(color: Color = _WAX, accent: Color | None = None) -> Mesh
 
 
 # ---------------------------------------------------------------------------
-# 9. Csatorna-hordó (SewerLevel regionális díszlet: "Storage barrel")
+# 7. Csatorna-hordó (SewerLevel regionális díszlet: "Storage barrel")
 # ---------------------------------------------------------------------------
 
 def _barrel_body(mesh: Mesh, radius: float = 0.25, bulge: float = 0.29,
@@ -839,12 +677,6 @@ def _sewer_barrel_v3(color: Color = _WOOD, accent: Color | None = None) -> Mesh:
 # ---------------------------------------------------------------------------
 #: kulcs -> építő függvény.  A kulcsok a ``boss_decor_<elem>_v<1..3>`` sémát követik.
 BOSS_DECOR_PROP_BUILDERS = {
-    "boss_decor_goo_nest_v1": _goo_nest_v1,
-    "boss_decor_goo_nest_v2": _goo_nest_v2,
-    "boss_decor_goo_nest_v3": _goo_nest_v3,
-    "boss_decor_sewer_exit_v1": _sewer_exit_v1,
-    "boss_decor_sewer_exit_v2": _sewer_exit_v2,
-    "boss_decor_sewer_exit_v3": _sewer_exit_v3,
     "boss_decor_prison_exit_gate_v1": _prison_exit_gate_v1,
     "boss_decor_prison_exit_gate_v2": _prison_exit_gate_v2,
     "boss_decor_prison_exit_gate_v3": _prison_exit_gate_v3,
@@ -870,30 +702,6 @@ BOSS_DECOR_PROP_BUILDERS = {
 
 #: kulcs -> (elem, régió/szoba, SPD-forrás, variáns leírás)
 BOSS_DECOR_PROP_INFO = {
-    "boss_decor_goo_nest_v1": (
-        "Goo-fészek", "5. szint - SewerBossLevel, GooBossRoom (GooNest 4x4/5x5)",
-        "GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest()",
-        "Alacsony nyálkadomb hat bugyborékoló gömbbel, kőperemmel és csontokkal."),
-    "boss_decor_goo_nest_v2": (
-        "Goo-fészek", "5. szint - SewerBossLevel, GooBossRoom (GooNest 4x4/5x5)",
-        "GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest()",
-        "Kráterszerű fészek nyálkatóval, tíz kőből álló peremmel és négy petével."),
-    "boss_decor_goo_nest_v3": (
-        "Goo-fészek", "5. szint - SewerBossLevel, GooBossRoom (GooNest 4x4/5x5)",
-        "GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest()",
-        "Magas nyálkadomb központi oszloppal, három csáppal és koponyával."),
-    "boss_decor_sewer_exit_v1": (
-        "csatorna-boss kijárat", "5. szint - SewerBossLevel, SewerBossExitRoom",
-        "SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT",
-        "Kerek vaskarikás fedél keresztráccsal, nyolc rivettel és állvánnyal."),
-    "boss_decor_sewer_exit_v2": (
-        "csatorna-boss kijárat", "5. szint - SewerBossLevel, SewerBossExitRoom",
-        "SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT",
-        "Négyzetes rácsfedél zárókerékkel, rivetekkel és kifolyó csővel."),
-    "boss_decor_sewer_exit_v3": (
-        "csatorna-boss kijárat", "5. szint - SewerBossLevel, SewerBossExitRoom",
-        "SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT",
-        "Boltíves csatornakijárat ráccsal és szelepkerékkel."),
     "boss_decor_prison_exit_gate_v1": (
         "börtön-boss kijárat", "10. szint - PrisonBossLevel (ExitVisual 14x11)",
         "PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd()",
@@ -982,8 +790,6 @@ BOSS_DECOR_PROP_INFO = {
 
 #: elem -> a három variáns kulcsa (a katalógus és a válogatás sorrendje).
 BOSS_DECOR_PROP_GROUPS = {
-    "goo_nest": ("boss_decor_goo_nest_v1", "boss_decor_goo_nest_v2", "boss_decor_goo_nest_v3"),
-    "sewer_exit": ("boss_decor_sewer_exit_v1", "boss_decor_sewer_exit_v2", "boss_decor_sewer_exit_v3"),
     "prison_exit_gate": ("boss_decor_prison_exit_gate_v1", "boss_decor_prison_exit_gate_v2",
                          "boss_decor_prison_exit_gate_v3"),
     "cave_gate": ("boss_decor_cave_gate_v1", "boss_decor_cave_gate_v2", "boss_decor_cave_gate_v3"),

@@ -141,11 +141,31 @@ class TestSparseDoors(unittest.TestCase):
         return count
 
     def test_at_most_two_doorways_per_floor(self):
+        from game.data.spd_boss_layouts import BOSS_LAYOUTS
         for seed in (4242, 77, 991):
             generator = DungeonGenerator(seed=seed)
             for floor in range(1, 27):
                 level = generator.generate(floor)
                 doorways = self._doorways(level)
+                if floor in BOSS_LAYOUTS:
+                    # SPD reference boss floors keep every door of the mask.
+                    spec = BOSS_LAYOUTS[floor]
+                    doors = {(tx, ty) for ty, row in enumerate(spec.rows)
+                             for tx, ch in enumerate(row) if ch == "D"}
+                    expected = 0
+                    while doors:
+                        expected += 1
+                        stack = [doors.pop()]
+                        while stack:
+                            x, y = stack.pop()
+                            for nxt in ((x + 1, y), (x - 1, y),
+                                        (x, y + 1), (x, y - 1)):
+                                if nxt in doors:
+                                    doors.remove(nxt)
+                                    stack.append(nxt)
+                    self.assertEqual(doorways, expected,
+                                     f"seed {seed} floor {floor}: reference doors")
+                    continue
                 # Two sparse dungeon doorways, plus the vault door on every
                 # ordinary floor and the merchant door on shop floors.
                 self.assertLessEqual(doorways, 4,
@@ -184,7 +204,13 @@ class TestVaultAndFloorKey(unittest.TestCase):
 
     def test_every_floor_has_one_locked_chest_and_regions_carry_three_scrolls(self):
         from game.core.dungeon_generator import region_quota_plan
+        from game.data.zones import BOSS_FLOORS
         for floor, level in self.levels.items():
+            if floor in BOSS_FLOORS:
+                # Boss floors carry zero chests and zero ground loot.
+                self.assertEqual(level.chests, [], f"floor {floor}")
+                self.assertEqual(level.items, [], f"floor {floor}")
+                continue
             locked = [chest for chest in level.chests if getattr(chest, "locked", False)]
             self.assertEqual(len(locked), 1, f"floor {floor}")
             self.assertEqual(locked[0].key_floor, floor)
@@ -200,11 +226,15 @@ class TestVaultAndFloorKey(unittest.TestCase):
                 self.assertEqual(count, region_quota_plan(4242, floor)["upgrade_scroll"],
                                  f"floor {floor}")
                 total += count
-            expected = 1 if region == (26, 26) else 3
+            # Floor 26 is a boss floor (zero loot); all other regions keep 3.
+            expected = 0 if region == (26, 26) else 3
             self.assertEqual(total, expected, f"region {region}")
 
     def test_every_floor_has_its_key_on_the_far_side(self):
+        from game.data.zones import BOSS_FLOORS
         for floor, level in self.levels.items():
+            if floor in BOSS_FLOORS:
+                continue
             locked = next(chest for chest in level.chests if chest.locked)
             keys = [item for item in level.items if item.key == "floor_key"]
             self.assertEqual(len(keys), 1, f"floor {floor}")

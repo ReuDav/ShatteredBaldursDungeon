@@ -19,7 +19,7 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
                              curse_level, damage_range_text, dice_range,
                              enchantment_of, gear_fully_identified, is_helm,
                              is_potion, is_scroll, item_display_color,
-                             item_display_name, split_upgrade)
+                             item_display_name, split_upgrade, thrown_durability)
 from game.ui import theme as T
 from game.ui.item_illustrations import fallback_illustration, load_illustration
 
@@ -77,8 +77,10 @@ def examine_details(game, kind: str | None, key: str) -> dict:
             stats.append("Erőszint-követelmény (STR): nincs")
         if entry.ranged:
             stats.append("Típus: távolsági / dobó fegyver")
-        if getattr(entry, "durability", 0):
-            stats.append(f"Tartósság: {entry.durability} találat")
+        dur_left, dur_max = thrown_durability(key, player)
+        if dur_max:
+            suffix = " (hamarosan eltörik!)" if dur_left <= 1 else ""
+            stats.append(f"Tartósság: {dur_left}/{dur_max} találat{suffix}")
         if not full:
             notes.append("A fejlesztési szint és az átok mértéke rejtve van az azonosításig.")
     elif kind in ("armor", "shield", "helm"):
@@ -109,6 +111,24 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         entry = CONSUMABLES.get(base) or KEYS.get(base)
         count = player.item_count(key) if player is not None else 0
         stats.append(f"Készlet: {count}")
+        if base == "dew_vial" and player is not None:
+            from game.core.dew import (DEW_VIAL_MAX, clamp_dew,
+                                       dew_vial_heal_amount, dew_vial_stage)
+            charge = clamp_dew(getattr(player, "dew_charge", 0))
+            stats.append(f"Töltet: {charge}/{DEW_VIAL_MAX} "
+                         f"({dew_vial_stage(charge)})")
+            stats.append(f"Gyógyítás iváskor: "
+                         f"+{dew_vial_heal_amount(player.max_hp, charge)} HP "
+                         f"(max HP × töltet / 20)")
+            notes.append("Minden letaposott magas fű 10% eséllyel ad egy "
+                         "Harmatcseppet (max 20/20). 20/20-nál az Ankh "
+                         "megáldható a hátizsákból.")
+        if base == "ankh" and player is not None \
+                and getattr(player, "ankh_blessed", False):
+            stats.append("Állapot: MEGÁLDOTT (fehér fénnyel villog)")
+            notes.append("Megáldott Ankh: halálkor az egész szint érintetlen "
+                         "marad, 70-100% max HP-val éledsz fel, 5 mp "
+                         "halhatatlansággal; az Ankh eltűnik.")
         if entry is not None:
             stats.append(f"Típus: {getattr(entry, 'kind', 'tárgy')}")
         if is_potion(key) or is_scroll(key):

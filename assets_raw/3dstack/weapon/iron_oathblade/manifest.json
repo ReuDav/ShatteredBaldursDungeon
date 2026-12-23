@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "asset_id": "iron_oathblade",
+  "category": "weapon",
+  "target_sprite": "item_3dstack_oathblade",
+  "kind": "prop",
+  "seed": 50001,
+  "prompt": "Stylized low-poly game prop for a first-person dungeon crawler, Pixel Dungeon clarity with Baldur's Gate 1 grounded fantasy mood, readable chunky silhouette, slightly exaggerated forms, clean broad planes, muted earthy palette, hand-painted feel, no micro-detail, one-handed iron oathblade, broad readable blade, simple crossguard, leather grip, aged gold pommel, matte forged metal",
+  "negative_prompt": "glossy plastic, neon colors, photorealistic, noisy normal map, micro-voxel cloud, excessive tessellation, modern sci-fi, blurry silhouette, text, watermark, logo, thin needle blade, ornate filigree, glowing laser edge",
+  "preset": "pixel_dungeon_bg_earthy_v1",
+  "stack_commit": "d0aab3e20b3f29372ffc14d1d60ad212a010f59e",
+  "stack_repo": "tools/3dmodelingstack",
+  "timestamp": "2026-12-21T12:00:00+00:00",
+  "generator": "stack3d-local-procedural-pixel-bg-v1",
+  "provider": "proc-pixel-bg-local",
+  "license": "Project-local deterministic procedural fallback; original game geometry",
+  "notes": "Deterministic local procedural fallback provider; NOT TRELLIS.2 or TripoSR GPU inference.",
+  "target_height": 0.78,
+  "max_faces": 300,
+  "max_texture": 512,
+  "files": {
+    "brief": "brief.json",
+    "model": "model.glb",
+    "texture": "albedo.png"
+  },
+  "texture": {
+    "file": "albedo.png",
+    "width": 128,
+    "height": 128,
+    "format": "PNG"
+  },
+  "sha256": {
+    "brief": "d59e0f93ee36c8c0e0406c4425a9f13791446a23b64f96220094425ab721a6fa",
+    "model": "c7eb2d4fa5df6d13900b4c4ec35e119ded05ea75c08cecc9223c52d94b56a0a3",
+    "texture": "8c939eccc4397c32beaf2031c2584f6aaa33846dd4069765ea5c408f485dd692"
+  }
+}

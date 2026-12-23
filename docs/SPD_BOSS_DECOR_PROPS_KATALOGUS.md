@@ -2,19 +2,13 @@
 
 **Generátor:** `game/render3d/boss_decor_props.py`  
 **Előnézet:** `docs/boss_decor_props_preview.png`  
-**Elemek:** 9 díszítőelem × 3 variáns = 27 modell  
+**Elemek:** 7 díszítőelem × 3 variáns = 21 modell
 **Face-korlát:** minden boss-termi példány >= 200 face, a csatorna-hordó >= 250 face (legkisebb: 224, legnagyobb: 559)
 
 ## Összesítő táblázat
 
 | Elem | Variáns | Kulcs | Face | Vertex | SPD-forrás | Leírás |
 | --- | --- | --- | ---: | ---: | --- | --- |
-| Goo-fészek | v1 | `boss_decor_goo_nest_v1` | 393 | 364 | GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest() | Alacsony nyálkadomb hat bugyborékoló gömbbel, kőperemmel és csontokkal. |
-| Goo-fészek | v2 | `boss_decor_goo_nest_v2` | 392 | 382 | GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest() | Kráterszerű fészek nyálkatóval, tíz kőből álló peremmel és négy petével. |
-| Goo-fészek | v3 | `boss_decor_goo_nest_v3` | 335 | 301 | GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest() | Magas nyálkadomb központi oszloppal, három csáppal és koponyával. |
-| csatorna-boss kijárat | v1 | `boss_decor_sewer_exit_v1` | 240 | 310 | SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT | Kerek vaskarikás fedél keresztráccsal, nyolc rivettel és állvánnyal. |
-| csatorna-boss kijárat | v2 | `boss_decor_sewer_exit_v2` | 269 | 345 | SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT | Négyzetes rácsfedél zárókerékkel, rivetekkel és kifolyó csővel. |
-| csatorna-boss kijárat | v3 | `boss_decor_sewer_exit_v3` | 258 | 345 | SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT | Boltíves csatornakijárat ráccsal és szelepkerékkel. |
 | börtön-boss kijárat | v1 | `boss_decor_prison_exit_gate_v1` | 316 | 378 | PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd() | Vaskapus kőpillérekkel, hét hegyes rácsrúddal, zárlemezzel és lánccal. |
 | börtön-boss kijárat | v2 | `boss_decor_prison_exit_gate_v2` | 332 | 366 | PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd() | Kétszárnyú nehéz kapu vasabroncsokkal, szegélyszögekkel és koponyával. |
 | börtön-boss kijárat | v3 | `boss_decor_prison_exit_gate_v3` | 276 | 368 | PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd() | Sérült kapu elgörbült rácsrudakkal, omladékkal, lánccal és koponyával. |
@@ -38,20 +32,6 @@
 | csatorna-hordó | v3 | `boss_decor_sewer_barrel_v3` | 397 | 495 | SewerLevel regionális díszlet: levels.sewerlevel.region_deco_name = Storage barrel | Törött, megdőlt hordó kifolyt tócsával, szétszórt dongákkal és pánttal. |
 
 ## Elemek részletesen
-
-### Goo-fészek (`goo_nest`)
-
-- **Hol van az SPD 3.3.8-ban:** 5. szint - SewerBossLevel, GooBossRoom (GooNest 4x4/5x5)
-- **SPD-forrás:** GooBossRoom.GooNest (CustomTilemap, sewer_boss.png), setupGooNest()
-- **Variánsok:** `boss_decor_goo_nest_v1` = 393 face, `boss_decor_goo_nest_v2` = 392 face, `boss_decor_goo_nest_v3` = 335 face
-- **Integráció:** `from game.render3d.boss_decor_props import build_boss_decor_prop; mesh = build_boss_decor_prop("boss_decor_goo_nest_v1")` (a renderer `_append_mesh` hívásához ugyanaz a `Mesh`-formátum, mint a `models.py` modelljeinél)
-
-### csatorna-boss kijárat (`sewer_exit`)
-
-- **Hol van az SPD 3.3.8-ban:** 5. szint - SewerBossLevel, SewerBossExitRoom
-- **SPD-forrás:** SewerBossExitRoom.SewerExit (3x3) + SewerExitOverhang (3x2), LOCKED_EXIT
-- **Variánsok:** `boss_decor_sewer_exit_v1` = 240 face, `boss_decor_sewer_exit_v2` = 269 face, `boss_decor_sewer_exit_v3` = 258 face
-- **Integráció:** `from game.render3d.boss_decor_props import build_boss_decor_prop; mesh = build_boss_decor_prop("boss_decor_sewer_exit_v1")` (a renderer `_append_mesh` hívásához ugyanaz a `Mesh`-formátum, mint a `models.py` modelljeinél)
 
 ### börtön-boss kijárat (`prison_exit_gate`)
 
