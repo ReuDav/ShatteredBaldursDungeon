@@ -14,6 +14,7 @@ build_all_stdout.log
 helper/screenshots/
 saves/
 *.exe
+ShatteredBaldursDungeon
 *.EXE
 *.dll
 .cloud-attachments/
