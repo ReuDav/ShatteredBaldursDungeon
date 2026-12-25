@@ -555,16 +555,18 @@ class DungeonGenerator:
         self._place_pillars(rng, tiles, rooms, start_room, stairs_room)
         if boss_key:
             self._place_arena_cover(rng, tiles, stairs_room)
+        # A boss arena is fought on solid ground: no chasm is carved on a
+        # mini-boss floor at all, so the hero can never be dropped into the
+        # void by a slam while the fight is still on.  Chasms are carved
+        # before water pools, so pools fill the remaining dry floor instead
+        # of blocking the chasm growth (the reference maps have both).
+        if not boss_key:
+            self._place_chasms(rng, tiles, rooms, zone, start_room, stairs_room,
+                               profile=profile)
         self._place_water(rng, tiles, rooms, zone, start_room, stairs_room, lush,
                           profile=profile)
         if zone.has_lava:
             self._place_lava(rng, tiles, rooms, start_room, stairs_room)
-        # A boss arena is fought on solid ground: no chasm is carved on a
-        # mini-boss floor at all, so the hero can never be dropped into the
-        # void by a slam while the fight is still on.
-        if not boss_key:
-            self._place_chasms(rng, tiles, rooms, zone, start_room, stairs_room,
-                               profile=profile)
 
         up_x, up_y = start_room.center
         up_stairs = ((up_x + 0.5) * TILE, (up_y + 0.5) * TILE)
@@ -1589,16 +1591,88 @@ class DungeonGenerator:
         return False
 
     @staticmethod
-    def _all_walkable_connected(tiles, start: tuple[int, int]) -> bool:
-        """True when every walkable tile is reachable from ``start``.
+    def _repair_chasm_connectivity(tiles, blob_set: set[tuple[int, int]],
+                                   start: tuple[int, int], room: Room,
+                                   anchors: set[tuple[int, int]] | None = None) -> bool:
+        """Keep a chasm blob, restoring only the tiles needed for a path.
 
-        A chasm blob must never cut a room corner into a sealed pocket, or
-        loot placed there later would be unreachable.
+        A corridor can pass through a room, so a blob may cut another room
+        off.  Cut-off dry floor pockets inside the blob's own room are
+        absorbed into the chasm; otherwise a 0-1 BFS finds the cheapest path
+        through blob tiles back to the reachable region and only those tiles
+        are restored to floor.  Returns False only if no repair is possible
+        (the caller then reverts the blob).
         """
+        solid = {WALL, PILLAR, RUBBLE, STATUE, LAVA}
+        walkable_blocked = solid | {CHASM}
+        anchors = anchors or set()
+        while True:
+            reached = DungeonGenerator._walkable_reached(tiles, start)
+            total = sum(1 for row in tiles for value in row
+                        if value not in walkable_blocked)
+            if len(reached) == total:
+                return True
+            unreachable = [
+                (tx, ty)
+                for ty in range(len(tiles))
+                for tx in range(len(tiles[ty]))
+                if tiles[ty][tx] not in walkable_blocked
+                and (tx, ty) not in reached
+            ]
+            if all(room.x <= tx < room.x + room.w
+                   and room.y <= ty < room.y + room.h
+                   and tiles[ty][tx] == FLOOR
+                   and (tx, ty) not in anchors
+                   for tx, ty in unreachable):
+                for tx, ty in unreachable:
+                    tiles[ty][tx] = CHASM
+                    blob_set.add((tx, ty))
+                continue
+            dist = {cell: 0 for cell in reached}
+            parent: dict[tuple[int, int], tuple[int, int]] = {}
+            queue = deque(reached)
+            target = None
+            while queue:
+                cell = queue.popleft()
+                if cell not in reached and tiles[cell[1]][cell[0]] != CHASM:
+                    target = cell
+                    break
+                cx, cy = cell
+                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = cx + ox, cy + oy
+                    if not (0 <= ny < len(tiles) and 0 <= nx < len(tiles[0])):
+                        continue
+                    tile = tiles[ny][nx]
+                    if tile in solid:
+                        continue
+                    if tile == CHASM and (nx, ny) not in blob_set:
+                        continue
+                    weight = 1 if (nx, ny) in blob_set else 0
+                    neighbour = (nx, ny)
+                    new_dist = dist[cell] + weight
+                    if new_dist >= dist.get(neighbour, 1 << 30):
+                        continue
+                    dist[neighbour] = new_dist
+                    parent[neighbour] = cell
+                    if weight == 0:
+                        queue.appendleft(neighbour)
+                    else:
+                        queue.append(neighbour)
+            if target is None:
+                return False
+            current = target
+            while current in parent:
+                if current in blob_set:
+                    tiles[current[1]][current[0]] = FLOOR
+                    blob_set.discard(current)
+                current = parent[current]
+
+    @staticmethod
+    def _walkable_reached(tiles, start: tuple[int, int]) -> set[tuple[int, int]]:
+        """BFS over every non-solid tile reachable from ``start``."""
         blocked = {WALL, PILLAR, RUBBLE, STATUE, CHASM, LAVA}
         if tiles[start[1]][start[0]] in blocked:
-            return False
-        total = sum(1 for row in tiles for value in row if value not in blocked)
+            return set()
         seen = {start}
         queue = deque([start])
         while queue:
@@ -1611,54 +1685,158 @@ class DungeonGenerator:
                     continue
                 seen.add((nx, ny))
                 queue.append((nx, ny))
+        return seen
+
+    @staticmethod
+    def _all_walkable_connected(tiles, start: tuple[int, int]) -> bool:
+        """True when every walkable tile is reachable from ``start``.
+
+        A chasm blob must never cut a room corner into a sealed pocket, or
+        loot placed there later would be unreachable.
+        """
+        blocked = {WALL, PILLAR, RUBBLE, STATUE, CHASM, LAVA}
+        if tiles[start[1]][start[0]] in blocked:
+            return False
+        total = sum(1 for row in tiles for value in row if value not in blocked)
+        seen = DungeonGenerator._walkable_reached(tiles, start)
         return len(seen) == total
+
+    @staticmethod
+    def _grow_chasm_blob(rng: random.Random, tiles, room: Room,
+                         desired: int,
+                         anchors: set[tuple[int, int]] | None = None) -> list[tuple[int, int]]:
+        """Grow one contiguous chasm blob inside a room.
+
+        Only dry floor is consumed (existing water pools, doors and stairs
+        stay intact).  The blob grows like a randomized flood fill, which
+        gives compact lakes of holes instead of scattered single tiles.  A
+        cut-off pocket inside the same room is absorbed by the caller.
+        """
+        x0, y0 = room.x, room.y
+        x1, y1 = room.x + room.w - 1, room.y + room.h - 1
+        if x1 < x0 or y1 < y0:
+            return []
+        anchors = anchors or set()
+        start = None
+        for _ in range(8):
+            tx = rng.randint(x0, x1)
+            ty = rng.randint(y0, y1)
+            if tiles[ty][tx] == FLOOR and (tx, ty) not in anchors:
+                start = (tx, ty)
+                break
+        if start is None:
+            pooled = [(tx, ty) for ty in range(y0, y1 + 1)
+                      for tx in range(x0, x1 + 1)
+                      if tiles[ty][tx] == FLOOR and (tx, ty) not in anchors]
+            if not pooled:
+                return []
+            start = rng.choice(pooled)
+        blob = [start]
+        blob_set = {start}
+        queued = {start}
+        frontier: list[tuple[int, int]] = []
+
+        def queue_neighbours(cell: tuple[int, int]) -> None:
+            cx, cy = cell
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = cx + ox, cy + oy
+                if not (x0 <= nx <= x1 and y0 <= ny <= y1):
+                    continue
+                if (nx, ny) in queued or (nx, ny) in anchors or tiles[ny][nx] != FLOOR:
+                    continue
+                queued.add((nx, ny))
+                frontier.append((nx, ny))
+
+        queue_neighbours(start)
+        while len(blob) < desired and frontier:
+            cell = frontier.pop(rng.randrange(len(frontier)))
+            if cell in blob_set:
+                continue
+            blob.append(cell)
+            blob_set.add(cell)
+            queue_neighbours(cell)
+        return blob
 
     def _place_chasms(self, rng: random.Random, tiles, rooms: list[Room], zone,
                       start_room: Room, stairs_room: Room, profile=None) -> None:
+        """Carve contiguous chasms until the measured regional share is met.
+
+        The target tile count comes from the depth profile's ``measured``
+        CHASM percentage (``WIDTH * HEIGHT * pct / 100``), so every depth
+        follows its own depth_01-depth_25 reference share.  Blobs are placed
+        across different rooms in a shuffled cycle and every committed blob
+        is checked with ``_all_walkable_connected``: a chasm may never seal
+        off a walkable pocket, a door or the stairs.
+        """
         if profile is not None:
             low, high = profile.chasm_blobs
             size_low, size_high = profile.chasm_size
+            pct = (float(profile.measured.get("CHASM", 0.0))
+                   * getattr(profile, "chasm_scale", 1.0))
+            # Late special-room solidification (_solidify_room) turns some
+            # chasm tiles back into floor, so target a little higher to keep
+            # the finished floor at the measured regional share.
+            pct *= 1.18
         else:
             low, high = self.CHASM_BLOBS.get(zone.key, (1, 2))
             size_low, size_high = 2, 4
-        if high <= 0:
+            pct = 3.0 if zone.key != "final" else 0.0
+        if high <= 0 or pct <= 0.0:
             return
         candidates = [room for room in rooms
-                      if room is not start_room and room is not stairs_room]
+                      if room is not start_room and room is not stairs_room
+                      and room.w >= 5 and room.h >= 5]
         if not candidates:
             return
-        count = rng.randint(low, high)
-        # Spread the blobs over different rooms first (shuffled cycle), so a
-        # large count does not pile every chasm into one chamber.
+        # Every ordinary room keeps one dry floor anchor (its centre), so a
+        # room can never become an all-chasm void with no walkable tile.
+        anchors: set[tuple[int, int]] = set()
+        for room in candidates:
+            cx, cy = room.center
+            if tiles[cy][cx] == FLOOR:
+                anchors.add((cx, cy))
+            else:
+                for ty in range(room.y, room.y + room.h):
+                    for tx in range(room.x, room.x + room.w):
+                        if tiles[ty][tx] == FLOOR:
+                            anchors.add((tx, ty))
+                            break
+                    else:
+                        continue
+                    break
+        map_area = sum(len(row) for row in tiles)
+        target = int(round(map_area * pct / 100.0))
+        if target <= 0:
+            return
+        avg = (size_low + size_high) / 2.0
+        blobs = max(low, min(high, int(round(target / max(1.0, avg)))))
+        remaining = target
         order: list[Room] = []
-        for _ in range(count):
+        attempts = 0
+        max_attempts = max(blobs * 40, len(candidates) * 30, 120)
+        while remaining > 0 and attempts < max_attempts:
+            attempts += 1
             if not order:
                 order = list(candidates)
                 rng.shuffle(order)
             room = order.pop()
-            if room.w < 5 or room.h < 5:
+            desired = rng.randint(size_low, size_high)
+            desired = min(desired, remaining)
+            blob = self._grow_chasm_blob(rng, tiles, room, desired, anchors)
+            if not blob:
                 continue
-            cx = rng.randint(room.x, room.x + room.w - 1)
-            cy = rng.randint(room.y, room.y + room.h - 1)
-            size = rng.randint(size_low, size_high)
-            changed: list[tuple[int, int]] = []
-            for _step in range(size):
-                # Keep existing water pools intact: chasms only cut dry floor.
-                if tiles[cy][cx] == FLOOR:
-                    tiles[cy][cx] = CHASM
-                    changed.append((cx, cy))
-                cx = max(room.x, min(room.x + room.w - 1, cx + rng.choice((-1, 0, 1))))
-                cy = max(room.y, min(room.y + room.h - 1, cy + rng.choice((-1, 0, 1))))
-            # A chasm blob must never seal off any walkable pocket: loot and
-            # stairs behind a ring of holes would be unreachable.  If the blob
-            # fragments the floor, give back only the tiles needed to restore
-            # the connection, so the rest of the blob survives.
-            if changed and not self._all_walkable_connected(
-                    tiles, start_room.center):
-                for tx, ty in reversed(changed):
+            blob_set = set(blob)
+            for tx, ty in blob_set:
+                tiles[ty][tx] = CHASM
+            # A chasm blob must never seal off a walkable pocket: loot and
+            # stairs behind a ring of holes would be unreachable.  Only the
+            # minimal bridge tiles are restored; the rest of the blob stays.
+            if not self._repair_chasm_connectivity(
+                    tiles, blob_set, start_room.center, room, anchors):
+                for tx, ty in blob_set:
                     tiles[ty][tx] = FLOOR
-                    if self._all_walkable_connected(tiles, start_room.center):
-                        break
+                continue
+            remaining -= len(blob_set)
 
     # ------------------------------------------------------------------
     # Diamond vault
@@ -1920,13 +2098,15 @@ class DungeonGenerator:
                    for entity in level.entities)
 
     def _outside_fov_floor_spot(self, level: Level, rng: random.Random,
-                                fov_tiles: set[tuple[int, int]]
+                                fov_tiles: set[tuple[int, int]],
+                                excluded: set[tuple[int, int]] | None = None
                                 ) -> tuple[float, float] | None:
         """Any legal walkable floor tile outside the opening FOV."""
+        excluded = excluded or set()
         candidates: list[tuple[float, float]] = []
         for ty in range(1, level.h - 1):
             for tx in range(1, level.w - 1):
-                if (tx, ty) in fov_tiles or level.tile(tx, ty) != FLOOR:
+                if (tx, ty) in fov_tiles or (tx, ty) in excluded or level.tile(tx, ty) != FLOOR:
                     continue
                 if (tx, ty) in level.solid_props or (tx, ty) in level.torch_tiles:
                     continue
@@ -1973,6 +2153,14 @@ class DungeonGenerator:
         if not spawn_rooms:
             spawn_rooms = [r for r in level.rooms if r is not start_room
                            and r is not level.shop_room] or level.rooms
+        # The fallback spawn must also respect the up-stairs refuge: it may
+        # never drop a monster into the start or stairs chamber.
+        refuge_tiles = {
+            (tx, ty)
+            for room in (start_room, stairs_room)
+            for ty in range(room.y, room.y + room.h)
+            for tx in range(room.x, room.x + room.w)
+        }
 
         golems_per_room: dict[int, int] = {}
         for _ in range(count):
@@ -2022,7 +2210,8 @@ class DungeonGenerator:
                 # Retry once on any legal floor tile outside the FOV.  On a
                 # tiny floor with no such tile, record a diagnostic and skip;
                 # never relax the guard to an in-FOV tile.
-                spot = self._outside_fov_floor_spot(level, rng, fov_tiles)
+                spot = self._outside_fov_floor_spot(level, rng, fov_tiles,
+                                                   refuge_tiles)
                 if spot is None:
                     diag["small_floor"] += 1
                     continue
@@ -4062,11 +4251,15 @@ class DungeonGenerator:
         free = self._special_room_candidates(level, start_room, stairs_room)
         if not free:
             return
-        # Prefer rooms with the most open floor: their decoration is reliable
-        # and the chasm-heavy rooms keep their pits intact.
-        free.sort(key=lambda room: len(self._room_floor_tiles(level, room)),
-                  reverse=True)
+        # Prefer rooms with the fewest chasm tiles: decoration is reliable
+        # there, the chasm-heavy rooms keep their pits intact, and
+        # _solidify_room does not erase the measured chasm share.  Shuffling
+        # first keeps the choice seed-driven among rooms with equal chasms.
         rng.shuffle(free)
+        free.sort(key=lambda room: sum(
+            1 for ty in range(room.y, room.y + room.h)
+            for tx in range(room.x, room.x + room.w)
+            if level.tile(tx, ty) == CHASM))
         # An existing healing well already makes its room the wells room.
         if level.well is not None:
             well_room = next((room for room in level.rooms if room.contains(
@@ -4618,9 +4811,12 @@ class DungeonGenerator:
         candidates: list[tuple[int, bool, list[tuple[int, int]]]] = []
         for ax, ay, _aside in horizontal:
             for bx, by, _bside in vertical:
-                if (ax, ay) == (bx, by) or ax == bx or ay == by:
+                if (ax, ay) == (bx, by):
                     continue
-                # The L follows the two walls that meet at their corner:
+                # An aligned pair (same row or column) becomes a straight
+                # one-tile bridge along that wall; an offset pair becomes the
+                # L-shaped strip.  The L follows the two walls that meet at
+                # their corner:
                 # the horizontal opening walks along its wall row to the
                 # corner, then the vertical opening's wall column to the
                 # second doorway.

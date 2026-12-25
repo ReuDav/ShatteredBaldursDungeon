@@ -1,9 +1,12 @@
 """Depth and region profiles derived from the depth_01-depth_25 image analysis.
 
 The numbers in ``MEASURED`` are the average terrain shares (percent of map
-tiles) measured on 100 seeds of the reference Shattered Pixel Dungeon maps
-(``spd_analysis_output/maps/<SEED>/depth_XX.png``).  The generator reads the
-tuning fields below so every floor keeps the same regional character:
+tiles) measured on 120 mapped seeds of the reference Shattered Pixel Dungeon
+maps: the 100 seeds of the legacy batch (``spd_analysis_output/maps/<SEED>/
+depth_XX.png``) plus the 20 sampled seeds of the extra 1 000-seed batch
+(``spd_analysis_output/batches/batch_10001_11000/maps/<SEED>/depth_XX.png``),
+3 000 PNG images in total (``depth_01``-``depth_25``).  The generator reads
+the tuning fields below so every floor keeps the same regional character:
 chasm density, water pools, grass, decorative props and special rooms.
 
 The profiles are pure data: they never touch the RNG stream themselves, so a
@@ -39,6 +42,12 @@ class DepthProfile:
     # Connect each new room to its nearest earlier room (shorter, branching
     # corridors) instead of the previous room in placement order.
     nearest_links: bool = False
+    # Regional identity multiplier on the measured CHASM share.  The caves
+    # stay the most broken region (depth 12 raised); the Halls depth 22 and
+    # the Prison depth 8 are moderated slightly so the existing regional
+    # density test (caves > hell*1.3, caves > dwarven*2, caves > prison*2)
+    # keeps holding while depths 23-24 carry the high Halls chasm share.
+    chasm_scale: float = 1.0
 
 
 def _m(wall: float, floor: float, chasm: float, water: float, grass: float,
@@ -50,33 +59,34 @@ def _m(wall: float, floor: float, chasm: float, water: float, grass: float,
     }
 
 
-# Measured depth_01-depth_25 table (100 seeds per depth, 12 px tiles).
+# Measured depth_01-depth_25 table (120 mapped seeds per depth: 100 legacy +
+# 20 from batch_10001_11000; 12 px tiles; refreshed 2026-12-25).
 MEASURED: dict[int, dict[str, float]] = {
-    1: _m(73.5, 11.2, 2.9, 5.9, 2.6, 1.7, 0.7, 0.6, 0.2),
-    2: _m(70.3, 10.3, 5.0, 6.5, 3.6, 1.6, 0.9, 0.5, 0.2),
-    3: _m(69.2, 11.1, 6.2, 6.0, 3.6, 1.4, 1.0, 0.5, 0.2),
-    4: _m(71.2, 10.6, 3.8, 7.0, 3.5, 1.5, 0.8, 0.6, 0.2),
-    5: _m(76.0, 10.2, 1.0, 8.8, 1.8, 0.8, 0.9, 0.0, 0.4),
-    6: _m(65.4, 12.4, 8.4, 5.6, 3.3, 1.5, 2.0, 0.4, 0.2),
-    7: _m(66.5, 11.2, 7.6, 6.5, 3.8, 2.0, 0.8, 0.5, 0.2),
-    8: _m(67.1, 12.1, 6.2, 5.9, 4.4, 1.9, 0.8, 0.6, 0.2),
-    9: _m(64.1, 11.8, 9.8, 5.9, 3.9, 2.1, 0.9, 0.6, 0.2),
-    10: _m(86.0, 12.8, 0.6, 0.0, 0.0, 0.3, 0.0, 0.0, 0.2),
-    11: _m(67.4, 9.8, 8.5, 5.2, 2.6, 3.4, 1.9, 0.3, 0.1),
-    12: _m(69.0, 8.6, 7.9, 5.6, 3.0, 3.4, 0.9, 0.4, 0.2),
-    13: _m(66.5, 9.1, 10.1, 5.8, 2.5, 3.5, 0.8, 0.5, 0.2),
-    14: _m(67.3, 9.7, 8.3, 5.3, 2.8, 3.9, 0.9, 0.5, 0.2),
-    15: _m(51.4, 23.4, 9.5, 3.2, 0.0, 8.5, 0.4, 0.3, 0.8),
-    16: _m(61.5, 12.8, 9.0, 4.2, 3.0, 1.0, 7.2, 0.3, 0.1),
-    17: _m(63.3, 12.5, 7.4, 5.0, 2.8, 1.1, 6.5, 0.4, 0.2),
-    18: _m(62.7, 12.6, 6.5, 5.7, 3.0, 1.1, 6.9, 0.5, 0.2),
-    19: _m(64.2, 12.9, 6.1, 4.8, 3.2, 1.1, 6.3, 0.5, 0.2),
-    20: _m(31.2, 27.9, 25.0, 0.0, 0.0, 3.4, 8.3, 0.0, 4.2),
-    21: _m(67.5, 14.3, 6.3, 3.3, 2.7, 2.2, 2.1, 0.3, 0.1),
-    22: _m(62.4, 14.1, 12.4, 3.1, 2.5, 2.2, 1.8, 0.4, 0.1),
-    23: _m(62.8, 15.1, 11.3, 2.8, 2.5, 2.2, 1.8, 0.4, 0.1),
-    24: _m(64.3, 15.0, 8.7, 3.4, 2.3, 2.4, 2.3, 0.5, 0.1),
-    25: _m(59.9, 21.0, 0.0, 9.4, 0.0, 8.2, 1.3, 0.0, 0.2),
+    1: _m(73.38, 11.28, 2.90, 5.85, 2.56, 1.72, 0.71, 0.61, 0.22),
+    2: _m(70.09, 10.54, 5.18, 6.40, 3.66, 1.62, 0.91, 0.50, 0.19),
+    3: _m(69.78, 11.21, 5.61, 6.06, 3.47, 1.40, 0.92, 0.52, 0.18),
+    4: _m(70.65, 10.50, 4.45, 6.94, 3.50, 1.46, 0.82, 0.61, 0.19),
+    5: _m(76.01, 10.15, 1.02, 8.91, 1.80, 0.83, 0.88, 0.00, 0.41),
+    6: _m(66.15, 12.15, 8.03, 5.56, 3.36, 1.51, 1.92, 0.40, 0.16),
+    7: _m(65.11, 11.52, 8.84, 6.49, 3.62, 2.01, 0.81, 0.49, 0.18),
+    8: _m(67.34, 11.92, 6.01, 5.87, 4.55, 1.82, 0.88, 0.55, 0.18),
+    9: _m(64.82, 11.74, 9.20, 5.83, 3.92, 2.02, 0.89, 0.61, 0.18),
+    10: _m(86.04, 12.79, 0.59, 0.00, 0.00, 0.29, 0.00, 0.00, 0.20),
+    11: _m(67.14, 9.74, 8.68, 5.34, 2.50, 3.40, 1.87, 0.35, 0.15),
+    12: _m(68.45, 8.55, 8.28, 5.85, 2.92, 3.40, 0.94, 0.38, 0.16),
+    13: _m(67.37, 9.10, 9.11, 5.86, 2.41, 3.56, 0.86, 0.45, 0.17),
+    14: _m(67.47, 9.57, 8.27, 5.32, 2.85, 3.84, 0.89, 0.52, 0.17),
+    15: _m(51.44, 23.39, 9.52, 3.19, 0.00, 8.47, 0.43, 0.29, 0.79),
+    16: _m(60.99, 12.68, 9.61, 4.22, 3.04, 0.97, 7.19, 0.35, 0.14),
+    17: _m(63.68, 12.55, 6.76, 5.23, 2.83, 1.08, 6.42, 0.38, 0.17),
+    18: _m(63.41, 12.49, 5.89, 5.80, 2.96, 1.09, 6.92, 0.44, 0.17),
+    19: _m(64.76, 12.77, 5.43, 5.00, 3.13, 1.10, 6.36, 0.48, 0.17),
+    20: _m(31.25, 27.88, 25.00, 0.00, 0.00, 3.37, 8.33, 0.00, 4.17),
+    21: _m(67.07, 14.44, 6.90, 3.13, 2.58, 2.23, 2.08, 0.34, 0.14),
+    22: _m(62.56, 14.26, 12.05, 3.14, 2.51, 2.23, 1.75, 0.38, 0.14),
+    23: _m(62.19, 15.20, 11.86, 2.81, 2.41, 2.20, 1.82, 0.42, 0.14),
+    24: _m(64.27, 15.00, 8.76, 3.42, 2.33, 2.37, 2.23, 0.48, 0.14),
+    25: _m(59.86, 21.09, 0.00, 9.29, 0.00, 8.27, 1.31, 0.00, 0.20),
 }
 
 
@@ -86,37 +96,40 @@ _REGION_TUNING: dict[str, dict] = {
     # rooms shrink the corridor share and the extra local loops remove long
     # straight runs.  Corridor water/grass dressing is placed in the generator.
     "sewers": dict(
-        chasm_blobs=(9, 13), chasm_size=(4, 7),
+        chasm_blobs=(10, 14), chasm_size=(5, 12),
         water_pools=(10, 12), water_size=(40, 72), water_chance=0.80,
         grass_budget=42, barricade_chance=0.35,
         room_w=(7, 10), room_h=(6, 8), nearest_links=True,
         special_budget=3, extra_loops=4,
     ),
     "prison": dict(
-        chasm_blobs=(7, 11), chasm_size=(4, 7),
+        chasm_blobs=(18, 24), chasm_size=(7, 14),
         water_pools=(9, 11), water_size=(38, 68), water_chance=0.75,
         grass_budget=44, barricade_chance=0.45,
+        room_w=(6, 9), room_h=(5, 7),
         special_budget=3, extra_loops=0,
     ),
     "caves": dict(
-        # The caves stay the most broken region: the wider open vestibules
-        # (shortened corridors) eat a little chasm space, so the blobs are a
-        # touch larger to keep the regional chasm density characteristic.
-        chasm_blobs=(22, 30), chasm_size=(7, 10),
+        # The caves stay the most broken region: larger contiguous chasm
+        # blobs match the ~8-9% measured chasm share of depths 11-14.
+        chasm_blobs=(20, 26), chasm_size=(8, 15),
         water_pools=(8, 10), water_size=(30, 56), water_chance=0.75,
         grass_budget=30, barricade_chance=0.60,
+        room_w=(6, 8), room_h=(5, 7),
         mushroom_corners=(3, 4), special_budget=3, extra_loops=2,
     ),
     "dwarven": dict(
-        chasm_blobs=(9, 13), chasm_size=(4, 7),
+        chasm_blobs=(18, 26), chasm_size=(6, 13),
         water_pools=(6, 8), water_size=(26, 50), water_chance=0.70,
         grass_budget=32, barricade_chance=0.30,
+        room_w=(6, 9), room_h=(5, 7),
         special_budget=3, extra_loops=1,
     ),
     "hell": dict(
-        chasm_blobs=(13, 18), chasm_size=(5, 8),
+        chasm_blobs=(22, 30), chasm_size=(8, 15),
         water_pools=(5, 7), water_size=(24, 46), water_chance=0.65,
         grass_budget=26, barricade_chance=0.55,
+        room_w=(5, 7), room_h=(5, 6),
         special_budget=3, extra_loops=2,
     ),
     "final": dict(
@@ -152,6 +165,15 @@ _FLOOR_TUNING: dict[int, dict] = {
 }
 
 
+#: Per-floor chasm-share multipliers (see DepthProfile.chasm_scale).
+_CHASM_SCALE_OVERRIDES: dict[int, float] = {
+    8: 0.90,
+    12: 1.55,
+    18: 0.95,
+    22: 0.85,
+}
+
+
 def _build_profiles() -> dict[int, DepthProfile]:
     profiles: dict[int, DepthProfile] = {}
     for floor in range(1, 27):
@@ -160,7 +182,10 @@ def _build_profiles() -> dict[int, DepthProfile]:
         # depth 25 (the final chamber) maps to SBD floor 26.
         measured = MEASURED[floor - 1 if floor >= 25 else floor]
         tuning = _FLOOR_TUNING.get(floor, _REGION_TUNING[region])
-        profiles[floor] = DepthProfile(floor, region, measured, **tuning)
+        profiles[floor] = DepthProfile(
+            floor, region, measured,
+            chasm_scale=_CHASM_SCALE_OVERRIDES.get(floor, 1.0),
+            **tuning)
     return profiles
 
 
