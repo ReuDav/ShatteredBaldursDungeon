@@ -125,6 +125,9 @@ class Game:
         self.attack_mode = self._settings.get("attack_mode", "thac0")
         self.last_seed = self._settings.get("seed")
         self.keybinds = Keybinds.from_settings(self._settings)
+        # Saved minimap width/height/zoom/pan/follow; clamped to the viewport.
+        self.minimap.apply_settings(self._settings.get("minimap"),
+                                    VIEW_W, VIEW_H)
         try:
             music_volume = max(0.0, min(1.0, float(
                 self._settings.get("music_volume", 0.55))))
@@ -349,6 +352,8 @@ class Game:
                 self.ui_layer = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         self.renderer.camera.set_viewport(self.view_w, self.view_h)
         self.hud.shop_panel = pygame.Rect(196, 40, 888, 650)
+        if hasattr(self, "minimap"):
+            self.minimap.clamp_to_viewport(VIEW_W, VIEW_H)
 
     def _ui_mouse(self, canvas_pos):
         """Canvas point -> 1280x720 UI coordinate."""
@@ -671,6 +676,7 @@ class Game:
             "sfx_volume": round(float(self.audio.sfx_volume), 3),
             "sfx_muted": bool(self.audio.sfx_muted),
             "fullscreen": bool(self.fullscreen),
+            "minimap": self.minimap.settings(),
         })
         save_settings(data)
         self._settings = data
@@ -699,6 +705,13 @@ class Game:
                         and not self.examiner.is_open
                         and not (pygame.key.get_mods() & pygame.KMOD_SHIFT)):
                     if self._inventory_pointer_down(self._mouse_logical(), 1):
+                        continue
+                # The minimap owns every pointer gesture over its panel:
+                # buttons, zoom wheel, pan drag, resize grip and click-travel.
+                if (self.mode == "playing" and self.level is not None
+                        and event.button in (1, 2, 3, 4, 5)
+                        and self.minimap.rect.collidepoint(self._mouse_logical())):
+                    if self._minimap_mouse_down(self._mouse_logical(), event.button):
                         continue
                 if event.button in (2, 3) and self._can_drag_camera():
                     pos = self._mouse_logical()
@@ -772,6 +785,13 @@ class Game:
         """Mouse wheel: camera zoom or the scrollable panel under the cursor."""
         if direction == 0:
             return
+        if self.mode == "playing" and self.level is not None:
+            pos = self._mouse_logical()
+            if self.minimap.rect.collidepoint(pos):
+                if self.minimap.handle_wheel(pos, 1 if direction > 0 else -1,
+                                             player=self.player):
+                    self.persist_settings()
+                return
         step = -1 if direction > 0 else 1
         if self.mode == "menu":
             self.menu.scroll_by(-direction * 48.0)
@@ -811,6 +831,9 @@ class Game:
         self.renderer.camera.zoom(-direction * 0.9)
 
     def _on_motion(self) -> None:
+        if self.minimap.drag is not None:
+            self.minimap.pointer_motion(self._mouse_logical())
+            return
         if self.show_inventory and self._inv_ptr is not None:
             self._inventory_pointer_move(self._mouse_logical())
             return
@@ -839,6 +862,13 @@ class Game:
             camera.rotate(dx * 0.006 * self.mouse_sensitivity)
 
     def _on_release(self, pos, button: int) -> None:
+        if self.minimap.drag is not None and button == self.minimap.drag.get("button"):
+            result = self.minimap.end_pointer(pos, button)
+            if result.get("changed"):
+                self.persist_settings()
+            if result.get("click"):
+                self._minimap_travel(pos)
+            return
         if self._inv_ptr is not None and button == self._inv_ptr.get("button"):
             self._inventory_pointer_up(pos, button)
             return
@@ -1050,9 +1080,21 @@ class Game:
         if self.state != "playing":
             return
 
-        # Camera controls may be used while the tactical pause is active,
-        # but never while an overlay owns the input.
+        # Camera and minimap controls may be used while the tactical pause is
+        # active, but never while an overlay owns the input.
         if not self.modal_active():
+            if key == pygame.K_m:
+                self._minimap_action("follow")
+                return
+            if key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                self._minimap_action("zoom_out")
+                return
+            if key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS):
+                self._minimap_action("zoom_in")
+                return
+            if key == pygame.K_n:
+                self._minimap_action("size")
+                return
             if self._bound("camera_mode", key):
                 self._toggle_camera_mode(persist=False)
                 return
@@ -1579,7 +1621,8 @@ class Game:
         # The minimap sits over the viewport: its clicks must never fall
         # through to a world move order.
         if self.minimap.rect.collidepoint(pos):
-            self._minimap_travel(pos)
+            if self.minimap.tile_at(pos) is not None:
+                self._minimap_travel(pos)
             return
 
         sign = self._sign_at(pos)
@@ -1604,6 +1647,52 @@ class Game:
                 return
             if not self.engine.player_attack(target, aim=world) and target is None:
                 self.log.add("Nincs célpont a kurzor alatt.", "combat")
+
+    def _minimap_action(self, action: str) -> bool:
+        """Run one minimap button/hotkey action and persist the settings."""
+        minimap = self.minimap
+        player = self.player
+        if action == "zoom_in":
+            changed = minimap.zoom_by(1, player=player)
+        elif action == "zoom_out":
+            changed = minimap.zoom_by(-1, player=player)
+        elif action == "reset":
+            minimap.reset_zoom(player)
+            changed = True
+        elif action == "follow":
+            state = minimap.toggle_follow(player)
+            self.notify("Minimap: hős követése " + ("be" if state else "ki"))
+            changed = True
+        elif action == "size":
+            width, height = minimap.cycle_size(VIEW_W, VIEW_H)
+            self.notify(f"Minimap méret: {width}×{height}")
+            changed = True
+        else:
+            return False
+        if changed:
+            self._sfx("ui_click", 0.45)
+            self.persist_settings()
+        return True
+
+    def _minimap_mouse_down(self, pos, button: int) -> bool:
+        """Pointer down over the minimap; True when the minimap consumed it."""
+        if self.mode != "playing" or self.level is None:
+            return False
+        minimap = self.minimap
+        if button in (4, 5):
+            if minimap.handle_wheel(pos, 1 if button == 4 else -1,
+                                    player=self.player):
+                self.persist_settings()
+            return True
+        if button not in (1, 2, 3) or not minimap.rect.collidepoint(pos):
+            return False
+        result = minimap.begin_pointer(pos, button)
+        if result is None:
+            return False
+        kind, payload = result
+        if kind == "button":
+            self._minimap_action(payload)
+        return True
 
     def _minimap_travel(self, pos) -> bool:
         """Click-to-walk from the minimap: explored, walkable tiles only.

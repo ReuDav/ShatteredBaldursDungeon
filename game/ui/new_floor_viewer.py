@@ -13,6 +13,11 @@ It adds:
   chasm falls);
 * free chasm crossing: the hero walks over chasms without the jump popup.
 
+The minimap controls (zoom / pan / resize / follow-lock) also work here:
+the wheel zooms over the minimap, dragging pans it, the corner grip resizes
+it, ``M`` toggles follow-lock, ``-`` / ``+`` zoom and ``N`` cycles the size
+presets.  The minimap settings are saved in ``settings.json``.
+
 Start it with::
 
     python main.py --new-floor-viewer --seed 4242 --depth 12
@@ -25,7 +30,9 @@ Controls
     [ / ]                previous / next floor
     J + number + Enter   jump to a floor (1..26)
     Home / End           first / last floor
-    H                    toggle this help panel
+    M                    minimap follow-lock (re-centre on the hero)
+    - / +                minimap zoom out / in
+    N                    minimap size preset
     Esc                  normal in-game menu
 """
 
@@ -192,6 +199,8 @@ class NewFloorViewer:
             "WASD / egér: mozgás   E: interakció   Shift: sprint (végtelen stamina)",
             "[ / ]: előző / következő szint   J: szintugrás   Home / End: 1 / 26   H: súgó",
             "Sebezhetetlenség: AKTÍV   Végtelen stamina: AKTÍV   Szakadék: szabadon átjárható",
+            "Minimap: görgő = zoom, húzás = tolás, sarokfogantyú = átméretezés",
+            "Minimap: M = követés/középre   - / + = zoom   1:1 gomb = 100%   N = méret",
         ]
         if self.show_help:
             lines.append("J + szám + Enter: közvetlen szintugrás (1..26)")

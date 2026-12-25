@@ -31,12 +31,17 @@ from game.data.items import (
 from game.data.traps import TRAP_TYPES, weighted_trap_key
 from game.data.zones import BOSS_FLOORS, ZONES, boss_for, zone_for
 from game.data.spd_boss_layouts import BOSS_LAYOUTS as SPD_BOSS_LAYOUTS
-from game.core.map_profiles import profile_for
+from game.core.map_profiles import (
+    ELITE_CHANCE, LEGACY_ROOM_REFERENCE_FACTOR, LOOT_MULTIPLIER,
+    RARE_VARIANT_CHANCE, ROOM_MULTIPLIER, SPECIAL_ENEMY_MULTIPLIER,
+    profile_for,
+)
 
 WIDTH = 60
 HEIGHT = 44
 
-#: Room-count window of each region, already scaled by the 1.25-1.50 factor.
+#: Room-count window of each region: the 1.5x target is clamped into it so a
+#: tight layout can never starve or over-pack a floor.
 ROOM_COUNT_RANGES: dict[str, tuple[int, int]] = {
     "sewers": (8, 14),
     "prison": (10, 18),
@@ -46,8 +51,8 @@ ROOM_COUNT_RANGES: dict[str, tuple[int, int]] = {
     "final": (1, 6),
 }
 
-#: Room target inside the window: base count * factor, factor derived per seed.
-ROOM_COUNT_FACTOR = (1.25, 1.50)
+#: Backwards-compatible alias: the room target is a fixed multiplier now.
+ROOM_COUNT_FACTOR = (ROOM_MULTIPLIER, ROOM_MULTIPLIER)
 
 #: Special and hidden room types.  Every ordinary floor decorates up to three
 #: of its rooms; the type window rotates with depth and the layout inside each
@@ -128,12 +133,42 @@ def derive_seed(base_seed: int, depth: int) -> int:
     return value
 
 
+def loot_scaled_amount(base: float, rng: random.Random,
+                       multiplier: float = LOOT_MULTIPLIER) -> int:
+    """Whole-number loot amount with expectation ``base * multiplier``.
+
+    The whole part is kept and the fractional part becomes one extra item
+    with exactly that probability, so the long-run average is scaled by the
+    multiplier without rounding drift (3 -> 3.75, 2 -> 2.5, 1 -> 1.25 on the
+    base budget).
+    """
+    total = float(base) * float(multiplier)
+    whole = int(total)
+    frac = total - whole
+    if frac > 0.0 and rng.random() < frac:
+        whole += 1
+    return whole
+
+
+def scaled_elite_chance(multiplier: float = SPECIAL_ENEMY_MULTIPLIER) -> float:
+    """Elite roll chance: base chance * special-enemy multiplier (capped)."""
+    return min(1.0, ELITE_CHANCE * float(multiplier))
+
+
+def scaled_rare_chance(multiplier: float = SPECIAL_ENEMY_MULTIPLIER) -> float:
+    """Rare-variant roll chance: base chance * special-enemy multiplier."""
+    return min(1.0, RARE_VARIANT_CHANCE * float(multiplier))
+
+
 def room_count_target(zone, base_seed: int, depth: int) -> int:
-    """Scaled room count of one floor: ``round(base * 1.25..1.50)``."""
-    low, high = ROOM_COUNT_FACTOR
-    roll = random.Random(derive_seed(base_seed, depth) ^ 0x5EED).random()
-    factor = low + (high - low) * roll
-    target = round(zone.room_count * factor)
+    """Scaled room count of one floor: ``round(base * ROOM_MULTIPLIER)``.
+
+    The target is a fixed 1.5x the SPD reference ``zone.room_count`` (half-up
+    rounding), clamped into the region's ``ROOM_COUNT_RANGES`` window.  The
+    layout rolls of ``base_seed``/``depth`` do not change the target itself,
+    so every seed gets the full 1.5x count on the same floor.
+    """
+    target = int(math.floor(zone.room_count * ROOM_MULTIPLIER + 0.5))
     window = ROOM_COUNT_RANGES.get(zone.key)
     if window is not None:
         target = max(window[0], min(window[1], target))
@@ -244,6 +279,9 @@ class DungeonGenerator:
         # drop: settle every Scroll of Upgrade / Potion of Strength back onto
         # a reachable plain FLOOR tile in a room toward the down-stairs.
         self._normalize_ground_only_loot(level, decor_rng)
+        # Relocating a sealed container/item can drop it beside the other kind;
+        # settle loose loot away from containers once more after all moves.
+        self._separate_loot_from_containers(decor_rng, level)
         # _secure_passages may carve beside a doorway, so the door check runs
         # once more; _validate_doors already drops every door without two
         # real wall jambs, so no _reframe_doors pass is needed after it.
@@ -2144,6 +2182,10 @@ class DungeonGenerator:
         count = 4 + floor // 2
         # Floor-local spawn multiplier (Scroll of Rage: 1.2x), rounded.
         count = level.scaled_spawn_budget(count)
+        # Special enemies are scaled by their own multiplier, never by the
+        # room count: elite and rare-variant rolls use these chances.
+        elite_chance = scaled_elite_chance()
+        rare_chance = scaled_rare_chance()
 
         # The up-stairs chamber is a refuge: nothing is ever spawned inside it
         # and (see the engine) nothing may follow the hero into it.
@@ -2190,14 +2232,15 @@ class DungeonGenerator:
                 if key == "golem" and golems_per_room.get(id(room), 0) >= 1:
                     # At most one stone golem per room.
                     continue
-                monster = make_monster(key, px, py, floor, elite=rng.random() < 0.12)
+                monster = make_monster(key, px, py, floor, elite=rng.random() < elite_chance)
                 if key == "golem":
                     golems_per_room[id(room)] = golems_per_room.get(id(room), 0) + 1
                 # Per-monster RNG keeps the shared generation stream unchanged,
                 # so seeds and layouts stay exactly as they were.
                 maybe_rare_variant(monster,
                                    random.Random((level.seed or 0) * 1_000_003
-                                                 + level.next_uid))
+                                                 + level.next_uid),
+                                   chance=rare_chance)
                 monster.home = (px, py)
                 monster.z = 0.0
                 monster.uid = level.next_uid
@@ -2219,12 +2262,13 @@ class DungeonGenerator:
                 key = parity.weighted_monster_key(rng, floor)
                 if key == "golem" and golems_per_room.get(id(room), 0) >= 1:
                     key = parity.weighted_monster_key(rng, floor)
-                monster = make_monster(key, px, py, floor, elite=rng.random() < 0.12)
+                monster = make_monster(key, px, py, floor, elite=rng.random() < elite_chance)
                 if key == "golem":
                     golems_per_room[id(room)] = golems_per_room.get(id(room), 0) + 1
                 maybe_rare_variant(monster,
                                    random.Random((level.seed or 0) * 1_000_003
-                                                 + level.next_uid))
+                                                 + level.next_uid),
+                                   chance=rare_chance)
                 monster.home = (px, py)
                 monster.z = 0.0
                 monster.uid = level.next_uid
@@ -2281,10 +2325,11 @@ class DungeonGenerator:
                     continue
                 key = parity.weighted_monster_key(patrol_rng, floor)
                 monster = make_monster(key, px, py, floor,
-                                       elite=patrol_rng.random() < 0.12)
+                                       elite=patrol_rng.random() < elite_chance)
                 maybe_rare_variant(monster,
                                    random.Random((level.seed or 0) * 1_000_003
-                                                 + level.next_uid))
+                                                 + level.next_uid),
+                                   chance=rare_chance)
                 monster.home = (px, py)
                 monster.z = 0.0
                 monster.uid = level.next_uid
@@ -2484,7 +2529,12 @@ class DungeonGenerator:
         if not loot_rooms:
             loot_rooms = list(level.rooms)
         gear = GEAR_POOLS.get(zone.key, GEAR_POOLS["sewers"])
-        n_items = weighted_spawn_count(rng)
+        # Loot is scaled by LOOT_MULTIPLIER on its own deterministic stream,
+        # independent of the room count.  The stream is replayed by
+        # _floor_loot_deck, so the category deck stays a pure function of
+        # (seed, floor).
+        scale_rng = random.Random(derive_seed(self.seed, level.floor) ^ 0x10071)
+        n_items = loot_scaled_amount(weighted_spawn_count(rng), scale_rng)
         if level.room_scale > 1.0:
             # SPD Feeling.LARGE: two extra items.
             n_items += parity.SPD_LARGE_ITEM_BONUS
@@ -2514,8 +2564,8 @@ class DungeonGenerator:
                 self._scatter_gear(level, loot_rooms, rng, rng.choice(gear),
                                    level.floor)
         # Guaranteed food supply: the 5-5-5 hunger clock needs a steady stream
-        # of meals, so two weighted foods land on every floor.
-        for _ in range(2):
+        # of meals, so two weighted foods land on every floor (scaled).
+        for _ in range(loot_scaled_amount(2, scale_rng)):
             for _try in range(20):
                 room = rng.choice(loot_rooms)
                 tx = rng.randint(room.x + 1, room.x + max(1, room.w - 2))
@@ -2527,9 +2577,11 @@ class DungeonGenerator:
                     level.drop_item(weighted_food_key(rng), "consumable",
                                     spot[0], spot[1])
                     break
-        # One class-independent weapon or armour piece per floor: any hero can
-        # find any gear, the class only affects how comfortably it is wielded.
-        self._scatter_gear(level, loot_rooms, rng, rng.choice(gear), level.floor)
+        # One class-independent weapon or armour piece per floor (scaled): any
+        # hero can find any gear, the class only affects how comfortably it is
+        # wielded.
+        for _ in range(loot_scaled_amount(1, scale_rng)):
+            self._scatter_gear(level, loot_rooms, rng, rng.choice(gear), level.floor)
 
     def _floor_loot_deck(self, floor: int) -> parity.CategoryDeck:
         """Category deck at the start of ``floor`` (deterministic replay)."""
@@ -2537,7 +2589,10 @@ class DungeonGenerator:
         deck = parity.CategoryDeck(rng)
         for prior in range(1, floor):
             count_rng = random.Random(derive_seed(self.seed, prior) ^ 0x5D0C)
-            for _ in range(parity.weighted_item_count(count_rng)):
+            scale_rng = random.Random(derive_seed(self.seed, prior) ^ 0x10071)
+            draws = loot_scaled_amount(parity.weighted_item_count(count_rng),
+                                       scale_rng)
+            for _ in range(draws):
                 deck.draw()
         return deck
 
@@ -2820,50 +2875,70 @@ class DungeonGenerator:
                       for t in level.traps}
         item_tiles = {(int(i.x // TILE), int(i.y // TILE))
                       for i in level.items}
+
+        def try_place(tx: int, ty: int, relaxed: bool = False) -> bool:
+            if not level.in_bounds(tx, ty) or level.tile(tx, ty) != FLOOR:
+                return False
+            if (tx, ty) not in reachable:
+                return False
+            if (tx, ty) in level.torch_tiles or (tx, ty) in solid:
+                return False
+            if (tx, ty) in trap_tiles or (tx, ty) in item_tiles:
+                return False
+            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if self._near_containers(level, px, py):
+                return False
+            if not level.can_stand(px, py, 8):
+                return False
+            if not relaxed:
+                if self._near_stairs(level, px, py):
+                    return False
+                if self._near_door(level, tx, ty, 1):
+                    return False
+            level.drop_item(key, "consumable", px, py)
+            return True
+
         for _try in range(120):
             room = rng.choice(rooms)
             tx = rng.randint(room.x, room.x + room.w - 1)
             ty = rng.randint(room.y, room.y + room.h - 1)
-            if not level.in_bounds(tx, ty) or level.tile(tx, ty) != FLOOR:
-                continue
-            if (tx, ty) not in reachable:
-                continue
-            if (tx, ty) in level.torch_tiles or (tx, ty) in solid:
-                continue
-            if (tx, ty) in trap_tiles or (tx, ty) in item_tiles:
-                continue
-            if self._near_stairs(level, (tx + 0.5) * TILE,
-                                 (ty + 0.5) * TILE):
-                continue
-            if self._near_door(level, tx, ty, 1):
-                continue
-            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
-            if self._near_containers(level, px, py):
-                continue
-            if not level.can_stand(px, py, 8):
-                continue
-            level.drop_item(key, "consumable", px, py)
-            return True
+            if try_place(tx, ty):
+                return True
         # Deterministic sweep of the target rooms' reachable plain FLOOR
         # tiles (boss arenas, tightly furnished rooms).
         for room in rooms:
             for ty in range(room.y, room.y + room.h):
                 for tx in range(room.x, room.x + room.w):
-                    if level.tile(tx, ty) != FLOOR or (tx, ty) not in reachable:
-                        continue
-                    if (tx, ty) in level.torch_tiles or (tx, ty) in solid:
-                        continue
-                    if (tx, ty) in trap_tiles or (tx, ty) in item_tiles:
-                        continue
-                    if self._near_door(level, tx, ty, 1):
-                        continue
-                    px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
-                    if self._near_containers(level, px, py):
-                        continue
-                    if not level.can_stand(px, py, 8):
-                        continue
-                    level.drop_item(key, "consumable", px, py)
-                    return True
+                    if try_place(tx, ty):
+                        return True
+        # Dense 1.5x layouts can fill the two nearest rooms with special-room
+        # furniture, traps or solid props: widen the sweep to every other
+        # room, then to the whole reachable floor, nearest the stairs first.
+        stair_tile = _tile_of_obj(level.stairs)
+
+        def distance(tile: tuple[int, int]) -> int:
+            return abs(tile[0] - stair_tile[0]) + abs(tile[1] - stair_tile[1])
+
+        others = sorted(
+            (room for room in level.rooms
+             if room is not getattr(level, "start_room", None)
+             and room is not getattr(level, "shop_room", None)),
+            key=lambda room: distance(room.center))
+        candidates: list[tuple[int, int]] = []
+        for room in others:
+            for ty in range(room.y, room.y + room.h):
+                for tx in range(room.x, room.x + room.w):
+                    candidates.append((tx, ty))
+        candidates.sort(key=distance)
+        for tx, ty in candidates:
+            if try_place(tx, ty, relaxed=True):
+                return True
+        floor_tiles = [(tx, ty) for ty in range(1, level.h - 1)
+                       for tx in range(1, level.w - 1)]
+        floor_tiles.sort(key=distance)
+        for tx, ty in floor_tiles:
+            if try_place(tx, ty, relaxed=True):
+                return True
         return False
 
     @staticmethod
@@ -2903,11 +2978,18 @@ class DungeonGenerator:
         if not rooms:
             rooms = [room for room in level.rooms if room is not start_room
                      and room is not level.shop_room]
-        for room in rooms:
-            # A chest or a bone pile is an uncommon find: 45% of the rooms
-            # stay empty, the rest roll a chest, a heap, or rarely both.
-            if rng.random() < 0.45:
-                continue
+        # Decoupled container quota: the number of furnished rooms comes from
+        # the SPD reference room count (zone.room_count * the previous 1.41
+        # average factor) and LOOT_MULTIPLIER, NOT from the current 1.5x room
+        # count.  The rooms are picked seed-deterministically, so more rooms
+        # never inflate the floor's chest/bone-pile total beyond ~1.25x.
+        reference_rooms = max(1.0, zone.room_count * LEGACY_ROOM_REFERENCE_FACTOR)
+        furnished = int(math.floor(0.55 * LOOT_MULTIPLIER
+                                   * max(1.0, reference_rooms - 3.0) + 0.5))
+        rng.shuffle(rooms)
+        for room in rooms[:min(len(rooms), furnished)]:
+            # Among the selected rooms a chest, a heap, both or (rarely)
+            # neither is rolled with the original conditional probabilities.
             roll = rng.random()
             want_chest = roll < 0.45 or 0.90 <= roll < 0.96
             want_pile = 0.45 <= roll < 0.96
@@ -2915,11 +2997,16 @@ class DungeonGenerator:
                 spot = self._prop_spot(level, room, rng, 12)
                 if spot is not None:
                     px, py = spot
+                    # Chest content is scaled by LOOT_MULTIPLIER as well: the
+                    # gear count roll keeps its 1..3 range with a scaled mean
+                    # and the food drop chance is scaled (0.8 -> 1.0 max).
+                    content_count = loot_scaled_amount(rng.randint(1, 3), rng)
                     loot = [gear_drop(rng.choice(table), rng, level.floor)
-                            for _ in range(rng.randint(1, 3))]
+                            for _ in range(content_count)]
                     # Chests are the most reliable meal: nearly every one holds
                     # food, so opening a chest keeps the hunger cycle going.
-                    if rng.random() < 0.8:
+                    food_chance = min(1.0, 0.8 * LOOT_MULTIPLIER)
+                    if rng.random() < food_chance:
                         loot.append(weighted_food_key(rng))
                     # No random upgrade scroll here: the Scroll of Upgrade is
                     # a regional limited drop (3 per 5 floors).
@@ -4689,9 +4776,16 @@ class DungeonGenerator:
         """A shrine: one raised altar tile flanked by burning lamps."""
         self._solidify_room(level, room)
         centre = room.center
-        tile = next(((tx, ty) for tx, ty in self._room_floor_tiles(level, room)
-                     if abs(tx - centre[0]) + abs(ty - centre[1]) <= 2),
-                    None)
+        floor_tiles = self._room_floor_tiles(level, room)
+        # Keep the shrine off the boundary ring: _secure_passages protects the
+        # room openings there and would strip an altar sitting on the rim.
+        interior = [(tx, ty) for tx, ty in floor_tiles
+                    if room.x < tx < room.x + room.w - 1
+                    and room.y < ty < room.y + room.h - 1]
+        pool = interior or floor_tiles
+        tile = min(pool, key=lambda t: (abs(t[0] - centre[0])
+                                        + abs(t[1] - centre[1]), t[1], t[0]),
+                   default=None)
         if tile is None:
             return False
         self._clear_obstacles(level, room, tile[0] - 1, tile[1] - 1,
@@ -4801,14 +4895,25 @@ class DungeonGenerator:
                         (room.x + room.w + 1, ty), "right")
         horizontal = [spot for spot in openings if spot[2] in ("top", "bottom")]
         vertical = [spot for spot in openings if spot[2] in ("left", "right")]
-        if not horizontal or not vertical:
+        if not openings:
             return False
         rng.shuffle(horizontal)
         rng.shuffle(vertical)
+        # On the 1.5x layouts many rooms have a single entrance corridor, so
+        # an L is also built from one opening: along its own wall to a corner,
+        # then along the adjacent wall.  Any extra openings are joined along
+        # the boundary ring after the main L is chosen.
+        boundary = set()
+        for tx in range(room.x, room.x + room.w):
+            boundary.add((tx, room.y))
+            boundary.add((tx, room.y + room.h - 1))
+        for ty in range(room.y, room.y + room.h):
+            boundary.add((room.x, ty))
+            boundary.add((room.x + room.w - 1, ty))
         # An L needs both a horizontal and a vertical leg.  Prefer a pair
         # where both legs are at least two tiles (an elongated L), then the
         # longest strip.
-        candidates: list[tuple[int, bool, list[tuple[int, int]]]] = []
+        candidates: list[tuple[bool, bool, int, list[tuple[int, int]]]] = []
         for ax, ay, _aside in horizontal:
             for bx, by, _bside in vertical:
                 if (ax, ay) == (bx, by):
@@ -4832,16 +4937,71 @@ class DungeonGenerator:
                         if room.contains(*tile)]
                 if len(path) < 4:
                     continue
-                if not all(tx in (room.x, room.x + room.w - 1)
-                           or ty in (room.y, room.y + room.h - 1)
-                           for tx, ty in path):
+                if not all(tile in boundary for tile in path):
                     continue
                 both_legs = min(abs(bx - ax), abs(by - ay)) >= 2
-                candidates.append((len(path), both_legs, path))
+                candidates.append((True, both_legs, len(path), path))
+        # Single-opening L candidates (one for every wall direction).
+        for ox, oy, side in openings:
+            if side in ("top", "bottom"):
+                row = oy
+                for corner_x, tx_step in ((room.x, -1), (room.x + room.w - 1, 1)):
+                    path = [(tx, row) for tx in range(
+                        ox, corner_x + tx_step, tx_step)]
+                    far_y = room.y + room.h - 1 if side == "top" else room.y
+                    ty_step = 1 if far_y >= row else -1
+                    path += [(corner_x, ty) for ty in range(row + ty_step,
+                                                             far_y + ty_step, ty_step)]
+                    path = [tile for tile in dict.fromkeys(path)
+                            if room.contains(*tile)]
+                    if len(path) >= 4 and all(tile in boundary for tile in path):
+                        candidates.append((False, True, len(path), path))
+            else:
+                col = ox
+                for corner_y, ty_step in ((room.y, -1), (room.y + room.h - 1, 1)):
+                    path = [(col, ty) for ty in range(
+                        oy, corner_y + ty_step, ty_step)]
+                    far_x = room.x + room.w - 1 if side == "left" else room.x
+                    tx_step = 1 if far_x >= col else -1
+                    path += [(tx, corner_y) for tx in range(col + tx_step,
+                                                             far_x + tx_step, tx_step)]
+                    path = [tile for tile in dict.fromkeys(path)
+                            if room.contains(*tile)]
+                    if len(path) >= 4 and all(tile in boundary for tile in path):
+                        candidates.append((False, True, len(path), path))
         if not candidates:
             return False
-        candidates.sort(key=lambda item: (item[1], item[0]), reverse=True)
-        path = candidates[0][2]
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        path = list(candidates[0][3])
+        # Join every remaining opening to the strip along the boundary ring so
+        # no doorway loses its footing and every room stays reachable.
+        path_set = set(path)
+        for ox, oy, _side in openings:
+            start = (ox, oy)
+            if start in path_set:
+                continue
+            previous: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+            queue = [start]
+            found = None
+            while queue and found is None:
+                current = queue.pop(0)
+                if current in path_set:
+                    found = current
+                    break
+                cx, cy = current
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy),
+                               (cx, cy + 1), (cx, cy - 1)):
+                    nxt = (nx, ny)
+                    if nxt in boundary and nxt not in previous:
+                        previous[nxt] = current
+                        queue.append(nxt)
+            if found is not None:
+                node = found
+                while node is not None and node not in path_set:
+                    path.insert(0, node)
+                    path_set.add(node)
+                    node = previous[node]
+        path = list(dict.fromkeys(path))
         saved = {(tx, ty): level.tile(tx, ty)
                  for ty in range(room.y, room.y + room.h)
                  for tx in range(room.x, room.x + room.w)}

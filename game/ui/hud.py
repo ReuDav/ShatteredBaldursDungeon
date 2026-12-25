@@ -873,8 +873,14 @@ class HUD:
             ("menu", "Menü", False),
         )
         x = VIEW_W - 336
+        # Keep the camera/save/menu row under the minimap whatever height it
+        # has (the minimap is resizable and its height is persisted).
+        top = 176
+        minimap = getattr(game, "minimap", None)
+        if minimap is not None:
+            top = max(top, minimap.rect.bottom + 8)
         for action, label, disabled in entries:
-            rect = pygame.Rect(x, 176, 104, 24)
+            rect = pygame.Rect(x, top, 104, 24)
             hover = rect.collidepoint(mouse_pos) and not disabled
             T.panel(surface, rect, (44, 36, 26) if hover else (28, 24, 19),
                     T.GOLD_BRIGHT if hover else
