@@ -30,6 +30,7 @@ from game.data.item_lore import (item_description,
 from game.paths import save_dir
 from game.render3d.preview import draw_item_preview
 from game.ui import theme as T
+from game.ui.item_grid import ItemGrid, item_category
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 UPGRADE_GREEN = (124, 224, 128)
@@ -96,14 +97,6 @@ def _gear_fully_identified(key: str, player) -> bool:
 
 
 class HUD:
-    #: Backpack and merchant grids: 5 columns x 6 rows per page, up to 5 pages
-    #: (5 x 30 = 150 slots).
-    GRID_COLS = 5
-    GRID_ROWS = 6
-    GRID_PER_PAGE = GRID_COLS * GRID_ROWS
-    GRID_MAX_PAGES = 5
-    GRID_GAP = 6
-
     def __init__(self) -> None:
         self.slot_rects: list[tuple[pygame.Rect, str]] = []
         self.inventory_rows: list[tuple[pygame.Rect, str, str, str]] = []
@@ -136,16 +129,10 @@ class HUD:
         self.quick_swap_close_rect = pygame.Rect(0, 0, 0, 0)
         # Scroll offsets for the three long panels (pixels, clamped by their
         # draw methods).  The wheel scrolls whichever panel is open.
-        # The backpack pages turn instead of scrolling: these are the live
-        # page index, the number of pages, and the arrow hit boxes.
-        self.inventory_page = 0
-        self.inventory_pages = 1
-        self.inventory_nav: list[tuple[pygame.Rect, int]] = []
-        self.shop_page = 0
-        self.shop_pages = 1
-        self.shop_sell_page = 0
-        self.shop_sell_pages = 1
-        self.shop_nav: list[tuple[pygame.Rect, str, int]] = []
+        # The backpack and both halves of the counter scroll by category.
+        self.bag_grid = ItemGrid(5)
+        self.shop_buy_grid = ItemGrid(5, cell_height=64)
+        self.shop_sell_grid = ItemGrid(5, cell_height=64)
         self.shop_hover: tuple[str | None, str] | None = None
         self.upgrade_page = 0
         self.upgrade_pages = 1
@@ -187,16 +174,20 @@ class HUD:
                 return index
         return None
 
-    def turn_inventory_page(self, delta: int) -> None:
-        self.inventory_page = max(0, min(self.inventory_pages - 1,
-                                         self.inventory_page + delta))
-
-    def inventory_nav_at(self, pos):
-        """-1 / +1 for the arrow under the cursor, None when there is none."""
-        for rect, delta in self.inventory_nav:
-            if rect.collidepoint(pos):
-                return delta
-        return None
+    def bag_key(self, key: int) -> bool:
+        """Keyboard control of the backpack list; True when used."""
+        grid = self.bag_grid
+        if key == pygame.K_TAB:
+            grid.cycle_category(-1 if pygame.key.get_mods() & pygame.KMOD_SHIFT else 1)
+        elif key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
+            grid.page(1 if key == pygame.K_PAGEDOWN else -1)
+        elif key in (pygame.K_HOME, pygame.K_END):
+            grid.scroll_to(key == pygame.K_END)
+        elif key in (pygame.K_UP, pygame.K_DOWN):
+            grid.scroll_rows(1 if key == pygame.K_DOWN else -1)
+        else:
+            return False
+        return True
 
     def end_screen_button_at(self, pos):
         for rect, action in self.end_screen_buttons:
@@ -231,18 +222,6 @@ class HUD:
         if border is not None:
             pygame.draw.rect(surface, border, rect, 1)
 
-    def _grid_cells(self, area: pygame.Rect) -> list[pygame.Rect]:
-        """The 5 x 6 paged icon grid inside ``area``."""
-        gap = self.GRID_GAP
-        cw = max(16, (area.width - gap * (self.GRID_COLS - 1)) // self.GRID_COLS)
-        ch = max(16, (area.height - gap * (self.GRID_ROWS - 1)) // self.GRID_ROWS)
-        return [
-            pygame.Rect(area.x + col * (cw + gap),
-                        area.y + row * (ch + gap), cw, ch)
-            for row in range(self.GRID_ROWS)
-            for col in range(self.GRID_COLS)
-        ]
-
     def _grid_icon(self, surface, kind: str, key: str, player, rect: pygame.Rect) -> None:
         """Draw only the item icon inside a grid cell (cached 3D preview)."""
         base = player.gear_base(key)
@@ -274,7 +253,7 @@ class HUD:
                     if signature is not None:
                         coat = signature[0]
             draw_item_preview(surface, inner, sprite, color, 0.55,
-                              relative=(kind == "weapon"), enchant=coat)
+                              enchant=coat, slant=(kind == "weapon"))
         except Exception:
             pygame.draw.circle(surface, color, inner.center,
                                max(4, min(inner.width, inner.height) // 3))
@@ -290,20 +269,14 @@ class HUD:
                 return delta
         return None
 
-    def turn_shop_page(self, delta: int, side: str = "buy") -> None:
-        if side == "sell":
-            self.shop_sell_page = max(0, min(self.shop_sell_pages - 1,
-                                             self.shop_sell_page + delta))
-        else:
-            self.shop_page = max(0, min(self.shop_pages - 1,
-                                        self.shop_page + delta))
+    @property
+    def shop_grids(self) -> tuple[ItemGrid, ItemGrid]:
+        return self.shop_buy_grid, self.shop_sell_grid
 
-    def shop_nav_at(self, pos):
-        """(side, -1/+1) for the counter arrow under the cursor."""
-        for rect, side, delta in self.shop_nav:
-            if rect.collidepoint(pos):
-                return side, delta
-        return None
+    def release_grids(self) -> None:
+        """No scroll bar stays grabbed once the button is up."""
+        for grid in (self.bag_grid, *self.shop_grids):
+            grid.release()
 
     def turn_swap_page(self, delta: int) -> None:
         self.swap_page = max(0, min(self.swap_pages - 1, self.swap_page + delta))
@@ -487,7 +460,6 @@ class HUD:
     def draw(self, surface, game, mouse_pos) -> None:
         self.slot_rects = []
         self.inventory_rows = []
-        self.inventory_nav = []
         self.end_screen_buttons = []
         self.top_buttons = []
         self.game_menu_buttons = []
@@ -1246,7 +1218,7 @@ class HUD:
 
         # The left column is the hero sheet only: exactly the one weapon, the
         # one body armour and the one shield the hero is wearing, listed above.
-        # Every other owned piece belongs to the backpack pages on the right.
+        # Every other owned piece belongs to the backpack list on the right.
         y += 24
         T.text(surface, "Tulajdonságok", (left.x + 14, y + 8), 13, T.GOLD, bold=True)
         y += 28
@@ -1302,25 +1274,8 @@ class HUD:
         consumables.sort(key=lambda pair: pair[1])
         entries = weapons + gear_rows + consumables
 
-        # Paging, not scrolling: a 5 x 6 icon grid per page (30 cells), up to
-        # five pages (5 x 30 = 150 slots).  Only pages that hold items exist,
-        # so the counter never promises an empty page.
-        per_page = self.GRID_PER_PAGE
-        pages = max(1, min(self.GRID_MAX_PAGES,
-                           -(-len(entries) // per_page) if entries else 1))
-        self.inventory_pages = pages
-        self.inventory_page = max(0, min(pages - 1, self.inventory_page))
-        page_entries = entries[self.inventory_page * per_page:
-                               (self.inventory_page + 1) * per_page]
-        area = pygame.Rect(right.x + 10, right.y + 34,
-                           right.width - 20, right.height - 34 - 36)
-        cells = self._grid_cells(area)
-        hovered: tuple[str, str] | None = None
-        for index, (kind, key) in enumerate(page_entries):
-            if index >= len(cells):
-                break
-            cell = cells[index]
-            hover = cell.collidepoint(mouse_pos)
+        def draw_cell(cell, visible, payload, hover) -> None:
+            kind, key = payload
             level = upgrade_of(key)
             base = player.gear_base(key)
             equipped = ((key == player.weapon_key) if kind == "weapon" else
@@ -1368,23 +1323,19 @@ class HUD:
             else:
                 entry = CONSUMABLES.get(base) or KEYS.get(base)
             name = entry.name if entry is not None else base
-            self.inventory_rows.append((cell, kind, key, name))
-            if hover:
-                hovered = (kind, key)
-        if not entries:
-            T.text(surface, "Üres.", (right.centerx, right.y + 120), 14,
-                   T.PARCHMENT_DIM, align="center")
-        elif len(entries) > self.GRID_MAX_PAGES * per_page:
-            T.text(surface, "A hátizsák megtelt - a további tárgyak nem férnek el.",
-                   (right.centerx, right.y + 18), 10, (226, 138, 116),
-                   align="center")
-        self.inventory_nav += self._draw_pager(
-            surface, mouse_pos, right.centerx, right.bottom - 28,
-            self.inventory_page, pages)
+            self.inventory_rows.append((visible, kind, key, name))
+
+        area = pygame.Rect(right.x + 10, right.y + 32,
+                           right.width - 20, right.height - 42)
+        hovered = self.bag_grid.draw(
+            surface, area,
+            [(item_category(player.gear_base(key)), upgrade_of(key) > 0, (kind, key))
+             for kind, key in entries],
+            mouse_pos, draw_cell, "Üres a hátizsák.")
         if hovered is not None:
             self._item_tooltip(surface, game, mouse_pos, hovered[0], hovered[1])
         T.text(surface, "Bal klikk: felszerelés / használat · Jobb klikk: eldobás · "
-                        "Shift+klikk vagy középső klikk: vizsgálat · G: eldobás · "
+                        "Shift+klikk: vizsgálat · Görgő: lapozás · Tab: kategória · "
                         "1-6 hosszan: gyorshely-csere",
                (panel.centerx, panel.bottom - 26), 11, T.PARCHMENT_DIM, align="center")
 
@@ -1411,8 +1362,9 @@ class HUD:
                     ((40, 34, 26) if hover else (30, 26, 21)),
                     T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1)
             if ability is not None:
-                self._draw_icon(surface, key, rect.inflate(-8, -8), True, ability.icon)
-                T.text(surface, ability.name[:14], (rect.x + 30, rect.y + 9), 10,
+                self._draw_icon(surface, key, pygame.Rect(rect.x + 3, rect.y + 4, 26, 26),
+                                True, ability.icon)
+                T.text(surface, ability.name[:14], (rect.x + 37, rect.y + 10), 10,
                        T.PARCHMENT)
             x += 122
         hint = ("Válassz két helyet a cseréhez" if selected is None
@@ -1566,14 +1518,13 @@ class HUD:
         T.text(surface, "Eladható holmid", (right.x + 12, right.y + 8), 14, T.GOLD,
                bold=True)
         self.shop_rows = []
-        self.shop_nav = []
         self.shop_hover = None
 
         def upgrade_of(key: str) -> int:
             return gear_visible_upgrade(key, player)
 
-        # Same 5 x 6 paged icon grid as the backpack for both halves of the
-        # counter: buy wares on the left, sellable goods on the right.
+        # Both halves of the counter use the backpack's scrolling categories:
+        # wares on the left, the hero's sellable goods on the right.
         available: list[tuple[int, dict]] = []
         displayed: list[tuple[int, dict]] = []
         for index, entry in enumerate(shop["stock"]):
@@ -1589,21 +1540,11 @@ class HUD:
             -int(curse_level(pair[1]["key"]) > 0), pair[0]))
         buy_entries = [("buy", index, entry) for index, entry in available]
         buy_entries += [("resale", index, entry) for index, entry in displayed]
-        buy_per = self.GRID_PER_PAGE
-        self.shop_pages = max(1, min(self.GRID_MAX_PAGES,
-                                     -(-len(buy_entries) // buy_per)
-                                     if buy_entries else 1))
-        self.shop_page = max(0, min(self.shop_pages - 1, self.shop_page))
-        buy_area = pygame.Rect(left.x + 10, left.y + 30,
-                               left.width - 20, left.height - 34 - 36)
-        buy_cells = self._grid_cells(buy_area)
-        for cell_index, (tag, index, entry) in enumerate(
-                buy_entries[self.shop_page * buy_per:
-                            (self.shop_page + 1) * buy_per]):
-            cell = buy_cells[cell_index]
+
+        def draw_ware(cell, visible, payload, hover) -> None:
+            tag, index, entry = payload
             key = entry["key"] if tag == "buy" else entry["display_key"]
             kind = _gear_kind(player, key) or "consumable"
-            hover = cell.collidepoint(mouse_pos)
             if tag == "buy":
                 price = int(entry["price"])
             else:
@@ -1623,27 +1564,30 @@ class HUD:
                     UPGRADE_GREEN if upgrade_of(key) else
                     (T.GOLD_BRIGHT if hover else (56, 50, 40)),
                     cursed=is_cursed(key) and gear_curse_visible(key, player))
-            self._grid_icon(surface, kind, key, player, cell)
+            self._grid_icon(surface, kind, key, player, pygame.Rect(
+                cell.x, cell.y - 1, cell.width, cell.height - 11))
             if tag == "resale":
                 T.text(surface, "vissza", (cell.x + 4, cell.y + 3), 9,
                        (150, 196, 156), shadow=False)
-            T.text(surface, f"{price} ar.", (cell.centerx, cell.bottom - 16), 11,
+            T.text(surface, f"{price} ar." if price > 0 else "Ingyen", (cell.centerx, cell.bottom - 16), 11,
+                   (150, 214, 132) if price <= 0 else
                    T.GOLD_BRIGHT if affordable else (196, 104, 92),
                    align="center", shadow=False)
-            self.shop_rows.append((cell, tag, index))
+            self.shop_rows.append((visible, tag, index))
             if hover:
                 self.shop_hover = (
                     kind, key,
                     "Bal klikk: visszavásárlás · Jobb klikk: vizsgálat"
                     if tag == "resale" else
                     "Bal klikk: vásárlás · Jobb klikk: vizsgálat")
-        if not buy_entries:
-            T.text(surface, "Minden elfogyott - gyere vissza később.",
-                   (left.centerx, left.y + 90), 12, T.PARCHMENT_DIM,
-                   align="center")
-        self.shop_nav += self._draw_pager(
-            surface, mouse_pos, left.centerx, left.bottom - 26,
-            self.shop_page, self.shop_pages, tag=("buy",))
+        self.shop_buy_grid.draw(
+            surface, pygame.Rect(left.x + 10, left.y + 30,
+                                 left.width - 20, left.height - 40),
+            [(item_category(player.gear_base(ware)), upgrade_of(ware) > 0,
+              (tag, index, entry))
+             for tag, index, entry in buy_entries
+             for ware in (entry["key"] if tag == "buy" else entry["display_key"],)],
+            mouse_pos, draw_ware, "Minden elfogyott - gyere vissza később.")
 
         sell_entries: list[tuple[str, str]] = []
         worn = {player.weapon_key, player.armor_key,
@@ -1665,51 +1609,42 @@ class HUD:
                 sell_entries.append(("consumable", key))
         sell_entries.sort(key=lambda pair: (
             -upgrade_of(pair[1]), 0 if pair[1] in worn else 1, pair[1]))
-        sell_per = self.GRID_PER_PAGE
-        self.shop_sell_pages = max(1, min(self.GRID_MAX_PAGES,
-                                          -(-len(sell_entries) // sell_per)
-                                          if sell_entries else 1))
-        self.shop_sell_page = max(0, min(self.shop_sell_pages - 1,
-                                         self.shop_sell_page))
-        sell_area = pygame.Rect(right.x + 10, right.y + 30,
-                                right.width - 20, right.height - 34 - 36)
-        sell_cells = self._grid_cells(sell_area)
-        for cell_index, (kind, key) in enumerate(
-                sell_entries[self.shop_sell_page * sell_per:
-                             (self.shop_sell_page + 1) * sell_per]):
-            cell = sell_cells[cell_index]
+
+        def draw_goods(cell, visible, payload, hover) -> None:
+            kind, key = payload
             count = player.item_count(key)
             equipped = ((key == player.weapon_key and count <= 1)
                         or (key == player.armor_key and count <= 1)
                         or (key == player.helm_key and count <= 1)
                         or (key == player.shield_key and count <= 1))
             price = game._shop_sell_price(key)
-            hover = cell.collidepoint(mouse_pos) and not equipped
+            hover = hover and not equipped
             self._inventory_row_fill(
                 surface, cell, upgrade_of(key), False, hover,
                 UPGRADE_GREEN if upgrade_of(key) else
                 (T.GOLD_BRIGHT if hover else (56, 50, 40)),
                 cursed=is_cursed(key) and gear_curse_visible(key, player))
-            self._grid_icon(surface, kind, key, player, cell)
+            self._grid_icon(surface, kind, key, player, pygame.Rect(
+                cell.x, cell.y - 1, cell.width, cell.height - 11))
             if equipped:
                 T.text(surface, "X", (cell.x + 5, cell.y + 3), 12,
                        T.GOLD_BRIGHT, bold=True, shadow=False)
-            T.text(surface, "viselt" if equipped else f"+{price}",
+            T.text(surface, "viselt" if equipped else
+                   f"+{price}" if price > 0 else "leadás",
                    (cell.centerx, cell.bottom - 16), 11,
                    (140, 126, 112) if equipped else T.GOLD_BRIGHT,
                    align="center", shadow=False)
             if not equipped:
-                self.shop_rows.append((cell, "sell", key))
+                self.shop_rows.append((visible, "sell", key))
                 if hover:
                     self.shop_hover = (kind, key,
                                        "Bal klikk: eladás · Jobb klikk: vizsgálat")
-        if not sell_entries:
-            T.text(surface, "Nincs eladható tárgy a hátizsákban.",
-                   (right.centerx, right.y + 90), 12, T.PARCHMENT_DIM,
-                   align="center")
-        self.shop_nav += self._draw_pager(
-            surface, mouse_pos, right.centerx, right.bottom - 26,
-            self.shop_sell_page, self.shop_sell_pages, tag=("sell",))
+        self.shop_sell_grid.draw(
+            surface, pygame.Rect(right.x + 10, right.y + 30,
+                                 right.width - 20, right.height - 40),
+            [(item_category(player.gear_base(key)), upgrade_of(key) > 0, (kind, key))
+             for kind, key in sell_entries],
+            mouse_pos, draw_goods, "Nincs eladható tárgy a hátizsákban.")
 
         T.text(surface, "Esc, a Bezárás gomb vagy a háttérre kattintás: kilépés a pulttól.",
                (panel.centerx, panel.bottom - 22), 11, T.PARCHMENT_DIM,
@@ -2433,8 +2368,9 @@ class HUD:
             hover = rect.collidepoint(mouse_pos)
             T.panel(surface, rect, (56, 44, 29) if hover else (36, 30, 23),
                     T.GOLD_BRIGHT if hover else T.GOLD_DIM, 2)
-            T.text(surface, label, (rect.centerx, rect.y + 5), 14,
-                   T.GOLD_BRIGHT if hover else T.PARCHMENT, bold=True, align="center")
+            T.text(surface, label, (rect.centerx, rect.y + 6), 16,
+                   T.GOLD_BRIGHT if hover else T.PARCHMENT, bold=True,
+                   align="center", title=True)
             self.game_menu_buttons.append((rect, action))
             y += 40
 
@@ -2646,6 +2582,8 @@ class HUD:
         # The green sale/purchase toast must never cover the merchant's rows:
         # while the counter is open it moves to the bottom edge instead.
         toast_y = LOGICAL_H - 42 if getattr(game, "shop_open", False) else 194
+        if game.show_inventory or game.show_menu or game.show_help:
+            toast_y = 8                 # above the window, not over its items
         rect = pygame.Rect(LOGICAL_W // 2 - width // 2, toast_y, width, 30)
         T.panel(surface, rect, (24, 30, 22), T.GOLD, 1, inner=False)
         T.text(surface, text[:110], (rect.centerx, rect.y + 6), 14,

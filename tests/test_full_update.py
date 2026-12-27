@@ -108,45 +108,79 @@ class TestTorchLightZoom(unittest.TestCase):
         self.assertEqual(torch_lights(), [])
 
 
-class TestInventoryPaging(unittest.TestCase):
+class TestInventoryScrolling(unittest.TestCase):
     def _fill(self, game: Game, count: int = 26) -> None:
         for key in list(WEAPONS)[:count]:
             game._give_item(key)
 
-    def test_arrows_and_page_count_follow_the_items(self):
+    def test_wheel_reaches_every_item_and_stops_at_both_ends(self):
         game = fresh_game(seed=3)
         game.show_inventory = True
-        self._fill(game)
+        self._fill(game, 60)
         game.draw()
-        hud = game.hud
-        self.assertGreater(hud.inventory_pages, 1)
-        self.assertEqual(hud.inventory_page, 0)
-        # On the first page there is nothing to the left.
-        self.assertEqual([delta for _rect, delta in hud.inventory_nav], [1])
+        grid = game.hud.bag_grid
+        self.assertGreater(grid.max_scroll, 0)
+        seen = set()
+        for _ in range(60):
+            for rect, _kind, key, _name in game.hud.inventory_rows:
+                self.assertTrue(grid.view.contains(rect), key)
+                seen.add(key)
+            game._wheel_zoom(-1)
+            for _frame in range(12):
+                game.hud.draw(game.canvas, game, (0, 0))
+        self.assertEqual(grid.scroll, grid.max_scroll)
+        owned = {key for key in game.player.inventory
+                 if game.player.item_count(key) > 0 and key != "floor_key"}
+        self.assertLessEqual(owned, seen)
+        game._wheel_zoom(500)
+        for _frame in range(30):
+            game.hud.draw(game.canvas, game, (0, 0))
+        self.assertEqual(grid.scroll, 0)
 
-        right = next(rect for rect, delta in hud.inventory_nav if delta == 1)
-        game._on_click(right.center, 1)
+    def test_scroll_bar_drag_and_release(self):
+        game = fresh_game(seed=3)
+        game.show_inventory = True
+        self._fill(game, 60)
         game.draw()
-        self.assertEqual(hud.inventory_page, 1)
+        grid = game.hud.bag_grid
+        before = dict(game.player.inventory)
+        game._on_click(grid.thumb.center, 1)
+        self.assertTrue(grid.dragging)
+        game.hud.draw(game.canvas, game, (grid.track.x, grid.track.bottom + 50))
+        self.assertEqual(grid.scroll, grid.max_scroll)
+        game._on_release(grid.track.center, 1)
+        self.assertFalse(grid.dragging)
+        self.assertTrue(game.show_inventory)
+        self.assertEqual(before, dict(game.player.inventory))
 
-        # Walk to the last page: only the left arrow is left over.
-        for _ in range(hud.inventory_pages):
-            page = hud.inventory_page
-            nav = [delta for _rect, delta in hud.inventory_nav]
-            if page == hud.inventory_pages - 1:
-                self.assertEqual(nav, [-1])
-                break
-            game._on_click(next(rect for rect, delta in hud.inventory_nav
-                                if delta == 1).center, 1)
+    def test_categories_filter_and_fall_back_when_emptied(self):
+        game = fresh_game(seed=5)
+        for key in ("bread", "sword+2", "javelin", "frost", "terror"):
+            game._give_item(key)
+        game.player.mark_gear_known("sword+2")
+        game.show_inventory = True
+        game.draw()
+        grid = game.hud.bag_grid
+        tabs = {category: rect for rect, category in grid.tabs}
+        for category, wanted in (("food", "bread"), ("upgraded", "sword+2"),
+                                 ("thrown", "javelin"), ("potion", "frost"),
+                                 ("scroll", "terror")):
+            game._on_click(tabs[category].center, 1)
             game.draw()
-            self.assertGreater(hud.inventory_page, page)
+            keys = [key for _r, _kind, key, _n in game.hud.inventory_rows]
+            self.assertIn(wanted, keys, category)
+        game._on_click(tabs["food"].center, 1)
+        for key in ("bread", "ration", "meat", "fruit"):
+            game.player.inventory.pop(key, None)
+        game.draw()
+        self.assertEqual(grid.category, "all")
+        self.assertTrue(game.hud.inventory_rows)
 
-    def test_a_small_backpack_has_no_arrows(self):
+    def test_a_small_backpack_does_not_scroll(self):
         game = fresh_game(seed=4)
         game.show_inventory = True
         game.draw()
-        self.assertEqual(game.hud.inventory_pages, 1)
-        self.assertEqual(game.hud.inventory_nav, [])
+        self.assertEqual(game.hud.bag_grid.max_scroll, 0)
 
     def test_the_left_column_lists_only_the_worn_gear(self):
         game = fresh_game(seed=6)

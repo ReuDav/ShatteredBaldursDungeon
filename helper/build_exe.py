@@ -24,7 +24,7 @@ Usage
 
 Targets
 -------
-game, floor, new_floor (ShatteredNewFloorViewer), item, entity, icon,
+game, floor, new_floor (ShatteredNewFloorViewer), dojo (ShatteredDojo), item, entity, icon,
 weapon_fit (weapon_fit_harness), editor.
 ``all`` builds every target, including ``new_floor`` and ``weapon_fit``.
 
@@ -48,6 +48,7 @@ from pathlib import Path
 APP_NAME = "ShatteredBaldursDungeon"
 FLOOR_VIEWER_NAME = "ShatteredFloorViewer"
 NEW_FLOOR_VIEWER_NAME = "ShatteredNewFloorViewer"
+DOJO_NAME = "ShatteredDojo"
 ITEM_VIEWER_NAME = "ShatteredItemViewer"
 ENTITY_VIEWER_NAME = "ShatteredEntityViewer"
 ICON_VIEWER_NAME = "icon_viewer"
@@ -62,6 +63,7 @@ BUILD_TARGETS = {
               "helper.seed_map_viewer"),
     "new_floor": ("helper/new_floor_viewer_main.py", NEW_FLOOR_VIEWER_NAME,
                   True, "game.ui.new_floor_viewer"),
+    "dojo": ("helper/dojo_main.py", DOJO_NAME, True, "game.ui.dojo"),
     "item": ("helper/item_viewer_main.py", ITEM_VIEWER_NAME, True,
              "helper.item_viewer"),
     "entity": ("helper/entity_viewer_main.py", ENTITY_VIEWER_NAME, True,
@@ -363,7 +365,7 @@ def main(argv=None) -> int:
     parser.add_argument("--no-gui", action="store_true", help="never open the GUI")
     parser.add_argument("--name", default=None)
     parser.add_argument("--target",
-                        choices=("game", "floor", "new_floor", "item", "entity",
+                        choices=("game", "floor", "new_floor", "dojo", "item", "entity",
                                  "icon", "editor", "weapon_fit", "all"),
                         default="game",
                         help="which executable to build: game, floor, new_floor "
@@ -380,7 +382,7 @@ def main(argv=None) -> int:
         print(message)
         return 0 if ok else 1
     if args.build or args.no_gui:
-        targets = (["game", "floor", "new_floor", "item", "entity", "icon",
+        targets = (["game", "floor", "new_floor", "dojo", "item", "entity", "icon",
                     "weapon_fit", "editor"]
                    if args.target == "all" else [args.target])
         if args.name:

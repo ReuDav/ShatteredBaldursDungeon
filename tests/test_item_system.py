@@ -125,16 +125,17 @@ class TestItemSystem(unittest.TestCase):
         self.assertEqual(entry["price"], item_buy_price("ankh", 6))
         self.assertEqual(item_visual("ankh"), "item_ankh")
         self.assertIsNotNone(models.build_model("item_ankh"))
-        # Open the 5 x 6 paged shop grid and check Ankh is on offer.
+        # Open the scrolling shop grid and check Ankh is on offer.
         self.game.player.x, self.game.player.y = shop["keeper"]
         self.game._update_shop()
         self.assertTrue(self.game.shop_open)
+        self.game.hud.shop_buy_grid.set_category("other")
         self.game.draw()
         offered = [self.game._shop_entry(payload)["key"]
                    for _rect, tag, payload in self.game.hud.shop_rows
                    if tag == "buy"]
         self.assertIn("ankh", offered)
-        self.assertLessEqual(len(self.game.hud.shop_rows), self.game.hud.GRID_PER_PAGE * 2)
+        self.assertTrue(self.game.hud.shop_rows)
         self.game._close_shop(log=False)
         # An owned-free shop ware opens in the fullscreen examiner.
         self.assertEqual(self.game.player.item_count("ankh"), 0)
@@ -220,29 +221,23 @@ class TestItemSystem(unittest.TestCase):
         keys = [key for _rect, _kind, key, _name in self.game.hud.inventory_rows]
         self.assertIn(cursed, keys)
 
-    def test_inventory_is_a_paged_5_by_6_icon_grid(self):
+    def test_inventory_is_a_scrolling_five_column_icon_grid(self):
         player = self.game.player
         for key in list(WEAPONS)[:44]:
             player.add_item(key, 1)
-        expected = len(WORDS := [key for key in player.inventory
-                                 if player.item_count(key) > 0])
-        self.assertGreater(expected, 30)
         self.game.show_inventory = True
         self.game.draw()
         hud = self.game.hud
-        self.assertEqual(len(hud.inventory_rows), 30)
-        self.assertGreaterEqual(hud.inventory_pages, 2)
-        panel = hud.inventory_panel
-        for rect, _kind, _key, _name in hud.inventory_rows:
-            self.assertGreaterEqual(rect.x, panel.x + 24 + 300)
-        page_one = [key for _rect, _kind, key, _name in hud.inventory_rows]
-        hud.inventory_page = 1
-        self.game.draw()
-        self.assertGreater(len(hud.inventory_rows), 0)
-        page_two = [key for _rect, _kind, key, _name in hud.inventory_rows]
-        self.assertTrue(set(page_one).isdisjoint(page_two))
-        self.assertLessEqual(len(set(page_one) | set(page_two)), expected)
-        self.assertLessEqual(hud.inventory_pages, hud.GRID_MAX_PAGES)
+        self.assertGreater(hud.bag_grid.max_scroll, 0)
+        self.assertEqual(len({rect.x for rect, *_rest in hud.inventory_rows}), 5)
+        top = [key for _rect, _kind, key, _name in hud.inventory_rows]
+        self.assertEqual(len(top), len(set(top)))
+        hud.bag_grid.scroll_to(True)
+        for _ in range(30):
+            hud.draw(self.game.canvas, self.game, (0, 0))
+        bottom = [key for _rect, _kind, key, _name in hud.inventory_rows]
+        self.assertTrue(bottom)
+        self.assertNotEqual(top, bottom)
 
     def test_upgrade_menu_lists_worn_gear_first(self):
         player = self.game.player

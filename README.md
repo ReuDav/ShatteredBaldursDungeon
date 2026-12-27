@@ -77,6 +77,7 @@ python helper/build_exe.py --check   # eszközök ellenőrzése
 python helper/build_exe.py --build   # ugyanaz headless módban
 python helper/build_exe.py --build --target floor     # ShatteredFloorViewer
 python helper/build_exe.py --build --target new_floor # ShatteredNewFloorViewer
+python helper/build_exe.py --build --target dojo      # ShatteredDojo
 python helper/build_exe.py --build --target weapon_fit # weapon_fit_harness
 python helper/build_exe.py --build --target item      # ShatteredItemViewer
 python helper/build_exe.py --build --target entity    # ShatteredEntityViewer
@@ -169,6 +170,11 @@ projektben (a PyInstaller munkakönyvtára a `build/pyinstaller/` alatt van).
   füstteszt: `python main.py --new-floor-viewer --smoke-test` vagy
   `ShatteredNewFloorViewer.exe --smoke-test --seed 4242 --depth 12`. Build:
   `python helper/build_exe.py --build --target new_floor`.
+- **`ShatteredDojo`** (`helper/dojo_main.py`, `game/ui/dojo.py`):
+  gyakorlóterem sérthetetlen szalma- és páncélos bábukkal, álló és mozgó
+  céltáblával, mindent ingyen adó boltossal és sebzésmérő táblával.
+  Billentyűk: `B` bolt, `V` kasztváltás, `U` fegyver +1, `N` bábuk páncélja,
+  `R` mérés újra, `X` tábla ki/be. Forrásból: `python main.py --dojo`.
 - **`ShatteredItemViewer`** (`helper/item_viewer.py`): **minden tárgy**
   (fegyverek, páncélok, pajzsok, dobófegyverek, italok, tekercsek, kulcsok,
   ételek, csapdák) valódi 3D mesh-e, középre igazítva. Bal egérgomb + húzás:

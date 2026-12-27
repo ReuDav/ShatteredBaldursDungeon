@@ -4532,3 +4532,7 @@ del _install_heroes
 from game.render3d.potion_models import install as _install_potions
 _install_potions(sys.modules[__name__])
 del _install_potions
+
+# Training dummies of the dojo.
+from game.render3d import dojo_models
+dojo_models.install(sys.modules[__name__])

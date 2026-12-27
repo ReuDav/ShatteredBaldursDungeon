@@ -420,6 +420,11 @@ class Game:
             self.viewer = NewFloorViewer(self)
         self.viewer.activate(depth if depth is not None else self.floor)
 
+    def start_dojo(self, hero_class: str = "harcos") -> None:
+        """Start the training hall (dummies, free shop, damage board)."""
+        from game.ui.dojo import Dojo
+        Dojo(self).activate(hero_class)
+
     def mark_shop_wares_known(self) -> None:
         """Every weapon and armour on the merchant's pedestals is identified.
 
@@ -589,10 +594,8 @@ class Game:
                     }
                 elif event.button in (1, 2, 3):
                     self._on_click(self._mouse_logical(), event.button)
-                elif event.button == 4 and self.mode == "playing":
-                    self._wheel_zoom(1, pygame.key.get_mods())
-                elif event.button == 5 and self.mode == "playing":
-                    self._wheel_zoom(-1, pygame.key.get_mods())
+                # Buttons 4 and 5 are the same notch that also arrives as
+                # MOUSEWHEEL; handling both moved every list two steps.
             elif event.type == pygame.MOUSEMOTION:
                 self._on_motion()
             elif event.type == pygame.MOUSEBUTTONUP:
@@ -603,6 +606,7 @@ class Game:
                 # No key, drag or hold may survive an alt-tab / screenshot.
                 self._window_focused = False
                 self._drag = None
+                self.hud.release_grids()
                 self._quick_hold.clear()
                 self._capture_action = None
                 self.menu.capture = None
@@ -656,14 +660,11 @@ class Game:
         if self.examiner.is_open:
             return
         if self.show_inventory:
-            # The backpack pages instead of scrolling: the wheel turns a page.
-            self.hud.turn_inventory_page(step)
-            self._sfx("ui_page", 0.6)
+            self.hud.bag_grid.scroll_rows(step * abs(direction))
             return
         if self.shop_open:
-            side = "sell" if self.mouse_pos[0] > self.hud.shop_panel.centerx else "buy"
-            self.hud.turn_shop_page(step, side)
-            self._sfx("ui_page", 0.6)
+            right = self.mouse_pos[0] > self.hud.shop_panel.centerx
+            self.hud.shop_grids[right].scroll_rows(step * abs(direction))
             return
         if self.upgrade_menu:
             self.hud.turn_upgrade_page(step)
@@ -708,6 +709,8 @@ class Game:
             camera.rotate(dx * 0.006 * self.mouse_sensitivity)
 
     def _on_release(self, pos, button: int) -> None:
+        if button == 1:
+            self.hud.release_grids()
         drag = self._drag
         if drag is None:
             return
@@ -891,6 +894,8 @@ class Game:
         if self._bound("camera_right", key):
             self.renderer.camera.rotate(math.radians(15.0))
             return
+        if self.show_inventory and self.hud.bag_key(key):
+            return
         if self._bound("camera_zoom_in", key):
             self.renderer.camera.zoom(-1.0)
             return
@@ -936,6 +941,7 @@ class Game:
         if self._bound("inventory", key):
             self.show_inventory = not self.show_inventory
             self.show_help = False
+            self.hud.bag_grid.reset()
             return
         if self.show_inventory and self._bound("drop_item", key):
             self._drop_hovered_item()
@@ -1292,10 +1298,9 @@ class Game:
                 self.show_inventory = False
                 self.super_slot_selected = None
                 return
-            pager = self.hud.inventory_nav_at(pos)
-            if pager:
-                self.hud.turn_inventory_page(pager)
-                self._sfx("ui_page", 0.6)
+            if button == 1 and self.hud.bag_grid.press(pos):
+                if not self.hud.bag_grid.dragging:
+                    self._sfx("ui_page", 0.6)
                 return
             kensai_slot = self.hud.kensai_slot_at(pos)
             if kensai_slot:
@@ -1323,10 +1328,7 @@ class Game:
             if self.hud.shop_close_at(pos):
                 self._close_shop()
                 return
-            pager = self.hud.shop_nav_at(pos)
-            if pager:
-                self.hud.turn_shop_page(pager[1], pager[0])
-                self._sfx("ui_page", 0.6)
+            if button == 1 and any(grid.press(pos) for grid in self.hud.shop_grids):
                 return
             action = self.hud.shop_row_at(pos)
             if action:
@@ -1517,8 +1519,8 @@ class Game:
         self.shop_dismissed = False
         self.shop_open = True
         self.paused = True
-        self.hud.shop_page = 0
-        self.hud.shop_sell_page = 0
+        for grid in self.hud.shop_grids:
+            grid.reset()
         self._sfx("ui_click", 0.55)
         kx, ky = shop["keeper"]
         self.log.add("A boltos felemeli a lámpását: „Nézz körül, vándor! ”",
@@ -2124,7 +2126,7 @@ class Game:
             entry["cursed"] = False
             self._sfx("gold", 0.95)
             self.log.add(f"Visszavásárolva: {item_display_name(key, self.player)} "
-                         f"({price} arany).", "loot")
+                         f"({f'{price} arany' if price > 0 else 'ingyen'}).", "loot")
             self.notify(f"Visszavásárolva: {item_display_name(key, self.player)}")
             return True
         if entry.get("sold"):
@@ -2146,7 +2148,7 @@ class Game:
         self._give_item(key)
         self._sfx("gold", 0.95)
         self.log.add(f"Megvásárolva: {item_display_name(key, self.player)} "
-                     f"({price} arany).", "loot")
+                     f"({f'{price} arany' if price > 0 else 'ingyen'}).", "loot")
         self.notify(f"Megvásárolva: {item_display_name(key, self.player)}")
         return True
 

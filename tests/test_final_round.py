@@ -237,19 +237,21 @@ class TestResaleDisplay(unittest.TestCase):
         self.assertTrue(entry.get("sold_by_player"))
         self.assertTrue(entry.get("cursed"))
         self.assertTrue(is_cursed(entry["display_key"]))
-        # The 5 x 6 paged shop grid shows the resale as its own row.
+        # The scrolling shop grid shows the resale as its own cell.
         game.player.x, game.player.y = shop["keeper"]
         game._update_shop()
         self.assertTrue(game.shop_open)
         game.draw()
-        # Player-sold wares follow the generated stock; turn to the last page
-        # of the paged 5 x 6 grid so the resale is in view.
-        game.hud.shop_page = game.hud.shop_pages - 1
-        game.draw()
-        resale_rows = [payload for _rect, tag, payload in game.hud.shop_rows
-                       if tag == "resale"]
-        self.assertTrue(resale_rows)
-        self.assertLessEqual(len(game.hud.shop_rows) // 2, game.hud.GRID_PER_PAGE * 2)
+        # Scroll through the whole counter: the resale has to turn up.
+        grid = game.hud.shop_buy_grid
+        found = False
+        while True:
+            game.hud.draw(game.canvas, game, (0, 0))
+            found |= any(tag == "resale" for _rect, tag, _p in game.hud.shop_rows)
+            if found or grid.scroll >= grid.max_scroll:
+                break
+            grid.scroll = grid._target = min(grid.max_scroll, grid.scroll + 60)
+        self.assertTrue(found)
         game._close_shop(log=False)
         # Floor snapshot/apply keeps the sold_by_player / cursed distinction.
         state = game.level.snapshot_state()

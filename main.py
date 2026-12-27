@@ -31,6 +31,8 @@ def parse_args(argv=None):
     parser.add_argument("--new-floor-viewer", action="store_true",
                         help="interactive NewFloorViewer: controllable hero, "
                              "all floors, endless stamina, invulnerability")
+    parser.add_argument("--dojo", action="store_true",
+                        help="training hall: dummies, free shop, damage board")
     parser.add_argument("--depth", type=int, default=1,
                         help="starting floor for --new-floor-viewer (1..26)")
     parser.add_argument("--item-viewer", action="store_true",
@@ -83,6 +85,15 @@ def main(argv=None) -> int:
     except Exception as exc:  # pragma: no cover - helpful on misconfigured systems
         print(f"Nem sikerult elinditani a jatekot: {exc}")
         return 1
+
+    if args.dojo:
+        game.start_dojo()
+        if args.smoke_test:
+            game.run(max_frames=90)
+            print(f"Dojo smoke OK - dummies={len(game.viewer.dummies)}")
+            return 0
+        game.run()
+        return 0
 
     if args.new_floor_viewer:
         game.start_floor_viewer(depth=args.depth, seed=args.seed)

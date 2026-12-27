@@ -51,3 +51,10 @@ az alábbi kulcsokkal felvenni őket a `CONSUMABLES` táblába; a kép magától
 * `assets/fonts` holds Uncial Antiqua (headings) and Jersey 10/15/20 (all other
   text), both under the SIL Open Font License. The `-SBD` files are Jersey with
   a few arrows and signs added; `game/ui/theme.py` picks face and size.
+
+## Lists and the dojo
+
+* `game/ui/item_grid.py` is the scrolling, categorised list of the backpack and
+  of both halves of the shop counter. It owns tabs, scroll bar and hit boxes.
+* `game/ui/dojo.py` is the training hall; `game/render3d/dojo_models.py` holds
+  its dummies. Build target: `dojo` (`ShatteredDojo`).
