@@ -4527,3 +4527,8 @@ del _install_armor
 from game.render3d.hero_models import install as _install_heroes
 _install_heroes(sys.modules[__name__])
 del _install_heroes
+
+# Potion flasks, plus brew and elixir models for the coming alchemy.
+from game.render3d.potion_models import install as _install_potions
+_install_potions(sys.modules[__name__])
+del _install_potions
