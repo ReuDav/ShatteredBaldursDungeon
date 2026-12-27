@@ -32,3 +32,22 @@ az alábbi kulcsokkal felvenni őket a `CONSUMABLES` táblába; a kép magától
   `brew_aqua`, `brew_unstable`
 - Elixírek: `elixir_honey`, `elixir_aqua`, `elixir_might`, `elixir_dragon`,
   `elixir_toxic`, `elixir_icy`, `elixir_arcane`, `elixir_feather`
+
+## Holding, striking and throwing
+
+* `weapon_pose.one_handed_hold` lists every one-handed family as key poses
+  (carried, wind-up, strike) in body space; `renderer3d.one_handed_weapon_pose`
+  turns them into arm and weapon rotations. The weapon is always emitted at the
+  palm. `helper/weapon_fit_harness.py` uses the same function.
+* `weapon_pose.weapon_twist` turns the edge forward.
+* `weapon_pose.flight_style` decides how a thrown weapon flies: tip first,
+  spinning flat, or end over end.
+
+## Start menu and fonts
+
+* `game/ui/menu_backdrop.py` paints the scene behind the menu from the
+  computer's clock: hour, season, holiday and a two-hour weather spell.
+  `MenuBackdrop(clock=..., weather="rain")` shows any other moment.
+* `assets/fonts` holds Uncial Antiqua (headings) and Jersey 10/15/20 (all other
+  text), both under the SIL Open Font License. The `-SBD` files are Jersey with
+  a few arrows and signs added; `game/ui/theme.py` picks face and size.

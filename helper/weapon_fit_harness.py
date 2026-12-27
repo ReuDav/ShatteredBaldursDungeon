@@ -42,7 +42,7 @@ from game.render3d.models import (  # noqa: E402
 )
 from game.render3d.renderer3d import (  # noqa: E402
     _arm_ik, _held_basis, _mat_mul, _rot_x, _rot_y, hero_pose,
-    two_handed_weapon_pose,
+    one_handed_weapon_pose, two_handed_weapon_pose,
 )
 
 # ---------------------------------------------------------------------------
@@ -332,9 +332,29 @@ def scene_pose(weapon_key: str, anim_progress: float | None = None,
                          "palm": left_target}
         info["weapon_basis"] = basis
         info["weapon_offset"] = origin
+    elif family != "whip":
+        angles, _bob = hero_pose(False, time_s, None)
+        basis, hand, ik_r, ik_l = one_handed_weapon_pose(
+            weapon_key, 0.0 if swing is not None else angles["arm_r"], swing)
+        mesh = build_weapon_in_hand(weapon_key, weight.color)
+        parts.append({"mesh": mesh, "basis": basis, "offset": hand,
+                      "extra": (0.0, 0.0, 0.0), "stretch": 1.0,
+                      "role": "weapon", "hilt": False})
+        colliders += _arm_colliders(SHOULDER_R, hand, "right", ik_r[2])
+        info["arm_r"] = {"pitch": ik_r[0], "roll": ik_r[1],
+                         "stretch": ik_r[2], "palm": hand}
+        ik_l = ik_l or (angles["arm_l"], 0.0, 1.0)
+        reach = ARM_LEN * ik_l[2]
+        across = reach * math.sin(ik_l[0])
+        info["arm_l"] = {"pitch": ik_l[0], "roll": ik_l[1],
+                         "stretch": ik_l[2],
+                         "palm": (SHOULDER_L[0] - across * math.sin(ik_l[1]),
+                                  SHOULDER_L[1] + across * math.cos(ik_l[1]),
+                                  SHOULDER_L[2] - reach * math.cos(ik_l[0]))}
+        info["weapon_basis"] = basis
+        info["weapon_offset"] = hand
     else:
-        fist_weapon = spec["family"] == "fist"
-        grip_len = 0.36 if fist_weapon else 0.47
+        grip_len = 0.47
         angles, _bob = hero_pose(False, time_s, None)
         carry = wp.carry_arm_pitch(weapon_key)
         pitch = carry + (swing["arm"] if swing is not None else angles["arm_r"])
@@ -385,34 +405,6 @@ def scene_pose(weapon_key: str, anim_progress: float | None = None,
                               "offset": offset, "extra": (0.0, 0.0, 0.0),
                               "stretch": 1.0,
                               "role": f"lash:{index}", "hilt": False})
-        elif fist_weapon:
-            extra_pitch = swing["weapon_pitch"] if swing is not None else 0.0
-            basis = _mat_mul(_rot_x(pitch + extra_pitch), _rot_y(math.pi))
-            extra = (0.0, -swing["forward"], 0.0) if swing is not None else (
-                0.0, 0.0, 0.0)
-            mesh = build_weapon_in_hand(weapon_key, weight.color)
-            parts.append({"mesh": mesh, "basis": basis, "offset": hand,
-                          "extra": extra, "stretch": 1.0,
-                          "role": "weapon", "hilt": False})
-            info["weapon_basis"] = basis
-            info["weapon_offset"] = (hand[0] + extra[0], hand[1] + extra[1],
-                                     hand[2] + extra[2])
-        else:
-            tilt_x, tilt_y = wp.weapon_hold_tilt(weapon_key)
-            if swing is not None:
-                basis = _held_basis(pitch + swing["weapon_pitch"], tilt_x,
-                                    tilt_y, swing["roll"], swing["yaw"])
-                extra = (swing["side"], -swing["forward"], swing["lift"])
-            else:
-                basis = _held_basis(pitch, tilt_x, tilt_y)
-                extra = (0.0, 0.0, 0.0)
-            mesh = build_weapon_in_hand(weapon_key, weight.color)
-            parts.append({"mesh": mesh, "basis": basis, "offset": hand,
-                          "extra": extra, "stretch": 1.0,
-                          "role": "weapon", "hilt": False})
-            info["weapon_basis"] = basis
-            info["weapon_offset"] = (hand[0] + extra[0], hand[1] + extra[1],
-                                     hand[2] + extra[2])
     info["parts"] = parts
     info["colliders"] = colliders
     return info
