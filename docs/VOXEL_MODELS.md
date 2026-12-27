@@ -58,3 +58,20 @@ az alábbi kulcsokkal felvenni őket a `CONSUMABLES` táblába; a kép magától
   of both halves of the shop counter. It owns tabs, scroll bar and hit boxes.
 * `game/ui/dojo.py` is the training hall; `game/render3d/dojo_models.py` holds
   its dummies. Build target: `dojo` (`ShatteredDojo`).
+
+
+## Attack animations
+
+All of this is display only: hits, damage and timing still come from
+`combat_engine.py`. A blow visibly lands at the end of its windup.
+
+- `game/render3d/hero_anim.py`: one `Move` per ability, gladiator combo and
+  throw, plus alternating series for ordinary blows (`MOVES`, `_SERIES`).
+- `game/render3d/enemy_anim.py`: `RIGS` gives every enemy sprite a fighting
+  style. The mesh is split into its connected pieces once, and the pieces
+  become limbs; no extra models are loaded. A new enemy sprite needs a line here
+  (`tests/test_attack_animations.py` checks it).
+- `game/render3d/ability_fx.py`: effects announced with `engine.add_fx(kind,
+  x, y, life, color, wait=...)`. Solid pieces (cracks, ice, trap jaws) are
+  depth sorted among the creatures through `add_faces`.
+- `Entity.attack_facing` keeps a running blow aimed when the monster walks off.

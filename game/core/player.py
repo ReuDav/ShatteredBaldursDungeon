@@ -117,6 +117,8 @@ class Player(Entity):
         # Gladiator combo state: stacks (..X), 7.5 s window, combo use resets.
         self.combo_stacks = 0
         self.combo_timer = 0.0
+        # (combo key, engine time) of the last combo, read by the renderer.
+        self.combo_move: tuple[str, float] | None = None
         # Kensai weapon proficiency: unspent points and category -> 0..5.
         self.proficiency_points = 0
         self.weapon_proficiency: dict[str, int] = {}

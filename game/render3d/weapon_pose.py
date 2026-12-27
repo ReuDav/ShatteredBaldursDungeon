@@ -237,6 +237,11 @@ def one_handed_hold(weapon_key: str | None, arm_swing: float = 0.0,
     lean, outward = weapon_hold_tilt(stem)
     lean += _EXTRA_LEAN.get(family, 0.0)
     rest = (lift, across, lean, outward)
+    # An ability, a combo or the next blow of a series brings its own keys.
+    if pose is not None and pose.get("wind_key"):
+        wind = pose["wind_key"]
+    if pose is not None and pose.get("hit_key"):
+        hit = pose["hit_key"]
     if stem in _FLAT_WEAPONS:
         wind, hit = wind[:2] + (-0.30, 0.06), hit[:2] + (0.30, 0.0)
     if pose is None:
@@ -578,7 +583,7 @@ def attack_pose(family: str, progress_t: float,
         span = max(1e-6, snap_end - windup_end)
         u = (t - windup_end) / span
         w = 1.0 - _smooth(u)
-        s = 1.0 - (1.0 - u) ** 2.0
+        s = _smooth(u)                  # arrives exactly with the damage
         ft = 0.0
         phase = "snap"
     elif t <= hold_end:

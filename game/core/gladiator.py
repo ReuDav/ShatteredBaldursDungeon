@@ -53,6 +53,30 @@ def _enemies_within(engine, player, radius_tiles: float):
     return [entity for _distance, entity in found]
 
 
+def _show_combo(engine, player, key: str, target, color) -> None:
+    """The combo's movement and picture; the rules are already resolved."""
+    player.combo_move = (key, engine.time)
+    dx, dy = target.x - player.x, target.y - player.y
+    length = math.hypot(dx, dy)
+    if length > 1e-6 and key != "cleave":
+        player.facing = (dx / length, dy / length)
+    fx, fy = player.facing
+    wait = 0.15                         # the visible blow needs this long
+    if key in ("clobber", "slam", "crush"):
+        engine.add_fx("crack", target.x, target.y, 0.80, color, wait=wait,
+                      radius=1.7 if key == "slam" else 1.2)
+    elif key == "cleave":
+        engine.add_fx("wave", player.x, player.y, 0.45, color, wait=0.05, radius=2.0,
+                      calm=True)
+    elif key == "parry":
+        engine.add_fx("bash", player.x, player.y, 0.40, color, wait=wait, dx=fx, dy=fy)
+    elif key == "shockwave":
+        engine.add_fx("wave", player.x, player.y, 0.75, color, wait=wait, radius=3.0)
+    elif key == "execution":
+        engine.add_fx("crack", target.x, target.y, 0.90, color, wait=wait, radius=1.6)
+        engine.add_fx("slashx", target.x, target.y, 0.50, color, wait=wait, radius=0.85)
+
+
 def perform_combo(engine, index: int) -> bool:
     """Execute combo ``index`` (0-6).  Returns True when it landed."""
     player = engine.player
@@ -117,6 +141,7 @@ def perform_combo(engine, index: int) -> bool:
             engine.apply_damage(target, target.hp + 999, style.damage_type, player)
             engine.add_floating(target.x, target.y - 36, "KIVÉGEZVE", color)
 
+    _show_combo(engine, player, key, targets[0], color)
     player.reset_combo()
     player.attack_cooldown = max(player.attack_cooldown, 0.45)
     engine.log.add(f"{name}! A kombószámláló nullázódott (..0).", "combat")

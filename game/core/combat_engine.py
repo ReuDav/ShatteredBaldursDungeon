@@ -226,6 +226,8 @@ class CombatEngine:
         self.beams: list[BeamTelegraph] = []
         self.floating: list[FloatingText] = []
         self.visuals: list[AbilityBurst] = []
+        # Pictures of blows and abilities (see render3d.ability_fx).
+        self.fx: list[dict] = []
         self.heal_bursts: list[HealBurst] = []
         # The necromancer's purple healing ray and the bone circle of a
         # pending summon.  Both are visuals only; the log carries the numbers.
@@ -417,7 +419,35 @@ class CombatEngine:
             if item.age >= item.life:
                 self.floating.remove(item)
 
+    def add_fx(self, kind: str, x: float, y: float, life: float,
+               color=(255, 236, 190), wait: float = 0.0, **data) -> dict:
+        """Announce a purely visual effect; it never influences the rules.
+
+        ``wait`` holds it back until the blow that causes it has come down.
+        """
+        effect = dict(kind=kind, x=float(x), y=float(y), life=max(0.05, life), age=-wait,
+                      color=tuple(color[:3]), seed=(len(self.fx) * 31 + int(self.time * 977)) & 0xFFFF,
+                      **data)
+        self.fx.append(effect)
+        if len(self.fx) > 48:
+            del self.fx[0]
+        return effect
+
+    def play_attack_anim(self, attacker: Entity, windup: float, recovery: float = 0.30,
+                         kind: str = "melee") -> None:
+        """Start the visible attack of a creature (also for boss specials)."""
+        attacker.attack_anim_elapsed = 0.0
+        attacker.attack_anim_windup = max(0.05, float(windup))
+        attacker.attack_anim_total = attacker.attack_anim_windup + recovery
+        attacker.attack_anim_kind = kind
+        attacker.attack_facing = attacker.facing
+        attacker.attack_anim_count = int(getattr(attacker, "attack_anim_count", 0)) + 1
+
     def _update_visuals(self, dt: float) -> None:
+        for effect in list(self.fx):
+            effect["age"] += dt
+            if effect["age"] >= effect["life"]:
+                self.fx.remove(effect)
         for burst in list(self.visuals):
             burst.age += dt
             if burst.age >= burst.life:
@@ -562,6 +592,7 @@ class CombatEngine:
         player.attack_cooldown = max(player.attack_cooldown, 0.35)
         self.add_burst(player.x, player.y, weapon.color, life=0.45, radius=1.1)
         self.add_floating(player.x, player.y - 30, "ELDOBVA", weapon.color)
+        player.combo_move = ("throw", self.time)
         self.log.add(f"Eldobtad: {item_display_name(key, player)} - a saját "
                      "modellje repül a cél felé.", "combat")
         return True
@@ -762,6 +793,8 @@ class CombatEngine:
                     entity.cooldowns[key] = max(0.0, entity.cooldowns[key] - dt)
             if entity.attack_anim_elapsed >= 0.0:
                 entity.attack_anim_elapsed += dt
+                if entity.attack_anim_elapsed < entity.attack_anim_windup:
+                    entity.attack_facing = entity.facing
                 if entity.attack_anim_elapsed >= entity.attack_anim_total:
                     entity.attack_anim_elapsed = -1.0
 
@@ -935,6 +968,9 @@ class CombatEngine:
             aim=aim, kind=ability.kind, ability=key,
         )
         player.cooldowns[key] = ability.cooldown
+        if ability.scale == "INT":
+            self.add_fx("gather", player.x, player.y, ability.windup, ability.color,
+                        target=player)
         # Every active ability gets its own visible effect: a rune ring that
         # expands, fades and disappears.  The third (super) ability casts a
         # larger, longer-lived ring; the others get a tighter one on key 2/3,
@@ -1387,13 +1423,16 @@ class CombatEngine:
         mod = max(0, attacker.stat_mod(ability.scale)) * max(1, ability.scale_mult)
         dice = Dice(*ability.dice)
         kind = ability.kind
+        self._ability_picture(attacker, pending, ability)
         if kind == "strike":
             self._ability_strike(attacker, pending, ability, dice, mod)
         elif kind == "projectile":
             self.fire_projectile(attacker, pending.style, pending.aim, dice=dice,
                                  damage_type=ability.damage_type,
                                  status_key=ability.status_key, color=ability.color,
-                                 label=ability.name, flat_bonus=mod)
+                                 label=ability.name, flat_bonus=mod,
+                                 ammo_key="item_dart" if ability.damage_type == "physical"
+                                 else None)
             self.log.add(f"{ability.name} suhan a cél felé (+{mod} {ability.scale}).",
                          "magic")
         elif kind == "nova":
@@ -1425,6 +1464,30 @@ class CombatEngine:
             self._ability_smoke(attacker, ability)
         elif kind == "dash":
             self._ability_dash(attacker, pending, ability)
+
+    def _ability_picture(self, attacker, pending, ability) -> None:
+        """The visible side of an ability at the moment it takes effect."""
+        fx, fy = attacker.facing
+        length = math.hypot(fx, fy) or 1.0
+        fx, fy = fx / length, fy / length
+        target = pending.target
+        spot = ((target.x, target.y) if target is not None
+                else (attacker.x + fx * TILE, attacker.y + fy * TILE))
+        key, color = ability.key, ability.color
+        if key == "power_strike":
+            self.add_fx("crack", *spot, 0.75, color)
+        elif key == "shield_bash":
+            self.add_fx("bash", attacker.x, attacker.y, 0.34, color, dx=fx, dy=fy)
+        elif key == "backstab":
+            self.add_fx("slashx", *spot, 0.40, (232, 52, 56))
+        elif key == "battle_cry":
+            self.add_fx("shout", attacker.x, attacker.y, 0.80, color)
+        elif key == "kai":
+            self.add_fx("flames", attacker.x, attacker.y, 1.10, color)
+        elif ability.kind == "nova":
+            self.add_fx("nova", attacker.x, attacker.y, 1.05, color, radius=ability.radius)
+        elif ability.kind == "smoke":
+            self.add_fx("smoke", attacker.x, attacker.y, 1.60, color, radius=ability.radius)
 
     def _ability_strike(self, attacker, pending, ability, dice, mod) -> None:
         target = pending.target
@@ -1478,6 +1541,7 @@ class CombatEngine:
                       if e.team != attacker.team and e.alive]
         candidates.sort(key=lambda e: math.hypot(e.x - aim[0], e.y - aim[1]))
         hits = 0
+        struck: list[tuple[float, float]] = []
         for target in candidates:
             if hits >= ability.max_targets:
                 break
@@ -1485,8 +1549,13 @@ class CombatEngine:
                 continue
             if not self.level.has_los((attacker.x, attacker.y), (target.x, target.y)):
                 continue
+            struck.append((target.x, target.y))
             self._ability_damage(attacker, target, dice, mod, ability, save_dc=14)
             hits += 1
+        # Without a target the bolt still leaves the hand and hits the floor.
+        self.add_fx("bolt", attacker.x, attacker.y, 0.55, ability.color,
+                    points=struck or [(attacker.x + attacker.facing[0] * 2 * TILE,
+                                       attacker.y + attacker.facing[1] * 2 * TILE)])
         if hits:
             self.log.add(f"{ability.name}: {hits} célpontot ért el.", "magic")
         else:
@@ -1496,6 +1565,8 @@ class CombatEngine:
         spot = self.level.snap_to_floor(pending.aim[0], pending.aim[1], 8)
         if spot is None:
             spot = (attacker.x, attacker.y)
+        self.add_fx("trap", spot[0], spot[1], (ability.duration or 1.0) + 0.6,
+                    ability.color, delay=ability.duration or 1.0)
         self.spawn_circle(spot[0], spot[1], radius_tiles=ability.radius,
                           delay=ability.duration or 1.0, dice=dice, source=attacker,
                           label=ability.name, color=ability.color,
@@ -1517,6 +1588,7 @@ class CombatEngine:
             return
         effect = make_effect("marked", duration=ability.status_duration)
         target.statuses.add(effect)
+        self.add_fx("mark", target.x, target.y, 0.85, ability.color, target=target)
         self.log.add(f"{ability.name}: {target.name} megjelölve "
                      f"{ability.status_duration:.0f} mp-re (+3 AC, +4 sebzés).", "combat")
         self.add_floating(target.x, target.y - 34, effect.name.upper(), effect.color)
@@ -1562,6 +1634,8 @@ class CombatEngine:
         if best is None:
             self.log.add(f"{ability.name}: nincs szabad hely abban az irányban.", "combat")
             return
+        self.add_fx("step", attacker.x, attacker.y, 0.60, ability.color,
+                    tx=best[0], ty=best[1])
         attacker.x, attacker.y = best
         attacker.z = 0.0
         attacker.facing = (ux, uy)
@@ -1691,6 +1765,8 @@ class CombatEngine:
                               crit=crit, show=True)
             self.add_floating(target.x, target.y - 26, f"-{damage.final}", (230, 90, 80))
             final_damage = damage.final
+        self.add_fx("hit", target.x, target.y, 0.26 if crit else 0.20,
+                    (255, 196, 96) if crit else (255, 236, 190), crit=crit)
         if getattr(attacker, "is_player", False) and attacker.alive:
             # Every landed Gladiator hit grows the combo counter and refreshes
             # its 7.5 second window.
@@ -1811,6 +1887,9 @@ class CombatEngine:
             ammo_key=ammo_key,
         )
         self.projectiles.append(projectile)
+        if model_key is None:
+            self.add_fx("flash", attacker.x, attacker.y, 0.16, projectile.color,
+                        dx=math.cos(angle), dy=math.sin(angle))
         if getattr(attacker, "is_player", False):
             self._player_weapon_sfx("attack", volume=0.85)
         return True
@@ -1871,6 +1950,7 @@ class CombatEngine:
             self._player_weapon_sfx("hit", volume=0.9)
         self.apply_damage(target, damage.final, projectile.damage_type, projectile.source, show=True)
         self.add_floating(target.x, target.y - 26, f"-{damage.final}", (240, 140, 70))
+        self.add_fx("hit", target.x, target.y, 0.20, projectile.color, crit=False)
         if projectile.status_key:
             self._apply_weapon_status(target, projectile.status_key, 13)
         self._elemental_hit(projectile, target)
@@ -1922,7 +2002,15 @@ class CombatEngine:
             save_dc=save_dc, save_stat=save_stat,
         )
         self.circles.append(circle)
+        self._show_special(source, delay)
         return circle
+
+    def _show_special(self, source: Entity | None, delay: float) -> None:
+        """A creature moves with the ground attack or beam it announces."""
+        if source is None or getattr(source, "is_player", False) or delay < 0.3 \
+                or source.pending is not None or source.attack_anim_elapsed >= 0.0:
+            return
+        self.play_attack_anim(source, min(1.4, delay), 0.40, "special")
 
     def spawn_beam(self, source: Entity, angle: float, length: float, delay: float, dice: Dice,
                    *, label: str, color=(210, 70, 200), width: int = 26,
@@ -1936,6 +2024,7 @@ class CombatEngine:
             save_stat=save_stat, end=(end_x, end_y),
         )
         self.beams.append(beam)
+        self._show_special(source, delay)
         return beam
 
     def _update_circles(self, dt: float) -> None:
@@ -2093,6 +2182,8 @@ class CombatEngine:
             self.add_floating(target.x, target.y - 40, "PAJZS", (150, 220, 240))
         if dealt == 0 and show:
             self.log.add(f"{target.name} ellenállt a sebzésnek.", "damage")
+        if dealt > 0:
+            target.hurt_time = self.time    # the renderer lets it flinch
         if dealt > 0 and not target.is_player:
             self._enemy_sfx(target, "hurt", 0.85)
         if not target.alive:
@@ -2242,12 +2333,11 @@ class CombatEngine:
             target=target, aim=(target.x, target.y), kind="weapon",
         )
         attacker.attack_cooldown = style.cooldown
-        windup = max(0.05, float(style.windup))
-        recovery = 0.20 if style.ranged else 0.30
-        attacker.attack_anim_elapsed = 0.0
-        attacker.attack_anim_windup = windup
-        attacker.attack_anim_total = windup + recovery
-        attacker.attack_anim_kind = "ranged" if style.ranged else "melee"
+        self.play_attack_anim(attacker, style.windup, 0.24 if style.ranged else 0.32,
+                              "ranged" if style.ranged else "melee")
+        if style.ranged and style.windup >= 0.4 and not attacker.is_player:
+            self.add_fx("gather", attacker.x, attacker.y, style.windup, style.color,
+                        target=attacker)
         if not getattr(attacker, "is_player", False):
             self._enemy_sfx(attacker, "attack", 0.85)
 
