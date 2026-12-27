@@ -20,8 +20,9 @@ from game.core.dev_console import DevConsole
 from game.core.dew import (
     BLESSED_ANKH_FX_LIFE, BLESSED_ANKH_INVULNERABLE_SECONDS,
     BLESSED_ANKH_REVIVE_MAX_FRACTION, BLESSED_ANKH_REVIVE_MIN_FRACTION,
-    DEWDROP_DROP_CHANCE, DEW_VIAL_MAX, STANDARD_ANKH_SAFE_TILES,
-    clamp_dew, dew_vial_stage, drop_chance_hit,
+    DEWDROP_DROP_CHANCE, DEW_FULL_HP_MESSAGE, DEW_VIAL_MAX,
+    STANDARD_ANKH_SAFE_TILES,
+    clamp_dew, dew_vial_stage, dewdrop_drink_heal, drop_chance_hit,
     min_distance_to_hostiles_tiles, dewdrop_variant_for_roll,
 )
 from game.core.dice_and_rules import Dice
@@ -53,7 +54,7 @@ from game.ui.hud import HUD
 from game.ui.inventory_panel import (SLOT_DISPLAY_NAMES, equipment_slot_kind,
                                      equipped_key_for_slot, slot_allows_item)
 from game.ui.item_examiner import ItemExaminer, examine_kind
-from game.ui.main_menu import MainMenu
+from game.ui.main_menu import MainMenu, MainMenuExitMode
 from game.ui.minimap import Minimap
 from game.ui.new_floor_viewer import NewFloorViewer
 from game.ui.sign_popup import SignPopup
@@ -80,8 +81,37 @@ def _freeze_gc_once() -> None:
     gc.freeze()
 
 
+class FramePacer:
+    """Fixed-FPS pacer with sleep plus a short spin for stable frame times."""
+
+    def __init__(self, fps: float = FPS) -> None:
+        self.period = 1.0 / max(1.0, float(fps))
+        now = time.perf_counter()
+        self.deadline = now
+        self.last = now - self.period
+
+    def wait(self) -> float:
+        """Wait for the next frame slot; return elapsed milliseconds."""
+        now = time.perf_counter()
+        if self.deadline > now:
+            remaining = self.deadline - now
+            if remaining > 0.002:
+                time.sleep(remaining - 0.002)
+            while time.perf_counter() < self.deadline:
+                pass
+        now = time.perf_counter()
+        elapsed_ms = max(0.0, (now - self.last) * 1000.0)
+        self.last = now
+        self.deadline += self.period
+        if self.deadline < now:
+            self.deadline = now
+        return elapsed_ms
+
+
 class Game:
-    def __init__(self, seed: int | None = None, fullscreen: bool = False) -> None:
+    def __init__(self, seed: int | None = None, fullscreen: bool = False,
+                 simulated_datetime: str | None = None,
+                 allow_weather_simulation: bool = False) -> None:
         # The software renderer allocates many short-lived tuples per frame.
         # With the default (700, 10, 10) thresholds the cyclic GC ran several
         # times per frame and added 50-100 ms pauses.  Raise the thresholds so
@@ -119,6 +149,11 @@ class Game:
         self.sign_popup = SignPopup()
         self.examiner = ItemExaminer()
         self.menu = MainMenu()
+        # Main menu controller exit policy: Kilépés leaves at once, without
+        # any save prompt, save-slot write or settings flush.
+        self.main_menu_exit_mode = MainMenuExitMode.QUIT_WITHOUT_SAVE
+        self.allowSaveOnExit = False
+        self._exited_from_main_menu = False
         self.log = CombatLog()
 
         self._settings = load_settings()
@@ -168,6 +203,20 @@ class Game:
                 self._settings.get("mouse_sensitivity", 1.0))))
         except (TypeError, ValueError):
             self.mouse_sensitivity = 1.0
+        # Main-menu weather settings: auto (local date/hour) or off, plus the
+        # 0-100% precipitation intensity slider.  Audit clock overrides are
+        # accepted only with the explicit CLI/audit flag, never from settings.
+        self.weather_auto = bool(self._settings.get("weather_auto", True))
+        try:
+            self.weather_precipitation = max(0, min(100, int(
+                self._settings.get("weather_precipitation", 70))))
+        except (TypeError, ValueError):
+            self.weather_precipitation = 70
+        self.allow_weather_simulation = bool(allow_weather_simulation
+                                             and simulated_datetime is not None)
+        self.simulated_datetime = (simulated_datetime
+                                   if self.allow_weather_simulation else None)
+        self.mainmenu_weather_state = self.menu.weather_state
 
         self.cli_seed = seed
         self.seed = seed if seed is not None else (
@@ -194,6 +243,7 @@ class Game:
         self._fade_surface = None
         self._present_surface = None
         self._ui_scaled = None
+        self._menu_overlay = None
 
         self.player = None
         self.level = None
@@ -313,8 +363,10 @@ class Game:
         """Fit the world to the window aspect without black letterbox bars.
 
         The camera frustum and UI anchors follow the new size: wide screens
-        get extra world width with a centred 1280-wide HUD, tall screens get
-        extra world height with the HUD stretched to the full screen height.
+        get extra world width with a centred 1280-wide HUD on a full-width
+        stone bar, tall screens get extra world height with the HUD stretched
+        to the full screen height.  The main menu draws on the full canvas at
+        every aspect ratio, so no side column is ever left behind.
         Exact 16:9 keeps the original 1280x720 fast path untouched.
         """
         ww, wh = self.screen.get_size()
@@ -354,6 +406,24 @@ class Game:
         self.hud.shop_panel = pygame.Rect(196, 40, 888, 650)
         if hasattr(self, "minimap"):
             self.minimap.clamp_to_viewport(VIEW_W, VIEW_H)
+        if hasattr(self, "renderer"):
+            # Resize/DPI: re-apply the camera projection and drop stale caches
+            # so the 3D torches and their lights land on the new viewport.
+            self.renderer.camera.set_viewport(self.view_w, self.view_h)
+            self.renderer._static_proj_key = None
+            self.renderer._bg_cache = None
+            self.renderer._scene_cache = None
+
+    def _handle_window_resize(self, width: int, height: int) -> None:
+        """One resize path for VIDEORESIZE and DPI/size-changed events."""
+        if self.fullscreen:
+            self._configure_viewport()
+            return
+        width = max(640, int(width or 0))
+        height = max(400, int(height or 0))
+        if self.screen.get_size() != (width, height):
+            self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+        self._configure_viewport()
 
     def _ui_mouse(self, canvas_pos):
         """Canvas point -> 1280x720 UI coordinate."""
@@ -606,13 +676,19 @@ class Game:
     def run(self, max_frames: int | None = None) -> None:
         self.running = True
         frames = 0
+        pacer = FramePacer(FPS)
         while self.running:
+            dt_ms = pacer.wait()
             frame_started = time.perf_counter()
-            dt = self.clock.tick(FPS) / 1000.0
-            dt = min(1.0 / 20.0, dt)
-            self.fps = self.clock.get_fps() or float(FPS)
+            dt = min(1.0 / 20.0, dt_ms / 1000.0)
+            self.fps = (min(float(FPS), 1000.0 / dt_ms)
+                        if dt_ms > 0.001 else float(FPS))
             self.mouse_pos = self._mouse_logical()
             self.handle_events()
+            if not self.running:
+                # Main-menu Kilépés (or any quit action) stops at once: do
+                # not run another update, draw or save/settings pass.
+                break
             self.update(dt)
             self.draw()
             self.present()
@@ -626,9 +702,28 @@ class Game:
             frames += 1
             if max_frames is not None and frames >= max_frames:
                 break
+        self._teardown_after_run()
+
+    def _teardown_after_run(self) -> None:
+        """Stop pooled audio/render resources; skip disk flush on menu exit."""
         self.running = False
         self.audio.shutdown()
+        if getattr(self, "_exited_from_main_menu", False):
+            self._shutdown_main_menu_resources()
+            return
         self.persist_settings()
+
+    def _shutdown_main_menu_resources(self) -> None:
+        """Release pooled render surfaces on the save-free menu exit path."""
+        self._present_surface = None
+        self._ui_scaled = None
+        self._menu_overlay = None
+        self._fade_surface = None
+        try:
+            from game.render3d.asset_registry import clear_cache
+            clear_cache()
+        except Exception:
+            pass
 
     def performance_info(self) -> dict:
         """Rolling frame-time/FPS telemetry used by Floor 15 diagnostics."""
@@ -677,6 +772,8 @@ class Game:
             "sfx_muted": bool(self.audio.sfx_muted),
             "fullscreen": bool(self.fullscreen),
             "minimap": self.minimap.settings(),
+            "weather_auto": bool(self.weather_auto),
+            "weather_precipitation": int(self.weather_precipitation),
         })
         save_settings(data)
         self._settings = data
@@ -730,7 +827,15 @@ class Game:
                     self._wheel_zoom(-1, pygame.key.get_mods())
             elif event.type == pygame.MOUSEMOTION:
                 self._on_motion()
+                if (self.mode == "menu"
+                        and getattr(self.menu, "weather_slider_drag", False)):
+                    self.menu.drag_weather_slider(
+                        self._canvas_from_ui(self._mouse_logical()), self)
             elif event.type == pygame.MOUSEBUTTONUP:
+                if (self.mode == "menu"
+                        and getattr(self.menu, "weather_slider_drag", False)):
+                    self.menu.end_weather_drag()
+                    self.persist_settings()
                 self._on_release(self._mouse_logical(), event.button)
             elif event.type == pygame.MOUSEWHEEL and self.mode in ("playing", "menu"):
                 self._wheel_zoom(event.y, pygame.key.get_mods())
@@ -749,10 +854,13 @@ class Game:
             elif event.type == pygame.WINDOWFOCUSGAINED:
                 self._window_focused = True
             elif event.type == pygame.VIDEORESIZE:
-                if not self.fullscreen:
-                    self.screen = pygame.display.set_mode(
-                        (max(640, event.w), max(400, event.h)), pygame.RESIZABLE)
-                    self._configure_viewport()
+                self._handle_window_resize(event.w, event.h)
+            elif event.type in (getattr(pygame, "WINDOWSIZECHANGED", -1),
+                                getattr(pygame, "WINDOWRESIZED", -1)):
+                # DPI changes and borderless/OS resizes send these instead
+                # of VIDEORESIZE on some platforms.
+                self._handle_window_resize(getattr(event, "x", 0),
+                                           getattr(event, "y", 0))
 
     # ------------------------------------------------------------------
     # Camera dragging: middle button always, right button while it is not a
@@ -1172,7 +1280,6 @@ class Game:
             return
         if self._bound("log_filter", key):
             self.log.cycle_filter()
-            self.log.add(f"Naplószűrő: {self.log.filter}", "system")
             return
         if self._bound("swap_weapon", key):
             name = self.player.swap_weapon()
@@ -1456,7 +1563,8 @@ class Game:
                 self.paused = True
             return
         if self.mode == "menu":
-            action = self.menu.click(pos)
+            # Menu hitboxes live in full-canvas coordinates.
+            action = self.menu.click(self._canvas_from_ui(pos))
             if action:
                 self._menu_action(action[0], action[1])
             return
@@ -1591,6 +1699,10 @@ class Game:
         # while an overlay (or the death screen) is up.  Every overlay handled
         # its own clicks above, so anything left here is background input.
         if self.modal_active():
+            self.hud.log_dropdown_open = False
+            return
+        if self.hud.log_filter_click(pos, self.log):
+            self._sfx("ui_click", 0.45)
             return
 
         combo_slot = self.hud.combo_slot_at(pos)
@@ -3297,6 +3409,68 @@ class Game:
                 positions.append(point)
         return positions
 
+    def _push_hostiles_for_ankh(self, spot: tuple[float, float],
+                                min_tiles: float) -> bool:
+        """On cramped floors push nearby monsters away from an Ankh landing.
+
+        Only small standard rosters (<= 16 living hostiles) are pushed; boss
+        arenas and densely packed floors keep the explicit fallback path.
+        Returns True when every hostile is now at least ``min_tiles`` away.
+        """
+        player, level, engine = self.player, self.level, self.engine
+        if player is None or level is None:
+            return False
+        living = [e for e in getattr(level, "entities", ())
+                  if e is not player and getattr(e, "alive", False)
+                  and getattr(e, "team", "enemy") == "enemy"
+                  and not getattr(e, "is_mirror_image", False)]
+        boss = getattr(level, "boss", None)
+        if len(living) > 16:
+            return False
+        if boss is not None and getattr(boss, "alive", False):
+            return False
+        sx, sy = float(spot[0]), float(spot[1])
+        limit = (min_tiles + 0.5) * TILE
+        need_push = [e for e in living
+                     if math.hypot(e.x - sx, e.y - sy) < limit]
+        if not need_push:
+            return True
+        radius = 11
+        placed: list[tuple[float, float]] = [(e.x, e.y) for e in living
+                                             if e not in need_push]
+        for entity in need_push:
+            best = None
+            best_score = (math.inf, 0, 0)
+            for ty in range(1, level.h - 1):
+                for tx in range(1, level.w - 1):
+                    cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                    dist = math.hypot(cx - sx, cy - sy)
+                    if dist < (min_tiles + 1.0) * TILE:
+                        continue
+                    if not level.is_on_floor(cx, cy, radius):
+                        continue
+                    if any(math.hypot(cx - px, cy - py) < 1.4 * TILE
+                           for px, py in placed):
+                        continue
+                    score = (math.hypot(cx - entity.x, cy - entity.y),
+                             tx, ty)
+                    if score < best_score:
+                        best_score = score
+                        best = (cx, cy)
+            if best is None:
+                return False
+            entity.x, entity.y = best
+            if hasattr(entity, "home"):
+                entity.home = best
+            if hasattr(entity, "spawn_x"):
+                entity.spawn_x, entity.spawn_y = best
+            placed.append(best)
+        hostiles = self._ankh_hostile_positions()
+        if not hostiles:
+            return True
+        return min_distance_to_hostiles_tiles(sx, sy, hostiles,
+                                              TILE) >= float(min_tiles)
+
     def _safe_ankh_spot(self, min_tiles: float = STANDARD_ANKH_SAFE_TILES
                         ) -> tuple[float, float]:
         """Standard Ankh landing spot: >= ``min_tiles`` from any hostile.
@@ -3349,8 +3523,16 @@ class Game:
                 level.start[0], level.start[1])
             chosen_dist = min_distance_to_hostiles_tiles(
                 spot[0], spot[1], hostiles, TILE) if hostiles else float("inf")
-            self.log.add(
-                f"[ankh] nincs {min_tiles:.0f} mezős biztonságos hely ({len(hostiles)} ellenfél); tartalék: {chosen_dist:.1f} mező.", "system")
+            # Small rosters: push nearby monsters away so the 20-tile rule
+            # still holds.  Dense/boss floors keep the documented fallback.
+            if hostiles and self._push_hostiles_for_ankh(spot, min_tiles):
+                hostiles = self._ankh_hostile_positions()
+                chosen_dist = min_distance_to_hostiles_tiles(
+                    spot[0], spot[1], hostiles, TILE) if hostiles else float("inf")
+                fallback = False
+            else:
+                self.log.add(
+                    f"[ankh] nincs {min_tiles:.0f} mezős biztonságos hely ({len(hostiles)} ellenfél); tartalék: {chosen_dist:.1f} mező.", "system")
         info = {
             "kind": "standard", "min_tiles": float(min_tiles),
             "hostiles": len(hostiles), "fallback": fallback,
@@ -3660,7 +3842,12 @@ class Game:
 
     def collect_dewdrop(self, tx: int, ty: int, variant: int | None = None
                         ) -> bool:
-        """Add one Dewdrop (up to 20/20) and show/log the feedback."""
+        """Collect one Dewdrop: fill the vial, or drink it at 20/20.
+
+        A full vial (20/20) drinks the Dewdrop for 1 + floor(level / 3) HP.
+        A full vial plus full HP never consumes it: the Dewdrop stays on the
+        floor and the log shows the exact compact line.
+        """
         player, engine = self.player, self.engine
         if player is None or engine is None:
             return False
@@ -3668,19 +3855,36 @@ class Game:
             variant = dewdrop_variant_for_roll(engine.rng.random())
         variant = max(0, min(2, int(variant)))
         cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
-        engine.spawn_dewdrop_fx(cx, cy - 10, variant)
         before = clamp_dew(getattr(player, "dew_charge", 0))
         if before >= DEW_VIAL_MAX:
+            if player.hp < player.max_hp:
+                amount = dewdrop_drink_heal(player.level)
+                healed = player.heal(amount)
+                engine.spawn_dewdrop_fx(cx, cy - 10, variant)
+                self._sfx("drink", 0.7)
+                if healed > 0:
+                    engine.spawn_heal_effect(player, healed)
+                engine.add_floating(cx, cy - 18, f"+{healed}",
+                                    (150, 236, 246))
+                self._remove_floor_dewdrop(tx, ty)
+                self.log.add(f"Harmatcsepp: +{healed} HP "
+                             f"({player.hp}/{player.max_hp}).", "heal")
+                return True
+            # 20/20 vial and 100% HP: keep the Dewdrop for later.
+            self._leave_floor_dewdrop(tx, ty, variant)
             engine.add_floating(cx, cy - 18, "TELI (20/20)",
                                 (170, 226, 236))
+            self.log.add(DEW_FULL_HP_MESSAGE, "system")
             return False
         after = before + 1
         player.dew_charge = after
         self._sfx("dewdrop", 0.7)
+        engine.spawn_dewdrop_fx(cx, cy - 10, variant)
         stage_before = dew_vial_stage(before)
         stage_after = dew_vial_stage(after)
         engine.add_floating(cx, cy - 18, f"{after}/{DEW_VIAL_MAX}",
                             (150, 236, 246))
+        self._remove_floor_dewdrop(tx, ty)
         if after >= DEW_VIAL_MAX:
             engine.add_burst(player.x, player.y, (120, 240, 238), life=1.0,
                              radius=1.5)
@@ -3693,6 +3897,52 @@ class Game:
             self.log.add(f"Harmatcsepp felvéve ({after}/{DEW_VIAL_MAX}).",
                          "magic")
         return True
+
+    def _leave_floor_dewdrop(self, tx: int, ty: int, variant: int) -> None:
+        """Keep a Dewdrop on the floor until the hero can drink it."""
+        level = self.level
+        if level is None:
+            return
+        store = getattr(level, "floor_dewdrops", None)
+        if store is None:
+            store = level.floor_dewdrops = []
+        for item in store:
+            if item.get("tx") == tx and item.get("ty") == ty:
+                return
+        store.append({"tx": int(tx), "ty": int(ty),
+                      "variant": int(variant)})
+        if len(store) > 48:
+            del store[:-48]
+
+    def _remove_floor_dewdrop(self, tx: int, ty: int) -> None:
+        level = self.level
+        if level is None:
+            return
+        store = getattr(level, "floor_dewdrops", None)
+        if not store:
+            return
+        for index, item in enumerate(store):
+            if item.get("tx") == tx and item.get("ty") == ty:
+                del store[index]
+                return
+
+    def _collect_floor_dewdrops(self) -> None:
+        """Pick up dewdrops left on the floor once they can be consumed."""
+        level, player = self.level, self.player
+        if level is None or player is None:
+            return
+        store = getattr(level, "floor_dewdrops", None)
+        if not store:
+            return
+        charge = clamp_dew(getattr(player, "dew_charge", 0))
+        can_use = charge < DEW_VIAL_MAX or player.hp < player.max_hp
+        if not can_use:
+            return
+        for item in list(store):
+            tx, ty = int(item.get("tx", -1)), int(item.get("ty", -1))
+            cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if abs(player.x - cx) <= TILE and abs(player.y - cy) <= TILE:
+                self.collect_dewdrop(tx, ty, int(item.get("variant", 0)))
 
     def _collect_grass_tramples(self) -> None:
         """Drain newly trampled tall-grass tiles: 10% Dewdrop chance each."""
@@ -4221,7 +4471,10 @@ class Game:
             self.menu.state = "root"
             self.menu.message = ""
         elif action == "quit":
-            self.request_quit()
+            if self.mode == "menu":
+                self.exit_from_main_menu()
+            else:
+                self.request_quit()
         elif action == "load_path":
             try:
                 data = load_game_file(self, str(payload))
@@ -4297,6 +4550,21 @@ class Game:
             self.keybind_feedback = None
             self.hud.keybind_scroll = 0.0
             self.paused = True
+        elif action == "toggle_weather_auto":
+            self.weather_auto = not bool(self.weather_auto)
+            self.persist_settings()
+            label = ("Időjárás: Automatikus (Dátum/Óra)"
+                     if self.weather_auto else "Időjárás: Kikapcsolva")
+            if self.mode == "menu":
+                self.menu._set_feedback(label, True)
+        elif action == "weather_intensity":
+            frac = 0.0 if payload is None else float(payload)
+            self.set_weather_intensity(int(round(max(0.0, min(1.0, frac)) * 100)),
+                                       persist=True)
+        elif action in ("weather_intensity_down", "weather_intensity_up"):
+            delta = -5 if action == "weather_intensity_down" else 5
+            self.set_weather_intensity(self.weather_precipitation + delta,
+                                       persist=True)
         elif action == "reset_keys":
             self.keybinds.reset()
             if self.mode == "menu":
@@ -4310,11 +4578,49 @@ class Game:
             self.menu.state = "root"
             self.menu.message = ""
 
+    def set_weather_intensity(self, percent: int, persist: bool = True) -> int:
+        """Set the main-menu precipitation slider (0-100%) and sync it."""
+        try:
+            value = max(0, min(100, int(round(float(percent)))))
+        except (TypeError, ValueError):
+            value = 70
+        self.weather_precipitation = value
+        if persist:
+            self.persist_settings()
+        if self.mode == "menu":
+            self.menu._set_feedback(f"Csapadék-intenzitás: {value}%", True)
+        return value
+
     # ------------------------------------------------------------------
     # Quit confirmation (Save / Cancel / Quit) for an in-game exit
     # ------------------------------------------------------------------
-    def request_quit(self) -> None:
-        """Open the 3-way exit dialog (window X, menu Quit, in-game Quit)."""
+    def _main_menu_exit_without_save(self) -> bool:
+        """True only when the main-menu exit guard forbids every save."""
+        mode = getattr(self, "main_menu_exit_mode",
+                       MainMenuExitMode.QUIT_WITHOUT_SAVE)
+        menu = getattr(self, "menu", None)
+        menu_mode = getattr(menu, "exit_mode", mode)
+        allow = bool(getattr(self, "allowSaveOnExit", False)
+                     or getattr(menu, "allowSaveOnExit", False))
+        return (mode is MainMenuExitMode.QUIT_WITHOUT_SAVE
+                and menu_mode is MainMenuExitMode.QUIT_WITHOUT_SAVE
+                and not allow)
+
+    def exit_from_main_menu(self) -> None:
+        """Main-menu Kilépés: exit at once with zero save or confirmation."""
+        if self.mode != "menu":
+            return
+        if not self._main_menu_exit_without_save():
+            self._open_quit_confirm()
+            return
+        self.quit_confirm = False
+        self.save_slot_menu = None
+        self.show_menu = False
+        self.popup = None
+        self._exited_from_main_menu = True
+        self.running = False
+
+    def _open_quit_confirm(self) -> None:
         if self.quit_confirm:
             return
         self._quit_previous_pause = self.paused
@@ -4323,6 +4629,17 @@ class Game:
         if self.mode == "playing":
             self.paused = True
             self.show_menu = False
+
+    def request_quit(self) -> None:
+        """Window X / Quit: instant and save-free on the main menu; in game
+        the 3-way Save / Cancel / Quit dialog stays in charge."""
+        if self.mode == "menu":
+            if self._main_menu_exit_without_save():
+                self.exit_from_main_menu()
+            else:
+                self._open_quit_confirm()
+            return
+        self._open_quit_confirm()
 
     def _quit_action(self, action: str) -> None:
         if action == "quit_cancel":
@@ -4538,6 +4855,7 @@ class Game:
         self.elapsed += dt
         self._move_player(dt)
         self._collect_grass_tramples()
+        self._collect_floor_dewdrops()
         self._track_gear_steps()
         self._auto_open_chests()
         self._update_well()
@@ -5318,14 +5636,22 @@ class Game:
             return
         ux, uy = self.ui_offset
         if ux > 0:
-            # Wide screens: the world reaches both edges; the HUD stays a
-            # centred 1280-wide band and its side strips use the HUD tone.
-            hud_color = (26, 22, 18)
+            # Wide screens: the world and the stone HUD bar reach both edges;
+            # the interactive HUD band stays centred over the full-width bar.
+            hud_color = (31, 27, 22)
             cw, ch = self.canvas.get_size()
             self.canvas.fill(hud_color, (0, VIEW_H, ux, ch - VIEW_H))
             self.canvas.fill(hud_color,
                              (ux + LOGICAL_W, VIEW_H, cw - ux - LOGICAL_W,
                               ch - VIEW_H))
+            gold = (196, 158, 82)
+            dark = (21, 18, 15)
+            pygame.draw.line(self.canvas, gold, (0, VIEW_H), (ux, VIEW_H), 2)
+            pygame.draw.line(self.canvas, gold,
+                             (ux + LOGICAL_W, VIEW_H), (cw, VIEW_H), 2)
+            pygame.draw.line(self.canvas, dark, (0, VIEW_H + 3), (ux, VIEW_H + 3), 1)
+            pygame.draw.line(self.canvas, dark,
+                             (ux + LOGICAL_W, VIEW_H + 3), (cw, VIEW_H + 3), 1)
         self.canvas.blit(ui, (ux, uy))
 
     # ------------------------------------------------------------------
@@ -5439,17 +5765,37 @@ class Game:
         pygame.draw.polygon(self.canvas, (244, 230, 190), arrow)
         pygame.draw.polygon(self.canvas, dark, arrow, 1)
 
+    def _composite_menu_overlay(self, overlay) -> None:
+        """Blit a 1280x720 dialog layer centred/scaled onto the canvas."""
+        if self.ui_scale[1] != 1.0:
+            size = (LOGICAL_W, self.canvas.get_height())
+            scaled = self._ui_scaled
+            if scaled is None or scaled.get_size() != size:
+                scaled = self._ui_scaled = pygame.Surface(size, pygame.SRCALPHA)
+            pygame.transform.smoothscale(overlay, size, scaled)
+            self.canvas.blit(scaled, (0, 0))
+            return
+        ux, uy = self.ui_offset if self.ui_layer_mode else (0, 0)
+        self.canvas.blit(overlay, (ux, uy))
+
     def draw(self) -> None:
         self.canvas.fill((7, 7, 8))
-        ui = self._begin_ui_surface()
         if self.mode == "menu" or self.level is None or self.player is None:
-            self.menu.draw(ui, self, self.mouse_pos)
+            # The menu owns the full canvas at any aspect ratio: no UI layer,
+            # no side columns.  Mouse positions are canvas pixels here.
+            self.menu.draw(self.canvas, self, self._canvas_from_ui(self.mouse_pos))
             if self.quit_confirm:
-                self.hud.draw_quit_confirm(ui, self, self.mouse_pos)
-            self._finish_ui_surface(ui)
+                overlay = self._menu_overlay
+                if overlay is None:
+                    overlay = self._menu_overlay = pygame.Surface(
+                        (LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
+                overlay.fill((0, 0, 0, 0))
+                self.hud.draw_quit_confirm(overlay, self, self.mouse_pos)
+                self._composite_menu_overlay(overlay)
             self._cursor_kind = "arrow"
             self._draw_cursor()
             return
+        ui = self._begin_ui_surface()
         hover = self.hover_target if self.state == "playing" else None
         if hover is not None and not self._enemy_visible(hover):
             hover = None
@@ -5520,6 +5866,14 @@ class Game:
         if cw == ww and ch == wh:
             self.screen.blit(self.canvas, (0, 0))
             return
+        # Scaling straight into the display surface saves the extra copy and
+        # about 1.9 ms per frame at 1280x720 -> 1920x1080.  Keep the buffered
+        # path as a fallback for display surfaces without a matching format.
+        try:
+            pygame.transform.smoothscale(self.canvas, (ww, wh), self.screen)
+            return
+        except (pygame.error, TypeError, ValueError):
+            pass
         scaled = self._present_surface
         if scaled is None or scaled.get_size() != (ww, wh):
             scaled = self._present_surface = pygame.Surface((ww, wh))

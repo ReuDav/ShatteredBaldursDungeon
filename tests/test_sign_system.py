@@ -186,8 +186,22 @@ class TestSignSystem(unittest.TestCase):
         self.assertIsNotNone(point)
         game._on_click(point, 1)
         self.assertTrue(game.sign_popup.is_open)
-        self.assertFalse(game.sign_popup.stars_alive)
-        self.assertEqual(game.sign_popup.active_star_count(), 0)
+        # The clicked sign is read: its own swarm vanishes at once.
+        clicked = (sign["tx"], sign["ty"])
+        self.assertNotIn(clicked, game.sign_popup._swarms)
+        self.assertEqual(game.sign_popup.star_count_for(sign), 0)
+        # An untouched unread sign that is still in view keeps its stars.
+        others = [s for s in signs
+                  if (s["tx"], s["ty"]) != clicked
+                  and game.level.is_visible_px(s["ax"] * TILE,
+                                               s["ay"] * TILE)]
+        self.assertTrue(others, "floor 16 should show another unread sign")
+        for other in others:
+            self.assertGreaterEqual(
+                game.sign_popup.star_count_for(other),
+                SignPopup.STAR_MIN_COUNT)
+        self.assertTrue(game.sign_popup.stars_alive)
+        self.assertGreater(game.sign_popup.active_star_count(), 0)
         game._on_key(pygame.K_ESCAPE)
         self.assertFalse(game.sign_popup.is_open)
 

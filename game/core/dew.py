@@ -14,6 +14,10 @@ DEWDROP_DROP_CHANCE = 0.10
 DEWDROP_VARIANT_COUNT = 3
 DEWDROP_SPRITES = ("dewdrop_1", "dewdrop_2", "dewdrop_3")
 
+# Exact compact line when a full 20/20 vial and full HP leave a Dewdrop
+# waiting on the floor.
+DEW_FULL_HP_MESSAGE = "Teljesen egészséges vagy."
+
 DEW_STAGE_EMPTY = "empty"
 DEW_STAGE_HALF = "half"
 DEW_STAGE_FULL = "full"
@@ -61,6 +65,19 @@ def dew_vial_heal_amount(max_hp: int, charge) -> int:
     if value <= 0:
         return 0
     return int(round(max(1, int(max_hp)) * (value / float(DEW_VIAL_MAX))))
+
+
+def dewdrop_drink_heal(hero_level) -> int:
+    """Instant heal of one Dewdrop drunk while the vial is full (20/20).
+
+    ``healAmount = 1 + floor(heroLevel / 3)``: levels 1-2 heal 1 HP,
+    3-5 heal 2 HP, 6-8 heal 3 HP, and so on.
+    """
+    try:
+        level = int(hero_level)
+    except (TypeError, ValueError):
+        level = 1
+    return 1 + max(0, level) // 3
 
 
 def dew_fill_fraction(charge) -> float:

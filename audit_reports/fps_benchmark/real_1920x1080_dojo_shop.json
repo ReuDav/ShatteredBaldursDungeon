@@ -1,0 +1,86 @@
+{
+  "mode": "real",
+  "scene": "dojo",
+  "display": {
+    "driver": "windows",
+    "presentation": "window",
+    "requested_size": [
+      1920,
+      1080
+    ],
+    "surface_size": [
+      1920,
+      1080
+    ],
+    "desktop_sizes": [
+      [
+        1920,
+        1080
+      ]
+    ],
+    "available_modes_count": 11,
+    "current_mode": [
+      1920,
+      1080
+    ]
+  },
+  "scene_info": {
+    "scene": "dojo",
+    "dummies": 3,
+    "racks": 0,
+    "shopkeeper": "Dojo-boltos",
+    "shop_offers": 63,
+    "shop_weapons_bought": 0,
+    "shop_open": false,
+    "shop_hover_move": false,
+    "loot_targets": 5,
+    "chasm_tiles": 0,
+    "hero_class": "harcos"
+  },
+  "python": "3.13.14",
+  "pygame": "2.6.1",
+  "capped": {
+    "wall_seconds": 3.0023,
+    "fps": 59.95,
+    "stats": {
+      "frames": 180,
+      "active_ms_mean": 12.716,
+      "active_ms_median": 12.671,
+      "active_ms_p95": 14.337,
+      "active_ms_p99": 15.148,
+      "active_ms_max": 15.335,
+      "update_ms_mean": 0.195,
+      "draw_ms_mean": 7.91,
+      "present_ms_mean": 3.808,
+      "flip_ms_mean": 0.781,
+      "loop_ms_mean": 16.645,
+      "loop_ms_p95": 19.008,
+      "loop_ms_p99": 19.887,
+      "loop_ms_max": 20.053,
+      "slow_frames_over_20ms": 2,
+      "slow_frames_over_25ms": 0
+    }
+  },
+  "uncapped": {
+    "wall_seconds": 1.1549,
+    "fps": 77.93,
+    "stats": {
+      "frames": 90,
+      "active_ms_mean": 12.799,
+      "active_ms_median": 12.804,
+      "active_ms_p95": 14.388,
+      "active_ms_p99": 15.221,
+      "active_ms_max": 15.387,
+      "update_ms_mean": 0.236,
+      "draw_ms_mean": 7.217,
+      "present_ms_mean": 4.333,
+      "flip_ms_mean": 0.974,
+      "loop_ms_mean": 12.832,
+      "loop_ms_p95": 14.449,
+      "loop_ms_p99": 15.272,
+      "loop_ms_max": 15.41,
+      "slow_frames_over_20ms": 0,
+      "slow_frames_over_25ms": 0
+    }
+  }
+}

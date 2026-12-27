@@ -28,7 +28,7 @@ PREVIEW_SPAN = 1.05
 # The HUD asks for the same spinning item icons every frame.  A rendered icon
 # is cached per size/colour/angle step, so the 3D preview is built once per
 # distinct frame instead of ~4 times per displayed frame.
-_PREVIEW_CACHE_MAX = 256
+_PREVIEW_CACHE_MAX = 512
 _PREVIEW_ANGLE_STEPS = 64
 
 
@@ -58,10 +58,13 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
     dagger stays visibly shorter than a greatsword instead of both filling
     their preview.
     """
-    # Quantize the spin to 64 steps per full turn: the visible pose changes by
-    # less than a degree per step, and repeated poses hit the cache.
+    # Quantize the spin to 64 steps per full turn and wrap it: the visible
+    # pose changes by less than a degree per step, and repeated turns hit the
+    # cache instead of growing the angle without bound.
     step = math.tau / _PREVIEW_ANGLE_STEPS
-    angle = round(angle / step) * step
+    angle = round((angle % math.tau) / step) * step
+    if angle >= math.tau:
+        angle = 0.0
     cached = _preview_surface(
         rect.width, rect.height, sprite, tuple(color),
         None if accent is None else tuple(accent), angle, bool(relative),

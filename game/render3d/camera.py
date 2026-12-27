@@ -173,6 +173,8 @@ class CameraRig:
         self._focal = self._base_focal * self.render_scale
         self.center_x = self._base_center_x * self.render_scale
         self.center_y = self._base_center_y * self.render_scale
+        # A resize must re-project every cached static face on the next draw.
+        self._dirty = True
 
     def set_render_scale(self, scale: float) -> None:
         """Shrink the projected image without changing the field of view.

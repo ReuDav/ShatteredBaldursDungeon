@@ -150,28 +150,26 @@ class TestMenuFlow(unittest.TestCase):
         self.assertEqual(game.state, "playing")
         self.assertEqual(game.player.hero_class, selected)
 
-    def test_menu_quit_shows_confirmation_then_exits(self):
+    def test_menu_quit_exits_immediately_without_save_prompt(self):
         game = self.game
         game.running = True
         self._click("quit")
-        # The main menu never closes instantly: it asks first.
-        self.assertTrue(game.quit_confirm)
-        self.assertTrue(game.running)
-        game.draw()
-        exit_rect = next(rect for rect, action in game.hud.quit_buttons
-                         if action == "quit_exit")
-        game._on_click(exit_rect.center, 1)
+        # Main menu Kilépés: no confirmation, no save slot dialog, exit now.
         self.assertFalse(game.quit_confirm)
+        self.assertIsNone(game.save_slot_menu)
         self.assertFalse(game.running)
+        self.assertTrue(game._exited_from_main_menu)
+        self.assertEqual(game.mode, "menu")
 
-    def test_window_close_request_opens_confirmation(self):
+    def test_window_close_on_main_menu_exits_without_confirmation(self):
         import pygame
         game = self.game
         game.running = True
         pygame.event.post(pygame.event.Event(pygame.QUIT))
         game.handle_events()
-        self.assertTrue(game.quit_confirm)
-        self.assertTrue(game.running)
+        self.assertFalse(game.quit_confirm)
+        self.assertFalse(game.running)
+        self.assertTrue(game._exited_from_main_menu)
 
 
 if __name__ == "__main__":

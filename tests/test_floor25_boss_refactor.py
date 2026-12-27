@@ -544,6 +544,54 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
         self.assertTrue(boss_diag.verify_boss_slain_once(
             engine, "yog_dzewa")["ok"])
 
+    def test_dwarf_king_death_runs_angled_half_side_gate_sink_cutscene(self):
+        from game.game import Game
+        game = Game(seed=4242)
+        game.start_new_game("harcos", seed=4242)
+        game.load_floor(20)
+        game.engine.update(0.05)
+        level, player, engine = game.level, game.player, game.engine
+        self.assertIsNotNone(getattr(level, "dwarf_gate_tile", None))
+        player.godmode = True
+        king = level.boss
+        for guard in list(king.guards):
+            while guard.alive:
+                engine.apply_damage(guard, 999, "physical", player, show=False)
+        engine.update(0.05)
+        self.assertFalse(king.throne_shielded)
+        for _ in range(60):
+            if not king.alive:
+                break
+            engine.apply_damage(king, 999, "physical", player, show=False)
+            game.update(0.05)
+        self.assertFalse(king.alive)
+        self.assertEqual(game.cutscene["kind"], "gate_sink")
+        info = None
+        for _ in range(700):
+            game.update(0.05)
+            if game.cutscene is not None:
+                info = game.last_cutscene_info
+                self.assertEqual(game.cutscene["kind"], "gate_sink")
+            elif info is not None:
+                break
+        self.assertIsNotNone(info)
+        self.assertTrue(info["finished"])
+        self.assertEqual(level.gate_sink, 1.0)
+        self.assertEqual(level.boss_gate_tiles, [])
+        self.assertEqual(len(level.removed_gate_tiles), 1)
+        self.assertFalse(level.exit_locked)
+        dx = info["gate"][0] - info["hero_target"][0]
+        dy = info["gate"][1] - info["hero_target"][1]
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        side_dot = abs(math.sin(info["camera_yaw"]) * ux
+                       + math.cos(info["camera_yaw"]) * uy)
+        self.assertGreaterEqual(side_dot, 0.05)
+        self.assertLessEqual(side_dot, 0.70)
+        self.assertGreaterEqual(info["distance_tiles"], 3.0 - 0.06)
+        self.assertLessEqual(info["distance_tiles"], 5.0 + 0.06)
+        self.assertGreaterEqual(info["camera_pitch"], 15.0)
+
 
 if __name__ == "__main__":
     unittest.main()

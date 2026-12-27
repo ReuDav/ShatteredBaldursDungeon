@@ -328,6 +328,11 @@ class AudioManager:
         self.sfx_channels: list[pygame.mixer.Channel] = []
         self._active: pygame.mixer.Channel | None = None
         self._sounds: dict[pygame.mixer.Channel, pygame.mixer.Sound] = {}
+        # Last playing position (seconds) of the active music channel; kept
+        # while the mixer is paused/stopped so a time-of-day clock can freeze.
+        self._last_playback_position = 0.0
+        self._play_started_at = 0.0
+        self.paused = False
         self._sfx_cache: dict[str, pygame.mixer.Sound | None] = {}
         self._sfx_last: dict[str, float] = {}
         self._sfx_channel_key: dict[pygame.mixer.Channel, str] = {}
@@ -439,7 +444,81 @@ class AudioManager:
         self._sounds[channel] = sound
         self._active = channel
         self.current_track = label
+        self._last_playback_position = 0.0
+        self._play_started_at = time.monotonic()
+        self.paused = False
         return True
+
+    def pause(self) -> None:
+        """Pause all music channels and freeze the reported position."""
+        if self.paused:
+            return
+        self._last_playback_position = self.playback_position
+        self.paused = True
+        for channel in self.channels:
+            try:
+                channel.pause()
+            except pygame.error:
+                pass
+
+    def resume(self) -> None:
+        """Resume paused music channels from the frozen position."""
+        if not self.paused:
+            return
+        self.paused = False
+        self._play_started_at = time.monotonic() - self._last_playback_position
+        for channel in self.channels:
+            try:
+                channel.unpause()
+            except pygame.error:
+                pass
+
+    @property
+    def track_duration(self) -> float:
+        """Length in seconds of the current music track (0.0 if none)."""
+        if not self.enabled or self._active is None:
+            return 0.0
+        sound = self._sounds.get(self._active)
+        if sound is None:
+            return 0.0
+        try:
+            return max(0.0, float(sound.get_length()))
+        except pygame.error:
+            return 0.0
+
+    @property
+    def track_playing(self) -> bool:
+        """True while the active music channel advances (False when paused)."""
+        if not self.enabled or self._active is None:
+            return False
+        try:
+            if not self._active.get_busy() or self.paused:
+                return False
+            return True
+        except pygame.error:
+            return False
+
+    @property
+    def playback_position(self) -> float:
+        """Position in seconds inside the current loop of the active track.
+
+        A paused/stopped channel keeps returning its last sampled position, so
+        callers that map this to a day cycle freeze on the current phase.
+        """
+        if not self.enabled or self._active is None:
+            return 0.0
+        if self.paused:
+            return float(self._last_playback_position)
+        try:
+            if not self._active.get_busy():
+                return float(self._last_playback_position)
+        except pygame.error:
+            return float(self._last_playback_position)
+        duration = self.track_duration
+        elapsed = max(0.0, time.monotonic() - self._play_started_at)
+        pos = elapsed % duration if duration > 0.0 else elapsed
+        self._last_playback_position = max(0.0, float(pos))
+        return float(self._last_playback_position)
 
     @property
     def effective_volume(self) -> float:

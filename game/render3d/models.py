@@ -53,6 +53,18 @@ BONE = (212, 204, 176)
 METAL = (150, 152, 158)
 WOOD = (96, 68, 40)
 GOLD = (204, 164, 74)
+
+# Flame pivot heights in tile units: the centre of the flame cone in
+# ``_build_torch`` / ``_build_torch_small``.  Torch lights, torch halos and the
+# flame core must all use the same anchor, otherwise the glow floats above the
+# torch mesh (it used to sit at z=1.2 while the flame was at z=0.67 / 0.40).
+TORCH_FLAME_Z = 0.56 + 0.22 * 0.5
+TORCH_SMALL_FLAME_Z = 0.32 + 0.16 * 0.5
+
+
+def torch_flame_z(small_torches: bool = False) -> float:
+    """Local flame anchor height for the torch model that a level uses."""
+    return TORCH_SMALL_FLAME_Z if small_torches else TORCH_FLAME_Z
 EYE = (238, 232, 214)
 
 
@@ -4195,7 +4207,101 @@ from game.render3d.succubus_model import build_succubus as _build_succubus
 from game.render3d.eye_model import build_evil_eye as _build_evil_eye
 
 
+def _build_training_dummy(color: Color, accent: Color | None = None) -> Mesh:
+    """A straw-stuffed wooden training dummy with a painted red target."""
+    wood = (112, 80, 44)
+    dark = (74, 52, 30)
+    straw = (198, 168, 96)
+    canvas = (154, 132, 92)
+    red = (160, 56, 46)
+    iron = (118, 114, 106)
+    mesh = Mesh()
+    mesh.add(box(0.50, 0.50, 0.09, dark, z0=0.0))
+    mesh.add(box(0.12, 0.12, 1.20, wood, z0=0.09))
+    mesh.add(box(0.88, 0.13, 0.13, shade(wood, 1.08), z0=0.82))
+    for sign in (-1, 1):
+        mesh.add(box(0.07, 0.07, 0.07, iron, z0=0.88),
+                 offset=(sign * 0.44, 0.0, 0.0))
+        mesh.add(box(0.11, 0.10, 0.20, straw, z0=0.78),
+                 offset=(sign * 0.48, 0.0, 0.0))
+    mesh.add(box(0.50, 0.33, 0.62, canvas, z0=0.40))
+    mesh.add(box(0.54, 0.36, 0.06, shade(canvas, 0.78), z0=0.52))
+    mesh.add(box(0.52, 0.35, 0.06, shade(canvas, 0.78), z0=0.72))
+    mesh.add(sphere(0.18, 0.18, 0.18, straw, segments=7, rings=4, z0=1.04))
+    mesh.add(box(0.22, 0.03, 0.22, red, z0=0.56), offset=(0.0, -0.175, 0.0))
+    mesh.add(box(0.10, 0.035, 0.10, canvas, z0=0.62), offset=(0.0, -0.19, 0.0))
+    mesh.add(box(0.04, 0.035, 0.04, red, z0=0.65), offset=(0.0, -0.195, 0.0))
+    return mesh
+
+
+def _build_weapon_rack(color: Color, accent: Color | None = None) -> Mesh:
+    """A timber dojo weapon rack with five iron pegs on a top beam."""
+    wood = (118, 82, 46)
+    dark = (76, 54, 32)
+    iron = (112, 108, 100)
+    mesh = Mesh()
+    for sign in (-1, 1):
+        mesh.add(box(0.10, 0.14, 1.24, wood, z0=0.0),
+                 offset=(sign * 0.46, 0.0, 0.0))
+        mesh.add(box(0.20, 0.34, 0.10, dark, z0=0.0),
+                 offset=(sign * 0.46, 0.0, 0.0))
+    mesh.add(box(1.12, 0.13, 0.11, shade(wood, 1.08), z0=1.10))
+    mesh.add(box(1.04, 0.11, 0.08, shade(wood, 0.86), z0=0.60))
+    for index in range(5):
+        x = -0.40 + 0.20 * index
+        mesh.add(box(0.055, 0.18, 0.075, iron, z0=0.88),
+                 offset=(x, -0.09, 0.0))
+        mesh.add(box(0.045, 0.045, 0.13, dark, z0=0.80),
+                 offset=(x, -0.16, 0.0))
+    return mesh
+
+
+def _build_barrel(color: Color, accent: Color | None = None) -> Mesh:
+    """A BG1-style banded wooden barrel for dojo supply containers."""
+    wood = (108, 72, 40)
+    metal = (102, 96, 84)
+    mesh = Mesh()
+    mesh.add(cylinder(0.34, 0.70, wood, segments=10, z0=0.0))
+    for z in (0.08, 0.56):
+        mesh.add(cylinder(0.36, 0.075, metal, segments=10, z0=z))
+    mesh.add(cylinder(0.29, 0.05, shade(wood, 0.78), segments=10, z0=0.70))
+    mesh.add(cylinder(0.06, 0.04, shade(metal, 1.15), segments=8, z0=0.75))
+    return mesh
+
+
+def _build_urn(color: Color, accent: Color | None = None) -> Mesh:
+    """A clay burial/supply urn for dojo containers."""
+    clay = (132, 94, 68)
+    dark = (92, 64, 46)
+    mesh = Mesh()
+    mesh.add(cylinder(0.24, 0.48, clay, segments=10, z0=0.0))
+    mesh.add(sphere(0.25, 0.30, 0.25, clay, segments=10, rings=5, z0=0.46))
+    mesh.add(cylinder(0.14, 0.12, dark, segments=8, z0=0.70))
+    mesh.add(cylinder(0.19, 0.05, shade(clay, 1.12), segments=10, z0=0.82))
+    return mesh
+
+
+def _build_crate(color: Color, accent: Color | None = None) -> Mesh:
+    """A small banded wooden crate (ládika) for dojo supply loot."""
+    wood = (126, 88, 48)
+    dark = (82, 56, 32)
+    metal = (104, 98, 86)
+    mesh = Mesh()
+    mesh.add(box(0.44, 0.40, 0.36, wood, z0=0.0))
+    mesh.add(box(0.48, 0.44, 0.06, shade(wood, 1.08), z0=0.36))
+    for x in (-0.16, 0.16):
+        mesh.add(box(0.05, 0.46, 0.40, dark, z0=-0.02),
+                 offset=(x, 0.0, 0.0))
+    mesh.add(box(0.46, 0.05, 0.08, metal, z0=0.22))
+    return mesh
+
+
 _BUILDERS = {
+    "training_dummy": _build_training_dummy,
+    "weapon_rack": _build_weapon_rack,
+    "barrel": _build_barrel,
+    "urn": _build_urn,
+    "crate": _build_crate,
     "player": _build_player,
     "player_harcos": lambda c, a=None: _build_player_class(c, a, "harcos"),
     # Tengu-mask subclasses borrow the Warrior rig and keep editor overrides.

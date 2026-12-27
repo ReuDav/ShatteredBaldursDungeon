@@ -356,3 +356,22 @@ class DwarfKing(Boss):
         if log is not None:
             log.add(f"[boss] Törp Király halott: idézés zárva (0 új ghoul, "
                     f"{removed} ghoul-tetem törölve).", "boss")
+        # Angled half-side gate-sinking cutscene: the northern dwarven gate
+        # (the doorway toward the stairs) sinks into the floor.
+        gate_tile = getattr(level, "dwarf_gate_tile", None) if level is not None else None
+        begin = getattr(level, "begin_gate_cutscene", None) if level is not None else None
+        if gate_tile is not None and callable(begin):
+            level.boss_gate_tiles = [tuple(gate_tile)]
+            level.exit_locked = True
+            level.boss_defeated = False
+            level.throne_shielded = False
+            cutscene = begin()
+            if cutscene is not None:
+                engine.boss_cutscene = {
+                    "kind": "gate_sink", "active": True,
+                    "timer": 0.0, "duration": float(cutscene["duration"]),
+                    "gate_count": 1, "all_gates_sunk": False, "done": False,
+                }
+                if log is not None:
+                    log.add("Törp Király kapuja süllyed - féloldalas, szögletes "
+                            "kamerával.", "boss")

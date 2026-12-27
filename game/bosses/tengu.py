@@ -165,7 +165,8 @@ class Tengu(Boss):
             spot = (cx, cy)
         else:
             spot = level.snap_to_floor(self.x, self.y, 8) or (cx, cy)
-        level.drop_item("tengu_mask", "consumable", spot[0], spot[1])
+        level.drop_item("tengu_mask", "consumable", spot[0], spot[1],
+                        allow_boss=True)
         engine.log.add("Tengu maszkja a földön - vedd fel.", "boss")
         engine.add_floating(spot[0], spot[1] - 26, "TENGU MASZKJA",
                             (200, 204, 214))

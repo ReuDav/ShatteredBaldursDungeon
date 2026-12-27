@@ -142,6 +142,8 @@ class GroundItem:
     # Items the player deliberately dropped are never vacuumed up by walking
     # over them: only the dedicated pickup key can take them back.
     dropped: bool = False
+    # Set when the item fell into a chasm/void tile instead of landing.
+    fallen: bool = False
 
 
 @dataclass
@@ -254,6 +256,8 @@ class Room:
     y: int
     w: int
     h: int
+    # Stable per-floor room id (1..N), assigned by the generator telemetry.
+    room_id: int = field(default=0, compare=False)
 
     @property
     def center(self) -> tuple[int, int]:
@@ -265,6 +269,15 @@ class Room:
     @property
     def rect_px(self) -> tuple[int, int, int, int]:
         return self.x * TILE, self.y * TILE, self.w * TILE, self.h * TILE
+
+    @property
+    def tile_bounds(self) -> tuple[int, int, int, int]:
+        """Tile-space bounds ``(tx, ty, width, height)`` of the room."""
+        return int(self.x), int(self.y), int(self.w), int(self.h)
+
+    @property
+    def bounds(self) -> tuple[int, int, int, int]:
+        return self.x, self.y, self.x + self.w, self.y + self.h
 
 
 class Level:
@@ -319,6 +332,11 @@ class Level:
         # Newly trampled tall-grass tiles (tx, ty) waiting for the Dewdrop
         # roll; the game drains this list each frame (no per-frame alloc).
         self.trample_events: list[tuple[int, int]] = []
+        # Dewdrops left on the floor because the vial was full (20/20) and the
+        # hero was already at full HP.  They stay until collected later.
+        self.floor_dewdrops: list[dict] = []
+        # Short-lived animation records for items that fell into a chasm.
+        self.chasm_falls: list[dict] = []
         # Spawn-placement diagnostics (outside-FOV guards and fallbacks).
         self.spawn_diag: dict = {
             "standard_spawns": 0, "outside_fov": 0, "in_fov": 0,
@@ -453,7 +471,93 @@ class Level:
         # Monotonic id for generated monsters; used by the persistent floor
         # state to remember exactly which of them were killed.
         self.next_uid = 0
+        # --- Generator telemetry (2.75x rooms / 1.35x loot / 1.55x enemies)
+        # Every level object carries the same fields so the spawn audit and
+        # the tests can read the floor budget without importing the generator.
+        self.baseline_room_count = int(getattr(zone, "room_count", len(rooms)))
+        self.target_min_room_count = int(math.ceil(
+            self.baseline_room_count * 2.75))
+        self.room_increase_pct = 0.0
+        self.room_ids: list[int] = []
+        self.room_rule_exempt = False
+        self.baseline_loot_count = 0
+        self.scaled_loot_count = 0
+        self.baseline_enemy_count = 0
+        self.scaled_enemy_count = 0
+        self.target_enemy_count = 0
+        self.room_multiplier = 2.75
+        self.loot_multiplier = 1.35
+        self.enemy_multiplier = 1.55
+        # Room passage connectivity (doorways / openings per room) and chasm
+        # parity telemetry, stamped by the generator on the finished floor.
+        self.room_door_counts: list[int] = []
+        self.rooms_with_2plus_doors = 0
+        self.rooms_with_2plus_doors_pct = 0.0
+        self.avg_doors_per_room = 0.0
+        self.dead_end_ratio = 0.0
+        self.chasm_tile_pct = 0.0
+        self.chasm_connected_components = 0
+        self.chasm_bridge_tiles = 0
 
+    # --- Public generator telemetry (same values in snake_case and the
+    # PascalCase names used by the audit/design spec) ----------------------
+    @property
+    def BaselineRoomCount(self) -> int:
+        return int(self.baseline_room_count)
+
+    @property
+    def TargetMinRoomCount(self) -> int:
+        return int(self.target_min_room_count)
+
+    @property
+    def ActualRoomCount(self) -> int:
+        return len(self.rooms)
+
+    @property
+    def RoomIncreasePercent(self) -> float:
+        return float(self.room_increase_pct)
+
+    @property
+    def BaselineLootCount(self) -> int:
+        return int(self.baseline_loot_count)
+
+    @property
+    def ScaledLootCount(self) -> int:
+        return int(self.scaled_loot_count)
+
+    @property
+    def BaselineEnemyCount(self) -> int:
+        return int(self.baseline_enemy_count)
+
+    @property
+    def ScaledEnemyCount(self) -> int:
+        return int(self.scaled_enemy_count)
+
+    @property
+    def RoomsWith2PlusDoors(self) -> int:
+        return int(self.rooms_with_2plus_doors)
+
+    @property
+    def RoomsWith2PlusDoorsPct(self) -> float:
+        return float(self.rooms_with_2plus_doors_pct)
+
+    @property
+    def AvgDoorsPerRoom(self) -> float:
+        return float(self.avg_doors_per_room)
+
+    @property
+    def DeadEndRatio(self) -> float:
+        return float(self.dead_end_ratio)
+
+    @property
+    def RoomIds(self) -> tuple[int, ...]:
+        return tuple(int(room.room_id) for room in self.rooms)
+
+    @property
+    def RoomBounds(self) -> tuple[tuple[int, int, int, int, int], ...]:
+        """``(room_id, tx, ty, width, height)`` for every room on the floor."""
+        return tuple((int(room.room_id), int(room.x), int(room.y),
+                      int(room.w), int(room.h)) for room in self.rooms)
     def scaled_spawn_budget(self, base: int) -> int:
         """Spawn count scaled by this floor's multiplier, rounded.
 
@@ -995,15 +1099,95 @@ class Level:
         self.corpses.append(corpse)
         return corpse
 
+    # --- Ground drop placement: 1 item per tile, overflow, chasm fall ----
+    def _ground_item_at(self, tx: int, ty: int) -> bool:
+        for item in self.items:
+            if (int(item.x // TILE), int(item.y // TILE)) == (tx, ty):
+                return True
+        return False
+
+    @staticmethod
+    def _ring_tiles(tx: int, ty: int, radius: int):
+        """Deterministic clockwise ring of tiles around (tx, ty)."""
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                if max(abs(dx), abs(dy)) != radius:
+                    continue
+                yield tx + dx, ty + dy
+
+    def _find_ground_tile(self, tx: int, ty: int, radius: int = 8):
+        """Return ``(nx, ny, falls)`` for the nearest free tile.
+
+        A chasm tile is a legal overflow target: the item then falls into the
+        pit.  Walls/out-of-bounds tiles are skipped.
+        """
+        for r in range(1, radius + 1):
+            for nx, ny in self._ring_tiles(tx, ty, r):
+                if not self.in_bounds(nx, ny):
+                    continue
+                if self._ground_item_at(nx, ny):
+                    continue
+                tile = self.tile(nx, ny)
+                if tile == CHASM:
+                    return nx, ny, True
+                if tile in WALKABLE:
+                    return nx, ny, False
+        return None
+
+    def add_chasm_fall(self, item: GroundItem, tx: int, ty: int) -> None:
+        """Record a short chasm-fall animation and resolve the item as lost."""
+        item.fallen = True
+        self.chasm_falls.append({
+            "key": item.key,
+            "category": item.category,
+            "x": (tx + 0.5) * TILE,
+            "y": (ty + 0.5) * TILE,
+            "age": 0.0,
+            "life": 0.9,
+            "dropped": bool(item.dropped),
+        })
+        if len(self.chasm_falls) > 16:
+            del self.chasm_falls[:-16]
+
     def drop_item(self, key: str, category: str, x: float, y: float,
-                  dropped: bool = False) -> GroundItem:
+                  dropped: bool = False,
+                  allow_boss: bool = False) -> GroundItem:
         item = GroundItem(x=x, y=y, key=key, category=category, dropped=dropped)
-        # Boss floors never carry ground loot, including runtime drops.
+        # Boss floors never carry ground loot, including runtime drops. The
+        # only exception is Tengu's guaranteed mask (allow_boss=True).
         from game.data.zones import boss_for
-        if boss_for(self.floor) is not None or self.boss_floor:
+        if not allow_boss and (boss_for(self.floor) is not None or self.boss_floor):
             return item
+        tx, ty = int(x // TILE), int(y // TILE)
+        # Out-of-bounds drops and drops onto a chasm fall into the void.
+        if not self.in_bounds(tx, ty) or self.tile(tx, ty) == CHASM:
+            self.add_chasm_fall(item, tx, ty)
+            return item
+        # 1 item per tile: occupied or blocked tiles overflow deterministically.
+        if self._ground_item_at(tx, ty) or self.tile(tx, ty) not in WALKABLE:
+            found = self._find_ground_tile(tx, ty)
+            if found is None:
+                self.add_chasm_fall(item, tx, ty)
+                return item
+            nx, ny, falls = found
+            if falls:
+                self.add_chasm_fall(item, nx, ny)
+                return item
+            # Snap overflow items to the centre of their new tile.
+            item.x = (nx + 0.5) * TILE
+            item.y = (ny + 0.5) * TILE
         self.items.append(item)
         return item
+
+    def update_chasm_falls(self, dt: float) -> None:
+        falls = self.chasm_falls
+        if not falls:
+            return
+        for index in range(len(falls) - 1, -1, -1):
+            record = falls[index]
+            record["age"] = float(record.get("age", 0.0)) + dt
+            if record["age"] >= float(record.get("life", 0.9)):
+                falls.pop(index)
 
     def nearest_walkable(self, px: float, py: float, attempts: int = 200, rng=None) -> tuple[float, float]:
         import random
@@ -1050,17 +1234,25 @@ class Level:
         if boss_for(self.floor) is None and not self.boss_floor:
             return {"traps": 0, "chests": 0, "items": 0, "containers": 0}
         signs = list(getattr(self, "signs", None) or ())
+        # Floor 10's guaranteed Tengu's Mask drop is the single allowed
+        # ground item on a boss floor once Tengu is dead.
+        tengu_dead = bool(getattr(self, "boss_defeated", False)
+                          or (self.boss is not None
+                              and not getattr(self.boss, "alive", True)))
+        keep_items = ([it for it in self.items if it.key == "tengu_mask"]
+                      if self.floor == 10 and tengu_dead else [])
         removed = {
             "traps": self.sanitize_traps(),
             "chests": len(self.chests),
-            "items": len(self.items),
+            "items": len(self.items) - len(keep_items),
             "containers": len(self.bone_piles) + len(self.backpacks),
             "signs": len(signs),
         }
         self.chests.clear()
-        self.items.clear()
+        self.items[:] = keep_items
         self.bone_piles.clear()
         self.backpacks.clear()
+        self.chasm_falls.clear()
         # Boss floors have zero tip signs: no sign meshes, no click colliders
         # and no buzzing star emitters (old saves may carry stale entries).
         try:

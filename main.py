@@ -43,6 +43,24 @@ def parse_args(argv=None):
     parser.add_argument("--weapon-fit", action="store_true",
                         help="open the standalone weapon-fit harness "
                              "(hilt annotation + self-harm cut detector)")
+    parser.add_argument("--sim-datetime", default=None,
+                        help="audit/verification only: simulate local date/time "
+                             "for main-menu weather, e.g. '2026-01-15 02:00'; "
+                             "ignored in live play unless this flag is given")
+    parser.add_argument("--weather-fps-audit", action="store_true",
+                        help="audit/verification only: run the real-display "
+                             "main-menu weather FPS benchmark and write JSON")
+    parser.add_argument("--bench-presentation", choices=("window", "fullscreen"),
+                        default="window")
+    parser.add_argument("--bench-width", type=int, default=1920)
+    parser.add_argument("--bench-height", type=int, default=1080)
+    parser.add_argument("--bench-effect", choices=("snow", "blizzard"),
+                        default="blizzard")
+    parser.add_argument("--bench-precipitation", type=int, default=100)
+    parser.add_argument("--bench-warmup", type=int, default=90)
+    parser.add_argument("--bench-frames", type=int, default=300)
+    parser.add_argument("--bench-uncapped-frames", type=int, default=180)
+    parser.add_argument("--bench-out", default=None)
     return parser.parse_args(argv)
 
 
@@ -67,6 +85,22 @@ def main(argv=None) -> int:
     if args.weapon_fit:
         from helper.weapon_fit_harness import main as fit_main
         return fit_main(["--gui"])
+    if args.weather_fps_audit:
+        if not args.bench_out:
+            print("A --weather-fps-audit módhoz --bench-out kell.")
+            return 2
+        from helper.weather_fps_bench import main as bench_main
+        return bench_main([
+            "--presentation", args.bench_presentation,
+            "--width", str(args.bench_width),
+            "--height", str(args.bench_height),
+            "--effect", args.bench_effect,
+            "--precipitation", str(args.bench_precipitation),
+            "--warmup", str(args.bench_warmup),
+            "--frames", str(args.bench_frames),
+            "--uncapped-frames", str(args.bench_uncapped_frames),
+            "--out", args.bench_out,
+        ])
     os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
     if args.smoke_test or args.headless:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -79,7 +113,9 @@ def main(argv=None) -> int:
     from game.game import Game
 
     try:
-        game = Game(seed=args.seed, fullscreen=args.fullscreen)
+        game = Game(seed=args.seed, fullscreen=args.fullscreen,
+                    simulated_datetime=args.sim_datetime,
+                    allow_weather_simulation=bool(args.sim_datetime))
     except Exception as exc:  # pragma: no cover - helpful on misconfigured systems
         print(f"Nem sikerult elinditani a jatekot: {exc}")
         return 1
@@ -97,6 +133,26 @@ def main(argv=None) -> int:
         return 0
 
     if args.smoke_test:
+        # Render one main-menu frame so the smoke test also proves that the
+        # bundled weather config, manifest and sheets resolve in frozen mode.
+        try:
+            game.menu.time = 1.0
+            game.menu.update(1.0 / 60.0)
+            game.draw()
+            weather = game.menu.weather_status()
+            effects = weather.get("color_effects", [])
+            assets = game.menu.weather_assets
+            manifest_path = (assets.manifest_path if assets is not None
+                             else "(not loaded)")
+            print(f"Menu weather "
+                  f"{'OK' if effects and not weather.get('fallback') else 'FALLBACK'}"
+                  f" - effects={len(effects)}, "
+                  f"active={weather.get('active_particles', 0)}, "
+                  f"fallback={weather.get('fallback')}, "
+                  f"manifest={manifest_path}, "
+                  f"config={game.menu.weather_service.config_path}")
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            print(f"Menu weather ERROR - {exc}")
         game.start_new_game("harcos", seed=args.seed)
         game.run(max_frames=90)
         print(f"Smoke test OK - floor={game.floor}, zone={game.level.zone.name}, "

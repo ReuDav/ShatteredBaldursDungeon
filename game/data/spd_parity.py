@@ -495,3 +495,72 @@ def spd_equivalent(key: str) -> str:
     if base in SPD_NATIVE_ITEMS:
         return base
     return SPD_EQUIVALENT.get(base, "cudgel")
+
+
+# ---------------------------------------------------------------------------
+# SPD 3.3.8 room-connectivity and chasm reference (read-only analysis data)
+# ---------------------------------------------------------------------------
+# Source: spd-3.3.8/spd_analysis_output/deep_exports/room_metrics.csv
+# (120 mapped seeds per depth; door = adjacent door tiles of the room).
+# Missing depths are fixed boss / final layouts without ordinary room export.
+SPD_ROOM_CONNECTIVITY: dict[int, dict[str, float] | None] = {
+    1: {"rooms": 13.53, "2plus_pct": 61.7, "avg_doors": 1.87, "dead_pct": 38.3},
+    2: {"rooms": 14.81, "2plus_pct": 57.7, "avg_doors": 1.89, "dead_pct": 42.3},
+    3: {"rooms": 14.98, "2plus_pct": 57.0, "avg_doors": 1.90, "dead_pct": 43.0},
+    4: {"rooms": 15.05, "2plus_pct": 56.9, "avg_doors": 1.87, "dead_pct": 43.1},
+    5: {"rooms": 11.36, "2plus_pct": 80.0, "avg_doors": 2.22, "dead_pct": 20.0},
+    6: {"rooms": 16.89, "2plus_pct": 52.3, "avg_doors": 1.86, "dead_pct": 47.7},
+    7: {"rooms": 16.74, "2plus_pct": 51.9, "avg_doors": 1.80, "dead_pct": 48.1},
+    8: {"rooms": 16.87, "2plus_pct": 52.2, "avg_doors": 1.80, "dead_pct": 47.8},
+    9: {"rooms": 16.82, "2plus_pct": 53.3, "avg_doors": 1.84, "dead_pct": 46.7},
+    10: None,
+    11: {"rooms": 17.28, "2plus_pct": 53.3, "avg_doors": 1.84, "dead_pct": 46.7},
+    12: {"rooms": 17.31, "2plus_pct": 53.7, "avg_doors": 1.81, "dead_pct": 46.3},
+    13: {"rooms": 16.93, "2plus_pct": 54.0, "avg_doors": 1.82, "dead_pct": 46.0},
+    14: {"rooms": 17.34, "2plus_pct": 55.4, "avg_doors": 1.84, "dead_pct": 44.6},
+    15: None,
+    16: {"rooms": 18.65, "2plus_pct": 57.6, "avg_doors": 1.99, "dead_pct": 42.4},
+    17: {"rooms": 18.24, "2plus_pct": 58.9, "avg_doors": 1.96, "dead_pct": 41.1},
+    18: {"rooms": 18.07, "2plus_pct": 57.5, "avg_doors": 1.95, "dead_pct": 42.5},
+    19: {"rooms": 18.04, "2plus_pct": 56.6, "avg_doors": 1.93, "dead_pct": 43.4},
+    20: None,
+    21: {"rooms": 20.38, "2plus_pct": 51.9, "avg_doors": 1.83, "dead_pct": 48.1},
+    22: {"rooms": 20.50, "2plus_pct": 53.4, "avg_doors": 1.84, "dead_pct": 46.6},
+    23: {"rooms": 20.27, "2plus_pct": 53.8, "avg_doors": 1.89, "dead_pct": 46.2},
+    24: {"rooms": 20.81, "2plus_pct": 53.9, "avg_doors": 1.88, "dead_pct": 46.1},
+    25: None,
+    26: None,
+}
+
+# Source: spd-3.3.8/spd_analysis_output/deep_reports/04_chasms_and_bridges_report.md
+# PNG measurement over 120 mapped seeds per depth (12 px grid).
+# Tuple order: (chasm_tile_pct, avg_connected_components, avg_bridge_tiles,
+#               avg_largest_component_tiles).
+SPD_CHASM_REFERENCE: dict[int, tuple[float, float, float, float]] = {
+    1: (1.93, 2.86, 3.27, 14.26),
+    2: (4.24, 3.76, 5.28, 42.71),
+    3: (4.69, 3.67, 5.72, 56.43),
+    4: (3.53, 3.61, 4.83, 38.32),
+    5: (0.00, 0.00, 0.00, 0.00),
+    6: (7.11, 4.54, 4.30, 108.78),
+    7: (7.90, 4.54, 4.84, 111.64),
+    8: (5.06, 3.67, 3.64, 67.58),
+    9: (8.23, 4.68, 5.14, 112.78),
+    10: (0.00, 0.00, 0.00, 0.00),
+    11: (7.88, 7.22, 5.67, 109.17),
+    12: (7.48, 7.99, 6.20, 91.70),
+    13: (8.29, 7.70, 6.26, 111.06),
+    14: (7.42, 7.28, 5.64, 97.28),
+    15: (9.52, 4.00, 10.00, 39.00),
+    16: (8.70, 2.84, 2.98, 156.04),
+    17: (5.84, 2.87, 2.49, 96.45),
+    18: (4.96, 2.58, 2.24, 78.61),
+    19: (4.53, 2.31, 1.97, 75.95),
+    20: (24.86, 1.00, 0.00, 179.00),
+    21: (6.01, 7.62, 6.14, 84.83),
+    22: (11.18, 11.21, 10.12, 170.01),
+    23: (10.96, 10.86, 10.10, 170.18),
+    24: (7.85, 11.06, 10.09, 101.92),
+    25: (0.00, 0.00, 0.00, 0.00),
+    26: (68.85, 1.00, 0.00, 705.00),
+}

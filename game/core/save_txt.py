@@ -223,6 +223,8 @@ def _purge(path: Path, reason: str) -> None:
 
 def save_block_reason(game) -> str | None:
     """Why this game may not be saved right now (``None`` when it may)."""
+    if getattr(game, "is_dojo_mode", False):
+        return "Dojo mód: a kampány mentése tiltott."
     player = getattr(game, "player", None)
     if player is None or getattr(game, "level", None) is None:
         return "Nincs aktív játék."

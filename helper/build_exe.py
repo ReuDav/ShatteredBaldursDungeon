@@ -52,6 +52,11 @@ ITEM_VIEWER_NAME = "ShatteredItemViewer"
 ENTITY_VIEWER_NAME = "ShatteredEntityViewer"
 ICON_VIEWER_NAME = "icon_viewer"
 WEAPON_FIT_NAME = "weapon_fit_harness"
+SPAWN_AUDIT_NAME = "SBD_SpawnAudit"
+DOJO_NAME = "SBD_Dojo"
+
+# Targets that keep a console window (CLI flags, progress output on stdout).
+CONSOLE_TARGETS = {"spawn_audit"}
 
 # target -> (entry script, executable name, bundle assets, extra hidden import)
 BUILD_TARGETS = {
@@ -70,6 +75,10 @@ BUILD_TARGETS = {
              "helper.icon_viewer"),
     "weapon_fit": ("helper/weapon_fit_harness_main.py", WEAPON_FIT_NAME, False,
                    ""),
+    "spawn_audit": ("helper/spawn_audit_main.py", SPAWN_AUDIT_NAME, False,
+                    "tools.spawn_audit.runner"),
+    "dojo": ("helper/dojo_main.py", DOJO_NAME, True,
+             "tools.dojo.runner"),
 }
 
 
@@ -78,6 +87,23 @@ def project_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
+
+
+def weather_data_args(root: Path) -> list[str]:
+    """Bundle main-menu weather config, manifest and sprite sheets."""
+    args: list[str] = []
+    config = root / "game" / "data" / "mainmenu_weather.json"
+    manifest = root / "extracted_bg1_ee_gfx" / "mainmenu_weather_manifest.json"
+    sheets = root / "extracted_bg1_ee_gfx" / "mainmenu_weather"
+    if config.is_file():
+        args += ["--add-data", f"{config}{os.pathsep}game/data"]
+    if manifest.is_file():
+        args += ["--add-data",
+                 f"{manifest}{os.pathsep}extracted_bg1_ee_gfx"]
+    if sheets.is_dir():
+        args += ["--add-data",
+                 f"{sheets}{os.pathsep}extracted_bg1_ee_gfx/mainmenu_weather"]
+    return args
 
 
 def pyinstaller_command(*, onefile: bool = True, windowed: bool = True,
@@ -111,6 +137,7 @@ def pyinstaller_command(*, onefile: bool = True, windowed: bool = True,
     ]
     if bundle_assets:
         command += ["--add-data", f"{assets}{os.pathsep}assets"]
+    command += weather_data_args(root)
     if hidden_import:
         command += ["--hidden-import", hidden_import]
     command.append("--windowed" if windowed else "--console")
@@ -348,7 +375,8 @@ def build_targets(targets: list[str], *, onefile: bool = True,
     for target in targets:
         entry, name, bundle_assets, hidden = BUILD_TARGETS[target]
         log(f"\n=== Cél: {target} -> {name} ===")
-        code = run_build(onefile=onefile, windowed=windowed, name=name,
+        target_windowed = windowed and target not in CONSOLE_TARGETS
+        code = run_build(onefile=onefile, windowed=target_windowed, name=name,
                          entry=entry, bundle_assets=bundle_assets,
                          hidden_import=hidden, log=log)
         if code != 0:
@@ -364,12 +392,15 @@ def main(argv=None) -> int:
     parser.add_argument("--name", default=None)
     parser.add_argument("--target",
                         choices=("game", "floor", "new_floor", "item", "entity",
-                                 "icon", "editor", "weapon_fit", "all"),
+                                 "icon", "editor", "weapon_fit", "spawn_audit",
+                                 "dojo", "all"),
                         default="game",
                         help="which executable to build: game, floor, new_floor "
                              "(ShatteredNewFloorViewer), item, entity, icon, "
-                             "editor, weapon_fit (weapon_fit_harness), or all "
-                             "(includes new_floor and weapon_fit)")
+                             "editor, weapon_fit (weapon_fit_harness), "
+                             "spawn_audit (SBD_SpawnAudit.exe), dojo "
+                             "(SBD_Dojo.exe), or all (includes new_floor, "
+                             "weapon_fit, spawn_audit and dojo)")
     parser.add_argument("--console", action="store_true",
                         help="keep a console window in the built game")
     parser.add_argument("--onedir", action="store_true",
@@ -381,12 +412,13 @@ def main(argv=None) -> int:
         return 0 if ok else 1
     if args.build or args.no_gui:
         targets = (["game", "floor", "new_floor", "item", "entity", "icon",
-                    "weapon_fit", "editor"]
+                    "weapon_fit", "editor", "spawn_audit", "dojo"]
                    if args.target == "all" else [args.target])
         if args.name:
             # A custom name only makes sense for a single game build.
             entry, _name, bundle, hidden = BUILD_TARGETS[targets[0]]
-            return run_build(onefile=not args.onedir, windowed=not args.console,
+            windowed = (not args.console) and targets[0] not in CONSOLE_TARGETS
+            return run_build(onefile=not args.onedir, windowed=windowed,
                              name=args.name, entry=entry, bundle_assets=bundle,
                              hidden_import=hidden)
         return build_targets(targets, onefile=not args.onedir,

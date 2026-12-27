@@ -1,0 +1,86 @@
+{
+  "mode": "real",
+  "scene": "floor25",
+  "display": {
+    "driver": "windows",
+    "presentation": "window",
+    "requested_size": [
+      1920,
+      1080
+    ],
+    "surface_size": [
+      1920,
+      1080
+    ],
+    "desktop_sizes": [
+      [
+        1920,
+        1080
+      ]
+    ],
+    "available_modes_count": 11,
+    "current_mode": [
+      1920,
+      1080
+    ]
+  },
+  "scene_info": {
+    "floor": 25,
+    "zone": "hell",
+    "seed": 4242,
+    "rooms": 5,
+    "enemies_total": 31,
+    "enemies_in_camera_room": 21,
+    "player_tile": [
+      15.5,
+      14.8
+    ],
+    "hero_class": "harcos"
+  },
+  "python": "3.13.14",
+  "pygame": "2.6.1",
+  "capped": {
+    "wall_seconds": 20.7126,
+    "fps": 8.69,
+    "stats": {
+      "frames": 180,
+      "active_ms_mean": 115.04,
+      "active_ms_median": 113.47,
+      "active_ms_p95": 138.978,
+      "active_ms_p99": 157.283,
+      "active_ms_max": 159.854,
+      "update_ms_mean": 1.092,
+      "draw_ms_mean": 109.446,
+      "present_ms_mean": 3.634,
+      "flip_ms_mean": 0.839,
+      "loop_ms_mean": 115.07,
+      "loop_ms_p95": 139.005,
+      "loop_ms_p99": 157.328,
+      "loop_ms_max": 159.881,
+      "slow_frames_over_20ms": 180,
+      "slow_frames_over_25ms": 180
+    }
+  },
+  "uncapped": {
+    "wall_seconds": 10.4342,
+    "fps": 8.63,
+    "stats": {
+      "frames": 90,
+      "active_ms_mean": 115.907,
+      "active_ms_median": 110.928,
+      "active_ms_p95": 148.332,
+      "active_ms_p99": 163.657,
+      "active_ms_max": 179.678,
+      "update_ms_mean": 0.882,
+      "draw_ms_mean": 110.438,
+      "present_ms_mean": 3.683,
+      "flip_ms_mean": 0.877,
+      "loop_ms_mean": 115.935,
+      "loop_ms_p95": 148.375,
+      "loop_ms_p99": 163.677,
+      "loop_ms_max": 179.766,
+      "slow_frames_over_20ms": 90,
+      "slow_frames_over_25ms": 90
+    }
+  }
+}

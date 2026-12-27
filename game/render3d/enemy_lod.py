@@ -87,6 +87,63 @@ def _build_crawler(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
+def _build_succubus_low(color: Color, accent: Color | None = None) -> Mesh:
+    """Medium-detail succubus: same blue hair, dark dress and pale limbs with
+    far fewer sides and rows than the full model."""
+    from game.render3d.detail_kit import loft, panel, tube
+    skin = (177, 172, 174)
+    cloth = (32, 30, 37)
+    hem = (57, 50, 67)
+    blue = (49, 86, 184)
+    cobalt = (69, 115, 219)
+    mesh = Mesh()
+
+    def add(part):
+        mesh.add(part.rotated_z(math.pi))
+
+    for side in (-1, 1):
+        x = .099 * side
+        add(loft([(.03, .055, .060, x, .015),
+                  (.103, .052, .055, x, .013)], cloth, sides=5))
+        add(tube([(x, .006, .144), (x + side * .003, .016, .26),
+                  (side * .093, -.012, .414)], [.043, .054, .059], skin, sides=5))
+    add(loft([(.408, .194, .147, 0, -.004),
+              (.475, .176, .142, 0, -.023),
+              (.563, .139, .105, 0, -.008)], cloth, sides=8,
+             tones=(1.28, .95)))
+    add(loft([(.548, .132, .099, 0, -.006), (.684, .133, .110),
+              (.846, .167, .106), (.958, .060, .049, 0, -.016),
+              (1.018, .051, .044, 0, -.010)], skin, sides=8,
+             tones=(1.0, 1.0, 1.05, 1.0)))
+    add(loft([(.684, .136, .112), (.846, .170, .108)], cloth, sides=8))
+    for side in (-1, 1):
+        sh = (side * .168, -.016, .899)
+        el = (side * .222, -.010, .714)
+        wr = (side * .229, .022, .549)
+        add(tube([sh, el, wr], [.055, .033, .025], skin, sides=5))
+        add(tube([(side * .229, .019, .574), wr], [.031, .028], hem, sides=5))
+    add(loft([(.998, .043, .045, 0, .017), (1.081, .109, .101, 0, .003),
+              (1.183, .122, .111, 0, -.002), (1.263, .048, .056, 0, -.019)],
+             skin, sides=8))
+    add(loft([(1.194, .132, .122, 0, -.010),
+              (1.285, .136, .116, -.008, -.019),
+              (1.340, .034, .046, -.026, -.022)], blue, sides=8,
+             tones=(.98, 1.1), cap_bottom=False))
+    add(panel([(-.133, .075, 1.266), (-.077, .123, 1.299),
+               (.014, .138, 1.282), (.075, .126, 1.261),
+               (.130, .101, 1.224), (.112, .131, 1.174),
+               (.049, .148, 1.162), (-.054, .130, 1.203)],
+              blue, thickness=.012))
+    add(panel([(-.116, .122, 1.257), (-.071, .137, 1.282),
+               (.009, .146, 1.262), (.065, .151, 1.227),
+               (.112, .131, 1.174), (.007, .155, 1.230)], cobalt))
+    for side in (-1, 1):
+        add(panel([(side * .026, .115, 1.119), (side * .044, .120, 1.135),
+                   (side * .079, .099, 1.139), (side * .065, .109, 1.117)],
+                  (255, 255, 255)))
+    return mesh
+
+
 def _build_cultist(color: Color, accent: Color | None = None) -> Mesh:
     """Blood cultist: hooded robe, shadowed face, ritual knife, skull charm."""
     accent = accent or shade(color, 0.55)
@@ -1622,6 +1679,7 @@ _BUILDERS = {
     "fist_dark": lambda c, a=None: _build_fist((92, 66, 142)),
     "fist_hunger": lambda c, a=None: _build_fist((146, 50, 70)),
     "gnoll": _build_gnoll,
+    "succubus": _build_succubus_low,
     "cultist": _build_cultist,
     "dwarf": _build_dwarf,
     "evoker": _build_evoker,

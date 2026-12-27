@@ -8,8 +8,10 @@ generator and prints Markdown tables:
 * generation metrics: room count, loot (loose items + chest loot entries +
   bone piles), special enemies (elite or rare-variant monsters) and the ratios
   against the base reference:
-    - rooms / ``zone.room_count``  -> target ``ROOM_MULTIPLIER`` (1.5x),
-    - loot / previous-build average -> target ``LOOT_MULTIPLIER`` (1.25x),
+    - rooms / ``zone.room_count``  -> target ``ROOM_MULTIPLIER`` (2.75x, the
+      hard minimum ``ceil(baseline * 2.75)``; shop/vault rooms come on top),
+    - loot / previous-build average -> target ``LOOT_MULTIPLIER`` (1.35x),
+    - enemies / previous-build average -> target ``ENEMY_MULTIPLIER`` (1.55x),
     - special enemies / previous-build average -> ``SPECIAL_ENEMY_MULTIPLIER``
       (1.25x).
   ``PREVIOUS_BUILD`` below is the 10-seed measurement of commit e87b667 on the
@@ -32,7 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.map_profiles import (
-    LOOT_MULTIPLIER, MEASURED, ROOM_MULTIPLIER, SPECIAL_ENEMY_MULTIPLIER,
+    ENEMY_MULTIPLIER, LOOT_MULTIPLIER, MEASURED, ROOM_MULTIPLIER,
+    SPECIAL_ENEMY_MULTIPLIER,
 )
 from game.core.world import CHASM, WALL, WATER
 
@@ -189,6 +192,10 @@ def main() -> None:
               f"csont {piles_avg:.2f}); előző build {PREVIOUS_BUILD['loot_avg']:.2f} -> "
               f"**{loot_avg / PREVIOUS_BUILD['loot_avg']:.3f}x** "
               f"(cél: LOOT_MULTIPLIER = {LOOT_MULTIPLIER}x).")
+        print(f"- Ellenségek: **{enemies_avg:.2f}**; előző build "
+              f"{PREVIOUS_BUILD['enemies_avg']:.2f} -> "
+              f"**{enemies_avg / PREVIOUS_BUILD['enemies_avg']:.3f}x** "
+              f"(cél: ENEMY_MULTIPLIER = {ENEMY_MULTIPLIER}x).")
         print(f"- Különleges ellenségek (elit vagy ritka): **{special_avg:.3f}** / "
               f"{enemies_avg:.2f} ellenség; előző build {PREVIOUS_BUILD['special_avg']:.3f} -> "
               f"**{special_avg / PREVIOUS_BUILD['special_avg']:.3f}x** "

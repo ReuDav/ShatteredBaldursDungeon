@@ -32,24 +32,34 @@ from game.data.traps import TRAP_TYPES, weighted_trap_key
 from game.data.zones import BOSS_FLOORS, ZONES, boss_for, zone_for
 from game.data.spd_boss_layouts import BOSS_LAYOUTS as SPD_BOSS_LAYOUTS
 from game.core.map_profiles import (
-    ELITE_CHANCE, LEGACY_ROOM_REFERENCE_FACTOR, LOOT_MULTIPLIER,
-    RARE_VARIANT_CHANCE, ROOM_MULTIPLIER, SPECIAL_ENEMY_MULTIPLIER,
-    profile_for,
+    ELITE_CHANCE, ENEMY_MULTIPLIER, LEGACY_ROOM_REFERENCE_FACTOR,
+    LOOT_MULTIPLIER, RARE_VARIANT_CHANCE, ROOM_EXTRA_COMPENSATION,
+    ROOM_MULTIPLIER, SPECIAL_ENEMY_MULTIPLIER, profile_for,
 )
 
 WIDTH = 60
 HEIGHT = 44
 
-#: Room-count window of each region: the 1.5x target is clamped into it so a
-#: tight layout can never starve or over-pack a floor.
+#: Room-count window of each region: the 2.75x target is clamped into it so a
+#: tight layout can never starve or over-pack a floor.  The lower bound is the
+#: ceil(baseline * 2.75) minimum of the region (sewers/prison 8 -> 22,
+#: caves 11 -> 31, dwarven 10 -> 28, hell 11 -> 31); the upper bound leaves
+#: room for the additional shop/vault/special rooms.
 ROOM_COUNT_RANGES: dict[str, tuple[int, int]] = {
-    "sewers": (8, 14),
-    "prison": (10, 18),
-    "caves": (11, 21),
-    "dwarven": (14, 24),
-    "hell": (16, 27),
+    "sewers": (22, 36),
+    "prison": (22, 36),
+    "caves": (31, 46),
+    "dwarven": (28, 42),
+    "hell": (31, 46),
     "final": (1, 6),
 }
+
+#: Target share of rooms with at least two passages (doorways / openings),
+#: measured from SPD 3.3.8 deep exports (room_metrics.csv): 52-62% on ordinary
+#: floors.  Expandable floors get local loop passages until they reach this.
+ROOM_CONNECTIVITY_TARGET_PCT = 56.0
+#: Safety cap on the extra loop passages carved for one floor.
+MAX_CONNECTIVITY_EXTRA = 16
 
 #: Backwards-compatible alias: the room target is a fixed multiplier now.
 ROOM_COUNT_FACTOR = (ROOM_MULTIPLIER, ROOM_MULTIPLIER)
@@ -139,8 +149,8 @@ def loot_scaled_amount(base: float, rng: random.Random,
 
     The whole part is kept and the fractional part becomes one extra item
     with exactly that probability, so the long-run average is scaled by the
-    multiplier without rounding drift (3 -> 3.75, 2 -> 2.5, 1 -> 1.25 on the
-    base budget).
+    multiplier without rounding drift (with the default 1.35x loot
+    multiplier: 3 -> 4.05, 2 -> 2.70, 1 -> 1.35 on the base budget).
     """
     total = float(base) * float(multiplier)
     whole = int(total)
@@ -161,14 +171,18 @@ def scaled_rare_chance(multiplier: float = SPECIAL_ENEMY_MULTIPLIER) -> float:
 
 
 def room_count_target(zone, base_seed: int, depth: int) -> int:
-    """Scaled room count of one floor: ``round(base * ROOM_MULTIPLIER)``.
+    """Minimum room count of one floor: ``ceil(baseline * 2.75)``.
 
-    The target is a fixed 1.5x the SPD reference ``zone.room_count`` (half-up
-    rounding), clamped into the region's ``ROOM_COUNT_RANGES`` window.  The
-    layout rolls of ``base_seed``/``depth`` do not change the target itself,
-    so every seed gets the full 1.5x count on the same floor.
+    ``baseline`` is the SPD reference ``zone.room_count``.  The result is the
+    hard minimum of the +175% room-count rule (``ROOM_MULTIPLIER`` = 2.75);
+    the merchant chamber and the diamond vault are carved on top of it and
+    never reduce the target (``ROOM_EXTRA_COMPENSATION`` is 0).  The target
+    is clamped into the region's ``ROOM_COUNT_RANGES`` window.  The layout
+    rolls of ``base_seed``/``depth`` do not change the target itself, so
+    every seed gets the same target on the same floor.
     """
-    target = int(math.floor(zone.room_count * ROOM_MULTIPLIER + 0.5))
+    target = int(math.ceil(zone.room_count * ROOM_MULTIPLIER
+                           - ROOM_EXTRA_COMPENSATION))
     window = ROOM_COUNT_RANGES.get(zone.key)
     if window is not None:
         target = max(window[0], min(window[1], target))
@@ -225,8 +239,12 @@ class DungeonGenerator:
         elif floor in SPD_BOSS_LAYOUTS:
             level = self._generate_spd_boss(floor, zone)
             if level is not None:
+                # Reference-layout floors skip the regular tail passes, so
+                # enforce torch exclusivity here before the door validation.
+                self._clear_torch_overlaps(level)
                 self._validate_doors(level)
                 level.update_fov(level.start[0], level.start[1], radius=10, force=True)
+                self._finalize_telemetry(level, zone, floor)
                 return level
         if level is None:
             target = room_count_target(zone, self.seed, floor)
@@ -252,6 +270,10 @@ class DungeonGenerator:
                                   level.stairs_room)
         self._place_cave_mushrooms(decor_rng, level, level.start_room,
                                    level.stairs_room)
+        # A decorated special room may clear the monsters standing in it.
+        # Top the non-boss roster back up to the 1.55x enemy budget so the
+        # realized count matches the scaled target on every seed.
+        self._top_up_enemies(level, floor)
         # SPD parity: exact regional limited drops and solver potions for
         # every special room on this floor.  Runs after all loot layers.
         self._enforce_spd_parity(decor_rng, level)
@@ -296,7 +318,310 @@ class DungeonGenerator:
         for shelf in level.bookshelves:
             if shelf.charred:
                 level._ash_bookshelf(shelf)
+        self._finalize_telemetry(level, zone, floor)
         return level
+
+    def _finalize_telemetry(self, level: Level, zone, floor: int) -> None:
+        """Stamp room ids and the 2.75x / 1.35x / 1.55x budget telemetry.
+
+        Runs once on the finished level, for every floor (ordinary, SPD
+        reference, boss and final).  ``baseline_room_count`` is the SPD
+        reference ``zone.room_count``; ``target_min_room_count`` is the hard
+        ``ceil(baseline * 2.75)`` minimum.  Loot and non-boss enemy counts are
+        the measured values of the finished floor and their baseline is the
+        same floor at 1.0x (measured / multiplier).  Boss floors hard-clear
+        loot: both loot fields are 0 there.
+        """
+        for index, room in enumerate(level.rooms):
+            room.room_id = index + 1
+        level.room_ids = [room.room_id for room in level.rooms]
+        baseline_rooms = int(getattr(zone, "room_count", len(level.rooms)) or 1)
+        actual_rooms = len(level.rooms)
+        level.baseline_room_count = baseline_rooms
+        level.target_min_room_count = room_count_target(zone, self.seed, floor)
+        level.room_increase_pct = round(
+            (actual_rooms - baseline_rooms) * 100.0 / baseline_rooms, 2)
+        # Fixed hand-mirrored layouts (boss arenas and the floor 25 SPD
+        # reference mask, plus the hand-built final chamber) keep their room
+        # count: the +175% rule applies to the expandable floors.
+        level.room_rule_exempt = bool(
+            getattr(level, "spd_reference", False)
+            or floor in SPD_BOSS_LAYOUTS or boss_for(floor) is not None)
+        level.room_multiplier = ROOM_MULTIPLIER
+        level.loot_multiplier = LOOT_MULTIPLIER
+        level.enemy_multiplier = ENEMY_MULTIPLIER
+        boss_floor = boss_for(floor) is not None or bool(
+            getattr(level, "boss_floor", False))
+        if boss_floor:
+            # Hard override: boss floors carry 0 chests and 0 ground loot.
+            level.baseline_loot_count = 0
+            level.scaled_loot_count = 0
+        else:
+            loot = (len(level.items)
+                    + sum(len(getattr(c, "loot", ()) or ())
+                          for c in level.chests)
+                    + len(level.bone_piles))
+            level.scaled_loot_count = int(loot)
+            level.baseline_loot_count = int(round(loot / max(1e-9,
+                                                             LOOT_MULTIPLIER)))
+        # Non-boss enemies (boss floors keep the boss/crystals/guards only).
+        enemies = [e for e in level.entities
+                   if getattr(e, "team", "") == "enemy"
+                   and getattr(e, "alive", True)
+                   and not getattr(e, "is_boss", False)
+                   and not getattr(e, "is_crystal", False)
+                   and not getattr(e, "is_player", False)]
+        for enemy in enemies:
+            home = getattr(enemy, "home", None) or (enemy.x, enemy.y)
+            enemy.spawn_x = float(home[0])
+            enemy.spawn_y = float(home[1])
+            enemy.origin_room_id = self._room_id_at_px(level, home[0], home[1])
+        level.scaled_enemy_count = len(enemies)
+        if boss_floor:
+            level.baseline_enemy_count = len(enemies)
+        else:
+            level.baseline_enemy_count = int(round(
+                len(enemies) / max(1e-9, ENEMY_MULTIPLIER)))
+        # SPD room-connectivity and chasm parity telemetry (finished floor).
+        passage_counts = self._room_passage_counts(level.tiles, level.rooms)
+        level.room_door_counts = list(passage_counts)
+        room_total = len(passage_counts)
+        level.rooms_with_2plus_doors = sum(1 for c in passage_counts if c >= 2)
+        level.rooms_with_2plus_doors_pct = round(
+            100.0 * level.rooms_with_2plus_doors / max(1, room_total), 2)
+        level.avg_doors_per_room = round(
+            sum(passage_counts) / max(1, room_total), 3)
+        level.dead_end_ratio = round(
+            sum(1 for c in passage_counts if c <= 1) / max(1, room_total), 3)
+        chasm_pct, chasm_components, bridge_tiles = self._chasm_stats(level.tiles)
+        level.chasm_tile_pct = round(chasm_pct, 3)
+        level.chasm_connected_components = int(chasm_components)
+        level.chasm_bridge_tiles = int(bridge_tiles)
+
+    @staticmethod
+    def _room_id_at_px(level: Level, px: float, py: float) -> int:
+        tx, ty = int(px // TILE), int(py // TILE)
+        for room in level.rooms:
+            if room.contains(tx, ty):
+                return int(getattr(room, "room_id", 0))
+        return 0
+
+    # ------------------------------------------------------------------
+    # SPD room-connectivity / chasm parity helpers and telemetry
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _room_passage_counts(tiles, rooms: list[Room]) -> list[int]:
+        """Passages (doorways / openings) of every room on the tile grid.
+
+        A passage is one connected group of outside walkable cells touching
+        the room perimeter.  A two-tile wide arch still counts as one passage;
+        two separate openings on the same side count as two, exactly like
+        SPD's per-room door count.
+        """
+        height = len(tiles)
+        width = len(tiles[0])
+        counts: list[int] = []
+        for room in rooms:
+            cells: set[tuple[int, int]] = set()
+            for tx in range(room.x, room.x + room.w):
+                for ty in (room.y - 1, room.y + room.h):
+                    if (0 <= tx < width and 0 <= ty < height
+                            and tiles[ty][tx] not in SOLID
+                            and tiles[ty][tx] != CHASM):
+                        cells.add((tx, ty))
+            for ty in range(room.y, room.y + room.h):
+                for tx in (room.x - 1, room.x + room.w):
+                    if (0 <= tx < width and 0 <= ty < height
+                            and tiles[ty][tx] not in SOLID
+                            and tiles[ty][tx] != CHASM):
+                        cells.add((tx, ty))
+            passages = 0
+            while cells:
+                passages += 1
+                stack = [cells.pop()]
+                while stack:
+                    x, y = stack.pop()
+                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                        if (nx, ny) in cells:
+                            cells.remove((nx, ny))
+                            stack.append((nx, ny))
+            counts.append(passages)
+        return counts
+
+    def _raise_room_connectivity(self, rng: random.Random, tiles,
+                                 rooms: list[Room]) -> None:
+        """Carve local loop passages toward the SPD 2+ door share.
+
+        Only pairs of rooms that are not already geometrically adjacent are
+        tried.  Each attempt is kept only when it raises the number of rooms
+        with at least two passages; otherwise the tiles are restored, so the
+        existing layout stays byte-for-byte safe on failed attempts.
+        """
+        if len(rooms) < 3:
+            return
+        target = max(1, int(math.ceil(len(rooms) * ROOM_CONNECTIVITY_TARGET_PCT / 100.0)))
+        tried: set[tuple[int, int]] = set()
+        added = 0
+        while added < MAX_CONNECTIVITY_EXTRA:
+            counts = self._room_passage_counts(tiles, rooms)
+            two_plus = sum(1 for c in counts if c >= 2)
+            if two_plus >= target:
+                break
+            dead = [i for i, c in enumerate(counts) if c <= 1]
+            if not dead:
+                break
+            pairs: list[tuple[int, int, int]] = []
+            for i in dead:
+                for j in range(len(rooms)):
+                    if i == j or (min(i, j), max(i, j)) in tried:
+                        continue
+                    a, b = rooms[i], rooms[j]
+                    if self._overlaps(a, b, margin=1):
+                        continue
+                    gap = (abs(a.center[0] - b.center[0])
+                           + abs(a.center[1] - b.center[1]))
+                    # Prefer linking two dead ends (two rooms become 2+ at once).
+                    score = gap - (4 if j in dead else 0)
+                    pairs.append((score, min(i, j), max(i, j)))
+            if not pairs:
+                break
+            pairs.sort()
+            best_pair = None
+            for _score, i, j in pairs[:24]:
+                tried.add((i, j))
+                snapshot = [list(row) for row in tiles]
+                self._carve_corridor(rng, tiles, rooms[i].center, rooms[j].center, rooms)
+                after = self._room_passage_counts(tiles, rooms)
+                after_two = sum(1 for c in after if c >= 2)
+                if after_two > two_plus:
+                    best_pair = (i, j)
+                    added += 1
+                    break
+                tiles[:] = [list(row) for row in snapshot]
+            if best_pair is None:
+                break
+
+    @staticmethod
+    def _chasm_stats(tiles) -> tuple[float, int, int]:
+        """Chasm tile share (%), 4-neighbour connected components, bridge tiles."""
+        height = len(tiles)
+        width = len(tiles[0])
+        cells = {(x, y) for y in range(height) for x in range(width)
+                 if tiles[y][x] == CHASM}
+        total_chasm = len(cells)
+        components = 0
+        while cells:
+            components += 1
+            stack = [cells.pop()]
+            while stack:
+                x, y = stack.pop()
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if (nx, ny) in cells:
+                        cells.remove((nx, ny))
+                        stack.append((nx, ny))
+        total = max(1, width * height)
+        bridge_tiles = 0
+        return 100.0 * total_chasm / total, components, bridge_tiles
+
+    def _top_up_enemies(self, level: Level, floor: int) -> None:
+        """Re-spawn monsters cleared by special rooms up to the 1.55x budget.
+
+        ``_place_special_rooms`` may clear the monsters standing in a room it
+        decorates.  This pass tops the non-boss roster back up to
+        ``level.target_enemy_count`` (the ENEMY_MULTIPLIER-scaled budget), on
+        legal floor tiles outside the opening FOV and outside the up-stairs
+        refuge, using its own deterministic stream so the base layout and the
+        loot rolls stay untouched.  Boss floors never get extra enemies.
+        """
+        if boss_for(floor) is not None or getattr(level, "boss_floor", False):
+            return
+        target = int(getattr(level, "target_enemy_count", 0) or 0)
+        if target <= 0:
+            return
+
+        def enemy_count() -> int:
+            return sum(1 for e in level.entities
+                       if getattr(e, "team", "") == "enemy"
+                       and getattr(e, "alive", True)
+                       and not getattr(e, "is_boss", False)
+                       and not getattr(e, "is_crystal", False))
+
+        missing = target - enemy_count()
+        if missing <= 0:
+            return
+        rng = random.Random(derive_seed(self.seed, floor) ^ 0xE4E1A7)
+        fov_tiles = self._initial_fov_tiles(level)
+        refuge_tiles: set[tuple[int, int]] = set()
+        for room in (getattr(level, "start_room", None),
+                     getattr(level, "stairs_room", None)):
+            if room is None:
+                continue
+            for ty in range(room.y, room.y + room.h):
+                for tx in range(room.x, room.x + room.w):
+                    refuge_tiles.add((tx, ty))
+        special_rects = list(getattr(level, "special_rooms", {}).values())
+        for extra_room in (getattr(level, "shop_room", None),
+                           getattr(level, "diamond_room", None)):
+            if extra_room is not None:
+                special_rects.append(extra_room)
+        spots: list[tuple[float, float]] = []
+        for ty in range(1, level.h - 1):
+            for tx in range(1, level.w - 1):
+                if (tx, ty) in fov_tiles or (tx, ty) in refuge_tiles:
+                    continue
+                # Special rooms keep their own spawns only (aquarium piranhas);
+                # the top-up never drops a random monster inside them.
+                if any(room.contains(tx, ty) for room in special_rects):
+                    continue
+                if level.tile(tx, ty) != FLOOR:
+                    continue
+                if ((tx, ty) in level.torch_tiles
+                        or (tx, ty) in level.solid_props):
+                    continue
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
+                    continue
+                if not level.can_stand(px, py, 11):
+                    continue
+                if self._near_stairs(level, px, py) or self._near_door(level, tx, ty, 1):
+                    continue
+                if self._spawn_overlap(level, px, py):
+                    continue
+                spots.append((px, py))
+        rng.shuffle(spots)
+        elite_chance = scaled_elite_chance()
+        rare_chance = scaled_rare_chance()
+        added = 0
+        for px, py in spots:
+            if added >= missing:
+                break
+            if self._spawn_overlap(level, px, py):
+                continue
+            tx, ty = int(px // TILE), int(py // TILE)
+            if (tx, ty) in level.solid_props or (tx, ty) in level.torch_tiles:
+                continue
+            key = parity.weighted_monster_key(rng, floor)
+            monster = make_monster(key, px, py, floor,
+                                   elite=rng.random() < elite_chance)
+            if "aquatic" in getattr(monster, "traits", ()):
+                continue
+            if key == "golem":
+                room_id = self._room_id_at_px(level, px, py)
+                if any(getattr(e, "template_key", "") == "golem"
+                       and self._room_id_at_px(level, e.x, e.y) == room_id
+                       for e in level.entities
+                       if getattr(e, "team", "") == "enemy"):
+                    continue
+            maybe_rare_variant(monster,
+                               random.Random((level.seed or 0) * 1_000_003
+                                             + level.next_uid),
+                               chance=rare_chance)
+            monster.home = (px, py)
+            monster.z = 0.0
+            monster.uid = level.next_uid
+            level.next_uid += 1
+            level.entities.append(monster)
+            added += 1
 
     def _place_sewer_sludge(self, level: Level) -> None:
         """Scatter olive/yellow-green sludge patches on ordinary sewer floors.
@@ -587,6 +912,12 @@ class DungeonGenerator:
                         self._carve_corridor(rng, tiles, left.center,
                                              right.center, rooms)
 
+        # SPD parity: ordinary floors get local loop passages so the share of
+        # rooms with at least two openings matches the 52-62% SPD pattern.
+        # Fixed boss/SPD/final layouts are never touched.
+        if not boss_key and floor not in (25, 26) and floor not in SPD_BOSS_LAYOUTS:
+            self._raise_room_connectivity(rng, tiles, rooms)
+
         # One leaf per doorway: a wide passage never gets a door, and two
         # leaves never stand side by side.
         self._place_doors(rng, tiles, rooms)
@@ -732,10 +1063,51 @@ class DungeonGenerator:
                      profile=None) -> list[Room]:
         """Carve ``target`` rooms; ``compact`` shrinks them to fit the count."""
         rooms: list[Room] = []
-        attempts = target * (80 if reserve_shop or reserve_arena else 40)
         reserved: list[Room] = []
         w_low, w_high = profile.room_w if profile is not None else (5, 7)
         h_low, h_high = profile.room_h if profile is not None else (5, 6)
+
+        def place(candidate: Room, margin: int) -> bool:
+            if any(self._overlaps(candidate, other, margin=margin)
+                   for other in rooms + reserved):
+                return False
+            for ty in range(candidate.y, candidate.y + candidate.h):
+                for tx in range(candidate.x, candidate.x + candidate.w):
+                    tiles[ty][tx] = FLOOR
+            rooms.append(candidate)
+            if len(rooms) == 1:
+                if reserve_shop:
+                    slot = self._shop_slot(candidate)
+                    if slot is not None:
+                        reserved.append(slot)
+                if reserve_arena is not None:
+                    aw, ah = reserve_arena
+                    slot = self._arena_slot(candidate, aw, ah)
+                    if slot is not None:
+                        reserved.append(slot)
+            return True
+
+        def grid_fill(fw: int, fh: int) -> None:
+            # Systematic packing (5x5 + 1-tile masonry gap) for the hard 2.75x
+            # room minimum: a dense grid still fits every target room, even
+            # with the reserved shop pocket, when random packing fragments.
+            for step_x, step_y in ((fw + 1, fh + 1), (1, 1)):
+                if len(rooms) >= target:
+                    return
+                for y in range(2, HEIGHT - fh - 2, step_y):
+                    if len(rooms) >= target:
+                        return
+                    for x in range(2, WIDTH - fw - 2, step_x):
+                        if len(rooms) >= target:
+                            return
+                        place(Room(x, y, fw, fh), 1)
+
+        # Final compact stage: pure systematic packing at the working minimum.
+        if compact <= 0.5:
+            grid_fill(5, 5)
+            return rooms
+
+        attempts = target * (80 if reserve_shop or reserve_arena else 40)
         while attempts > 0 and len(rooms) < target:
             attempts -= 1
             # Reference maps are wall-heavy: ordinary rooms are compact
@@ -760,19 +1132,15 @@ class DungeonGenerator:
             if any(self._overlaps(candidate, other, margin=margin)
                    for other in rooms + reserved):
                 continue
-            for ty in range(y, y + h):
-                for tx in range(x, x + w):
-                    tiles[ty][tx] = FLOOR
-            rooms.append(candidate)
-            if reserve_shop and len(rooms) == 1:
-                slot = self._shop_slot(candidate)
-                if slot is not None:
-                    reserved.append(slot)
-            if reserve_arena is not None and len(rooms) == 1:
-                aw, ah = reserve_arena
-                slot = self._arena_slot(candidate, aw, ah)
-                if slot is not None:
-                    reserved.append(slot)
+            place(candidate, margin)
+        if len(rooms) < target:
+            # Random packing fragmented the free space before the target was
+            # reached: finish with the systematic grid fill.
+            fw = max(5, min(int(round(w_low * compact)), 7))
+            fh = max(5, min(int(round(h_low * compact)), 7))
+            grid_fill(fw, fh)
+            if len(rooms) < target:
+                grid_fill(5, 5)
         return rooms
 
     @staticmethod
@@ -2179,9 +2547,21 @@ class DungeonGenerator:
             diag.setdefault(key, 0)
         fov_tiles = self._initial_fov_tiles(level)
         diag["initial_fov_tiles"] = len(fov_tiles)
-        count = 4 + floor // 2
-        # Floor-local spawn multiplier (Scroll of Rage: 1.2x), rounded.
-        count = level.scaled_spawn_budget(count)
+        # Baseline enemy budget: room spawns (4 + depth // 2) plus corridor
+        # patrols (a quarter of the room spawns).  ENEMY_MULTIPLIER (1.55x)
+        # scales the whole non-boss budget; probabilistic rounding keeps the
+        # long-run mean exact (like loot_scaled_amount).  The floor-local
+        # spawn multiplier (Scroll of Rage: 1.2x) applies afterwards.
+        base_room_spawns = max(0, 4 + floor // 2)
+        base_patrol = max(1, base_room_spawns // 4)
+        base_total = base_room_spawns + base_patrol
+        level.baseline_enemy_count = base_total
+        scaled_total = loot_scaled_amount(base_total, rng, ENEMY_MULTIPLIER)
+        scaled_total = level.scaled_spawn_budget(scaled_total)
+        level.target_enemy_count = int(scaled_total)
+        patrol_count = (max(1, int(round(scaled_total * base_patrol / base_total)))
+                        if scaled_total > 0 else 0)
+        count = max(0, scaled_total - patrol_count)
         # Special enemies are scaled by their own multiplier, never by the
         # room count: elite and rare-variant rolls use these chances.
         elite_chance = scaled_elite_chance()
@@ -2304,25 +2684,23 @@ class DungeonGenerator:
                     if not level.can_stand(px, py, 11):
                         continue
                     corridor_spots.append((tx, ty))
-            patrol_rng.shuffle(corridor_spots)
-            patrol_count = max(1, count // 4)
             placed = 0
-            for tx, ty in corridor_spots:
-                if placed >= patrol_count:
-                    break
+
+            def place_patrol(tx: int, ty: int) -> bool:
+                nonlocal placed
                 px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
                 if not level.can_stand(px, py, 11):
-                    continue
+                    return False
                 if any(getattr(e, "is_player", False) is False
                        and abs(e.x - px) < TILE and abs(e.y - py) < TILE
                        for e in level.entities if getattr(e, "team", "") == "enemy"):
-                    continue
+                    return False
                 if (tx, ty) in fov_tiles:
                     diag["rejected_in_fov"] += 1
-                    continue
+                    return False
                 if self._spawn_overlap(level, px, py):
                     diag["retries"] += 1
-                    continue
+                    return False
                 key = parity.weighted_monster_key(patrol_rng, floor)
                 monster = make_monster(key, px, py, floor,
                                        elite=patrol_rng.random() < elite_chance)
@@ -2337,6 +2715,40 @@ class DungeonGenerator:
                 level.entities.append(monster)
                 diag["outside_fov"] += 1
                 placed += 1
+                return True
+
+            # Corridor/open-tile patrols first; when the dense 2.75x layout
+            # leaves too few corridor tiles, the same patrol budget continues
+            # on free room floor tiles (still outside the opening FOV, never
+            # in the start/stairs refuge) so the 1.55x enemy budget is kept.
+            patrol_rng.shuffle(corridor_spots)
+            for tx, ty in corridor_spots:
+                if placed >= patrol_count:
+                    break
+                place_patrol(tx, ty)
+            if placed < patrol_count:
+                room_spots: list[tuple[int, int]] = []
+                for room in spawn_rooms:
+                    for ty in range(room.y + 1, room.y + room.h - 1):
+                        for tx in range(room.x + 1, room.x + room.w - 1):
+                            if (tx, ty) in refuge_tiles or (tx, ty) in fov_tiles:
+                                continue
+                            if level.tile(tx, ty) != FLOOR:
+                                continue
+                            if ((tx, ty) in level.torch_tiles
+                                    or (tx, ty) in level.solid_props):
+                                continue
+                            px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                            if (px - level.start[0]) ** 2 + (py - level.start[1]) ** 2 <= (5 * TILE) ** 2:
+                                continue
+                            if self._near_stairs(level, px, py) or self._near_door(level, tx, ty, 1):
+                                continue
+                            room_spots.append((tx, ty))
+                patrol_rng.shuffle(room_spots)
+                for tx, ty in room_spots:
+                    if placed >= patrol_count:
+                        break
+                    place_patrol(tx, ty)
         diag["standard_spawns"] = int(diag.get("outside_fov", 0)) + int(diag.get("in_fov", 0))
 
     def _place_boss(self, level: Level, boss_key: str, room: Room, floor: int,
@@ -2911,7 +3323,7 @@ class DungeonGenerator:
                 for tx in range(room.x, room.x + room.w):
                     if try_place(tx, ty):
                         return True
-        # Dense 1.5x layouts can fill the two nearest rooms with special-room
+        # Dense 2.75x layouts can fill the two nearest rooms with special-room
         # furniture, traps or solid props: widen the sweep to every other
         # room, then to the whole reachable floor, nearest the stairs first.
         stair_tile = _tile_of_obj(level.stairs)
@@ -2960,12 +3372,43 @@ class DungeonGenerator:
             if (not DungeonGenerator._near_containers(level, *spot)
                     and tile not in level.torch_tiles
                     and tile not in DungeonGenerator._solid_decor_tiles(level)):
+                before = len(level.items)
                 level.drop_item(key, "consumable", spot[0], spot[1])
-                return True
-        spot = level.nearest_walkable(level.start[0], level.start[1], rng=rng)
-        if spot is not None:
-            level.drop_item(key, "consumable", spot[0], spot[1])
-            return True
+                # A full tile can overflow into a chasm (item lost): only stop
+                # when the consumable really landed as a ground item.
+                if len(level.items) > before:
+                    return True
+        # Deterministic fallback: any free, walkable, item-free floor tile.
+        # ``drop_item`` can reject a spot (occupied tile overflowing into a
+        # chasm), so only report success when the item really entered the floor.
+        for room in rooms:
+            for ty in range(room.y, room.y + room.h):
+                for tx in range(room.x, room.x + room.w):
+                    px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                    if not level.can_stand(px, py, 8):
+                        continue
+                    if level._ground_item_at(tx, ty):
+                        continue
+                    if (DungeonGenerator._near_containers(level, px, py)
+                            or (tx, ty) in level.torch_tiles
+                            or (tx, ty) in DungeonGenerator._solid_decor_tiles(level)):
+                        continue
+                    before = len(level.items)
+                    level.drop_item(key, "consumable", px, py)
+                    if len(level.items) > before:
+                        return True
+        # Last resort: any item-free walkable tile on the whole map.
+        for ty in range(level.h):
+            for tx in range(level.w):
+                px, py = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+                if not level.can_stand(px, py, 8):
+                    continue
+                if level._ground_item_at(tx, ty):
+                    continue
+                before = len(level.items)
+                level.drop_item(key, "consumable", px, py)
+                if len(level.items) > before:
+                    return True
         return False
 
     def _place_props(self, rng: random.Random, level: Level, zone,
@@ -2979,10 +3422,10 @@ class DungeonGenerator:
             rooms = [room for room in level.rooms if room is not start_room
                      and room is not level.shop_room]
         # Decoupled container quota: the number of furnished rooms comes from
-        # the SPD reference room count (zone.room_count * the previous 1.41
-        # average factor) and LOOT_MULTIPLIER, NOT from the current 1.5x room
-        # count.  The rooms are picked seed-deterministically, so more rooms
-        # never inflate the floor's chest/bone-pile total beyond ~1.25x.
+        # the SPD reference room count (zone.room_count * the 1.41 legacy
+        # reference factor) and LOOT_MULTIPLIER, NOT from the current 2.75x
+        # room count.  The rooms are picked seed-deterministically, so more
+        # rooms never inflate the floor's chest/bone-pile total beyond ~1.35x.
         reference_rooms = max(1.0, zone.room_count * LEGACY_ROOM_REFERENCE_FACTOR)
         furnished = int(math.floor(0.55 * LOOT_MULTIPLIER
                                    * max(1.0, reference_rooms - 3.0) + 0.5))
@@ -4899,7 +5342,7 @@ class DungeonGenerator:
             return False
         rng.shuffle(horizontal)
         rng.shuffle(vertical)
-        # On the 1.5x layouts many rooms have a single entrance corridor, so
+        # On the dense 2.75x layouts many rooms have a single entrance corridor, so
         # an L is also built from one opening: along its own wall to a corner,
         # then along the adjacent wall.  Any extra openings are joined along
         # the boundary ring after the main L is chosen.
@@ -6004,6 +6447,13 @@ class DungeonGenerator:
             if level.throne is not None:
                 level.carpets.pop(level.throne, None)
             self._place_broken_walls(rng, level)
+            # The northern dwarven doorway (closest to the stairs) is the
+            # gate that sinks in the Dwarf King's half-side death cutscene.
+            doors = [(tx, ty) for ty, row in enumerate(spec.rows)
+                     for tx, ch in enumerate(row) if ch == "D"]
+            if doors:
+                level.dwarf_gate_tile = min(
+                    doors, key=lambda t: abs(t[1] - spec.stairs[1]))
         elif spec.boss_key == "halls":
             # Floor 25: final Demon Halls floor before Yog-Dzewa, rebuilt
             # from the depth_25 reference maps. Seeded water pools are the

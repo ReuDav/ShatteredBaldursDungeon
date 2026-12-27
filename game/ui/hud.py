@@ -7,6 +7,7 @@ import math
 import pygame
 
 from game.config import VIEW_H, VIEW_W, LOGICAL_W, LOGICAL_H, HUD_H, TILE
+from game.core.combat_log import FILTER_OPTIONS
 from game.core.dew import (
     DEW_VIAL_MAX, clamp_dew, dew_vial_heal_amount, dew_vial_stage,
 )
@@ -157,6 +158,9 @@ LOG_COLORS = {
     "warning": (238, 168, 74),
     "break": (240, 78, 70),
     "system": (164, 196, 156),
+    "heal": (150, 228, 170),
+    "item": (226, 198, 110),
+    "status": (238, 190, 112),
 }
 
 def _paginate_lines(lines: list, row_h: int, available: int) -> tuple[int, list]:
@@ -231,6 +235,11 @@ class HUD:
         self.save_slot_actions: list[tuple[pygame.Rect, str]] = []
         self.popup_buttons: list[tuple[pygame.Rect, str]] = []
         self.log_rect = pygame.Rect(800, 560, 468, 152)
+        # Combat log dropdown filter (Hungarian options, immediate filtering).
+        self.log_filter_rect = pygame.Rect(0, 0, 0, 0)
+        self.log_dropdown_rect = pygame.Rect(0, 0, 0, 0)
+        self.log_dropdown_items: list[tuple[pygame.Rect, str]] = []
+        self.log_dropdown_open = False
         self.inventory_panel = pygame.Rect(0, 0, 0, 0)
         # Separate super ability panel under the backpack, plus the 1-6
         # hold-to-swap selector overlay.
@@ -934,7 +943,7 @@ class HUD:
         self._draw_portrait(surface, player)
         self._draw_stats(surface, player)
         self._draw_slots(surface, game, mouse_pos)
-        self._draw_log(surface, game)
+        self._draw_log(surface, game, mouse_pos)
 
     def _draw_portrait(self, surface, player) -> None:
         frame = pygame.Rect(12, 560, 118, 150)
@@ -1260,15 +1269,64 @@ class HUD:
                        align="right")
 
     # ------------------------------------------------------------------
-    def _draw_log(self, surface, game) -> None:
+    def log_filter_click(self, pos, log) -> bool:
+        """Open/close the dropdown or apply a Hungarian filter option."""
+        if self.log_dropdown_open:
+            for row, key in self.log_dropdown_items:
+                if row.collidepoint(pos):
+                    log.set_filter(key)
+                    self.log_dropdown_open = False
+                    return True
+            if self.log_filter_rect.collidepoint(pos):
+                self.log_dropdown_open = False
+                return True
+            if self.log_dropdown_rect.collidepoint(pos):
+                return True
+            self.log_dropdown_open = False
+            return False
+        if self.log_filter_rect.collidepoint(pos):
+            self.log_dropdown_open = True
+            return True
+        return False
+
+    def _draw_log(self, surface, game, mouse_pos=None) -> None:
         log = game.log
         rect = self.log_rect
+        self.log_dropdown_items = []
+        self.log_dropdown_rect = pygame.Rect(0, 0, 0, 0)
+        if getattr(game, "modal_active", lambda: False)():
+            self.log_dropdown_open = False
         T.panel(surface, rect, (22, 19, 16), T.GOLD_DIM, 2)
         header = pygame.Rect(rect.x + 3, rect.y + 3, rect.width - 6, 22)
         pygame.draw.rect(surface, (36, 30, 24), header)
         T.text(surface, "Harci napló", (rect.x + 10, rect.y + 6), 13, T.GOLD, bold=True)
-        T.text(surface, f"{log.filter} [L]", (rect.right - 10, rect.y + 6), 12,
-               T.PARCHMENT_DIM, align="right")
+        # Dropdown filter button (Hungarian label + caret).
+        label = log.filter_label()
+        btn_w = max(86, T.text_width(label, 11, bold=True) + 30)
+        btn = pygame.Rect(rect.right - 10 - btn_w, rect.y + 5, btn_w, 18)
+        hover = bool(mouse_pos) and btn.collidepoint(mouse_pos)
+        active = self.log_dropdown_open
+        T.panel(surface, btn,
+                (62, 50, 30) if active else ((44, 36, 27) if hover else (28, 24, 20)),
+                T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1, inner=False)
+        T.text(surface, label, (btn.centerx - 5, btn.y + 2), 11,
+               T.GOLD_BRIGHT if active or hover else T.PARCHMENT,
+               bold=True, align="center", shadow=False)
+        # Vector caret (the bundled serif fonts have no triangle glyph).
+        caret_x = btn.right - 12
+        caret_y = btn.centery
+        caret_color = T.GOLD_BRIGHT if active or hover else T.PARCHMENT_DIM
+        if active:
+            pygame.draw.polygon(surface, caret_color,
+                                [(caret_x - 4, caret_y + 2),
+                                 (caret_x + 4, caret_y + 2),
+                                 (caret_x, caret_y - 3)])
+        else:
+            pygame.draw.polygon(surface, caret_color,
+                                [(caret_x - 4, caret_y - 2),
+                                 (caret_x + 4, caret_y - 2),
+                                 (caret_x, caret_y + 3)])
+        self.log_filter_rect = btn
         inner = pygame.Rect(rect.x + 8, rect.y + 30, rect.width - 16, rect.height - 38)
         surface.set_clip(inner)
         entries = log.visible()
@@ -1293,6 +1351,30 @@ class HUD:
         if log.scroll:
             T.text(surface, f"+{log.scroll} sor", (rect.right - 10, rect.bottom - 15), 11,
                    T.GOLD_DIM, align="right")
+        if self.log_dropdown_open:
+            # Opens upward from the log panel so it never leaves the screen.
+            row_h = 20
+            box_w = max(170, btn_w + 46)
+            box_h = len(FILTER_OPTIONS) * row_h + 4
+            box = pygame.Rect(rect.right - box_w, max(4, rect.y - box_h - 2),
+                              box_w, box_h)
+            T.panel(surface, box, (26, 22, 18), T.GOLD, 2)
+            row_y = box.y + 2
+            for key, option in FILTER_OPTIONS:
+                row = pygame.Rect(box.x + 2, row_y, box.width - 4, row_h)
+                chosen = key == log.filter
+                row_hover = bool(mouse_pos) and row.collidepoint(mouse_pos)
+                if chosen or row_hover:
+                    pygame.draw.rect(surface, (54, 43, 30) if row_hover
+                                     else (42, 35, 27), row)
+                T.text(surface, ("● " if chosen else "  ") + option,
+                       (row.x + 6, row.y + 4), 11,
+                       T.GOLD_BRIGHT if chosen else
+                       (T.PARCHMENT if row_hover else T.PARCHMENT_DIM),
+                       bold=chosen, shadow=False)
+                self.log_dropdown_items.append((row, key))
+                row_y += row_h
+            self.log_dropdown_rect = box
 
     # ------------------------------------------------------------------
     def _draw_inventory(self, surface, game, mouse_pos) -> None:
@@ -1884,6 +1966,7 @@ class HUD:
             line_y += 14
         T.text(surface, footer, (tx, rect.bottom - 16), 10, (128, 118, 98),
                shadow=False)
+        return rect
 
     # ------------------------------------------------------------------
     def _draw_upgrade_menu(self, surface, game, mouse_pos) -> None:

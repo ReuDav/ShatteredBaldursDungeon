@@ -441,6 +441,7 @@ class CombatEngine:
         self.ankh_rain_timer = max(0.0, self.ankh_rain_timer - dt)
         self._update_dewdrop_fx(dt)
         self._update_blessed_ankh_fx(dt)
+        self.level.update_chasm_falls(dt)
         self._cleanup()
         # A blinding flash narrows the hero's view to a fifth of its reach and
         # hides items, monsters and torch light outside that small circle.
@@ -583,7 +584,7 @@ class CombatEngine:
         if healed > 0:
             self.spawn_heal_effect(player, healed)
         self.add_floating(player.x, player.y - 28, f"+{healed}", (120, 226, 236))
-        self.log.add(f"{name}: {charge}/{DEW_VIAL_MAX} töltet, +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
+        self.log.add(f"{name}: {charge}/{DEW_VIAL_MAX} töltet, +{healed} HP ({player.hp}/{player.max_hp}).", "heal")
         return True
 
     def _update_heal_bursts(self, dt: float) -> None:
@@ -713,7 +714,8 @@ class CombatEngine:
             color=weapon.color,
         )
         self.fire_projectile(player, style, target, model_key=key, limit=distance)
-        player.attack_cooldown = max(player.attack_cooldown, 0.35)
+        player.attack_cooldown = (0.0 if self._cooldown_free(player)
+                                  else max(player.attack_cooldown, 0.35))
         self.add_burst(player.x, player.y, weapon.color, life=0.45, radius=1.1)
         self.add_floating(player.x, player.y - 30, "ELDOBVA", weapon.color)
         self.log.add(f"Eldobva: {item_display_name(key, player)}.", "combat")
@@ -1066,12 +1068,18 @@ class CombatEngine:
         self.add_floating(entity.x, entity.y - 18, "MEGSZAKÍTVA", (230, 200, 120))
 
     # --- player actions ------------------------------------------------------
+    def _cooldown_free(self, player=None) -> bool:
+        """True while the Dojo no-cooldown mode is active for this hero."""
+        who = player if player is not None else getattr(self, "player", None)
+        return bool(getattr(who, "no_ability_cooldown", False)
+                    or getattr(self, "no_ability_cooldown", False))
+
     def player_attack(self, target: Entity | None, aim: tuple[float, float] | None = None) -> bool:
         player = self.player
-        if not player.alive or player.pending is not None or player.attack_cooldown > 0:
+        if not player.alive or player.statuses.stunned:
             return False
-        if player.statuses.stunned:
-            self.log.add("Kábult vagy, nem tudsz támadni.", "combat")
+        if not self._cooldown_free(player) and (
+                player.pending is not None or player.attack_cooldown > 0):
             return False
         style = player.attack_style()
         if target is None and aim is None:
@@ -1097,7 +1105,7 @@ class CombatEngine:
                 # Walk-up is intentionally manual: show the range instead.
                 self.log.add(f"Célpont túl messze ({dist:.1f} csempe, max {style.reach:.1f}).", "combat")
                 return False
-        player.pending = PendingAttack(
+        pending = PendingAttack(
             style=style,
             timer=style.windup,
             duration=style.windup,
@@ -1105,7 +1113,14 @@ class CombatEngine:
             aim=aim,
             kind="weapon",
         )
-        player.attack_cooldown = style.cooldown
+        if self._cooldown_free(player):
+            # Instant reuse: resolve at once, leave no cooldown or pending lock.
+            player.pending = None
+            player.attack_cooldown = 0.0
+            self._resolve_pending(player, pending)
+        else:
+            player.pending = pending
+            player.attack_cooldown = style.cooldown
         self._player_weapon_sfx("attack", volume=0.9)
         return True
 
@@ -1118,10 +1133,13 @@ class CombatEngine:
         starts the windup.  The actual effect resolves in ``_resolve_ability``.
         """
         player = self.player
-        if not player.alive or player.pending is not None or player.statuses.stunned:
+        if not player.alive or player.statuses.stunned:
+            return False
+        free = self._cooldown_free(player)
+        if not free and player.pending is not None:
             return False
         ability = player.abilities.get(key)
-        if ability is None or not player.ability_ready(key):
+        if ability is None or (not free and not player.ability_ready(key)):
             return False
         if target is not None and getattr(target, "alive", False):
             aim = (target.x, target.y)
@@ -1150,12 +1168,19 @@ class CombatEngine:
             damage_type=ability.damage_type,
             color=ability.color,
         )
-        player.pending = PendingAttack(
+        pending = PendingAttack(
             style=style, timer=ability.windup, duration=ability.windup,
             target=target if target is not None and target.alive else None,
             aim=aim, kind=ability.kind, ability=key,
         )
-        player.cooldowns[key] = ability.cooldown
+        if free:
+            # No cooldown: cast instantly and stay ready for the next command.
+            player.pending = None
+            player.cooldowns[key] = 0.0
+            self._resolve_ability(player, pending, ability)
+        else:
+            player.pending = pending
+            player.cooldowns[key] = ability.cooldown
         # Every active ability gets its own visible effect: a rune ring that
         # expands, fades and disappears.  The third (super) ability casts a
         # larger, longer-lived ring; the others get a tighter one on key 2/3,
@@ -1296,13 +1321,13 @@ class CombatEngine:
                     for delay, amount in parts:
                         player.queue_heal(delay, amount)
                 self.log.add(
-                    f"{item.name}: +{healed} HP, +{max(0, rest)} HP/10 mp ({player.hp}/{player.max_hp}).", "magic")
+                    f"{item.name}: +{healed} HP, +{max(0, rest)} HP/10 mp ({player.hp}/{player.max_hp}).", "heal")
                 self.add_floating(player.x, player.y - 26, f"+{healed}",
                                   (236, 116, 116))
             else:
                 healed = player.heal(total)
                 self.log.add(
-                    f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp})." + (" Vérzés eláll." if removed_bleed else ""), "magic")
+                    f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp})." + (" Vérzés eláll." if removed_bleed else ""), "heal")
                 self.add_floating(player.x, player.y - 26, f"+{healed}",
                                   (236, 116, 116))
             # A healing draught also eases the sharpest pains: the bleeding
@@ -1320,13 +1345,13 @@ class CombatEngine:
             rolled = self.roller.roll_dice(item.dice)
             healed = player.heal(rolled.total)
             player.statuses.remove("bleed")
-            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
+            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "heal")
             self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
             self.spawn_heal_effect(player, rolled.total)
         if item.kind == "food":
             rolled = self.roller.roll_dice(item.dice)
             healed = player.heal(rolled.total)
-            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "magic")
+            self.log.add(f"{item.name}: +{healed} HP ({player.hp}/{player.max_hp}).", "heal")
             self.add_floating(player.x, player.y - 26, f"+{healed}", (110, 220, 120))
             self.spawn_heal_effect(player, rolled.total)
             satiety = {"meat": 120.0, "fruit": 60.0,
@@ -2290,14 +2315,15 @@ class CombatEngine:
             return 0
         godmode_blow = False
         if (source is not None and getattr(source, "godmode", False)
-                and not target.is_player):
+                and not target.is_player
+                and not getattr(target, "training_dummy", False)):
             # God Mode: ordinary monsters die to one 999 blow. Bosses that are
             # phase-gated (every boss except Goo and Tengu) still go through
             # their own shield multiplier, damage clamp and phase breakpoints,
             # so a God Mode hit can never skip or one-shot a phase.
             gated_boss = bool(getattr(target, "is_boss", False)) and bool(
                 getattr(target, "godmode_phase_gated", True))
-            if not gated_boss:
+            if not gated_boss and not getattr(target, "training_dummy", False):
                 target.take_damage(999)
                 self.damage_dealt += 999
                 if show:
@@ -2353,6 +2379,13 @@ class CombatEngine:
             self.damage_taken += dealt
         else:
             self.damage_dealt += dealt
+        # Dojo training dummies: track every hero hit for DPS/combo/crit stats.
+        if (getattr(target, "training_dummy", False) and source is not None
+                and getattr(source, "is_player", False)):
+            recorder = getattr(target, "record_damage", None)
+            if callable(recorder):
+                recorder(dealt, crit=bool(crit), damage_type=damage_type,
+                         now=float(self.time), source=source)
         # Hero strikes on a crystal during a shielded phase: DM-300 locks
         # onto the hero's current coordinates and pursues directly.
         if getattr(target, "is_crystal", False) and source is not None \
@@ -2960,8 +2993,21 @@ class CombatEngine:
             dy = target[1] - monster.y
             if math.hypot(dx, dy) < 10:
                 monster.wander_target = None
-            elif not monster.move(self.level, dx, dy, dt * 0.55):
-                monster.wander_target = None
+            else:
+                old_x, old_y = monster.x, monster.y
+                if not monster.move(self.level, dx, dy, dt * 0.55):
+                    monster.wander_target = None
+                elif math.hypot(monster.x - old_x,
+                                monster.y - old_y) < 0.05:
+                    # A target blocked by a chasm rim or wall can make
+                    # Entity.move() report success while the monster stays
+                    # put or only creeps a tiny fraction of a pixel sideways
+                    # (the other axis trivially passes can_move_to).  Drop
+                    # the target so the idle drift picks another one instead
+                    # of pushing into the obstacle forever.  A real step is
+                    # at least ~0.3 px even at 60 FPS, so 0.05 px only
+                    # catches no-progress ticks.
+                    monster.wander_target = None
             return
         if monster.wander_timer > 0:
             return

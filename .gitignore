@@ -23,3 +23,7 @@ bench_tmp.py
 
 sbd_analysis_output/ai_evidence/
 sbd_analysis_output/maps/
+
+extracted_bg1_ee_gfx/
+verification_screenshots/
+pytest*.log

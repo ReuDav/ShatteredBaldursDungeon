@@ -448,9 +448,13 @@ class TestStandardAnkhSafePlacement(unittest.TestCase):
         info = game.ankh_revival_info
         self.assertTrue(info["fallback"])
         self.assertGreater(info["safe_distance_tiles"], 0.0)
-        texts = [entry.text for entry in game.log.entries
-                 if "[ankh]" in entry.text]
+        # Diagnostics stay out of the combat log history (and out of the
+        # visible stream), but the debug channel keeps the explicit record.
+        texts = [text for text in game.log.diagnostics
+                 if "[ankh]" in text]
         self.assertTrue(any("tartalék" in text for text in texts), texts)
+        self.assertFalse(any("[ankh]" in entry.text
+                             for entry in game.log.entries))
         # The chosen tile is the farthest/safest verified tile on the floor.
         hostiles = [(e.x, e.y) for e in level.entities
                     if e is not player and getattr(e, "alive", False)

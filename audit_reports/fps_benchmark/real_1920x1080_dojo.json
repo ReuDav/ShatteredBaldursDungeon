@@ -1,0 +1,78 @@
+{
+  "mode": "real",
+  "scene": "dojo",
+  "display": {
+    "driver": "windows",
+    "requested_size": [
+      1920,
+      1080
+    ],
+    "surface_size": [
+      1920,
+      1080
+    ],
+    "desktop_sizes": [
+      [
+        1920,
+        1080
+      ]
+    ],
+    "available_modes_count": 11,
+    "current_mode": [
+      1920,
+      1080
+    ]
+  },
+  "scene_info": {
+    "scene": "dojo",
+    "dummies": 3,
+    "racks": 4,
+    "hero_class": "harcos"
+  },
+  "python": "3.13.14",
+  "pygame": "2.6.1",
+  "capped": {
+    "wall_seconds": 7.4915,
+    "fps": 24.03,
+    "stats": {
+      "frames": 180,
+      "active_ms_mean": 41.594,
+      "active_ms_median": 41.372,
+      "active_ms_p95": 44.144,
+      "active_ms_p99": 45.242,
+      "active_ms_max": 46.483,
+      "update_ms_mean": 0.213,
+      "draw_ms_mean": 36.529,
+      "present_ms_mean": 3.971,
+      "flip_ms_mean": 0.856,
+      "loop_ms_mean": 41.62,
+      "loop_ms_p95": 44.161,
+      "loop_ms_p99": 45.264,
+      "loop_ms_max": 46.513,
+      "slow_frames_over_20ms": 180,
+      "slow_frames_over_25ms": 180
+    }
+  },
+  "uncapped": {
+    "wall_seconds": 3.8201,
+    "fps": 23.56,
+    "stats": {
+      "frames": 90,
+      "active_ms_mean": 42.422,
+      "active_ms_median": 41.591,
+      "active_ms_p95": 46.034,
+      "active_ms_p99": 55.45,
+      "active_ms_max": 57.225,
+      "update_ms_mean": 0.216,
+      "draw_ms_mean": 37.29,
+      "present_ms_mean": 3.99,
+      "flip_ms_mean": 0.898,
+      "loop_ms_mean": 42.445,
+      "loop_ms_p95": 46.061,
+      "loop_ms_p99": 55.475,
+      "loop_ms_max": 57.243,
+      "slow_frames_over_20ms": 90,
+      "slow_frames_over_25ms": 90
+    }
+  }
+}

@@ -40,7 +40,8 @@ from game.data.items import (
 )
 
 COMMANDS: tuple[str, ...] = ("add", "remove", "set", "goto", "godmode",
-                             "dm", "experienced", "clear", "help")
+                             "dm", "experienced", "nocooldown",
+                             "cooldown_off", "cooldown_on", "clear", "help")
 SET_FIELDS: tuple[str, ...] = ("hp", "stamina", "xp", "gold")
 MAX_LINES = 6
 
@@ -389,6 +390,9 @@ def run_command(game, line: str) -> str:
             "dm300 crystal - aktív kristály elpusztítása",
             "dm300 kill - DM-300 legyőzése (dm kill)",
             "experienced - minden tárgy azonosítása",
+            "nocooldown - Nincs cooldown (Képességek) ki/be",
+            "cooldown_off - cooldown kikapcsolása (nincs cooldown)",
+            "cooldown_on - cooldown visszakapcsolása",
             "clear - fül törlése",
         ))
     if command == "clear":
@@ -413,6 +417,22 @@ def run_command(game, line: str) -> str:
         if callable(reveal):
             return reveal() or ""
         return run_experienced(game)
+    if command in ("nocooldown", "noabilitycooldown", "cooldown_off",
+                   "cooldown_on"):
+        setter = getattr(game, "set_no_ability_cooldown", None)
+        toggle = getattr(game, "toggle_no_ability_cooldown", None)
+        if command == "cooldown_off" and callable(setter):
+            state = bool(setter(True))
+        elif command == "cooldown_on" and callable(setter):
+            state = bool(setter(False))
+        elif callable(toggle):
+            state = bool(toggle())
+        elif callable(setter):
+            state = bool(setter(not bool(getattr(game, "no_ability_cooldown", False))))
+        else:
+            return "A cooldown kapcsoló itt nem érhető el."
+        return ("Nincs cooldown (Képességek): "
+                + ("BE - minden cooldown 0" if state else "KI"))
     if command in ("add", "remove"):
         count = 1
         if args and args[-1].isdigit():
@@ -449,6 +469,11 @@ def run_command(game, line: str) -> str:
         player.gold = max(0, value)
         return f"Arany: {player.gold}"
     if command == "goto":
+        if getattr(game, "is_dojo_mode", False):
+            blocker = getattr(game, "_dojo_block_transition", None)
+            if callable(blocker):
+                blocker()
+            return "Dojo mód: nincs további szint."
         if not args or not args[0].isdigit():
             return "Használat: goto <1-26>"
         floor = max(1, min(26, int(args[0])))

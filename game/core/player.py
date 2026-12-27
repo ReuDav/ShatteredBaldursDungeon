@@ -156,6 +156,9 @@ class Player(Entity):
         # Food, potions and scrolls share one 2 second cooldown, whether they
         # are used from a quick slot or from the backpack.
         self.use_cooldown = 0.0
+        # Dojo "Nincs cooldown (Képességek)" switch: when True every ability,
+        # spell, skill and combat action cooldown is immediately zero.
+        self.no_ability_cooldown = False
         # Hits left before a hurled weapon breaks, keyed by its exact item
         # key.  Missing entries start at the weapon's own durability.
         self.thrown_uses: dict[str, int] = {}
@@ -1041,6 +1044,8 @@ class Player(Entity):
         item = CONSUMABLES.get(split_upgrade(key)[0])
         if item is None:
             return ""
+        if getattr(self, "no_ability_cooldown", False):
+            return ""
         if self.use_cooldown > 0.0:
             return f"Használat: még {self.use_cooldown:.1f} mp."
         # The same food, potion or scroll may be used again and again: only the
@@ -1049,7 +1054,7 @@ class Player(Entity):
 
     def note_consumed(self) -> None:
         """Start the 2 second cooldown after a consumable was used."""
-        self.use_cooldown = 2.0
+        self.use_cooldown = 0.0 if getattr(self, "no_ability_cooldown", False) else 2.0
 
     # --------------------------------------------------- gear identification
     def init_run_appearances(self, seed) -> None:
@@ -1435,15 +1440,22 @@ class Player(Entity):
 
     # ------------------------------------------------------------- abilities
     def ability_ready(self, key: str) -> bool:
+        if getattr(self, "no_ability_cooldown", False):
+            return True
         return self.cooldowns.get(key, 0.0) <= 0.0
 
     def tick_cooldowns(self, dt: float) -> None:
-        for key in list(self.cooldowns):
-            self.cooldowns[key] = max(0.0, self.cooldowns[key] - dt)
-            if self.cooldowns[key] == 0.0:
-                del self.cooldowns[key]
-        self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
-        self.tick_use_cooldown(dt)
+        if getattr(self, "no_ability_cooldown", False):
+            self.cooldowns.clear()
+            self.attack_cooldown = 0.0
+            self.use_cooldown = 0.0
+        else:
+            for key in list(self.cooldowns):
+                self.cooldowns[key] = max(0.0, self.cooldowns[key] - dt)
+                if self.cooldowns[key] == 0.0:
+                    del self.cooldowns[key]
+            self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
+            self.tick_use_cooldown(dt)
         if self.is_gladiator and self.combo_stacks > 0:
             self.combo_timer = max(0.0, self.combo_timer - dt)
             if self.combo_timer <= 0.0:
@@ -1456,7 +1468,10 @@ class Player(Entity):
         while a panel holds the world paused, otherwise using two scrolls
         would require closing and reopening the backpack.
         """
-        self.use_cooldown = max(0.0, self.use_cooldown - dt)
+        self.use_cooldown = (0.0 if getattr(self, "no_ability_cooldown", False)
+                             else max(0.0, self.use_cooldown - dt))
 
     def ability_remaining(self, key: str) -> float:
+        if getattr(self, "no_ability_cooldown", False):
+            return 0.0
         return self.cooldowns.get(key, 0.0)

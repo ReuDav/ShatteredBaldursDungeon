@@ -22,25 +22,34 @@ from game.data.zones import zone_for
 # ---------------------------------------------------------------------------
 # Named generation multipliers (SPD reference tuned, 2026-12-25)
 # ---------------------------------------------------------------------------
-#: Target room count on an ordinary floor: 1.5x the region's base
-#: ``zone.room_count`` (the SPD reference value), rounded and clamped to the
-#: region window.  Loot and special enemies are deliberately NOT scaled by
-#: this factor: their own multipliers below scale them against the base
-#: floor budget, independent of how many rooms a floor has.
-ROOM_MULTIPLIER = 1.5
+#: Target room count on an ordinary floor: 2.75x the region's base
+#: ``zone.room_count`` (the SPD reference value, +175% room count).  The
+#: target is ``ceil(baseline * 2.75)`` and is a hard minimum: extra rooms
+#: carved after the base layout (merchant chamber, diamond vault) only add
+#: to it.  Loot and enemies are delimited by their own multipliers below,
+#: independent of how many rooms a floor has.
+ROOM_MULTIPLIER = 2.75
+#: Retired compensation knob (kept for import compatibility): the room rule is
+#: a strict ``ceil(baseline * ROOM_MULTIPLIER)`` minimum now, so nothing is
+#: subtracted for the appended shop/vault rooms.
+ROOM_EXTRA_COMPENSATION = 0.0
 #: Loot multiplier (loose items, chest/bone-pile quota, chest contents).
-LOOT_MULTIPLIER = 1.25
+#: Standard floors only: every boss floor hard-clears chests and ground loot.
+LOOT_MULTIPLIER = 1.35
+#: Enemy multiplier: scales the non-boss enemy count of an ordinary floor
+#: (room spawns + corridor patrols) above the baseline budget.
+ENEMY_MULTIPLIER = 1.55
 #: Special enemy multiplier: applies to the elite roll and the rare-variant
 #: roll of the generated monsters.
 SPECIAL_ENEMY_MULTIPLIER = 1.25
 #: Base (pre-multiplier) special enemy chances per generated monster.
 ELITE_CHANCE = 0.12
 RARE_VARIANT_CHANCE = 0.02
-#: Measured average room factor of the previous 1.25-1.50 window build
-#: (10 seeds x 26 floors: generated rooms / zone.room_count = 1.41).  Loot
-#: container quotas use it as the room reference so they stay decoupled
-#: from the new 1.5x room count while keeping ~1.25x the base container
-#: count.
+#: Measured average room factor of the legacy reference build (10 seeds x
+#: 26 floors: generated rooms / zone.room_count = 1.41).  Loot container
+#: quotas use it as the room reference so they stay decoupled from the
+#: 2.75x room count; the container count itself is scaled by
+#: ``LOOT_MULTIPLIER`` (1.35x the base container count).
 LEGACY_ROOM_REFERENCE_FACTOR = 1.41
 
 

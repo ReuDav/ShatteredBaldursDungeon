@@ -1,0 +1,280 @@
+{
+  "schema": 1,
+  "description": "BG1-style main-menu weather matrix: season, local-hour period, effect weights and layer tuning. Data only: code reads this table instead of using hardcoded branches.",
+  "defaults": {
+    "weather_auto": true,
+    "precipitation_intensity": 70,
+    "effect_seed": 20261226,
+    "selection_block_minutes": 60,
+    "day_alpha_min": 0.58,
+    "day_alpha_max": 1.0,
+    "torch_contrast_music": 0.32,
+    "wind_scale": 0.35
+  },
+  "hour_periods": [
+    "night", "night", "night", "night", "night",
+    "dawn", "dawn", "dawn", "dawn",
+    "day", "day",
+    "noon", "noon", "noon", "noon",
+    "day", "day",
+    "evening", "evening", "evening", "evening",
+    "night", "night", "night"
+  ],
+  "periods": {
+    "night": {
+      "label": "Éjszaka",
+      "intensity_mult": 1.0,
+      "alpha_mult": 1.0,
+      "wind_mult": 1.15,
+      "torch_contrast": 1.35
+    },
+    "dawn": {
+      "label": "Hajnal",
+      "intensity_mult": 0.9,
+      "alpha_mult": 0.9,
+      "wind_mult": 0.85,
+      "torch_contrast": 1.15
+    },
+    "day": {
+      "label": "Nappal",
+      "intensity_mult": 0.65,
+      "alpha_mult": 0.65,
+      "wind_mult": 0.75,
+      "torch_contrast": 0.85
+    },
+    "noon": {
+      "label": "Dél",
+      "intensity_mult": 0.55,
+      "alpha_mult": 0.58,
+      "wind_mult": 0.7,
+      "torch_contrast": 0.8
+    },
+    "evening": {
+      "label": "Este",
+      "intensity_mult": 0.95,
+      "alpha_mult": 0.95,
+      "wind_mult": 1.1,
+      "torch_contrast": 1.25
+    }
+  },
+  "months": {
+    "1": "winter",
+    "2": "winter",
+    "3": "spring",
+    "4": "spring",
+    "5": "spring",
+    "6": "summer",
+    "7": "summer",
+    "8": "summer",
+    "9": "autumn",
+    "10": "autumn",
+    "11": "autumn",
+    "12": "winter"
+  },
+  "seasons": {
+    "winter": {
+      "label": "Tél",
+      "wind_vector": [-0.55, 0.35],
+      "torch_contrast": 1.32,
+      "intensity_mult": 1.08,
+      "effects": {
+        "night": [
+          {"effect": "snow", "weight": 55},
+          {"effect": "blizzard", "weight": 25},
+          {"effect": "fog", "weight": 20}
+        ],
+        "dawn": [
+          {"effect": "snow", "weight": 50},
+          {"effect": "blizzard", "weight": 25},
+          {"effect": "fog", "weight": 25}
+        ],
+        "day": [
+          {"effect": "snow", "weight": 45},
+          {"effect": "fog", "weight": 40},
+          {"effect": "blizzard", "weight": 15}
+        ],
+        "noon": [
+          {"effect": "snow", "weight": 35},
+          {"effect": "fog", "weight": 45},
+          {"effect": "blizzard", "weight": 20}
+        ],
+        "evening": [
+          {"effect": "snow", "weight": 45},
+          {"effect": "blizzard", "weight": 30},
+          {"effect": "fog", "weight": 25}
+        ]
+      }
+    },
+    "spring": {
+      "label": "Tavasz",
+      "wind_vector": [0.35, 0.18],
+      "torch_contrast": 1.0,
+      "intensity_mult": 0.88,
+      "effects": {
+        "night": [
+          {"effect": "rain", "weight": 50},
+          {"effect": "fog", "weight": 30},
+          {"effect": "clear", "weight": 20}
+        ],
+        "dawn": [
+          {"effect": "fog", "weight": 55},
+          {"effect": "rain", "weight": 25},
+          {"effect": "clear", "weight": 20}
+        ],
+        "day": [
+          {"effect": "rain", "weight": 35},
+          {"effect": "fog", "weight": 15},
+          {"effect": "clear", "weight": 50}
+        ],
+        "noon": [
+          {"effect": "rain", "weight": 25},
+          {"effect": "fog", "weight": 15},
+          {"effect": "clear", "weight": 60}
+        ],
+        "evening": [
+          {"effect": "rain", "weight": 40},
+          {"effect": "fog", "weight": 25},
+          {"effect": "clear", "weight": 35}
+        ]
+      }
+    },
+    "summer": {
+      "label": "Nyár",
+      "wind_vector": [0.25, -0.12],
+      "torch_contrast": 0.88,
+      "intensity_mult": 0.78,
+      "effects": {
+        "night": [
+          {"effect": "clear", "weight": 58},
+          {"effect": "lightning", "weight": 20},
+          {"effect": "rain", "weight": 14},
+          {"effect": "fog", "weight": 8}
+        ],
+        "dawn": [
+          {"effect": "clear", "weight": 68},
+          {"effect": "fog", "weight": 24},
+          {"effect": "rain", "weight": 8}
+        ],
+        "day": [
+          {"effect": "clear", "weight": 76},
+          {"effect": "rain", "weight": 14},
+          {"effect": "fog", "weight": 10}
+        ],
+        "noon": [
+          {"effect": "clear", "weight": 82},
+          {"effect": "rain", "weight": 10},
+          {"effect": "fog", "weight": 8}
+        ],
+        "evening": [
+          {"effect": "clear", "weight": 62},
+          {"effect": "fog", "weight": 16},
+          {"effect": "rain", "weight": 14},
+          {"effect": "lightning", "weight": 8}
+        ]
+      }
+    },
+    "autumn": {
+      "label": "Ősz",
+      "wind_vector": [-0.75, 0.42],
+      "torch_contrast": 1.25,
+      "intensity_mult": 1.05,
+      "effects": {
+        "night": [
+          {"effect": "fog", "weight": 40},
+          {"effect": "blizzard", "weight": 28},
+          {"effect": "rain", "weight": 20},
+          {"effect": "clear", "weight": 12}
+        ],
+        "dawn": [
+          {"effect": "fog", "weight": 55},
+          {"effect": "blizzard", "weight": 22},
+          {"effect": "rain", "weight": 13},
+          {"effect": "clear", "weight": 10}
+        ],
+        "day": [
+          {"effect": "fog", "weight": 35},
+          {"effect": "blizzard", "weight": 20},
+          {"effect": "rain", "weight": 15},
+          {"effect": "clear", "weight": 30}
+        ],
+        "noon": [
+          {"effect": "fog", "weight": 30},
+          {"effect": "blizzard", "weight": 18},
+          {"effect": "rain", "weight": 12},
+          {"effect": "clear", "weight": 40}
+        ],
+        "evening": [
+          {"effect": "fog", "weight": 42},
+          {"effect": "blizzard", "weight": 34},
+          {"effect": "rain", "weight": 16},
+          {"effect": "clear", "weight": 8}
+        ]
+      }
+    }
+  },
+  "effects": {
+    "clear": {
+      "label": "Tiszta / visszafogott",
+      "default_alpha": 0.0,
+      "particle_count": 0,
+      "density": 0.0,
+      "speed": 0.0,
+      "wind_response": 0.0,
+      "light_every": 0
+    },
+    "rain": {
+      "label": "Enyhe zápor",
+      "default_alpha": 0.54,
+      "particle_count": 130,
+      "density": 1.0,
+      "speed": 0.85,
+      "wind_response": 0.45,
+      "light_every": 5
+    },
+    "snow": {
+      "label": "Havazás",
+      "default_alpha": 0.62,
+      "particle_count": 110,
+      "density": 1.0,
+      "speed": 0.22,
+      "wind_response": 0.35,
+      "light_every": 4
+    },
+    "fog": {
+      "label": "Köd / hideg pára",
+      "default_alpha": 0.48,
+      "particle_count": 64,
+      "density": 1.0,
+      "speed": 0.12,
+      "wind_response": 0.3,
+      "light_every": 3
+    },
+    "blizzard": {
+      "label": "Hóvihar / szél",
+      "default_alpha": 0.68,
+      "particle_count": 165,
+      "density": 1.0,
+      "speed": 1.0,
+      "wind_response": 1.0,
+      "light_every": 5
+    },
+    "aurora": {
+      "label": "Ritka éjszakai fény",
+      "default_alpha": 0.18,
+      "particle_count": 7,
+      "density": 0.8,
+      "speed": 0.06,
+      "wind_response": 0.1,
+      "light_every": 1
+    },
+    "lightning": {
+      "label": "Távoli villanás",
+      "default_alpha": 0.42,
+      "particle_count": 12,
+      "density": 0.5,
+      "speed": 0.05,
+      "wind_response": 0.2,
+      "light_every": 2
+    }
+  }
+}
