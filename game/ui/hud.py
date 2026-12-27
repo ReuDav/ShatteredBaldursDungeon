@@ -936,13 +936,14 @@ class HUD:
         weapon_label = f"Fegyver: {item_display_name(player.weapon_key, player)}"
         T.text(surface, f"{weapon_label}  [Q] csere", (444, 630), 12,
                (232, 96, 86) if player.weapon_curse() else T.PARCHMENT_DIM)
-        T.text(surface, "1-6: gyorshely (2,5 mp nyomva: csere) · Shift: futás · "
-                        "Space: szünet · I: hátizsák · F1: súgó",
-               (444, 648), 11, T.PARCHMENT_DIM)
+        T.text(surface, "1-6: gyorshely (2,5 mp nyomva: csere) · Shift: futás",
+               (444, 646), 11, T.PARCHMENT_DIM)
+        T.text(surface, "Space: szünet · I: hátizsák · F1: súgó",
+               (444, 661), 11, T.PARCHMENT_DIM)
         if game.paused:
-            T.text(surface, "SZÜNET", (444, 668), 15, T.GOLD_BRIGHT, bold=True)
+            T.text(surface, "SZÜNET", (444, 679), 15, T.GOLD_BRIGHT, bold=True)
         else:
-            T.text(surface, f"{game.fps:.0f} FPS", (444, 668), 11, (104, 98, 82))
+            T.text(surface, f"{game.fps:.0f} FPS", (444, 681), 11, (104, 98, 82))
 
     def _tooltip(self, surface, mouse_pos, title, description, ready) -> None:
         font = T.get_font(12)
@@ -1144,7 +1145,10 @@ class HUD:
         T.text(surface, player.name, (left.x + 14, left.y + 12), 18, T.GOLD, bold=True)
         T.text(surface, f"{player.level}. szintű {player.class_name}",
                (left.x + 14, left.y + 36), 12, T.PARCHMENT_DIM)
-        T.text(surface, player.ac_breakdown(), (left.x + 14, left.y + 66), 12, T.PARCHMENT)
+        for row, line in enumerate(T.wrap_text(
+                player.ac_breakdown(), T.get_font(11), left.width - 26)[:2]):
+            T.text(surface, line, (left.x + 14, left.y + 58 + row * 13), 11,
+                   T.PARCHMENT)
         T.text(surface, f"THAC0 {player.thac0} · Támadóbónusz +{player.prof_bonus} · "
                         f"STR mód {ability_mod(player.stats['STR']):+d}",
                (left.x + 14, left.y + 86), 12, T.PARCHMENT)

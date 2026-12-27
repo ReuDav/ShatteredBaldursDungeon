@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import pygame
 
 from game.config import FONT_CANDIDATES
+from game.paths import project_root
 
 # --- palette -----------------------------------------------------------------
 BLACK = (8, 7, 6)
@@ -30,20 +34,40 @@ BLUE = (84, 122, 176)
 SHADOW = (0, 0, 0)
 
 _font_cache: dict[tuple[int, bool], pygame.font.Font] = {}
+_title_cache: dict[int, pygame.font.Font] = {}
 # Rendered text is cached: the HUD prints the same labels every frame and
 # re-rasterising them was a measurable slice of the frame budget.
-_text_cache: dict[tuple[str, int, bool, tuple[int, int, int], bool], pygame.Surface] = {}
-_shade_cache: dict[tuple[str, int, bool], pygame.Surface] = {}
+_text_cache: dict[tuple, pygame.Surface] = {}
+_shade_cache: dict[tuple, pygame.Surface] = {}
 _stone_cache: dict[tuple[tuple[int, int], tuple[int, int, int]], pygame.Surface] = {}
 _width_cache: dict[tuple[str, int, bool], int] = {}
 _wrap_cache: dict[tuple[int, str, int], list[str]] = {}
 
 
-def get_font(size: int, bold: bool = False) -> pygame.font.Font:
-    key = (int(size), bool(bold))
-    cached = _font_cache.get(key)
-    if cached is not None:
-        return cached
+# Two faces, both under the SIL Open Font License (texts in assets/fonts):
+#   * headings: Uncial Antiqua, in the manner of the Baldur's Gate box title;
+#   * everything else: Jersey, a pixel face in the manner of Shattered Pixel
+#     Dungeon.  It comes in three drawings with 10, 15 and 20 pixel tall
+#     capitals, so each size uses the drawing closest to its own pixel grid.
+FONT_DIR = project_root() / "assets" / "fonts"
+if getattr(sys, "frozen", False):
+    FONT_DIR = Path(getattr(sys, "_MEIPASS", project_root())) / "assets" / "fonts"
+_TITLE_FILE = "UncialAntiqua-Regular.ttf"
+_TITLE_FROM = 20
+_NOT_IN_TITLE = frozenset("\u2190\u2191\u2192\u2193\u25b2\u25bc\u2715\u2736\u2713\u2212")
+
+
+def _pixel_face(size: int) -> tuple[str, int]:
+    """Font file and size whose letters are as big as ``size`` used to be."""
+    if size <= 17:
+        # 19 is where one drawn pixel is one screen pixel.
+        return "Jersey10-SBD.ttf", 19 if 14 <= size <= 15 else round(size * 1.35)
+    if size <= 23:
+        return "Jersey15-SBD.ttf", 27 if 19 <= size <= 21 else round(size * 1.31)
+    return "Jersey20-SBD.ttf", 34 if 24 <= size <= 27 else round(size * 1.25)
+
+
+def _system_font(size: int, bold: bool) -> pygame.font.Font:
     path = None
     for name in FONT_CANDIDATES:
         try:
@@ -53,20 +77,61 @@ def get_font(size: int, bold: bool = False) -> pygame.font.Font:
         if path:
             break
     try:
-        font = pygame.font.Font(path, size) if path else pygame.font.Font(None, size)
+        return pygame.font.Font(path, size)
     except Exception:
-        font = pygame.font.Font(None, size)
+        return pygame.font.Font(None, size)
+
+
+def get_font(size: int, bold: bool = False) -> pygame.font.Font:
+    """The pixel face at the visual size of a ``size`` px book face.
+
+    ``bold`` is kept for the callers; the pixel face has a single weight.
+    """
+    key = (int(size), bool(bold))
+    cached = _font_cache.get(key)
+    if cached is not None:
+        return cached
+    name, pixels = _pixel_face(int(size))
+    try:
+        font = pygame.font.Font(str(FONT_DIR / name), pixels)
+    except Exception:                   # missing file: any system face will do
+        font = _system_font(int(size), bool(bold))
     _font_cache[key] = font
     return font
 
 
+def get_title_font(size: int) -> pygame.font.Font:
+    """The uncial heading face."""
+    cached = _title_cache.get(int(size))
+    if cached is not None:
+        return cached
+    try:
+        font = pygame.font.Font(str(FONT_DIR / _TITLE_FILE), int(size))
+    except Exception:
+        font = _system_font(int(size), True)
+    _title_cache[int(size)] = font
+    return font
+
+
+def _face(message: str, size: int, bold: bool,
+          title: bool | None = None) -> pygame.font.Font:
+    """Heading face for large bold wording, pixel face for the rest."""
+    if title is None:
+        title = bold and size >= _TITLE_FROM and any(
+            letter.isalpha() for letter in message)
+    if title and _NOT_IN_TITLE.isdisjoint(message):
+        return get_title_font(size)
+    return get_font(size, bold)
+
+
 def text(surface, message: str, pos, size: int = 16, color=PARCHMENT,
-         bold: bool = False, align: str = "left", shadow: bool = True) -> pygame.Rect:
+         bold: bool = False, align: str = "left", shadow: bool = True,
+         title: bool | None = None) -> pygame.Rect:
     message = str(message)
-    key = (message, int(size), bool(bold), tuple(color), bool(shadow))
+    font = _face(message, int(size), bool(bold), title)
+    key = (message, id(font), tuple(color))
     image = _text_cache.get(key)
     if image is None:
-        font = get_font(size, bold)
         image = font.render(message, True, color)
         if len(_text_cache) > 4000:
             _text_cache.clear()
@@ -80,11 +145,14 @@ def text(surface, message: str, pos, size: int = 16, color=PARCHMENT,
         rect.midleft = pos
     else:
         rect.topleft = pos
+    if align != "midleft":
+        # Layouts were measured with a book face whose baseline lies at 0.917
+        # of the size: keep every line of text sitting on that baseline.
+        rect.y -= font.get_ascent() - round(size * 0.917)
     if shadow:
-        shade_key = (message, int(size), bool(bold))
+        shade_key = (message, id(font))
         shade = _shade_cache.get(shade_key)
         if shade is None:
-            font = get_font(size, bold)
             shade = font.render(message, True, (0, 0, 0))
             if len(_shade_cache) > 4000:
                 _shade_cache.clear()
@@ -128,7 +196,7 @@ def text_width(message: str, size: int = 16, bold: bool = False) -> int:
     key = (message, int(size), bool(bold))
     width = _width_cache.get(key)
     if width is None:
-        width = get_font(size, bold).size(message)[0]
+        width = _face(message, int(size), bool(bold)).size(message)[0]
         if len(_width_cache) > 4000:
             _width_cache.clear()
         _width_cache[key] = width

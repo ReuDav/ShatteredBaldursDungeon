@@ -1,7 +1,8 @@
 """Shattered Baldurs' Dungeon start menu.
 
 Screens: main, class choice, three save slots, and rebindable settings.
-The main screen stays deliberately sparse: title, four buttons, nothing else.
+The main screen stays deliberately sparse: title and four buttons over a living
+pixel-art scene (:mod:`game.ui.menu_backdrop`).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from game.core.save_txt import SaveMeta, list_slots, take_save_notices
 from game.data.classes import CLASS_ORDER, HERO_CLASSES
 from game.data.items import ARMORS, SHIELDS, WEAPONS, item_name, upgrade_labels
 from game.ui import theme as T
+from game.ui.menu_backdrop import MenuBackdrop
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 
@@ -30,6 +32,8 @@ class MainMenu:
         self.capture: str | None = None
         self.message = ""
         self.time = 0.0
+        self.backdrop = MenuBackdrop()
+        self._veil: pygame.Surface | None = None
 
     # ------------------------------------------------------------------
     def refresh_saves(self) -> None:
@@ -89,45 +93,14 @@ class MainMenu:
 
     # ------------------------------------------------------------------
     def _background(self, surface) -> None:
-        surface.fill((9, 8, 7))
-        for index in range(22):
-            tone = 9 + index
-            pygame.draw.rect(surface, (tone, tone - 1, tone - 2),
-                             (0, index * (LOGICAL_H // 22), LOGICAL_W,
-                              LOGICAL_H // 22 + 1))
-        horizon = 430
-        pygame.draw.rect(surface, (16, 14, 12), (0, horizon, LOGICAL_W,
-                                                 LOGICAL_H - horizon))
-        for row in range(9):
-            y = horizon + int((LOGICAL_H - horizon) * (row / 8.0) ** 1.6)
-            pygame.draw.line(surface, (26, 23, 19), (0, y), (LOGICAL_W, y), 1)
-        for column in range(-4, 14):
-            x_top = LOGICAL_W // 2 + (column - 4) * 64
-            x_bottom = LOGICAL_W // 2 + (column - 4) * 140
-            pygame.draw.line(surface, (24, 21, 17), (x_top, horizon),
-                             (x_bottom, LOGICAL_H), 1)
-        for x in (96, 292, 988, 1184):
-            pygame.draw.rect(surface, (30, 26, 21), (x - 34, 110, 68, horizon - 110))
-            pygame.draw.rect(surface, (37, 32, 26), (x - 34, 110, 12, horizon - 110))
-            pygame.draw.rect(surface, (22, 19, 15), (x + 18, 110, 16, horizon - 110))
-            pygame.draw.rect(surface, (44, 38, 29), (x - 46, 96, 92, 22))
-            pygame.draw.rect(surface, (34, 29, 23), (x - 46, horizon - 18, 92, 18))
-        pygame.draw.arc(surface, (48, 41, 31), (250, 20, 780, 300), math.pi, math.tau, 8)
-        pygame.draw.arc(surface, (30, 26, 21), (270, 34, 740, 280), math.pi, math.tau, 4)
-        for x, y in ((150, 300), (1130, 300)):
-            for radius in range(96, 8, -12):
-                alpha = max(6, 42 - radius // 3)
-                glow = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
-                pygame.draw.circle(glow, (224, 132, 46, alpha), (radius, radius), radius)
-                surface.blit(glow, (x - radius, y - radius))
-            pygame.draw.rect(surface, (58, 42, 28), (x - 4, y, 8, 70))
-            pygame.draw.circle(surface, (244, 172, 82), (x, y), 7)
-            pygame.draw.circle(surface, (255, 230, 170), (x, y), 3)
-        vignette = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
-        for index in range(14):
-            pygame.draw.rect(vignette, (0, 0, 0, 10 + index * 3),
-                             (0, 0, LOGICAL_W, LOGICAL_H), 18 - index)
-        surface.blit(vignette, (0, 0))
+        """Living scene of the hour, season and holiday (``menu_backdrop``)."""
+        self.backdrop.draw(surface, self.time)
+        if self.state != "root":
+            # Cards and tables need a quiet ground behind their small print.
+            if self._veil is None or self._veil.get_size() != surface.get_size():
+                self._veil = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+                self._veil.fill((10, 9, 12, 168))
+            surface.blit(self._veil, (0, 0))
 
     # ------------------------------------------------------------------
     def _button(self, surface, rect, label, mouse_pos, primary=False,
@@ -139,7 +112,8 @@ class MainMenu:
         T.panel(surface, rect, fill, T.GOLD_BRIGHT if hover else T.GOLD_DIM, 2)
         color = T.GOLD_BRIGHT if enabled else (100, 92, 78)
         T.text(surface, label, (rect.centerx, rect.y + rect.height // 2 - 10),
-               18 if primary else 16, color, bold=True, align="center")
+               20 if primary else 18, color, bold=True, align="center",
+               title=True)
 
     def _hit(self, rect, action, payload=None) -> None:
         self.hits.append((rect, action, payload))
