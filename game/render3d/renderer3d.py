@@ -57,7 +57,6 @@ from game.render3d.bookshelf_pilot_v2 import build_bookshelf
 from game.render3d.overrides import (
     apply_overrides, has_overrides, overrides_signature,
 )
-from game.render3d.projectile_sphere import draw_projectile_sphere
 
 
 # The 10 Hz static shading refresh is split into this many groups: each
@@ -6429,17 +6428,15 @@ class Renderer3D:
                                    (int(base[0]), int(base[1])), 6, 2)
 
     def _draw_projectiles_3d(self, surface, level, engine) -> None:
-        """Draw flying projectiles: cached spheres, ammo meshes for bows.
+        """Draw flying projectiles.
 
-        A thrown weapon keeps ``projectile.model_key`` for its durability and
-        landing logic, but its flight visual is always a round shaded sphere
-        (cached per colour and radius) rather than the weapon's inventory
-        model.  Bow/crossbow/sling ammunition keeps its tiny arrow/stone mesh.
+        A thrown weapon (``model_key``) flies as its own model, bow, crossbow
+        and sling ammunition as its small arrow or stone, a spell as a comet.
         """
         for projectile in engine.projectiles:
             if not level.is_visible_px(projectile.x, projectile.y):
                 continue
-            if projectile.ammo_key:
+            if projectile.model_key or projectile.ammo_key:
                 self._draw_thrown_weapon(surface, projectile)
                 continue
             ability_fx.draw_spell(self, surface, projectile)
@@ -6454,15 +6451,21 @@ class Renderer3D:
         if cache is None:
             cache = {}
             self._thrown_mesh_cache = cache
-        model_key = projectile.ammo_key
+        model_key = projectile.model_key or projectile.ammo_key
         key = (model_key, tuple(projectile.color))
         entry = cache.get(key)
         if entry is None:
             try:
-                # Ammunition names its own mesh directly (item_dart,
-                # item_sling_stone) and is never an inventory item.
-                mesh = build_model(str(projectile.ammo_key),
-                                   projectile.color)
+                if projectile.model_key:
+                    from game.data.items import find_item, item_visual
+                    color = getattr(find_item(projectile.model_key), "color",
+                                    projectile.color)
+                    mesh = build_model(item_visual(projectile.model_key), color)
+                else:
+                    # Ammunition names its own mesh directly (item_dart,
+                    # item_sling_stone) and is never an inventory item.
+                    mesh = build_model(str(projectile.ammo_key),
+                                       projectile.color)
             except Exception:
                 mesh = build_model("item_dart", projectile.color)
             lows = [min(v[axis] for v in mesh.vertices) for axis in range(3)]

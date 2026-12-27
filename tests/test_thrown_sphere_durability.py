@@ -51,7 +51,7 @@ class TestSphereProjectile(unittest.TestCase):
         dark = surface.get_at((24, 24))
         self.assertGreater(sum(light[:3]), sum(dark[:3]))
 
-    def test_thrown_projectile_draws_sphere_not_weapon_mesh(self):
+    def test_thrown_projectile_draws_its_own_weapon_mesh(self):
         game = Game(seed=21)
         self.addCleanup(game.audio.shutdown)
         game.start_new_game("harcos", seed=21)
@@ -66,15 +66,16 @@ class TestSphereProjectile(unittest.TestCase):
             ammo_key=None)
         engine_stub = SimpleNamespace(projectiles=[thrown])
         renderer._draw_projectiles_3d(surface, level, engine_stub)
-        self.assertEqual(cached_sphere_count(), 1)
-        self.assertEqual(renderer._thrown_mesh_cache, {})
+        self.assertEqual(cached_sphere_count(), 0)
+        self.assertEqual({key for key, _color in renderer._thrown_mesh_cache},
+                         {"dart"})
         # Bow ammunition still uses its own tiny mesh.
         ammo = SimpleNamespace(
             x=player.x, y=player.y, vx=120.0, vy=0.0, radius=6,
             color=(210, 205, 190), model_key=None, ammo_key="item_dart")
         engine_stub.projectiles = [ammo]
         renderer._draw_projectiles_3d(surface, level, engine_stub)
-        self.assertEqual(len(renderer._thrown_mesh_cache), 1)
+        self.assertEqual(len(renderer._thrown_mesh_cache), 2)
 
 
 class TestDurabilityAndLogs(unittest.TestCase):

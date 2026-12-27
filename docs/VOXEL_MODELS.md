@@ -56,8 +56,8 @@ az alábbi kulcsokkal felvenni őket a `CONSUMABLES` táblába; a kép magától
 
 * `game/ui/item_grid.py` is the scrolling, categorised list of the backpack and
   of both halves of the shop counter. It owns tabs, scroll bar and hit boxes.
-* `game/ui/dojo.py` is the training hall; `game/render3d/dojo_models.py` holds
-  its dummies. Build target: `dojo` (`ShatteredDojo`).
+* `tools/dojo/runner.py` is the training hall; `game/render3d/dojo_models.py`
+  holds its dummies. Build target: `dojo` (`SBD_Dojo`).
 
 
 ## Attack animations
