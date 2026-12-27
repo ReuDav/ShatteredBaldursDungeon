@@ -27,6 +27,8 @@ Features
   rule.
 * ``Nincs cooldown (Képességek)`` setting + HUD toggle + F5 + console commands:
   when enabled every ability, spell, skill and combat action cooldown is 0.
+* F7 puts +1 on the weapon in hand (after +10 it starts again), F8 changes the
+  dummies' armour class and restarts the measurement.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ from game.core.world import CHASM, FLOOR, WALL, Level, Room, Chest  # noqa: E402
 from game.data.classes import CLASS_ORDER, HERO_CLASSES, hero_class  # noqa: E402
 from game.data.items import (  # noqa: E402
     WEAPONS, gear_fully_identified, is_cursed, is_thrown_weapon,
-    item_category, item_display_name, item_tier, split_upgrade,
+    item_category, item_display_name, item_tier, split_upgrade, upgraded_key,
 )
 from game.data.zones import zone_for  # noqa: E402
 from game.game import FramePacer, Game  # noqa: E402
@@ -192,14 +194,16 @@ class TrackingStatusSet(StatusSet):
 class TrainingDummy(Monster):
     """An unkillable straw dummy that records every hit for the trainer."""
 
-    def __init__(self, x: float, y: float, name: str = "Edzőbábu") -> None:
+    def __init__(self, x: float, y: float, name: str = "Edzőbábu",
+                 sprite: str = "dummy_straw") -> None:
         super().__init__(
             x, y, name=name, team="enemy", max_hp=1_000_000_000, ac=10,
             thac0=99, speed=0.0, radius=12, color=(178, 146, 96),
-            sprite="training_dummy", xp=0, ai_kind="stationary",
+            sprite=sprite, xp=0, ai_kind="stationary",
         )
         self.hp = self.max_hp
         self.training_dummy = True
+        self.facing = (-1.0, 0.0)       # towards the place the hero enters
         self.is_boss = False
         self.no_ai = True
         self.immobile = True
@@ -457,9 +461,11 @@ def build_dojo_level(seed: int = DOJO_SEED) -> Level:
     level.chests = []
 
     dummies = [
-        TrainingDummy(12.5 * TILE, 9.0 * TILE, "Edzőbábu (bal)"),
-        TrainingDummy(16.5 * TILE, 11.25 * TILE, "Edzőbábu (jobb)"),
-        TrainingDummy(21.0 * TILE, 8.25 * TILE, "Edzőbábu (távoli)"),
+        TrainingDummy(12.5 * TILE, 9.0 * TILE, "Szalmabábu (bal)"),
+        TrainingDummy(16.5 * TILE, 11.25 * TILE, "Páncélos bábu (jobb)",
+                      "dummy_armor"),
+        TrainingDummy(21.0 * TILE, 8.25 * TILE, "Céltábla (távoli)",
+                      "dummy_target"),
     ]
     level.dojo_dummies = dummies
     level.entities.extend(dummies)
@@ -686,8 +692,8 @@ class DojoGame(Game):
             self.renderer.prewarm_level(level, player)
         except Exception:
             pass
-        self._dojo_font = pygame.font.Font(None, 21)
-        self._dojo_small = pygame.font.Font(None, 17)
+        self._dojo_font = T.get_font(17)
+        self._dojo_small = T.get_font(13)
         self.dojo_started = True
         self.audio.stop_menu()
 
@@ -828,9 +834,9 @@ class DojoGame(Game):
             self._clear_path()
             self.paused = True
             self._sfx("ui_click", 0.55)
-            self.log.add("Dojo-boltos: minden fegyver ingyenes (0 arany), "
+            self.log.add("Dojo-boltos: minden fegyver ingyenes, "
                          "azonosítva, +0, nem átkozott.", "system")
-            self.notify("Dojo-boltos: ingyenes fegyverek (0 arany)")
+            self.notify("Dojo-boltos: ingyenes fegyverek")
         self._prepare_dojo_shop()
         return True
 
@@ -876,9 +882,9 @@ class DojoGame(Game):
         self._sfx("item_pickup", 0.8)
         name = item_display_name(clean, player)
         suffix = "" if destination == "inventory" else " (a hátizsák tele: a földre)"
-        self.log.add(f"Dojo-boltos: {name} (0 arany, azonosítva){suffix}.",
+        self.log.add(f"Dojo-boltos: {name} (ingyen, azonosítva){suffix}.",
                      "loot")
-        self.notify(f"Dojo-boltos: {name} (0 arany)")
+        self.notify(f"Dojo-boltos: {name} (ingyen)")
         result = {
             "key": clean,
             "name": name,
@@ -1147,6 +1153,34 @@ class DojoGame(Game):
             return
         super()._execute_interaction(kind, payload)
 
+    # ------------------------------------------------------------------
+    # F7: +1 on the weapon in hand, F8: armour class of the dummies
+    # ------------------------------------------------------------------
+    DUMMY_AC = ((10, "alap (AC 10)"), (4, "erős (AC 4)"), (0, "nagyon erős (AC 0)"))
+
+    def upgrade_held_weapon(self) -> str | None:
+        player = self.player
+        if player is None or not player.weapon_key:
+            self.notify("Nincs fegyver a kezedben.")
+            return None
+        base, level = split_upgrade(player.weapon_key)
+        better = upgraded_key(base, level % 10 + 1)
+        player.add_item(better, 1)
+        player.mark_gear_known(better)
+        player.identified_gear.add(better)
+        self._equip_from_backpack(better)
+        self.notify(f"Kézben: {item_display_name(player.weapon_key, player)}")
+        return better
+
+    def cycle_dummy_armor(self) -> int:
+        self.dummy_ac_index = (getattr(self, "dummy_ac_index", 0) + 1) % len(self.DUMMY_AC)
+        ac, label = self.DUMMY_AC[self.dummy_ac_index]
+        for dummy in self.dojo_dummies:
+            dummy.ac = ac
+            dummy.reset_stats()
+        self.notify(f"Bábuk páncélja: {label}")
+        return ac
+
     def modal_active(self) -> bool:
         """The Dojo shop panel is modal like every other counter."""
         if getattr(self, "dojo_shop_open", False):
@@ -1177,6 +1211,12 @@ class DojoGame(Game):
                 return
             if key == pygame.K_r:
                 self.reset_containers()
+                return
+            if key == pygame.K_F7:
+                self.upgrade_held_weapon()
+                return
+            if key == pygame.K_F8:
+                self.cycle_dummy_armor()
                 return
             if key == pygame.K_b:
                 keeper = self._nearest_shopkeeper()
@@ -1327,7 +1367,7 @@ class DojoGame(Game):
                         settings_rect.w, settings_rect.h),
             "toggle_settings"))
         hint = self._dojo_small.render(
-            "E: bolt / loot  ·  R: reset  ·  F5: cooldown  ·  0: konzol",
+            "E: bolt / loot · F7: fegyver +1 · F8: bábuk páncélja · 0: konzol",
             True, (160, 146, 118))
         overlay.blit(hint, (14, panel_h - 21))
         canvas.blit(overlay, (panel_x, panel_y))
@@ -1363,7 +1403,7 @@ class DojoGame(Game):
                     for c in self.dojo_containers),
                 True, (190, 176, 150)), (14, 100))
             spanel.blit(self._dojo_small.render(
-                f"Bolt: {len(self.dojo_shop_catalog)} ingyenes fegyver (0 arany)",
+                f"Bolt: {len(self.dojo_shop_catalog)} ingyenes fegyver",
                 True, (190, 176, 150)), (14, 122))
             spanel.blit(self._dojo_small.render(
                 "Minden tárgy azonosítva, +0, nem átkozott",
@@ -1442,9 +1482,10 @@ class DojoGame(Game):
             pygame.draw.circle(surface, (196, 158, 82), (cx, cy), 4)
             pygame.draw.circle(surface, (40, 32, 22), (cx, cy), 2)
         T.text(surface, "Dojo-boltos · Ingyenes fegyverek",
-               (panel.x + 24, panel.y + 12), 24, T.GOLD_BRIGHT, bold=True)
+               (panel.x + 24, panel.y + 12), 24, T.GOLD_BRIGHT, bold=True,
+               title=True)
         T.text(surface,
-               "Minden tárgy 0 arany · azonosítva · +0 (nem fejlesztett) · "
+               "Minden tárgy ingyen van · azonosítva · +0 (nem fejlesztett) · "
                "nem átkozott", (panel.x + 26, panel.y + 42), 13, T.PARCHMENT)
         legend_x = panel.x + 26
         for group in DOJO_GROUP_ORDER:
@@ -1484,7 +1525,7 @@ class DojoGame(Game):
                 name = name[:-1] + "…"
             T.text(surface, name, (rect.centerx, rect.bottom - 25), 10,
                    T.PARCHMENT, align="center", shadow=False)
-            T.text(surface, "0 arany", (rect.centerx, rect.bottom - 12), 10,
+            T.text(surface, "Ingyen", (rect.centerx, rect.bottom - 12), 10,
                    (150, 214, 132), bold=True, align="center", shadow=False)
         T.text(surface,
                f"Arany: {player.gold} · Bal klikk: ingyenes átvétel · "

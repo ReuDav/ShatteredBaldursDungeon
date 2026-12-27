@@ -195,6 +195,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     game = Game(seed=2024, simulated_datetime="2026-01-02 02:00",
                 allow_weather_simulation=True)
+    game.menu.scene = "classic"      # the scene that draws the weather sheets
     game.audio = ClockAudio(TRACK)
     game.mode = "menu"
     game.level = None

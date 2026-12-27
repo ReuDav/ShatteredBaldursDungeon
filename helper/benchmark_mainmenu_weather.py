@@ -124,6 +124,7 @@ def main(argv=None) -> int:
     datetime_str = EFFECT_DATETIME[args.effect]
     game = Game(seed=2024, simulated_datetime=datetime_str,
                 allow_weather_simulation=True)
+    game.menu.scene = "classic"      # the scene that draws the weather sheets
     game.audio = ClockAudio(180.0)
     game.mode = "menu"
     game.level = None

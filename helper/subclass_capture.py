@@ -117,7 +117,7 @@ def main(argv=None) -> int:
 
     # 3) Mask row in the backpack with the tooltip.
     game.show_inventory = True
-    game.hud.inventory_page = 0
+    game.hud.bag_grid.reset()
     # Draw once to learn the row rectangles, then hover the mask row.
     game.draw()
     for rect, kind, key, _label in game.hud.inventory_rows:

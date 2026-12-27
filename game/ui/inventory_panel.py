@@ -1,7 +1,7 @@
-"""Refactored inventory screen: rotatable hero showcase + seven slots + grid.
+"""Refactored inventory screen: rotatable hero showcase + seven slots + item list.
 
 The left character panel shows the live 3D hero.  Dragging on the stage turns
-the hero; dragging an item from the right 5x6 (up to 5x30) grid onto a legal
+the hero; dragging an item from the scrolling list on the right onto a legal
 slot equips it and the model updates on the very next draw.  Legal targets
 glow pale lemon yellow while an item is dragged.  A two-handed weapon paints
 a red X over the shield slot (and the Kensai class keeps its red X over the
@@ -24,6 +24,7 @@ from game.data.items import (
 )
 from game.render3d.preview import draw_character_preview
 from game.ui import theme as T
+from game.ui.item_grid import item_category
 
 UPGRADE_GREEN = (124, 224, 128)
 LEGAL_SLOT_FILL = (252, 246, 166, 64)
@@ -343,21 +344,14 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
            (left.x + 12, left.bottom - 22), 9, (214, 186, 110), shadow=False)
 
     # ------------------------------------------------------------------
-    # Right: 5 x 6 paged grid (up to 5 x 30) + filter button
+    # Right: scrolling item list with category tabs
     # ------------------------------------------------------------------
     T.panel(surface, right, (22, 19, 16), T.GOLD_DIM, 2)
     T.text(surface, "Hátizsák", (right.x + 12, right.y + 9), 13, T.GOLD,
            bold=True)
-    filter_index = hud.inventory_filter_index % len(hud.inventory_filters)
-    filter_name, filter_mode = hud.inventory_filters[filter_index]
-    filter_rect = pygame.Rect(right.right - 116, right.y + 7, 104, 24)
-    hud.inventory_filter_rect = filter_rect
-    f_hover = filter_rect.collidepoint(mouse_pos)
-    T.panel(surface, filter_rect, (54, 44, 30) if f_hover else (32, 27, 22),
-            T.GOLD_BRIGHT if f_hover else T.GOLD_DIM, 1)
-    T.text(surface, f"Szűrő: {filter_name}", (filter_rect.centerx,
-                                              filter_rect.y + 5), 10,
-           T.GOLD_BRIGHT if f_hover else T.PARCHMENT, align="center")
+    T.text(surface, "Görgő · Tab: kategória", (right.right - 12, right.y + 11), 10,
+           T.PARCHMENT_DIM, align="right", shadow=False)
+
     def upgrade_of(key: str) -> int:
         return gear_visible_upgrade(key, player)
 
@@ -397,30 +391,10 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
     gear_rows.sort(key=gear_order)
     consumables.sort(key=lambda pair: pair[1])
     entries = weapons + gear_rows + consumables
-    if filter_mode == "weapon":
-        entries = [e for e in entries if e[0] == "weapon"]
-    elif filter_mode == "gear":
-        entries = [e for e in entries if e[0] in ("armor", "helm", "shield")]
-    elif filter_mode == "item":
-        entries = [e for e in entries if e[0] not in
-                   ("weapon", "armor", "helm", "shield")]
 
-    per_page = hud.GRID_PER_PAGE
-    pages = max(1, min(hud.GRID_MAX_PAGES,
-                       -(-len(entries) // per_page) if entries else 1))
-    hud.inventory_pages = pages
-    hud.inventory_page = max(0, min(pages - 1, hud.inventory_page))
-    page_entries = entries[hud.inventory_page * per_page:
-                           (hud.inventory_page + 1) * per_page]
-    area = pygame.Rect(right.x + 10, right.y + 38,
-                       right.width - 20, right.height - 38 - 36)
-    cells = hud._grid_cells(area)
-    hovered: tuple[str, str] | None = None
-    for index, (kind, key) in enumerate(page_entries):
-        if index >= len(cells):
-            break
-        cell = cells[index]
-        hover = cell.collidepoint(mouse_pos) and not dragging
+    def draw_cell(cell, visible, payload, hover) -> None:
+        kind, key = payload
+        hover = hover and not dragging
         level = upgrade_of(key)
         equipped = ((key == player.weapon_key) if kind == "weapon" else
                     (key == player.armor_key) if kind == "armor" else
@@ -476,20 +450,15 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
             entry = (CONSUMABLES.get(player.gear_base(key))
                      or KEYS.get(player.gear_base(key)))
         name = entry.name if entry is not None else player.gear_base(key)
-        hud.inventory_rows.append((cell, kind, key, name))
-        if hover:
-            hovered = (kind, key)
-    if not entries:
-        T.text(surface, "Üres." if not filter_mode else "Nincs ilyen tárgy.",
-               (right.centerx, right.y + 120), 14, T.PARCHMENT_DIM,
-               align="center")
-    elif len(entries) > hud.GRID_MAX_PAGES * per_page:
-        T.text(surface, "A hátizsák megtelt - a további tárgyak nem férnek el.",
-               (right.centerx, right.y + 22), 10, (226, 138, 116),
-               align="center")
-    hud.inventory_nav += hud._draw_pager(
-        surface, mouse_pos, right.centerx, right.bottom - 28,
-        hud.inventory_page, pages)
+        hud.inventory_rows.append((visible, kind, key, name))
+
+    area = pygame.Rect(right.x + 10, right.y + 32,
+                       right.width - 20, right.height - 42)
+    hovered = hud.bag_grid.draw(
+        surface, area,
+        [(item_category(player.gear_base(key)), upgrade_of(key) > 0, (kind, key))
+         for kind, key in entries],
+        mouse_pos, draw_cell, "Üres a hátizsák.")
 
     # Dragged item ghost under the cursor (and slot target cue).
     if dragging and drag_key:
@@ -522,7 +491,6 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
            align="center")
     # Layout diagnostics: no clipped or overlapping interactive controls.
     controls = ([rect for rect, _slot in hud.inventory_equip_slots]
-                + [filter_rect]
-                + [rect for rect, _delta in hud.inventory_nav]
+                + [rect for rect, _category in hud.bag_grid.tabs]
                 + [rect for rect, _kind, _key, _name in hud.inventory_rows])
     hud.last_inventory_layout = T.validate_layout(controls, panel)

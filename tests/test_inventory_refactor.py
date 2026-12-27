@@ -10,6 +10,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from game.config import LOGICAL_H, LOGICAL_W
+from game.data.items import WEAPONS
 from game.game import Game
 from game.render3d.preview import draw_character_preview
 from game.ui.inventory_panel import (
@@ -166,25 +167,35 @@ class TestInventoryRefactor(unittest.TestCase):
         self.game._inventory_pointer_up(grid_rect.center, 1)
         self.assertIsNone(player.helm_key)
 
-    def test_filter_button_cycles_the_backpack_categories(self):
+    def _kinds(self):
+        self.game.draw()
+        return {kind for _rect, kind, _key, _name in self.game.hud.inventory_rows}
+
+    def test_category_tabs_filter_the_backpack(self):
         self.game.player.add_item("plate", 1)
         self.game.player.add_item("heal_potion", 1)
         self.game.draw()
-        filter_rect = self.game.hud.inventory_filter_rect
-        self.game._on_click(filter_rect.center, 1)
+        tabs = {category: rect for rect, category in self.game.hud.bag_grid.tabs}
+        self.game._on_click(tabs["weapon"].center, 1)
+        self.assertEqual(self._kinds(), {"weapon"})
+        self.game._on_click(tabs["armor"].center, 1)
+        self.assertTrue(self._kinds() <= {"armor", "helm", "shield"})
+        self.game._on_click(tabs["potion"].center, 1)
+        self.assertEqual(self._kinds(), {"consumable"})
+
+    def test_scrolled_item_can_still_be_dragged_onto_its_slot(self):
+        for key in list(WEAPONS)[:40]:
+            self.game.player.add_item(key, 1)
+        self.game.player.add_item("plate", 1)
         self.game.draw()
-        self.assertEqual(self.game.hud.inventory_filter_index, 1)
-        kinds = {kind for _rect, kind, _key, _name
-                 in self.game.hud.inventory_rows}
-        self.assertEqual(kinds, {"weapon"})
-        self.game._on_click(filter_rect.center, 1)
-        self.game._on_click(filter_rect.center, 1)
-        self.game.draw()
-        self.assertEqual(self.game.hud.inventory_filter_index, 3)
-        kinds = {kind for _rect, kind, _key, _name
-                 in self.game.hud.inventory_rows}
-        self.assertTrue(kinds)
-        self.assertTrue(kinds.isdisjoint({"weapon", "armor", "helm", "shield"}))
+        self.game.hud.bag_grid.scroll_to(True)
+        for _ in range(30):
+            self.game.draw()
+        row_rect, _kind = _row(self.game, "plate")
+        self.game._inventory_pointer_down(row_rect.center, 1)
+        self.game._inventory_pointer_move((row_rect.centerx - 60, row_rect.centery))
+        self.game._inventory_pointer_up(_slot(self.game, "armor").center, 1)
+        self.assertEqual(self.game.player.armor_key, "plate")
 
     def test_closing_inventory_clears_any_pointer_drag(self):
         row_rect, _kind = _row(self.game, "cloth")

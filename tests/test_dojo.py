@@ -88,6 +88,26 @@ class TestDojoScene(unittest.TestCase):
             old = player
         game.draw()
 
+    def test_new_dummies_have_their_own_models_and_look_at_the_hero(self):
+        from game.render3d.models import model_for_entity
+        game = _dojo()
+        self.assertEqual([dummy.sprite for dummy in game.dojo_dummies],
+                         ["dummy_straw", "dummy_armor", "dummy_target"])
+        for dummy in game.dojo_dummies:
+            self.assertGreater(len(model_for_entity(dummy)[0].faces), 30)
+            self.assertEqual(dummy.facing, (-1.0, 0.0))
+
+    def test_f7_upgrades_the_weapon_and_f8_the_dummies(self):
+        game = _dojo()
+        base = split_upgrade(game.player.weapon_key)[0]
+        game._on_key(pygame.K_F7)
+        self.assertEqual(split_upgrade(game.player.weapon_key), (base, 1))
+        seen = set()
+        for _ in game.DUMMY_AC:
+            game._on_key(pygame.K_F8)
+            seen.add(game.dojo_dummies[0].ac)
+        self.assertEqual(seen, {10, 4, 0})
+
     def test_training_dummy_never_dies_and_tracks_stats(self):
         game = _dojo()
         dummy = game.dojo_dummies[0]

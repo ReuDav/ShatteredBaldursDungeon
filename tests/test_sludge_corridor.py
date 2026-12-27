@@ -52,7 +52,7 @@ class TestSludgeAndCorridor(unittest.TestCase):
         self.assertTrue(level.can_stand(5.5 * TILE, 5.5 * TILE, 4))
         self.assertFalse(level.blocks_sight(4, 4))
 
-    def test_sludge_slows_steps(self):
+    def test_sludge_does_not_slow_steps(self):
         floor_level = open_level(FLOOR)
         sludge_level = open_level(SLUDGE)
         floor_entity = Entity(5.5 * TILE, 5.5 * TILE, name="a", team="player",
@@ -65,7 +65,7 @@ class TestSludgeAndCorridor(unittest.TestCase):
         floor_step = floor_entity.x - start
         sludge_step = sludge_entity.x - start
         self.assertGreater(floor_step, 0)
-        self.assertLess(sludge_step, floor_step * 0.75)
+        self.assertAlmostEqual(sludge_step, floor_step)
 
     def test_sludge_reduces_vision_radius(self):
         floor_level = open_level(FLOOR)

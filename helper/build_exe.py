@@ -24,7 +24,7 @@ Usage
 
 Targets
 -------
-game, floor, new_floor (ShatteredNewFloorViewer), item, entity, icon,
+game, floor, new_floor (ShatteredNewFloorViewer), dojo (SBD_Dojo), item, entity, icon,
 weapon_fit (weapon_fit_harness), editor.
 ``all`` builds every target, including ``new_floor`` and ``weapon_fit``.
 

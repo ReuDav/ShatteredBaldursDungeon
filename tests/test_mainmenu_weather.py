@@ -296,6 +296,7 @@ class TestWeatherService(unittest.TestCase):
             pygame.display.set_mode((640, 480))
         surface = pygame.Surface((640, 360))
         menu = MainMenu()
+        menu.scene = "classic"
         audio = FakeAudio()
         game = FakeGame(audio, weather_auto=False)
         for _ in range(3):
@@ -369,6 +370,7 @@ class TestWeatherMenuIntegration(unittest.TestCase):
     def test_music_day_cycle_stays_continuous_with_weather(self):
         surface = pygame.Surface((1280, 720))
         menu = MainMenu()
+        menu.scene = "classic"
         audio = FakeAudio(180.0)
         game = FakeGame(audio, weather_auto=True,
                         simulated_datetime="2026-01-02 02:00",
@@ -398,6 +400,7 @@ class TestWeatherMenuIntegration(unittest.TestCase):
     def test_weather_never_covers_root_buttons_or_swallows_clicks(self):
         surface = pygame.Surface((1280, 720))
         menu = MainMenu()
+        menu.scene = "classic"
         audio = FakeAudio(180.0)
         audio.playback_position = 60.0
         game = FakeGame(audio, weather_auto=True, precipitation=100,
@@ -448,6 +451,7 @@ class TestWeatherMenuIntegration(unittest.TestCase):
                         simulated_datetime="2026-01-02 02:00",
                         allow_simulation=True)
         menu = MainMenu()
+        menu.scene = "classic"
         self.assertTrue(validate_main_menu_layer_z())
         self.assertTrue(validate_main_menu_layer_z(MAIN_MENU_LAYER_Z))
         with self.assertRaises(AssertionError):

@@ -104,21 +104,22 @@ def weapon_family(weapon_key: str | None) -> str:
 # ---------------------------------------------------------------------------
 
 # (forward, outward) carry tilt in radians.  Forward leans local +Z toward the
-# hero's aim (-Y), outward leans it away from the torso (+X).
+# hero's aim (-Y), outward leans it away from the torso (+X).  Both are angles
+# in body space: the wrist takes up whatever the arm does.
 _FAMILY_TILT: dict[str, tuple[float, float]] = {
     "whip": (0.30, 0.32),
-    "dagger": (0.58, 0.36),
-    "sword": (0.58, 0.36),
+    "dagger": (0.70, 0.22),
+    "sword": (0.54, 0.28),
     "two_handed_sword": (0.32, 0.26),
-    "axe": (0.44, 0.42),
-    "blunt": (0.54, 0.44),
+    "axe": (0.50, 0.24),
+    "blunt": (0.50, 0.24),
     "fist": (0.22, 0.24),
-    "polearm": (0.38, 0.28),
+    "polearm": (0.16, 0.10),
     "sweep_polearm": (0.32, 0.26),
-    "staff": (0.42, 0.34),
-    "thrown": (0.56, 0.34),
-    "bow": (0.62, 0.50),
-    "crossbow": (0.48, 0.32),
+    "staff": (0.16, 0.10),
+    "thrown": (0.70, 0.20),
+    "bow": (0.10, 0.06),
+    "crossbow": (0.76, 0.04),
     "unarmed": (0.24, 0.22),
 }
 
@@ -151,6 +152,106 @@ def carry_arm_pitch(weapon_key: str | None) -> float:
     if not stem:
         return 0.0
     return _CARRY_ARM_PITCH.get(weapon_family(stem), -0.22)
+
+# ---------------------------------------------------------------------------
+# One-handed holds: carry, wind-up and strike
+# ---------------------------------------------------------------------------
+# Key poses as (raise, across, lean, outward), all radians in body space:
+# ``raise`` swings the straight arm forward from hanging (0) to level (pi/2)
+# and up; ``across`` turns it toward the other side of the body; ``lean`` and
+# ``outward`` aim the weapon, 0 = upright, pi/2 = pointing at the target.
+# The weapon has no travel of its own: it only ever goes where the hand goes.
+_HOLD: dict[str, tuple[tuple[float, float], tuple, tuple]] = {
+    # family: ((raise, across) carried, wind-up, strike)
+    "dagger": ((0.50, 0.00), (-0.45, 0.00, 1.25, 0.08), (1.38, 0.22, 1.50, 0.00)),
+    "sword": ((0.45, 0.00), (1.95, -0.45, -0.45, 0.35), (0.80, 0.45, 1.45, -0.05)),
+    "axe": ((0.45, 0.00), (2.25, -0.15, -0.55, 0.18), (0.98, 0.18, 1.60, 0.00)),
+    "blunt": ((0.45, 0.00), (2.10, -0.20, -0.50, 0.22), (0.98, 0.18, 1.50, 0.00)),
+    "fist": ((0.40, 0.05), (-0.45, 0.00, 0.0, 0.0), (1.45, 0.28, 0.0, 0.0)),
+    "unarmed": ((0.00, 0.00), (-0.45, 0.00, 0.0, 0.0), (1.45, 0.28, 0.0, 0.0)),
+    "polearm": ((0.62, 0.00), (-0.30, 0.00, 1.40, 0.04), (1.42, 0.14, 1.55, 0.00)),
+    "staff": ((0.62, 0.00), (1.75, -0.25, -0.20, 0.15), (1.30, 0.20, 0.95, 0.00)),
+    "thrown": ((0.50, 0.00), (2.45, -0.20, -0.60, 0.12), (1.20, 0.25, 1.35, 0.00)),
+    "bow": ((1.15, 0.25), (1.42, 0.25, 0.04, 0.02), (1.42, 0.25, 0.04, 0.02)),
+    # Too big to dangle beside the knee: carried in front on the palm.
+    "force_cube": ((0.95, 0.10), (2.10, -0.20, -0.30, 0.06), (1.10, 0.18, 0.30, 0.00)),
+    "crossbow": ((0.72, 0.55), (1.12, 0.50, 1.50, 0.00), (1.05, 0.50, 1.32, 0.00)),
+}
+#: A crossbow is carried nearly level, further over than the shared tilt goes.
+_EXTRA_LEAN = {"crossbow": 0.44}
+
+# Turn around the weapon's own axis.  Models are drawn with their profile in
+# the X-Z plane, so without a turn the hero would strike with the flat of the
+# blade.  Edges, axe bits and bow bellies face forward, short of a full
+# quarter turn so the profile still shows from the front and the back.
+_TWIST_DEFAULT = 1.05
+_TWIST = {
+    "sickle": -1.05, "war_scythe": -1.05, "flail": -1.05,
+    # The string clears the inside of the bow arm.
+    "bow": 2.00, "shortbow": 2.00, "longbow": 2.00,
+    "composite_longbow": 2.00,
+    "crossbow": 0.0, "light_crossbow": 0.0, "heavy_crossbow": 0.0,
+    "knuckleduster": 0.0, "stone_gauntlet": 0.0, "whip": 0.0,
+}
+
+
+def weapon_twist(weapon_key: str | None) -> float:
+    """Turn of a held weapon around its own axis, in radians."""
+    stem = split_upgrade(str(weapon_key or ""))[0]
+    if stem in _FLAT_WEAPONS:
+        return 0.0
+    return _TWIST.get(stem, _TWIST_DEFAULT)
+
+
+#: How a hurled weapon travels: "point" flies tip first and rolls slowly,
+#: "spin" turns flat like a disc, "tumble" goes end over end.
+_FLIGHT_POINT = frozenset({
+    "kunai", "throwing_knife", "item_dart",
+})
+_FLIGHT_SPIN = frozenset({"shuriken", "boomerang", "heavy_boomerang", "bolas"})
+
+
+def flight_style(weapon_key: str | None) -> str:
+    """Flight of a thrown weapon or of a launcher's ammunition."""
+    key = str(weapon_key or "")
+    stem = split_upgrade(key)[0] or key
+    if stem in _FLIGHT_SPIN:
+        return "spin"
+    if (stem in _FLIGHT_POINT or stem.endswith("dart")
+            or weapon_family(stem) == "polearm"):
+        return "point"
+    return "tumble"
+
+
+def one_handed_hold(weapon_key: str | None, arm_swing: float = 0.0,
+                    pose: dict | None = None) -> tuple:
+    """``(raise, across, lean, outward)`` of the weapon arm right now.
+
+    ``arm_swing`` is the walking pitch of the arm (positive = backwards) and
+    ``pose`` the running :func:`attack_pose`, if any.
+    """
+    stem = split_upgrade(str(weapon_key or ""))[0]
+    family = weapon_family(stem)
+    (lift, across), wind, hit = (
+        _HOLD.get(stem) or _HOLD.get(family, _HOLD["sword"]))
+    lean, outward = weapon_hold_tilt(stem)
+    lean += _EXTRA_LEAN.get(family, 0.0)
+    rest = (lift, across, lean, outward)
+    # An ability, a combo or the next blow of a series brings its own keys.
+    if pose is not None and pose.get("wind_key"):
+        wind = pose["wind_key"]
+    if pose is not None and pose.get("hit_key"):
+        hit = pose["hit_key"]
+    if stem in _FLAT_WEAPONS:
+        wind, hit = wind[:2] + (-0.30, 0.06), hit[:2] + (0.30, 0.0)
+    if pose is None:
+        loose = 1.0 if family == "unarmed" else 0.45
+        return (lift - arm_swing * loose, across,
+                lean - arm_swing * 0.12, outward)
+    w, s, f = pose["windup"], pose["strike"], pose["follow"]
+    return tuple(r + (a - r) * w + (b - r) * s + (b - a) * 0.10 * f
+                 for r, a, b in zip(rest, wind, hit))
+
 
 # Flat held objects keep their thumb-space pose; only a tiny tilt applies.
 _FLAT_WEAPONS = frozenset({
@@ -356,16 +457,16 @@ _GRIP_BANDS: dict[str, tuple[float, float]] = {
     "scimitar": (-0.060, 0.029), "rapier": (-0.069, 0.037),
     "katana": (-0.089, 0.054), "runic_blade": (-0.070, 0.035),
     "broadsword": (-0.125, 0.047), "greatsword": (-0.176, 0.079),
-    "hand_axe": (-0.062, 0.190), "battle_axe": (-0.191, 0.426),
-    "greataxe": (-0.222, 0.432), "tomahawk": (-0.053, 0.164),
+    "hand_axe": (-0.062, 0.190), "battle_axe": (-0.192, 0.426),
+    "greataxe": (-0.223, 0.432), "tomahawk": (-0.053, 0.164),
     "pickaxe": (-0.046, 0.290),
     "cudgel": (-0.068, 0.150), "club": (-0.046, 0.200),
     "mace": (-0.050, 0.150), "flail": (-0.068, 0.100),
     "morning_star": (-0.046, 0.140), "war_hammer": (-0.207, 0.290),
     "throwing_club": (-0.046, 0.140), "throwing_hammer": (-0.053, 0.170),
-    "spear": (-0.186, 0.300), "fishing_spear": (-0.136, 0.260),
-    "trident": (-0.149, 0.260), "javelin": (-0.136, 0.280),
-    "throwing_spear": (-0.136, 0.280), "glaive": (-0.328, 0.270),
+    "spear": (-0.186, 0.300), "fishing_spear": (-0.143, 0.260),
+    "trident": (-0.149, 0.260), "javelin": (-0.143, 0.280),
+    "throwing_spear": (-0.143, 0.280), "glaive": (-0.328, 0.270),
     "quarterstaff": (-0.351, 0.413), "war_scythe": (-0.312, 0.200),
     "mage_staff": (-0.124, 0.340), "wand": (-0.050, 0.250),
     "dart": (-0.019, 0.070), "incendiary_dart": (-0.019, 0.070),
@@ -482,7 +583,7 @@ def attack_pose(family: str, progress_t: float,
         span = max(1e-6, snap_end - windup_end)
         u = (t - windup_end) / span
         w = 1.0 - _smooth(u)
-        s = 1.0 - (1.0 - u) ** 2.0
+        s = _smooth(u)                  # arrives exactly with the damage
         ft = 0.0
         phase = "snap"
     elif t <= hold_end:

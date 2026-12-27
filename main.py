@@ -31,6 +31,8 @@ def parse_args(argv=None):
     parser.add_argument("--new-floor-viewer", action="store_true",
                         help="interactive NewFloorViewer: controllable hero, "
                              "all floors, endless stamina, invulnerability")
+    parser.add_argument("--dojo", action="store_true",
+                        help="training hall: dummies, free shop, damage board")
     parser.add_argument("--depth", type=int, default=1,
                         help="starting floor for --new-floor-viewer (1..26)")
     parser.add_argument("--item-viewer", action="store_true",
@@ -82,6 +84,9 @@ def main(argv=None) -> int:
         from helper.seed_map_viewer import main as viewer_main
         viewer_args = ["--seed", str(args.seed)] if args.seed is not None else []
         return viewer_main(viewer_args)
+    if args.dojo:
+        from tools.dojo.runner import main as dojo_main
+        return dojo_main(["--smoke-test"] if args.smoke_test else [])
     if args.weapon_fit:
         from helper.weapon_fit_harness import main as fit_main
         return fit_main(["--gui"])
@@ -134,25 +139,16 @@ def main(argv=None) -> int:
 
     if args.smoke_test:
         # Render one main-menu frame so the smoke test also proves that the
-        # bundled weather config, manifest and sheets resolve in frozen mode.
+        # bundled fonts and the weather config resolve in frozen mode.
         try:
             game.menu.time = 1.0
             game.menu.update(1.0 / 60.0)
             game.draw()
-            weather = game.menu.weather_status()
-            effects = weather.get("color_effects", [])
-            assets = game.menu.weather_assets
-            manifest_path = (assets.manifest_path if assets is not None
-                             else "(not loaded)")
-            print(f"Menu weather "
-                  f"{'OK' if effects and not weather.get('fallback') else 'FALLBACK'}"
-                  f" - effects={len(effects)}, "
-                  f"active={weather.get('active_particles', 0)}, "
-                  f"fallback={weather.get('fallback')}, "
-                  f"manifest={manifest_path}, "
+            print(f"Menu scene OK - {game.menu.backdrop.label()}, "
+                  f"holiday={game.menu.backdrop.holiday}, "
                   f"config={game.menu.weather_service.config_path}")
         except Exception as exc:  # pragma: no cover - diagnostic only
-            print(f"Menu weather ERROR - {exc}")
+            print(f"Menu scene ERROR - {exc}")
         game.start_new_game("harcos", seed=args.seed)
         game.run(max_frames=90)
         print(f"Smoke test OK - floor={game.floor}, zone={game.level.zone.name}, "

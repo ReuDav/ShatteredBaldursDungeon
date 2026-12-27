@@ -4990,3 +4990,28 @@ from game.render3d.whip import install as _install_whip
 _install_whip(sys.modules[__name__])
 del _install_whip
 del _install_ranged
+# Voxel weapons; registered last so no older fitting wraps them.
+from game.render3d import (voxel_weapons_t1, voxel_weapons_t5,
+                           voxel_weapons_rest)
+for _voxel_set in (voxel_weapons_t1, voxel_weapons_t5, voxel_weapons_rest):
+    _voxel_set.install(sys.modules[__name__])
+del _voxel_set
+
+# Shared armour models for the item and the hero; registered last.
+from game.render3d.armor_models import install as _install_armor
+_install_armor(sys.modules[__name__])
+del _install_armor
+
+# The four hero classes; registered after the armour they wear.
+from game.render3d.hero_models import install as _install_heroes
+_install_heroes(sys.modules[__name__])
+del _install_heroes
+
+# Potion flasks, plus brew and elixir models for the coming alchemy.
+from game.render3d.potion_models import install as _install_potions
+_install_potions(sys.modules[__name__])
+del _install_potions
+
+# Training dummies of the dojo.
+from game.render3d import dojo_models
+dojo_models.install(sys.modules[__name__])

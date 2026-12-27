@@ -106,7 +106,10 @@ def install(models):
         cached=models._HAND_CACHE.get(key)
         if cached is not None: return cached
         bow=(models._bow_mesh() if stem=='bow' else models._bow_mesh(**models._BOW_SPECS[stem]))
-        mesh=decorate(stem,bow).scaled(.62).translated((0.0,0.0,-.05))
+        mesh=decorate(stem,bow).scaled(.62)
+        # The palm closes on the middle of the riser: equal limbs above and below.
+        heights=[v[2] for v in mesh.vertices]
+        mesh=mesh.translated((0.0,0.0,-(min(heights)+max(heights))/2))
         models._HAND_CACHE[key]=mesh
         return mesh
     models.build_weapon_in_hand=weapon_in_hand

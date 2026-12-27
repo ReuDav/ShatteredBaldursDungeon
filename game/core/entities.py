@@ -111,6 +111,9 @@ class Entity:
         self.attack_anim_windup = 0.0
         self.attack_anim_total = 0.0
         self.attack_anim_kind = "melee"
+        self.attack_facing = (1.0, 0.0)  # where the running blow is aimed
+        self.attack_anim_count = 0      # alternates left and right blows
+        self.hurt_time = -99.0          # engine time of the last wound
         self.alive = True
         self.last_hit_time = -99.0
         self.flat_dr = 0

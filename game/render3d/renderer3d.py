@@ -49,6 +49,7 @@ from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
+from game.render3d import ability_fx, enemy_anim, hero_anim
 from game.render3d import regional_assets as RA
 from game.render3d import weapon_pose as weapon_fx
 from game.render3d import whip as whip_fx
@@ -229,10 +230,73 @@ def _arm_ik(shoulder, target, arm_len: float = ARM_LENGTH):
     return pitch, roll, dist / arm_len
 
 
+_SHOULDER_R = (0.235, -0.01, 0.84)
+_SHOULDER_L = (-0.235, -0.01, 0.84)
+#: How far the painted arm may stretch or fold to reach a supporting grip.
+_ARM_REACH = (0.72, 1.16)
+
+
+def _support_ik(target):
+    """Left arm reaching for a grip, never longer than an arm can be."""
+    pitch, roll, stretch = _arm_ik(_SHOULDER_L, target)
+    return pitch, roll, min(_ARM_REACH[1], max(_ARM_REACH[0], stretch))
+
+
+#: Height of the hips the upper body leans and twists around.
+_HIP = 0.46
+_WEAPON_TIPS: dict[int, tuple] = {}
+
+
+def one_handed_weapon_pose(weapon_key: str | None, arm_swing: float = 0.0,
+                           swing: dict | None = None):
+    """Body-space hold of any weapon that has no second grip on its haft.
+
+    Returns ``(basis, palm, right_arm, left_arm)``: the weapon's rotation, the
+    palm it sits in, and ``(pitch, roll, stretch)`` of the arms.  ``left_arm``
+    is None unless the free hand helps (crossbow stock, bow string).  The
+    weapon is always emitted exactly at the palm, so it cannot leave the hand.
+    """
+    family = weapon_fx.weapon_family(weapon_key)
+    lift, across, lean, outward = weapon_fx.one_handed_hold(
+        weapon_key, arm_swing, swing)
+    reach = 0.36 if family == "fist" else ARM_LENGTH
+    dx = -math.sin(lift) * math.sin(across)
+    dy = -math.sin(lift) * math.cos(across)
+    dz = -math.cos(lift)
+    palm = (_SHOULDER_R[0] + dx * reach, _SHOULDER_R[1] + dy * reach,
+            _SHOULDER_R[2] + dz * reach)
+    right = _arm_ik(_SHOULDER_R, palm, reach)
+    if family in ("fist", "unarmed"):
+        # A worn weapon follows the forearm itself: cuff on the wrist,
+        # knuckles away from the shoulder.
+        basis = _mat_mul(_mat_mul(_rot_z(-across), _rot_x(-lift)),
+                         _rot_y(math.pi))
+        return basis, palm, right, None
+    # A shot goes straight ahead however the arms are folded around it.
+    aimed = family in ("bow", "crossbow")
+    basis = _held_basis(0.0, lean, outward, 0.0 if aimed else -across)
+    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key)))
+    left = None
+    if family == "crossbow":
+        left = _support_ik((palm[0] + basis[2] * 0.10,
+                            palm[1] + basis[5] * 0.10,
+                            palm[2] + basis[8] * 0.10))
+    elif family == "bow" and swing is not None:
+        draw = max(swing["windup"], min(1.0, swing["strike"] * 1.6)
+                   if swing["phase"] != "recovery" else 0.0)
+        # From hanging at the side up to the string, then back to the cheek.
+        pull = 0.16 * swing["windup"]
+        nock = (palm[0] - 0.03, palm[1] + 0.09 + pull, palm[2] + 0.02)
+        rest = (_SHOULDER_L[0], _SHOULDER_L[1], _SHOULDER_L[2] - ARM_LENGTH)
+        left = _support_ik(tuple(a + (b - a) * draw
+                                 for a, b in zip(rest, nock)))
+    return basis, palm, right, left
+
+
 def two_handed_weapon_pose(weapon_key: str, second_grip_z: float, time: float,
                            moving: bool = False, sprint: bool = False,
                            attack_progress: float | None = None,
-                           hit_fraction: float | None = None):
+                           hit_fraction: float | None = None, move=None):
     """Body-space rotation, palm point and left grip of a two-handed weapon.
 
     The weapon rotates around the chest while both hands keep their exact
@@ -257,12 +321,27 @@ def two_handed_weapon_pose(weapon_key: str, second_grip_z: float, time: float,
     if attack_progress is not None:
         family = weapon_fx.weapon_family(weapon_key)
         pose = weapon_fx.attack_pose(family, attack_progress, hit_fraction)
-        pitch += pose["weapon_pitch"]
-        yaw += pose["roll"] * 0.45 + pose["yaw"]
-        gy -= pose["forward"] * 0.18 - pose["side"] * 0.5
-        gz += pose["lift"] + pose["forward"] * 0.10
-        gx += pose["side"] * 0.5 + pose["yaw"] * 0.10
+        # Heave the head up and back over the right shoulder, then bring it
+        # down (or, for sweeping poles, across) in front of the hero.
+        wind, hit, follow = pose["windup"], pose["strike"], pose["follow"]
+        sweep = family == "sweep_polearm"
+        if move is not None and move.both_wind is not None:
+            a, b = move.both_wind, move.both_hit
+            pitch += wind * a[0] + hit * b[0] + follow * 0.14
+            yaw += wind * a[1] + hit * b[1] + follow * 0.10 * (b[1] - a[1])
+            gy += wind * a[2] + hit * b[2]
+            gz += wind * a[3] + hit * b[3]
+        else:
+            pitch += wind * (-0.35 if sweep else -0.85) \
+                + hit * (1.10 if sweep else 0.95) + follow * 0.14
+            yaw += wind * (0.45 if sweep else 0.10) \
+                - hit * (1.05 if sweep else 0.62) - follow * 0.12
+            gx += wind * 0.05 - hit * 0.08
+            gy -= hit * 0.10
+            gz += wind * 0.30 + hit * 0.06
     basis = _mat_mul(_rot_y(yaw), _rot_x(pitch))
+    # Turning around its own axis leads with the edge and moves neither grip.
+    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key)))
     # Up direction of the weapon in body space is the local +Z column.
     ux, uy, uz = basis[2], basis[5], basis[8]
     right_shoulder = (0.235, -0.01, 0.84)
@@ -758,6 +837,10 @@ class Renderer3D:
         # Kept across the pending attack so the follow-through and recovery
         # still play after the hit has resolved.
         self._swing_track = None
+        self._swing_move = hero_anim.Move()
+        self._swing_seen = None         # the attack the current move belongs to
+        self._swing_count = 0
+        self._streaks: list = []
         self._static: list[StaticFace] = []
         self._static_level = None
         # Boss state changes hide or reveal the staircases, and DM-300's wall
@@ -1534,13 +1617,16 @@ class Renderer3D:
         fi = np.flatnonzero(valid)
         if len(fi) == 0:
             return empty
-        order = fi[np.argsort(-vdf[fi], kind="stable")]
+        # The undercoat (scenery_speed) goes first; its real depth sets its fog.
+        rank = vdf + np.where(np.arange(len(vdf)) >= view.get("UNDER", len(vdf)),
+                              1000.0, 0.0)
+        order = fi[np.argsort(-rank[fi], kind="stable")]
         depth_arr = vdf[order]
         colors = self._np_compute_colors(view, order, depth_arr, fog, now)
         xy = np.column_stack((sx, sy)).tolist()
         anim_idx = np.flatnonzero(FLG[order] & _ANIM_MASK)
         has_anim = bool(len(anim_idx))
-        return {"depths": depth_arr.tolist(), "depth_arr": depth_arr,
+        return {"depths": rank[order].tolist(), "depth_arr": depth_arr,
                 "colors": colors, "xy": xy, "order": order,
                 "order_list": order.tolist(), "has_anim": has_anim,
                 "anim_idx": anim_idx}
@@ -1784,6 +1870,8 @@ class Renderer3D:
             bg_color = tuple(max(0, int(c * 0.35)) for c in fog)
         surface.fill(bg_color)
 
+        self._streaks.clear()
+        self._engine = engine
         lights = self._lights(level, engine, player)
         static_lights = self._lights(level, engine, player, flicker=False,
                                      anchor=self.static_light_anchor,
@@ -2407,6 +2495,7 @@ class Renderer3D:
         self._draw_effects(surface, level, engine)
         self._draw_life_links(surface, level)
         self._draw_dm300_electric(surface, level, engine)
+        ability_fx.draw(self, surface, level, engine, self._streaks)
         self._draw_ground_effects(surface, level, engine)
         self._draw_descent_darkness(surface, level, player)
         self._draw_fire_smoke(surface, level, player)
@@ -4114,6 +4203,10 @@ class Renderer3D:
         self._append_entity(faces, player, level, lights, fog, active=True)
         if len(faces) > start:
             self._frame_groups.append((start, len(faces)))
+        start = len(faces)
+        ability_fx.add_faces(self, level, self._engine, faces)
+        if len(faces) > start:
+            self._frame_groups.append((start, len(faces)))
 
     @staticmethod
     def _entity_surface_y(level, entity) -> float:
@@ -4124,6 +4217,29 @@ class Renderer3D:
             if level.tile(*tile) == WATER:
                 return float(getattr(level, "water_surface_y", 0.0))
         return float(getattr(level, "floor_surface_y", 0.0)) if level is not None else 0.0
+
+    @staticmethod
+    def _turned_geometry(vertices, records, ca, sa, fx, fy) -> tuple[list, list]:
+        """Model geometry turned to its yaw, with the share along the facing."""
+        unit_verts = []
+        for vx, vy, vz in vertices:
+            rx = vx * ca - vy * sa
+            ry = vx * sa + vy * ca
+            unit_verts.append((rx, ry, vz, rx * fx + ry * fy))
+        prepared = []
+        for indices, local_normal, local_center, face_color, face_glow \
+                in records:
+            nx0 = local_normal[0]
+            ny0 = local_normal[1]
+            nx = nx0 * ca - ny0 * sa
+            ny = nx0 * sa + ny0 * ca
+            rc_x = local_center[0] * ca - local_center[1] * sa
+            rc_y = local_center[0] * sa + local_center[1] * ca
+            prepared.append((indices, nx, ny, local_normal[2],
+                             rc_x, rc_y, local_center[2],
+                             rc_x * fx + rc_y * fy,
+                             face_color, face_glow))
+        return unit_verts, prepared
 
     def _append_entity(self, faces, entity, level, lights, fog,
                        active: bool = True) -> None:
@@ -4141,119 +4257,6 @@ class Renderer3D:
         ex, ey = entity.x / TILE, entity.y / TILE
         if not self.camera.in_view((ex, ey, 0.9 * scale), 1.0 + scale):
             return
-        # Enemy attack animation: windup -> strike/snap -> recovery.  The
-        # profile depends on the creature type so a rat hops, a construct
-        # stomps and a caster leans back before the snap.
-        anim_lunge = 0.0
-        anim_lean = 0.0
-        anim_lift = 0.0
-        anim_scale = 1.0
-        is_ooze = (getattr(entity, "sprite", "") == "goo"
-                   or "ooze" in (getattr(entity, "traits", ()) or ()))
-        anim_elapsed = float(getattr(entity, "attack_anim_elapsed", -1.0))
-        anim_total = float(getattr(entity, "attack_anim_total", 0.0))
-        if anim_elapsed >= 0.0 and anim_total > 0.0:
-            windup = max(0.04, min(anim_total, float(getattr(entity, "attack_anim_windup", anim_total * 0.6))))
-            snap = max(0.06, min(0.12, anim_total - windup))
-            sprite_key = getattr(entity, "sprite", "")
-            traits = getattr(entity, "traits", ()) or ()
-            if is_ooze:
-                profile = "ooze"
-            elif (getattr(entity, "is_boss", False)
-                    or "construct" in traits or sprite_key in ("golem", "dm100", "dm200", "dm201", "dm300", "dwarf_king")):
-                profile = "heavy"
-            elif (getattr(entity, "attack", None) is not None
-                    and getattr(entity.attack, "ranged", False)) or getattr(entity, "attack_anim_kind", "melee") == "ranged":
-                profile = "caster"
-            elif (sprite_key in ("rat", "bat", "spider", "scorpio", "crab", "piranha", "crawler", "swarm_of_flies")
-                    or "undead" in traits or sprite_key in ("wraith", "ghost")):
-                profile = "light"
-            else:
-                profile = "brute"
-            if anim_elapsed < windup:
-                u = anim_elapsed / windup
-                ease = u * u
-                if profile == "ooze":
-                    # Swells upward from the surface: no lean or negative lift.
-                    anim_lunge = -0.02 * ease
-                    anim_scale = 1.0 + 0.05 * ease
-                    anim_lift = 0.02 * ease
-                elif profile == "heavy":
-                    anim_lunge = -0.10 * ease
-                    anim_lean = -0.18 * ease
-                    anim_scale = 1.0 + 0.05 * ease
-                elif profile == "caster":
-                    anim_lunge = -0.06 * ease
-                    anim_lean = -0.10 * ease
-                    anim_lift = 0.08 * ease
-                    anim_scale = 1.0 + 0.03 * ease
-                elif profile == "light":
-                    anim_lunge = -0.13 * ease
-                    anim_lift = 0.14 * math.sin(u * math.pi * 0.7)
-                    anim_lean = -0.12 * ease
-                else:
-                    anim_lunge = -0.15 * ease
-                    anim_lean = -0.22 * ease
-                    anim_scale = 1.0 + 0.03 * ease
-            elif anim_elapsed < windup + snap:
-                u = (anim_elapsed - windup) / snap
-                ease = 1.0 - (1.0 - u) * (1.0 - u)
-                if profile == "ooze":
-                    anim_lunge = -0.02 + 0.06 * ease
-                    anim_scale = 1.05 + 0.07 * math.sin(u * math.pi)
-                    anim_lift = 0.03 + 0.03 * math.sin(u * math.pi)
-                elif profile == "heavy":
-                    anim_lunge = -0.10 + 0.34 * ease
-                    anim_lean = -0.18 + 0.50 * ease
-                    anim_scale = 1.05 + 0.07 * math.sin(u * math.pi)
-                    anim_lift = -0.06 * math.sin(u * math.pi)
-                elif profile == "caster":
-                    anim_lunge = -0.06 + 0.18 * ease
-                    anim_lean = -0.10 + 0.34 * ease
-                    anim_scale = 1.03 + 0.06 * math.sin(u * math.pi)
-                elif profile == "light":
-                    anim_lunge = -0.13 + 0.40 * ease
-                    anim_lift = 0.14 + 0.07 * math.sin(u * math.pi)
-                    anim_lean = -0.12 + 0.30 * ease
-                else:
-                    anim_lunge = -0.15 + 0.44 * ease
-                    anim_lean = -0.22 + 0.58 * ease
-                    anim_scale = 1.03 + 0.04 * math.sin(u * math.pi)
-            else:
-                u = min(1.0, (anim_elapsed - windup - snap) / max(0.02, anim_total - windup - snap))
-                ease = 1.0 - u
-                if profile == "ooze":
-                    anim_lunge = 0.04 * ease
-                    anim_scale = 1.0 + 0.04 * ease
-                    anim_lift = 0.02 * ease
-                elif profile == "heavy":
-                    anim_lunge = 0.24 * ease
-                    anim_lean = 0.32 * ease
-                    anim_scale = 1.0 + 0.05 * ease
-                elif profile == "caster":
-                    anim_lunge = 0.12 * ease
-                    anim_lean = 0.24 * ease
-                    anim_lift = 0.04 * ease
-                elif profile == "light":
-                    anim_lunge = 0.27 * ease
-                    anim_lift = 0.08 * ease
-                    anim_lean = 0.18 * ease
-                else:
-                    anim_lunge = 0.29 * ease
-                    anim_lean = 0.36 * ease
-            fx, fy = entity.facing
-            flen = math.hypot(fx, fy)
-            if flen > 1e-6:
-                fx, fy = fx / flen, fy / flen
-            else:
-                fx, fy = 1.0, 0.0
-            ex_anim = ex + fx * anim_lunge
-            ey_anim = ey + fy * anim_lunge
-            anim_scale = scale * anim_scale
-        else:
-            fx, fy = 1.0, 0.0
-            ex_anim, ey_anim = ex, ey
-            anim_scale = scale
         # Preserve the existing far/skip thresholds and insert a sprite-specific
         # medium band. Model scale, gameplay, and the editor are unchanged.
         probe = self.camera.project((ex, ey, 0.9 * scale))
@@ -4274,41 +4277,58 @@ class Renderer3D:
         mesh = select_enemy_mesh(getattr(entity, "sprite", "humanoid"),
                                  entity.color, getattr(entity, "accent_color", None),
                                  mesh, lod_height)
-        angle = entity_yaw(getattr(entity, "sprite", ""), entity.facing)
+        sprite = getattr(entity, "sprite", "")
+        elapsed = float(getattr(entity, "attack_anim_elapsed", -1.0))
+        # A creature stepping away right after its blow finishes the blow first.
+        aimed = entity.attack_facing if elapsed >= 0.0 else entity.facing
+        length = math.hypot(aimed[0], aimed[1])
+        fx, fy = ((aimed[0] / length, aimed[1] / length) if length > 1e-6
+                  else (1.0, 0.0))
+        angle = entity_yaw(sprite, (fx, fy))
+        is_ooze = (sprite == "goo"
+                   or "ooze" in (getattr(entity, "traits", ()) or ()))
+        posed = None
+        if elapsed >= 0.0 and active:
+            windup = float(entity.attack_anim_windup)
+            total = float(entity.attack_anim_total)
+            w, s = enemy_anim.attack_weights(elapsed, windup, total)
+            mirror = bool(getattr(entity, "attack_anim_count", 0) % 2)
+            posed = enemy_anim.pose(sprite, mesh, _mesh_face_records(mesh),
+                                    entity_yaw(sprite, (0.0, 1.0)),
+                                    w, s, self.time, mirror)
+            if posed is not None:
+                # Posed geometry looks along +y; only the facing is left.
+                angle = math.atan2(fy, fx) - math.pi / 2
+                if s > 0.05 and elapsed < windup + 0.07 and pixel_height > 40:
+                    self._add_creature_streak(entity, mesh, elapsed, windup, total,
+                                              mirror, angle, scale, sink - anchor_z)
         ca, sa = math.cos(angle), math.sin(angle)
-        use_scale = anim_scale
-        # Rotated unit geometry keyed only by yaw/facing: translation, scale
-        # and the attack lift/lean are applied cheaply during projection, so
-        # a moving, attacking creature still reuses its vertex/face table.
-        geo_sig = (id(mesh), round(ca, 6), round(sa, 6), round(fx, 5),
-                   round(fy, 5), is_ooze)
-        geo_entry = self._entity_geo.get(id(entity))
-        if (geo_entry is None or geo_entry[0] is not entity
-                or geo_entry[1] != geo_sig):
-            unit_verts = []
-            for vx, vy, vz in mesh.vertices:
-                rx = vx * ca - vy * sa
-                ry = vx * sa + vy * ca
-                unit_verts.append((rx, ry, vz, rx * fx + ry * fy))
-            prepared = []
-            for indices, local_normal, local_center, face_color, face_glow \
-                    in _mesh_face_records(mesh):
-                nx0 = local_normal[0]
-                ny0 = local_normal[1]
-                nx = nx0 * ca - ny0 * sa
-                ny = nx0 * sa + ny0 * ca
-                rc_x = local_center[0] * ca - local_center[1] * sa
-                rc_y = local_center[0] * sa + local_center[1] * ca
-                prepared.append((indices, nx, ny, local_normal[2],
-                                 rc_x, rc_y, local_center[2],
-                                 rc_x * fx + rc_y * fy,
-                                 face_color, face_glow))
-            if len(self._entity_geo) > 128:
-                self._entity_geo.clear()
-            geo_entry = (entity, geo_sig, unit_verts, prepared)
-            self._entity_geo[id(entity)] = geo_entry
-        unit_verts = geo_entry[2]
-        prepared = geo_entry[3]
+        ex_anim, ey_anim, anim_lean, anim_lift = ex, ey, 0.0, 0.0
+        use_scale = scale
+        flinch = 1.0 - (self.time - float(getattr(entity, "hurt_time", -99.0))) / 0.22
+        if 0.0 < flinch <= 1.0 and elapsed < 0.0:
+            # A wound knocks the creature back for a moment.
+            ex_anim -= fx * 0.10 * flinch
+            ey_anim -= fy * 0.10 * flinch
+            anim_lean = 0.0 if is_ooze else 0.22 * flinch
+        if posed is not None:
+            unit_verts, prepared = self._turned_geometry(*posed, ca, sa, fx, fy)
+        else:
+            # Rotated unit geometry keyed only by yaw/facing: translation, scale
+            # and the attack lift/lean are applied cheaply during projection, so
+            # a moving, attacking creature still reuses its vertex/face table.
+            geo_sig = (id(mesh), round(ca, 6), round(sa, 6), round(fx, 5),
+                       round(fy, 5))
+            geo_entry = self._entity_geo.get(id(entity))
+            if (geo_entry is None or geo_entry[0] is not entity
+                    or geo_entry[1] != geo_sig):
+                unit_verts, prepared = self._turned_geometry(
+                    mesh.vertices, _mesh_face_records(mesh), ca, sa, fx, fy)
+                if len(self._entity_geo) > 128:
+                    self._entity_geo.clear()
+                geo_entry = (entity, geo_sig, unit_verts, prepared)
+                self._entity_geo[id(entity)] = geo_entry
+            unit_verts, prepared = geo_entry[2], geo_entry[3]
         visible = bool(active)
         camera = self.camera
         cam = camera.position
@@ -4325,16 +4345,19 @@ class Renderer3D:
         alpha = getattr(entity, "body_alpha", None)
         face_count = len(prepared)
         stamp = self._stamp
-        mesh_id = id(mesh)
-        bucket = self._entity_shade.get(id(entity))
-        if (bucket is None or bucket[0] is not entity
-                or bucket[1] != stamp or bucket[2] != visible
-                or len(bucket[3]) != face_count or bucket[4] != mesh_id):
-            if len(self._entity_shade) > 128:
-                self._entity_shade.clear()
-            bucket = [entity, stamp, visible, [None] * face_count, mesh_id]
-            self._entity_shade[id(entity)] = bucket
-        colors = bucket[3]
+        if posed is not None:
+            colors = [None] * face_count    # the light moves over the limbs
+        else:
+            mesh_id = id(mesh)
+            bucket = self._entity_shade.get(id(entity))
+            if (bucket is None or bucket[0] is not entity
+                    or bucket[1] != stamp or bucket[2] != visible
+                    or len(bucket[3]) != face_count or bucket[4] != mesh_id):
+                if len(self._entity_shade) > 128:
+                    self._entity_shade.clear()
+                bucket = [entity, stamp, visible, [None] * face_count, mesh_id]
+                self._entity_shade[id(entity)] = bucket
+            colors = bucket[3]
         world_len = len(unit_verts)
         proj_pt = [None] * world_len
         proj_dep = [0.0] * world_len
@@ -4411,6 +4434,29 @@ class Renderer3D:
                 self._frame_alpha = True
             append((depth, points, color))
 
+    def _add_creature_streak(self, entity, mesh, elapsed, windup, total, mirror,
+                             angle, scale, sink) -> None:
+        """Remember the path of a claw or blade for the last few hundredths."""
+        ca, sa = math.cos(angle), math.sin(angle)
+        ex, ey = entity.x / TILE, entity.y / TILE
+        for path in enemy_anim.streaks(mesh, elapsed, windup, total, mirror):
+            self._streaks.append(([tuple(
+                (ex + (x * ca - y * sa) * scale, ey + (x * sa + y * ca) * scale,
+                 z * scale - sink) for x, y, z in pair) for pair in path],
+                (244, 236, 220)))
+
+    def _begin_move(self, key, family: str, identity) -> None:
+        """Choose the choreography once per attack; blows in a row alternate."""
+        if identity is self._swing_seen:
+            return
+        recent = self._swing_track is not None or \
+            self.time - getattr(self, "_swing_last", -99.0) < 1.6
+        self._swing_seen = identity
+        self._swing_last = self.time
+        if key is None:
+            self._swing_count = self._swing_count + 1 if recent else 0
+        self._swing_move = hero_anim.move_for(key, family, self._swing_count)
+
     def _append_player(self, faces, player, level, lights, fog) -> None:
         """Draw the hero as an articulated rig (swinging limbs + weapon)."""
         parts = build_player_parts(player.sprite, player.color,
@@ -4446,10 +4492,13 @@ class Renderer3D:
                        if weapon is not None else 0.0)
         anim_progress = attack_progress
         hit_fraction = None
+        combo = getattr(player, "combo_move", None)
         if pending is not None:
             duration = float(getattr(pending, "duration", 0.0) or 0.0)
+            self._begin_move(getattr(pending, "ability", "") or None, family, pending)
             if duration > 0.0:
-                rec = weapon_fx.recovery_seconds(family, weapon_key)
+                rec = (self._swing_move.recovery
+                       or weapon_fx.recovery_seconds(family, weapon_key))
                 total = duration + rec
                 hit_fraction = duration / total
                 start = self.time - attack_progress * duration
@@ -4459,7 +4508,15 @@ class Renderer3D:
                     self._swing_track = (family, start, total, hit_fraction)
                 else:
                     self._swing_track = None
-        elif self._swing_track is not None:
+        elif combo is not None and combo is not self._swing_seen \
+                and 0.0 <= self.time - combo[1] < 0.5:
+            # Gladiator combos and throws take effect at once: play the blow
+            # with a very short draw so that it still reads as one movement.
+            self._begin_move(combo[0], family, combo)
+            total = hero_anim.COMBO_WINDUP + self._swing_move.recovery
+            self._swing_track = (family, combo[1], total,
+                                 hero_anim.COMBO_WINDUP / total)
+        if pending is None and self._swing_track is not None:
             fam, start, total, hit_frac = self._swing_track
             elapsed = self.time - start
             if 0.0 <= elapsed < total:
@@ -4475,22 +4532,87 @@ class Renderer3D:
         # phase-based move set instead of one generic sine arc.  A shared
         # forward carry bend keeps the wrist behind the palm clear of the
         # upright weapon (two-handed weapons are posed by their own IK).
-        swing = None
-        if anim_progress is not None:
-            swing = weapon_fx.attack_pose(family, anim_progress, hit_fraction)
-            angles["arm_r"] = carry_pitch + swing["arm"]
-        elif two_hand_sep is None:
-            angles["arm_r"] += carry_pitch
+        move = self._swing_move
+        own_keys = move.wind is not None and not (
+            family in ("bow", "crossbow") and move is hero_anim.MOVES["aimed_shot"])
+
+        def hold_at(progress):
+            """Weapon hold, attack weights and body at one moment."""
+            swing = None
+            if progress is not None:
+                swing = weapon_fx.attack_pose(family, progress, hit_fraction)
+                if own_keys:
+                    swing["wind_key"], swing["hit_key"] = move.wind, move.hit
+            if two_hand_sep is not None:
+                held = two_handed_weapon_pose(
+                    weapon_key, two_hand_sep, self.time, moving,
+                    sprint=sprinting, attack_progress=progress,
+                    hit_fraction=hit_fraction, move=move)
+            elif family != "whip":
+                held = one_handed_weapon_pose(
+                    weapon_key, 0.0 if swing is not None else angles["arm_r"], swing)
+            else:
+                held = None
+            if swing is None:
+                return swing, held, None, 0.0
+            w, s = swing["windup"], swing["strike"]
+            body = hero_anim.body_pose(move, family, w, s)
+            turn = 0.0
+            if move.spin:
+                # One full turn, begun in the draw and closed in the recovery.
+                hit = hit_fraction if hit_fraction is not None else 0.55
+                u = (progress - hit * 0.5) / max(1e-6, hit + (1.0 - hit) * 0.55 - hit * 0.5)
+                u = min(1.0, max(0.0, u))
+                turn = -math.tau * move.spin * u * u * (3.0 - 2.0 * u)
+            return swing, held, body, turn
+
+        def to_world(point, body, turn):
+            """Body space to world, through lean, twist, step and spin."""
+            x, y, z = point
+            if body is not None:
+                m = _mat_mul(_rot_z(body[1]), _rot_x(body[0]))
+                z -= _HIP
+                x, y, z = (m[0] * x + m[1] * y + m[2] * z,
+                           m[3] * x + m[4] * y + m[5] * z - body[3],
+                           m[6] * x + m[7] * y + m[8] * z + _HIP + body[4])
+            c, s = math.cos(yaw + turn), math.sin(yaw + turn)
+            return (ex + (x * c - y * s) * scale, ey + (x * s + y * c) * scale, z * scale)
+
+        swing, held, body, turn = hold_at(anim_progress)
+        one_hand = held if two_hand_sep is None else None
+        if family == "whip":
+            angles["arm_r"] = carry_pitch + (swing["arm"] if swing is not None
+                                             else angles["arm_r"])
         idle = math.sin(self.time * 1.7) * 0.012
         two_hand_data = None
         if two_hand_sep is not None:
-            basis, origin, left_target = two_handed_weapon_pose(
-                weapon_key, two_hand_sep, self.time, moving,
-                sprint=sprinting, attack_progress=anim_progress,
-                hit_fraction=hit_fraction)
-            left_ik = _arm_ik(parts["arm_l"][1], left_target)
-            right_ik = _arm_ik(parts["arm_r"][1], origin)
-            two_hand_data = (basis, origin, left_ik, right_ik)
+            basis, origin, left_target = held
+            two_hand_data = (basis, origin, _arm_ik(parts["arm_l"][1], left_target),
+                             _arm_ik(parts["arm_r"][1], origin))
+        free_arm = None
+        upper = None
+        if swing is not None:
+            ca, sa = math.cos(yaw + turn), math.sin(yaw + turn)
+            lean, twist, stance, step, rise = body
+            drop = _HIP * (1.0 - math.cos(stance))
+            upper = (_mat_mul(_rot_z(twist), _rot_x(lean)), step, rise - drop)
+            # A lunge: the striking side steps forward, the other leg stays.
+            loose = 0.35 if moving else 1.0
+            angles["leg_r"] = angles["leg_r"] * 0.6 - stance * loose
+            angles["leg_l"] = angles["leg_l"] * 0.6 + stance * loose
+            keys = hero_anim.left_arm(move, swing["windup"], swing["strike"],
+                                      0.0) if two_hand_sep is None else None
+            if keys is not None and (own_keys or one_hand is None or one_hand[3] is None):
+                lift, across = keys
+                free_arm = _arm_ik(_SHOULDER_L, (
+                    _SHOULDER_L[0] + math.sin(lift) * math.sin(across) * ARM_LENGTH,
+                    _SHOULDER_L[1] - math.sin(lift) * math.cos(across) * ARM_LENGTH,
+                    _SHOULDER_L[2] - math.cos(lift) * ARM_LENGTH))
+            if held is not None and weapon is not None and family not in (
+                    "bow", "crossbow", "fist", "unarmed") and swing["strike"] > 0.03 \
+                    and swing["phase"] in ("snap", "hit-stop"):
+                self._add_hero_streak(weapon, hold_at, to_world, anim_progress, move,
+                                      _enchant_color(weapon_key))
 
         tile = (int(player.x // TILE), int(player.y // TILE))
         visible = True
@@ -4518,12 +4640,28 @@ class Renderer3D:
         armor_coat = _enchant_color(getattr(player, "armor_key", None))
         shield_coat = _enchant_color(getattr(player, "active_shield_key", None))
 
+        lower = (parts["leg_l"][0], parts["leg_r"][0])
+
         def emit(mesh: Mesh, offset, pitch: float = 0.0,
                  extra=(0.0, 0.0, 0.0), roll: float = 0.0,
                  coat: tuple[int, int, int] | None = None,
                  basis=None, stretch: float = 1.0,
                  whip_tint=None) -> None:
             nonlocal counter
+            if upper is not None and mesh not in lower:
+                # Everything above the hips leans, twists and steps as one.
+                if basis is None:
+                    basis = _mat_mul(_rot_z(roll), _rot_x(pitch))
+                turn_u, step_u, rise_u = upper
+                x, y = offset[0] + extra[0], offset[1] + extra[1]
+                z = offset[2] + extra[2] - _HIP
+                offset = (turn_u[0] * x + turn_u[1] * y + turn_u[2] * z,
+                          turn_u[3] * x + turn_u[4] * y + turn_u[5] * z - step_u,
+                          turn_u[6] * x + turn_u[7] * y + turn_u[8] * z + _HIP + rise_u)
+                extra = (0.0, 0.0, 0.0)
+                basis = _mat_mul(turn_u, basis)
+            elif upper is not None:
+                offset = (offset[0], offset[1] - upper[1], offset[2] + upper[2])
             pitch = round(pitch, 3)
             roll = round(roll, 3)
             stretch = round(stretch, 4)
@@ -4672,8 +4810,17 @@ class Renderer3D:
         # the weapon.
         for name in ("arm_l", "arm_r"):
             mesh, offset = parts[name]
-            if two_hand_data is not None:
+            if name == "arm_l" and free_arm is not None:
+                emit(mesh, offset, free_arm[0], roll=free_arm[1], coat=shield_coat,
+                     stretch=free_arm[2])
+            elif two_hand_data is not None:
                 ik = two_hand_data[2] if name == "arm_l" else two_hand_data[3]
+                emit(mesh, offset, ik[0], roll=ik[1],
+                     coat=shield_coat if name == "arm_l" else None,
+                     stretch=ik[2])
+            elif one_hand is not None and one_hand[
+                    3 if name == "arm_l" else 2] is not None:
+                ik = one_hand[3 if name == "arm_l" else 2]
                 emit(mesh, offset, ik[0], roll=ik[1],
                      coat=shield_coat if name == "arm_l" else None,
                      stretch=ik[2])
@@ -4681,26 +4828,19 @@ class Renderer3D:
                 emit(mesh, offset, angles[name],
                      coat=shield_coat if name == "arm_l" else None)
 
+        # The arm hangs along -Z from its shoulder pivot; rotating that point
+        # by the same pitch as the arm keeps the whip exactly in the hand.
         arm_offset = parts["arm_r"][1]
         pitch = angles["arm_r"]
-        cp, sp = math.cos(pitch), math.sin(pitch)
-        # The arm hangs along -Z from its shoulder pivot; rotating that point
-        # by the same pitch as the arm keeps the grip exactly in the hand.
-        # Fist weapons are anchored at the wrist instead so their cuff wraps
-        # the wrist and their fist covers the hand itself.
-        fist_weapon = (weapon_key is not None and
-                       split_upgrade(str(weapon_key))[0] in
-                       ("knuckleduster", "stone_gauntlet"))
-        grip_len = 0.36 if fist_weapon else 0.47
         hand = (arm_offset[0],
-                arm_offset[1] + grip_len * sp,
-                arm_offset[2] - grip_len * cp)
+                arm_offset[1] + ARM_LENGTH * math.sin(pitch),
+                arm_offset[2] - ARM_LENGTH * math.cos(pitch))
         # Emitting the cached weapon mesh with the arm's pitch and the hand
         # offset keeps the palm point in the hand without allocating a new
         # Mesh on every frame.  An empty weapon key means bare hands after
         # throwing the last weapon.
         if weapon is not None:
-            if weapon_category(weapon_key) == "whip":
+            if family == "whip":
                 # Articulated whip: handle plus a chain of tapered segments.
                 # Every joint follows a phase-shifted wave; the pose pool is
                 # preallocated and the segment meshes are cached, so a frame
@@ -4752,32 +4892,34 @@ class Renderer3D:
             elif two_hand_data is not None:
                 emit(weapon, two_hand_data[1], basis=two_hand_data[0],
                      coat=weapon_coat)
-            elif fist_weapon:
-                # Model +Z runs from the cuff to the knuckles: turn it down
-                # the forearm and keep the knuckled face pointing forward, so
-                # the hero's hand sits inside the iron/stone glove instead of
-                # the weapon being held upright like a shield or a club.
-                extra_pitch = swing["weapon_pitch"] if swing is not None else 0.0
-                basis = _mat_mul(_rot_x(pitch + extra_pitch), _rot_y(math.pi))
-                if swing is not None:
-                    emit(weapon, hand,
-                         extra=(0.0, -swing["forward"], 0.0),
-                         basis=basis, coat=weapon_coat)
-                else:
-                    emit(weapon, hand, basis=basis, coat=weapon_coat)
-            else:
-                tilt_x, tilt_y = weapon_hold_tilt(weapon_key)
-                if swing is not None:
-                    basis = _held_basis(
-                        pitch + swing["weapon_pitch"], tilt_x, tilt_y,
-                        swing["roll"], swing["yaw"])
-                    emit(weapon, hand,
-                         extra=(swing["side"], -swing["forward"],
-                                swing["lift"]),
-                         basis=basis, coat=weapon_coat)
-                else:
-                    basis = _held_basis(pitch, tilt_x, tilt_y)
-                    emit(weapon, hand, basis=basis, coat=weapon_coat)
+            elif one_hand is not None:
+                emit(weapon, one_hand[1], basis=one_hand[0],
+                     coat=weapon_coat)
+
+    def _add_hero_streak(self, weapon, hold_at, to_world, progress, move, coat) -> None:
+        """The arc the weapon has just cut, sampled from the pose itself.
+
+        Taking it from the pose instead of from earlier frames makes the arc
+        equally smooth at 10 and at 60 frames per second.
+        """
+        tip = _WEAPON_TIPS.get(id(weapon))
+        if tip is None or tip[0] is not weapon:
+            highest = max(weapon.vertices, key=lambda v: v[2])
+            tip = _WEAPON_TIPS[id(weapon)] = (weapon, highest[2])
+        length = tip[1]
+        if length < 0.12:
+            return
+        total = self._swing_track[1:3] if self._swing_track is not None else (0.0, 0.5)
+        pairs = []
+        for index in range(7):
+            _swing, held, body, turn = hold_at(max(0.0, progress - index * 0.016 / total[1]))
+            basis, palm = held[0], held[1]
+            axis = (basis[2], basis[5], basis[8])
+            low = length * (0.62 - 0.22 * min(1.6, move.wide))
+            pairs.append(tuple(to_world(tuple(p + a * reach for p, a in zip(palm, axis)),
+                                        body, turn)
+                               for reach in (low, length * (0.94 + 0.10 * move.wide))))
+        self._streaks.append((pairs, move.trail or coat or (240, 240, 232)))
 
     def _add_items(self, faces, level, player, lights, fog) -> None:
         if self._item_level is not level:
@@ -6300,83 +6442,105 @@ class Renderer3D:
             if projectile.ammo_key:
                 self._draw_thrown_weapon(surface, projectile)
                 continue
-            projected = self.camera.project((projectile.x / TILE,
-                                             projectile.y / TILE, 0.42))
-            if projected is None:
-                continue
-            radius = 9 if projectile.radius >= 8 else 6
-            draw_projectile_sphere(surface, int(projected[0]),
-                                   int(projected[1]), projectile.color, radius)
+            ability_fx.draw_spell(self, surface, projectile)
 
     def _draw_thrown_weapon(self, surface, projectile) -> None:
-        """Draw bow/crossbow/sling ammunition as its small 3D mesh."""
+        """Draw a hurled weapon as its own model, about as big as in the hand.
+
+        Spears, darts and kunai fly point first, stars and boomerangs spin
+        flat, axes, clubs, knives and stones go end over end.
+        """
         cache = getattr(self, "_thrown_mesh_cache", None)
         if cache is None:
             cache = {}
             self._thrown_mesh_cache = cache
         model_key = projectile.ammo_key
         key = (model_key, tuple(projectile.color))
-        mesh = cache.get(key)
-        if mesh is None:
+        entry = cache.get(key)
+        if entry is None:
             try:
                 # Ammunition names its own mesh directly (item_dart,
                 # item_sling_stone) and is never an inventory item.
                 mesh = build_model(str(projectile.ammo_key),
                                    projectile.color)
             except Exception:
-                mesh = build_model("item_lod", projectile.color)
-            cache[key] = mesh
-        px, py = projectile.x / TILE, projectile.y / TILE
-        rot = math.atan2(projectile.vy, projectile.vx)
-        cs, ss = math.cos(rot), math.sin(rot)
-        tumble = self.time * 16.0
-        ct, st = math.cos(tumble), math.sin(tumble)
-        scale = 0.34
-        # A soft shadow keeps the weapon readable against the floor.
-        shadow = self.camera.project((px, py, 0.03))
-        if shadow is not None:
-            pygame.draw.circle(surface, (24, 20, 16),
-                               (int(shadow[0]) + 2, int(shadow[1]) + 2), 7)
-        # Motion trail: a few fading motes behind the weapon.
-        for index in range(1, 4):
-            trail = self.camera.project((
-                px - projectile.vx * 0.005 * index / TILE,
-                py - projectile.vy * 0.005 * index / TILE, 0.36))
-            if trail is None:
-                continue
-            size = max(1, 4 - index)
-            tint = tuple(int(c * (0.65 - index * 0.12)) for c in projectile.color)
-            pygame.draw.circle(surface, tint,
-                               (int(trail[0]), int(trail[1])), size)
+                mesh = build_model("item_dart", projectile.color)
+            lows = [min(v[axis] for v in mesh.vertices) for axis in range(3)]
+            highs = [max(v[axis] for v in mesh.vertices) for axis in range(3)]
+            middle = [(low + high) * 0.5 for low, high in zip(lows, highs)]
+            longest = max(high - low for low, high in zip(lows, highs))
+            style = weapon_fx.flight_style(model_key)
+            size = min(0.85, max(0.62, 0.52 / max(0.01, longest)))
+            # Shafts thinner than a pixel would break up in flight.
+            girth = 1.0
+            if style == "point":
+                size *= 1.15
+                girth = 1.7 if longest < 0.45 else 1.25
+            widths = (size * girth, size * girth, size)
+            # Turns happen around the middle of the model, not its pommel.
+            local = tuple(tuple((v[axis] - middle[axis]) * widths[axis]
+                                for axis in range(3)) for v in mesh.vertices)
+            entry = (local, _mesh_face_records(mesh), style, longest * size)
+            cache[key] = entry
+        local, records, style, length = entry
+        px, py, pz = projectile.x / TILE, projectile.y / TILE, 0.50
+        if not self.camera.in_view((px, py, pz), 0.7):
+            return
+        heading = math.atan2(projectile.vy, projectile.vx)
+        ch, sh = math.cos(heading), math.sin(heading)
+        if style == "spin":
+            basis = _mat_mul(_rot_y(0.16), _rot_z(self.time * 20.0))
+        elif style == "point":
+            # Local +Z (the tip) lies along the flight; slow roll around it.
+            basis = _mat_mul(_rot_y(math.pi / 2), _rot_z(self.time * 7.0))
+        else:
+            basis = _rot_y(self.time * 15.0)
+        r00, r01, r02, r10, r11, r12, r20, r21, r22 = basis
+        # Shadow: a thin sliver on the floor, as long as the weapon.
+        half = length * (0.30 if style == "tumble" else 0.42)
+        shadow = []
+        for along, side in ((-half, 0.0), (0.0, 0.05), (half, 0.0), (0.0, -0.05)):
+            point = self.camera.project((px + along * ch - side * sh,
+                                         py + along * sh + side * ch, 0.02))
+            if point is not None:
+                shadow.append((int(point[0]), int(point[1])))
+        if len(shadow) == 4:
+            pygame.draw.polygon(surface, (24, 20, 16), shadow)
         world = []
         projected = []
-        for vx, vy, vz in mesh.vertices:
-            # End-over-end spin around the weapon's grip, then lay the long
-            # axis along the flight direction.
-            ry = vy * ct - vz * st
-            rz = vy * st + vz * ct
-            wx = px + (-vx * ss + rz * cs) * scale
-            wy = py + (vx * cs + rz * ss) * scale
-            wz = 0.42 + ry * scale
-            point = self.camera.project((wx, wy, wz))
+        for vx, vy, vz in local:
+            fx = r00 * vx + r01 * vy + r02 * vz
+            fy = r10 * vx + r11 * vy + r12 * vz
+            fz = r20 * vx + r21 * vy + r22 * vz
+            spot = (px + fx * ch - fy * sh, py + fx * sh + fy * ch, pz + fz)
+            point = self.camera.project(spot)
             if point is None:
                 return
-            world.append((wx, wy, wz))
+            world.append(spot)
             projected.append((int(point[0]), int(point[1]), point[2]))
+        if style == "point":
+            # A line under the model keeps a hair-thin shaft unbroken.
+            ends = [self.camera.project((px + along * ch, py + along * sh, pz))
+                    for along in (-length * 0.42, length * 0.38)]
+            if None not in ends:
+                pygame.draw.line(surface, (112, 78, 48),
+                                 (int(ends[0][0]), int(ends[0][1])),
+                                 (int(ends[1][0]), int(ends[1][1])), 2)
+        eye = self.camera.position
         faces = []
-        for face in mesh.faces:
-            points = [projected[index] for index in face.indices
-                      if index < len(projected)]
-            if len(points) < 3:
+        for indices, normal, _center, base, glow in records:
+            nx, ny, nz = normal
+            fx = r00 * nx + r01 * ny + r02 * nz
+            fy = r10 * nx + r11 * ny + r12 * nz
+            nz = r20 * nx + r21 * ny + r22 * nz
+            nx, ny = fx * ch - fy * sh, fx * sh + fy * ch
+            corner = world[indices[0]]
+            if (nx * (eye[0] - corner[0]) + ny * (eye[1] - corner[1])
+                    + nz * (eye[2] - corner[2])) <= 0.0:
                 continue
-            p0, p1, p2 = (world[face.indices[0]], world[face.indices[1]],
-                          world[face.indices[2]])
-            ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
-            vx, vy, vz = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
-            nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-            length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-            light = 0.58 + 0.42 * min(1.0, abs(nz) / length)
-            color = tuple(min(255, int(c * light)) for c in face.color)
+            light = 1.0 if glow else 0.74 + 0.26 * nz + 0.10 * nx
+            color = tuple(min(255, max(0, int(c * light))) for c in base[:3])
+            points = [projected[index] for index in indices]
             depth = sum(point[2] for point in points) / len(points)
             faces.append((depth, [(point[0], point[1]) for point in points],
                           color))
@@ -6849,3 +7013,10 @@ class Renderer3D:
                 return
             points.append((int(projected[0]), int(projected[1])))
         pygame.draw.polygon(surface, (232, 200, 128), points, 1)
+
+
+# Voxel scenery: floors, walls, doors, stairs, furniture and ornaments.
+import sys
+from game.render3d.scenery import install as _install_scenery
+_install_scenery(sys.modules[__name__])
+del _install_scenery

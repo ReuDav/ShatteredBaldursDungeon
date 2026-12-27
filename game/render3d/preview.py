@@ -35,14 +35,14 @@ _PREVIEW_ANGLE_STEPS = 64
 @lru_cache(maxsize=_PREVIEW_CACHE_MAX)
 def _preview_surface(width: int, height: int, sprite: str, color: Color,
                      accent: Color | None, angle: float, relative: bool,
-                     enchant: Color | None):
+                     enchant: Color | None, slant: bool = False):
     """Render (or fetch) the cached icon surface; None for an empty model."""
     mesh = build_model(sprite, color, accent)
     if not mesh.vertices or not mesh.faces:
         return None
     surface = pygame.Surface((width, height), pygame.SRCALPHA)
     _render_item_preview(surface, pygame.Rect(0, 0, width, height),
-                         mesh, angle, relative, enchant)
+                         mesh, angle, relative, enchant, slant)
     return surface
 
 
@@ -50,13 +50,15 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
                       color: Color = (200, 180, 120), angle: float = 0.0,
                       accent: Color | None = None,
                       relative: bool = False,
-                      enchant: Color | None = None) -> pygame.Rect:
+                      enchant: Color | None = None,
+                      slant: bool = False) -> pygame.Rect:
     """Draw ``sprite``'s 3D mesh inside ``rect``; returns the used rect.
 
     By default the mesh is stretched to fill the box, which is what small icons
     want.  With ``relative`` one model unit keeps the same pixel size, so a
     dagger stays visibly shorter than a greatsword instead of both filling
-    their preview.
+    their preview.  ``slant`` lays a long item across the box corner to corner,
+    which makes blades and shafts far larger in a small cell.
     """
     # Quantize the spin to 64 steps per full turn and wrap it: the visible
     # pose changes by less than a degree per step, and repeated turns hit the
@@ -68,7 +70,7 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
     cached = _preview_surface(
         rect.width, rect.height, sprite, tuple(color),
         None if accent is None else tuple(accent), angle, bool(relative),
-        None if enchant is None else tuple(enchant))
+        None if enchant is None else tuple(enchant), bool(slant))
     if cached is None:
         return rect
     surface.blit(cached, rect.topleft)
@@ -77,7 +79,7 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
 
 def _render_item_preview(surface, rect: pygame.Rect, mesh,
                          angle: float, relative: bool,
-                         enchant: Color | None) -> None:
+                         enchant: Color | None, slant: bool = False) -> None:
     ca, sa = math.cos(angle), math.sin(angle)
     cy, sy = math.cos(YAW), math.sin(YAW)
     cp, sp = math.cos(PITCH), math.sin(PITCH)
@@ -92,13 +94,20 @@ def _render_item_preview(surface, rect: pygame.Rect, mesh,
         depth_out = depth * cp + z * sp
         projected.append((sx, sy_screen, depth_out))
 
+    pad = 8
+    if slant:
+        # Up becomes up-right; the steepness follows the shape of the box.
+        turn = math.atan2(rect.width, rect.height)
+        ct, st = math.cos(turn), math.sin(turn)
+        projected = [(x * ct - y * st, x * st + y * ct, d)
+                     for x, y, d in projected]
+        pad = 3
     min_x = min(p[0] for p in projected)
     max_x = max(p[0] for p in projected)
     min_y = min(p[1] for p in projected)
     max_y = max(p[1] for p in projected)
     span_x = max(1e-4, max_x - min_x)
     span_y = max(1e-4, max_y - min_y)
-    pad = 8
     scale = min((rect.width - pad * 2) / span_x, (rect.height - pad * 2) / span_y)
     if relative:
         scale = min(scale, (rect.height - pad * 2) / PREVIEW_SPAN)

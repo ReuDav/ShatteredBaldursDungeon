@@ -1,11 +1,14 @@
 """Shattered Baldurs' Dungeon start menu.
 
 Screens: main, class choice, three save slots, and rebindable settings.
-The root screen fills the whole viewport at any aspect ratio: layered
-Baldur's Gate 1 inspired title scene (parallax, drifting embers, torch
-flicker, pulsing crest) with responsive buttons whose hitboxes always match
-the rendered bounds.  The other screens are laid out on a 1280x720 page and
-scaled to fit the viewport, so nothing is ever clipped or letterboxed.
+The root screen fills the whole viewport at any aspect ratio: a living
+pixel-art scene of the current hour, season, weather and holiday
+(:mod:`game.ui.menu_backdrop`) with responsive buttons whose hitboxes always
+match the rendered bounds.  The other screens are laid out on a 1280x720 page
+and scaled to fit the viewport, so nothing is ever clipped or letterboxed.
+
+``MainMenu.scene = "classic"`` brings back the layered Baldur's Gate 1 style
+scene with its music-driven day cycle; its assets are only built when used.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from game.ui import theme as T
 from game.ui.mainmenu_weather import (  # noqa: F401
     MainMenuWeatherRenderer, MainMenuWeatherService, WeatherAssets,
 )
+from game.ui.menu_backdrop import MenuBackdrop
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 class MainMenuExitMode(Enum):
@@ -323,6 +327,9 @@ class MainMenu:
         self._strips: dict[tuple[int, int], pygame.Surface] = {}
         self._in_page = False
         self._page_hits: list[tuple[pygame.Rect, str, object]] = []
+        self.scene = "living"           # or "classic", see the module docstring
+        self.backdrop = MenuBackdrop()
+        self._veil: pygame.Surface | None = None
 
     # ------------------------------------------------------------------
     def refresh_saves(self) -> None:
@@ -589,18 +596,23 @@ class MainMenu:
             self._focus_mode = False
         self.update_day_cycle(game)
         self.update_weather(game)
-        self._ensure_weather()
-        self._ensure_scene(w, h)
+        classic = self.scene == "classic"
         self._frame_layers = []
-        self._draw_scene(surface, w, h)
-        # Layer 3 (topmost): title art, title text, menu buttons and tooltips.
-        self._begin_layer("title_menu")
-        self._draw_title_art(surface, w, h)
+        if classic:
+            self._ensure_weather()
+            self._ensure_scene(w, h)
+            self._draw_scene(surface, w, h)
+            # Layer 3 (topmost): title art, title text, menu buttons, tooltips.
+            self._begin_layer("title_menu")
+            self._draw_title_art(surface, w, h)
+        else:
+            self._draw_living_scene(surface, game)
         if self.state == "root":
             self._draw_root(surface, mouse_pos)
         else:
             self._draw_paged(surface, game, mouse_pos, w, h)
-        self._end_layer_frame()
+        if classic:
+            self._end_layer_frame()
         if self._state_fade > 0.0:
             self._state_fade = max(0.0, self._state_fade - dt * 5.5)
             fade = self._fade_surface
@@ -992,6 +1004,19 @@ class MainMenu:
         surface.blit(title_glow, (w // 2 - tr,
                                   int(h * 0.215) - title_glow.get_height() // 2))
 
+    def _draw_living_scene(self, surface, game) -> None:
+        """Living scene of the hour, season and holiday (``menu_backdrop``)."""
+        auto = bool(getattr(game, "weather_auto", True))
+        share = int(getattr(game, "weather_precipitation", 70)) / 70.0
+        self.backdrop.set_weather(auto, share)
+        self.backdrop.draw(surface, self.time)
+        if self.state != "root":
+            # Cards and tables need a quiet ground behind their small print.
+            if self._veil is None or self._veil.get_size() != surface.get_size():
+                self._veil = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+                self._veil.fill((10, 9, 12, 120))
+            surface.blit(self._veil, (0, 0))
+
     # ------------------------------------------------------------------
     # Responsive root layout and animated buttons
     # ------------------------------------------------------------------
@@ -1043,7 +1068,8 @@ class MainMenu:
         font_size = size if size is not None else (18 if primary else 16)
         T.text(surface, label, (rect.centerx, rect.y + rect.height // 2 -
                                 int(font_size * 0.62)),
-               font_size, color, bold=True, align="center")
+               font_size, color, bold=True, align="center",
+               title=rect.height >= 34)     # the ornate letters need room
 
     def _hit(self, rect, action, payload=None) -> None:
         if self._in_page:
@@ -1060,10 +1086,10 @@ class MainMenu:
         title2_size = max(28, int(56 * s))
         title1_y = int(h * 0.115)
         T.text(surface, "SHATTERED BALDURS'", (cx, title1_y), title1_size,
-               T.GOLD_BRIGHT, bold=True, align="center")
+               T.GOLD_BRIGHT, bold=True, align="center", title=True)
         title2_y = title1_y + int(title1_size * 1.08)
         T.text(surface, "DUNGEON", (cx, title2_y), title2_size, T.GOLD,
-               bold=True, align="center")
+               bold=True, align="center", title=True)
         sub_y = title2_y + int(title2_size * 1.28)
         T.text(surface, "A MÉLYSÉG SZEMÉNEK ÁTKA", (cx, sub_y),
                max(11, int(17 * s)), T.PARCHMENT_DIM, align="center")
@@ -1483,8 +1509,9 @@ class MainMenu:
         self._hit(weather_toggle, "toggle_weather_auto")
         weather_state = self.weather_state
         T.text(surface,
-               f"{weather_state.season_label} · {weather_state.period_label} · "
-               f"{weather_state.effect_label}",
+               (f"{weather_state.season_label} · {weather_state.period_label} · "
+                f"{weather_state.effect_label}") if self.scene == "classic"
+               else self.backdrop.label(),
                (weather_box.right - 12, weather_box.y + 10), 11,
                T.PARCHMENT_DIM, align="right")
         row_y = weather_box.y + 38

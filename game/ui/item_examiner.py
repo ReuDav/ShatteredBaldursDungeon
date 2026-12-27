@@ -288,7 +288,7 @@ class ItemExaminer:
 
         # Title on top of the parchment field.
         title = details["title"]
-        font_title = T.get_font(30, bold=True)
+        font_title = T.get_title_font(30)
         while len(title) > 4 and font_title.size(title)[0] > panel.width - 170:
             title = title[:-2]
         if title != details["title"]:

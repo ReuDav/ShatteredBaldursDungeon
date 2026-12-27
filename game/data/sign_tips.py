@@ -23,7 +23,7 @@ TIP_COUNT = 15
 #: Fifteen tips per region, selected in order on repeated visits.
 SIGN_TIPS: dict[str, tuple[str, ...]] = {
     "sewers": (
-        "A trutyi lassítja a mozgást, de elrejti a hőst a távoli szörnyek szeme elől.",
+        "A trutyifolt nem lassít, viszont elrejti a hőst a távoli szörnyek szeme elől.",
         "A csatorna vize lemossa a maró nyálkát, ezért a nyálkás ellenfelek ellen hasznos a víz.",
         "A csatorna-patkány gyors és kicsi; rajban támad, ezért ne hagyd, hogy körülvegyenek.",
         "Az óriás rák páncélja elnyeli a kisebb ütéseket; nagyobb sebzésű fegyverrel támadj rá.",
