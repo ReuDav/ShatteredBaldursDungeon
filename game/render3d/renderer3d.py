@@ -4693,3 +4693,10 @@ class Renderer3D:
                 return
             points.append((int(projected[0]), int(projected[1])))
         pygame.draw.polygon(surface, (232, 200, 128), points, 1)
+
+
+# Voxel scenery: floors, walls, doors, stairs, furniture and ornaments.
+import sys
+from game.render3d.scenery import install as _install_scenery
+_install_scenery(sys.modules[__name__])
+del _install_scenery

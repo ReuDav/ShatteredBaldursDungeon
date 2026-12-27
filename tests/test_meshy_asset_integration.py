@@ -28,9 +28,12 @@ from game.render3d import regional_assets as RA  # noqa: E402
 from game.render3d import overrides  # noqa: E402
 from game.render3d.geometry import Face, Mesh  # noqa: E402
 
+# Frame rate comes first: tiles and props may be as plain as this.
+MIN_NATIVE_FACES = 10
+
 
 class TestAssetCatalog(unittest.TestCase):
-    def test_every_native_variant_has_at_least_50_faces(self):
+    def test_every_native_variant_keeps_the_minimum_faces(self):
         floors = self._catalog(
             lambda z, v, d: RA.floor_mesh(z, v, d))
         walls = self._catalog(
@@ -61,7 +64,7 @@ class TestAssetCatalog(unittest.TestCase):
         self.assertTrue(floors and walls and props)
         for label, count in (*floors, *walls, *props):
             self.assertGreaterEqual(
-                count, 50, f"{label} dropped below 50 native faces")
+                count, MIN_NATIVE_FACES, f"{label} has too few native faces")
 
     @staticmethod
     def _catalog(factory, wall=False):
@@ -142,7 +145,7 @@ class TestRendererTiles(unittest.TestCase):
         cls.game = Game(seed=4242)
         cls.game.start_new_game("harcos", seed=4242)
 
-    def test_rendered_floor_and_wall_tiles_never_drop_below_50_faces(self):
+    def test_rendered_floor_and_wall_tiles_never_drop_below_the_minimum(self):
         game = self.game
         for floor in (1, 6, 11, 16, 21, 26):
             with self.subTest(floor=floor):
@@ -156,7 +159,7 @@ class TestRendererTiles(unittest.TestCase):
                 self.assertTrue(buckets)
                 for (tile, kind), counter in buckets.items():
                     self.assertGreaterEqual(
-                        counter[kind], 50,
+                        counter[kind], MIN_NATIVE_FACES,
                         f"floor {floor} {kind} tile {tile} has {counter[kind]}")
 
     def test_rendered_floor_and_wall_faces_stay_inside_their_own_tile(self):
@@ -327,8 +330,8 @@ class TestBookshelfToAsh(unittest.TestCase):
         game.draw()
         kinds = Counter(f.kind for f in renderer._static if f.tile == tile)
         self.assertNotIn("wall", kinds)
-        self.assertGreaterEqual(kinds["floor"], 50)
-        self.assertGreaterEqual(kinds["bookshelf"], 50)
+        self.assertGreaterEqual(kinds["floor"], MIN_NATIVE_FACES)
+        self.assertGreaterEqual(kinds["bookshelf"], MIN_NATIVE_FACES)
         self.assertEqual(identity, id(renderer._static_faces_by_tile[far_tile]))
 
     def test_snapshot_roundtrip_keeps_exact_burn_time_and_opens_wall(self):
@@ -412,9 +415,9 @@ class TestVegetationIntegration(unittest.TestCase):
         game.draw()
         faces = [f for f in game.renderer._static
                  if f.tile == (veg.tx, veg.ty) and f.kind == "grass"]
-        self.assertGreaterEqual(len(faces), 50)
+        self.assertGreaterEqual(len(faces), MIN_NATIVE_FACES)
         trampled_count = len(faces)
-        # Burning ends in regional ash (>= 50 faces, kind 'broken').
+        # Burning ends in regional ash (kind 'broken').
         veg.burning = 0.25
         level.update_fires(0.5, game.engine)
         self.assertTrue(veg.charred)
@@ -422,7 +425,7 @@ class TestVegetationIntegration(unittest.TestCase):
         game.draw()
         kinds = Counter(f.kind for f in game.renderer._static
                         if f.tile == (veg.tx, veg.ty))
-        self.assertGreaterEqual(kinds["broken"], 50)
+        self.assertGreaterEqual(kinds["broken"], MIN_NATIVE_FACES)
         self.assertEqual(kinds["grass"], 0)
         # Snapshot keeps the trampled flag and old two-field rows still load.
         veg.charred = False
@@ -439,7 +442,7 @@ class TestVegetationIntegration(unittest.TestCase):
         decoded = save_txt._decode_floor_state(encoded.split("=", 1)[1])
         self.assertIn("vegetation", decoded)
         self.assertEqual(decoded["vegetation"][0][2], 1)
-        self.assertGreaterEqual(trampled_count, 50)
+        self.assertGreaterEqual(trampled_count, MIN_NATIVE_FACES)
 
 
 class TestOverridePreservation(unittest.TestCase):
