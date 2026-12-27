@@ -31,9 +31,8 @@ CHASM = 8
 # A dwarven statue is solid (you cannot walk through it) but it is carved open
 # enough that sight still passes: it blocks movement, never line of sight.
 STATUE = 9
-# Sewer sludge ("trutyi"): yellow-green/olive muck lying on the floor.  It is
-# walkable like shallow water, but it slows every step and conceals the hero;
-# it never blocks movement or sight.
+# Sewer sludge ("trutyi"): slime puddles on the cobbles.  It is walkable at full
+# speed and conceals the hero; it never blocks movement or sight.
 SLUDGE = 10
 
 TILE_NAMES = {
@@ -46,8 +45,8 @@ WALKABLE = frozenset({FLOOR, DOOR, WATER, STAIRS, LAVA, SLUDGE})
 # Aquatic creatures (piranhas) may stand and move only on water tiles.
 WATER_TILES = frozenset({WATER})
 SLUDGE_TILES = frozenset({SLUDGE})
-# Step interaction: wading in sludge costs more time than plain floor.
-SLUDGE_SPEED_FACTOR = 0.55
+# Step interaction: 1.0 means the puddles do not slow anybody down.
+SLUDGE_SPEED_FACTOR = 1.0
 # Sight interaction: the muck hides the hero (reduced view and aggro range).
 SLUDGE_VISION_FACTOR = 0.75
 SLUDGE_AGGRO_FACTOR = 0.70
