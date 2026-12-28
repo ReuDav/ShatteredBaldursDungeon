@@ -10,7 +10,9 @@
   - **`_boss`:** amíg a boss életcsíkja látszik.
 - A változatot a szint száma és a seed választja. Új változat hozzáadásához elég egy `_c.ogg` fájl.
 - A remixeket a játék lemezről folyamatosan olvassa (`pygame.mixer.music`), nem tölti be egészben. Egy 6 perces szám betöltve kb. 65 MB memória lenne.
-- A főmenü zenéje változatlan. A két menüremix (`menu_a.ogg`, `menu_b.ogg`) csak meghallgatásra van, nincs bekötve.
+- Kiválasztott stílus: felfedezés **A** (Mélység), feszült **A** (Üldözés), boss **B** (Végítélet). Minden régióban ez a három szól.
+- A többi változat a `tools/zene/tartalek/` mappában van. A játék nem játssza le, és az exe-be sem kerül bele. Bármelyik visszatehető az `assets/audio/remix/` mappába.
+- A főmenü zenéje változatlan, a két menüremix is a tartalékban van.
 
 ## Remixelés videokártya nélkül
 

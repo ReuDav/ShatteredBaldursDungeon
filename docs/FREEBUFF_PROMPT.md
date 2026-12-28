@@ -7,7 +7,7 @@ Az új munka két ágon van. Mindkettő a jelenlegi `main`-ből (ed38f4a) épül
 | Ág | Mi van benne |
 |---|---|
 | `feature/spd-szobak-parazs-zene` | minden kód, teszt, leírás és a zenei eszközök |
-| `feature/zene-remixek` | ugyanez, és a kész zenék is (32 OGG, kb. 107 MB) |
+| `feature/zene-remixek` | ugyanez, és a kész zenék is: 15 OGG a játékban (`assets/audio/remix/`), 17 tartalék (`tools/zene/tartalek/`), összesen kb. 107 MB |
 
 A dolgod: a `feature/zene-remixek` ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR-t nyitni és minden exe-t újraépíteni. Ha a gazdám a zenéket nem kéri a repóba, a másik ággal dolgozz: a játék remixek nélkül is működik.
 
