@@ -62,8 +62,11 @@ def _dirk() -> Mesh:
     g = _Grid()
     iron, dark = (112, 114, 120), (74, 76, 82)
     _grip(g, 5, (50, 44, 42), dark, 1)
+    g.paint((-1, 1), (-1, 1), (2, 3), (84, 60, 44))
     g.part = "guard"
     g.fill((-4, 4), (-2, 2), (6, 7), iron)
+    g.paint((3, 4), (-2, 2), (6, 7), (150, 100, 46))
+    g.paint((-4, -3), (-2, 2), (6, 7), (150, 100, 46))
     cell = 0.46 / 26
     # Straight sides, then one clean taper to a needle point.
     blade = _sweep([(0.0, 8 * cell), (0.0, 0.33), (0.0, 0.46)],
@@ -405,8 +408,8 @@ def _dart(coat=None, tip=None) -> Mesh:
     g.part = "shaft"
     g.fill(0, 0, (0, 22), WOOD)
     g.part = "fletching"
-    g.fill((-2, 2), 0, (1, 7), FEATHER)
-    g.fill(0, (-2, 2), (1, 7), FEATHER)
+    g.fill((-3, 3), 0, (1, 7), FEATHER)
+    g.fill(0, (-3, 3), (1, 7), FEATHER)
     g.part = "head"
     if coat is None:
         g.fill((-1, 1), (-1, 1), (23, 27), STEEL)
@@ -460,6 +463,11 @@ def _throwing_stone() -> Mesh:
     g.fill((-3, 7), (-5, 2), (0, 2), STONE)
     g.fill((-5, 2), (-3, 5), (4, 5), STONE)
     g.fill((-5, -1), (-1, 5), 6, STONE_LIGHT)
+    # A darker vein across the top facet, so the rock reads as split stone.
+    g.paint((-4, -2), (0, 1), 6, STONE)
+    g.paint((-3, -1), (-3, -3), 6, (166, 164, 156))
+    g.paint((-5, -5), (2, 4), 6, STONE)
+    g.paint((-2, -2), (-1, 1), 6, STONE)
     return _mesh(g, 0.155, 1.0)
 
 
@@ -493,7 +501,7 @@ def _boomerang(heavy: bool = False) -> Mesh:
     g.fill((0, long), (0, width), (0, high), wood)
     g.fill((0, width), (0, long), (0, high), wood)
     band = STONE if heavy else dark
-    for span in ((long - 2, long), (long - 8, long - 7)):
+    for span in ((long - 2, long), (long - 8, long - 7), (2, 3)):
         g.paint(span, (0, width), (0, high), band)
         g.paint((0, width), span, (0, high), band)
     if heavy:

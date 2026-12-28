@@ -1,10 +1,12 @@
-"""Surface facets for 16 thrown weapons and the sling stone.
+"""Surface facets for the sling stone, plus the source check for thrown weapons.
 
-Subdivides selected existing planar quads and recolors selected facets, keeping
-all original vertices, extents, part IDs, order and grips.  It adds no floating
-geometry, no new editable parts and no gameplay logic.  The face-index recipes
-belong to one source revision; ``source_mismatches`` reports a later change to
-the test suite, and ``_decorate`` then leaves the mesh plain.
+The 16 thrown weapons are now voxel models (``voxel_weapons_rest``) and carry
+their own built-in facets, so no extra decoration is applied to them.  The
+sling stone still uses its old builder; its planar quads are subdivided and
+recolored here, keeping all original vertices, extents, part IDs, order and
+grips.  It adds no floating geometry, no new editable parts and no gameplay
+logic.  ``source_mismatches`` reports any later model edit to the test suite,
+and ``_decorate`` then leaves the mesh plain.
 """
 import hashlib
 from dataclasses import replace
@@ -12,59 +14,40 @@ from functools import wraps
 from game.render3d.geometry import Face, Mesh, shade
 
 _COUNTS = {
-    'bolas':119, 'boomerang':50, 'curare_dart':72, 'dart':51,
-    'fishing_spear':62, 'force_cube':55, 'heavy_boomerang':70,
-    'incendiary_dart':72, 'javelin':66, 'shuriken':70,
-    'throwing_club':91, 'throwing_hammer':55, 'throwing_spear':57,
-    'throwing_stone':64, 'tipped_dart':72, 'trident':85, 'sling_stone':46,
+    'bolas':72, 'boomerang':44, 'curare_dart':46, 'dart':46,
+    'fishing_spear':50, 'force_cube':58, 'heavy_boomerang':57,
+    'incendiary_dart':46, 'javelin':38, 'shuriken':72,
+    'throwing_club':70, 'throwing_hammer':54, 'throwing_spear':52,
+    'throwing_stone':40, 'tipped_dart':46, 'trident':56, 'sling_stone':46,
 }
 
 _FINGERPRINTS = {
-    'bolas': 'b93ae4c2b77b43964f15039be2d1d5f50c411b6072e6ed0a22dfe68d39063701',
-    'boomerang': '8d05b3996cfdf62f5b137d7fe83a2c8f8dea9aa5795fe8d9d266477d8192f003',
-    'curare_dart': 'e16b4226213eab363eada5caf18d872bacb603faef76574ba4e076a3a3d05702',
-    'dart': '0f00b8e0b6dbf1a8613d710556b1b83332cc053876efa61417f9ec4b28bd454e',
-    'fishing_spear': '5ab54e714e12393b4fbe14e2794ecd3a4be6a783d0b0b1d831b31cce9ee96a0c',
-    'force_cube': '90cd15b66da9db0c06f1995cad0e84dfad8b45b055e3511209cb40625efcc8b0',
-    'heavy_boomerang': '6ad723558f4cd2a60be98f968082b370cd2c72e5b02ab78ed5d079856a0e67b9',
-    'incendiary_dart': 'd09983847fbca54a5598096202739d04cca44c4f05ac03f479f74edd639d0848',
-    'javelin': '8488ab5825bc3f7304c7adb68d0a5f5da80abd1803e4f8056557d31617e3dd08',
-    'shuriken': '074c95bbfe3964aa05641f389ab1bade969f981fcc9c5972e2d8012a49da994b',
-    'throwing_club': '93acc89bf2dd8f59fa9dd0aca24420a2bcb679317ab23503c3198d9a31f13ce0',
-    'throwing_hammer': '99ac02e87e53dae27a7410f7a1603e3b5673a1b095968cbf52e6a0947e150faf',
-    'throwing_spear': '492d3593ec05802b7102af80737fcb0e67440e1d4e69652761ff6b6c208468f3',
-    'throwing_stone': '27dc8db79a15af3381515a5b6b56abd4698be350e17410871f88cd8a4baf9b9c',
-    'tipped_dart': 'fdd29371eb9abd8a9a8e04c5728ad27315eaf3adc612b0f24d7efca5b8ae3c93',
-    'trident': '7596060948512d225c3650723b0e19a04ff34d3e627553999e80116347b0a13d',
+    'bolas': '177c3ecd1e999588f8292d845385a526bbb4d0bd8f11c336cebefc677c7c3c79',
+    'boomerang': 'd7504181576f3ed891dde182ccb0fb9b82737c6ad8381a54c98baef7bc1151cc',
+    'curare_dart': '8e7bc91438e5b9698b3637fb36a6196d01d26179ff30c0fb2efbf57d83cea3e0',
+    'dart': '165f655c7b7376c5e5e26af9038baf7f14e3d7877ddf09458642d2d082425cd1',
+    'fishing_spear': '3f5de32fca51395d87aeea43422b6d769aa2a8e7848681e87ee239cbb2d07636',
+    'force_cube': 'ee5625d8e80094a93213abed5ab1f74d957abf2fab064f9eecf6457ec0e341b2',
+    'heavy_boomerang': '4924eaa9c00461258da9ae1569f731faf9566727bc8f608ae360dca259edba0b',
+    'incendiary_dart': 'a3550b722b38907e34aae872763d38416f87707d7c839b74437efd01302f7826',
+    'javelin': 'e1bbacf0e2fec82f2ee887ebe407d84d1ca1dab380acd730f4895612c0f952ed',
+    'shuriken': 'a420cabec7e99b5262ef3c65cfa43852bf29ad8e3bf3eeee63ae90f91e4cbbcf',
+    'throwing_club': '7dad2239cfa00b1314d93cd373e2aaa91cd4a8bdbe1d26736e5f15f4ae115bfd',
+    'throwing_hammer': '919dce52c92bf9a18b74fc6367e142f01267d49504c462d115f24b67a6a8fec0',
+    'throwing_spear': 'f9e5f22aac3380951492d3b25ed4a909d3c01d8c35d0e38518e79b0681588090',
+    'throwing_stone': '01a0a7a5f2e478e7484297a02bee2a40052eb409ddce786fea01de904364e343',
+    'tipped_dart': 'c14f9156cfa5bab11b504d587bfa3482ddec18f86731dea73e84233df11704f3',
+    'trident': 'adfe4587a7ceef0b9edea2148e114b56d4c024cd21d5c5e463dfa92cb4a65709',
     'sling_stone': '8d1c894734a715db96803f08ebfd4c986d0b9f5feb258870d9722a84dfabe7a5',
 }
 
-# Model-specific original face indices: opposite broad faces of each feature.
-# A diagonal facet creates a readable ridge without changing the silhouette.
-_SPLIT = {
-    'boomerang': [1,3,21,23],
-    'heavy_boomerang': [1,3,21,23],
-    'dart': [38,40,43,45,48,50],
-    'curare_dart': [59,61,64,66,69,71],
-    'incendiary_dart': [59,61,64,66,69,71],
-    'tipped_dart': [59,61,64,66,69,71],
-    'fishing_spear': [44,46,49,51,54,56],
-    'throwing_spear': [44,46],
-    'javelin': [53,55],
-    'trident': [44,46,58,60,72,74],
-    'shuriken': [10,25,40,55],
-    'throwing_hammer': [31,33,36,38,41,43],
-}
-# Broad top faces of the two carved boomerang arms, plus the three cords.
-_STRIP = {'boomerang':[0,20], 'heavy_boomerang':[0,20], 'bolas':[26,57,88],
-          'javelin':[0,2,4,6,8,10,12], 'throwing_spear':[0,2,4,6,8,10,12]}
-# Four sides of the dark body; the inset diamond is a flush tessellation.
-_PANEL = {'force_cube':[1,2,3,4]}
+# Facet recipes.  The voxel thrown weapons have their facets built into the
+# mesh, so only the sling stone (old builder) is subdivided here.
 # Selected original triangular stone facets, not extra overlay cubes.
-_CHIPS = {'bolas': [i for start in (31,62,93) for i in range(start,start+21)],
-          'throwing_club': list(range(30,62)),
-          'throwing_stone':[0,4,8,12,16,20,24,28,32,36],
-          'sling_stone':[0,4,8,12,16,20,24]}
+_SPLIT = {}
+_STRIP = {}
+_PANEL = {}
+_CHIPS = {'sling_stone':[0,4,8,12,16,20,24]}
 
 
 def _mix(a,b,t):
@@ -82,6 +65,8 @@ def _decorate(mesh, key):
     strip = set(_STRIP.get(key, ()))
     panel = set(_PANEL.get(key, ()))
     chips = set(_CHIPS.get(key, ()))
+    if not (split or strip or panel or chips):
+        return mesh
     old_faces, old_ids = list(mesh.faces), list(mesh.face_parts)
     faces, ids = [], []
     def emit(indices, color, glow, pid):
