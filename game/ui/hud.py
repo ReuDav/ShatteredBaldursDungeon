@@ -17,6 +17,7 @@ from game.data.plants import is_seed
 from game.data.wands import is_wand, recharge_time, wand_lines, wand_summary
 from game.ui.alchemy_panel import draw_alchemy_panel
 from game.ui.talent_icons import draw_talent_icon
+from game.ui.almanac_panel import draw_almanac_panel
 from game.ui.talent_panel import draw_talent_panel
 from game.core.keybinds import ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS, key_name
 from game.core.save_txt import list_slots, save_block_reason
@@ -27,8 +28,9 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
                             proficiency_rank,
                             SHIELDS, WEAPONS, curse_level, damage_range_text,
                             enchantment_of, gear_curse_visible,
-                            gear_fully_identified, gear_row_blue,
+                            armor_value_known, gear_fully_identified, gear_row_blue,
                             gear_visible_upgrade,
+                            split_tag, visible_enchantment, visible_key,
                             is_cursed, is_helm, is_potion, is_scroll,
                             is_thrown_weapon, item_buy_price, item_display_color,
                             item_display_name, item_name, item_tier,
@@ -216,6 +218,7 @@ class HUD:
         self.slot_rects: list[tuple[pygame.Rect, str]] = []
         self.inventory_rows: list[tuple[pygame.Rect, str, str, str]] = []
         self.top_buttons: list[tuple[pygame.Rect, str]] = []
+        self.almanac_rects: list = []
         self.game_menu_buttons: list[tuple[pygame.Rect, str]] = []
         self.quit_buttons: list[tuple[pygame.Rect, str]] = []
         self.end_screen_buttons: list[tuple[pygame.Rect, str]] = []
@@ -408,7 +411,7 @@ class HUD:
             # crimson sheen; unidentified pieces never leak the modifier.
             coat = None
             if kind == "weapon":
-                enchant = enchantment_of(key)
+                enchant = visible_enchantment(key, player)
                 if enchant is not None:
                     coat = enchant.color
                 else:
@@ -708,6 +711,8 @@ class HUD:
             self._draw_proficiency_menu(surface, game, mouse_pos)
         if getattr(game, "alchemy_open", False):
             draw_alchemy_panel(self, surface, game, mouse_pos)
+        if getattr(game, "almanac_open", False):
+            draw_almanac_panel(self, surface, game, mouse_pos)
         if getattr(game, "talent_menu", False):
             draw_talent_panel(self, surface, game, mouse_pos)
         if getattr(game, "throw_aim", None) is not None:
@@ -855,11 +860,13 @@ class HUD:
         camera_label = ("Követő" if getattr(game, "camera_mode", "follow") == "follow"
                         else "Szabad")
         entries = (
+            ("search", f"Keresés [{key_name(game.keybinds.key('search'))}]", False),
+            ("almanac", f"Almanach [{key_name(game.keybinds.key('almanac'))}]", False),
             ("camera", camera_label, False),
             ("save", "Mentés", blocked),
             ("menu", "Menü", False),
         )
-        x = VIEW_W - 336
+        left = x = VIEW_W - 336
         # Keep the camera/save/menu row under the minimap whatever height it
         # has (the minimap is resizable and its height is persisted).
         top = 176
@@ -867,7 +874,10 @@ class HUD:
         if minimap is not None:
             top = max(top, minimap.rect.bottom + 8)
         for action, label, disabled in entries:
-            rect = pygame.Rect(x, top, 104, 24)
+            wide = action in ("search", "almanac")
+            if action == "camera":          # second row
+                x, top = left, top + 30
+            rect = pygame.Rect(x, top, 160 if wide else 104, 24)
             hover = rect.collidepoint(mouse_pos) and not disabled
             T.panel(surface, rect, (44, 36, 26) if hover else (28, 24, 19),
                     T.GOLD_BRIGHT if hover else
@@ -883,7 +893,7 @@ class HUD:
             # them through the panel above.
             if not modal:
                 self.top_buttons.append((rect, action))
-            x += 112
+            x += rect.width + 8
 
     def _draw_status_chips(self, surface, player, pos) -> None:
         x, y = pos
@@ -1601,7 +1611,7 @@ class HUD:
             available.append((index, entry))
         available.sort(key=lambda pair: (
             -upgrade_of(pair[1]["key"]),
-            -int(curse_level(pair[1]["key"]) > 0), pair[0]))
+            pair[0]))
         buy_entries = [("buy", index, entry) for index, entry in available]
         buy_entries += [("resale", index, entry) for index, entry in displayed]
 
@@ -1614,14 +1624,14 @@ class HUD:
             else:
                 price = int(entry.get("display_price") or 0)
                 if price <= 0:
-                    price = int(item_buy_price(key, game.floor))
+                    price = int(item_buy_price(visible_key(key, player), game.floor))
             affordable = player.gold >= price
             if tag == "resale":
                 self._inventory_row_fill(
                     surface, cell, upgrade_of(key), False, hover,
                     UPGRADE_GREEN if upgrade_of(key) else
                     (T.GOLD_BRIGHT if hover else (70, 96, 76)),
-                    cursed=bool(entry.get("cursed")) or is_cursed(key))
+                    cursed=is_cursed(visible_key(key, player)))
             else:
                 self._inventory_row_fill(
                     surface, cell, upgrade_of(key), False, hover,
@@ -1672,7 +1682,8 @@ class HUD:
             elif base in CONSUMABLES or base in KEYS:
                 sell_entries.append(("consumable", key))
         sell_entries.sort(key=lambda pair: (
-            -upgrade_of(pair[1]), 0 if pair[1] in worn else 1, pair[1]))
+            -upgrade_of(pair[1]), 0 if pair[1] in worn else 1,
+            visible_key(pair[1], player), split_tag(pair[1])[1]))
 
         def draw_goods(cell, visible, payload, hover) -> None:
             kind, key = payload
@@ -1797,7 +1808,7 @@ class HUD:
                 warn = " (hamarosan eltörik!)" if dur_left <= 1 else ""
                 description = (f"Tartósság: {dur_left}/{dur_max} találat"
                                f"{warn}. " + description)
-            enchant = enchantment_of(key)
+            enchant = visible_enchantment(key, player)
             if enchant is not None:
                 description = f"{enchant.name} bűvölet: {enchant.description} {description}"
             full = player.gear_fully_identified(key)
@@ -1834,7 +1845,7 @@ class HUD:
             color = entry.color
             title = item_display_name(key, player)
             description = item_description(key)
-            enchant = enchantment_of(key)
+            enchant = visible_enchantment(key, player)
             if enchant is not None:
                 description = f"{enchant.name} bűvölet: {enchant.description} {description}"
             full = player.gear_fully_identified(key)
@@ -1848,8 +1859,9 @@ class HUD:
             owned = player.item_count(key)
             status = (("felszerelve" if equipped else "a hátizsákban") if owned
                       else "megvásárolható")
-            if not full:
-                stat_line = HIDDEN_UPGRADE_TEXT
+            if not armor_value_known(key, player):
+                # Nobody knows yet: only what this kind usually offers.
+                stat_line = f"{protection_text(entry.ac_mod, 0)} körül, felvéve derül ki"
                 if owned:
                     stat_line += f" · készlet {owned}"
                 stat_line += f" · {status}"
@@ -1918,8 +1930,9 @@ class HUD:
 
         preview = pygame.Rect(rect.x + 10, rect.y + 10, 112, height - 20)
         T.panel(surface, preview, (11, 10, 9), T.GOLD_DIM, 1, inner=False)
-        enchant = enchantment_of(key)
-        curse = curse_level(key)
+        enchant = visible_enchantment(key, player)
+        curse = curse_level(visible_key(key, player))
+        upgrade = gear_visible_upgrade(key, player) if kind != "consumable" else 0
         preview_coat = enchant.color if enchant is not None else None
         if preview_coat is None and split_upgrade(key)[0] == "whip":
             from game.render3d.whip import visual_signature
@@ -2008,7 +2021,8 @@ class HUD:
             # above every carried item, then the last upgraded piece.
             entries.sort(key=lambda pair: (0 if pair[0] in worn else 1,
                                            0 if pair[0] == last_upgraded else 1,
-                                           pair[0]))
+                                           visible_key(pair[0], player),
+                                           split_tag(pair[0])[1]))
         col_w = (panel.width - 78) // 2
         revealed = (panel.bottom - 74) - (panel.y + 98)
         per_page = max(1, revealed // 42)
@@ -2054,7 +2068,7 @@ class HUD:
                     detail += " · MAX"
                 T.text(surface, detail, (rect.x + 10, rect.y + 22), 10,
                        T.PARCHMENT_DIM)
-                enchant = enchantment_of(key)
+                enchant = visible_enchantment(key, player)
                 if enchant is not None or curse:
                     self._enchant_badge(
                         surface, pygame.Rect(rect.right - 24, rect.y + 10, 18, 18),
@@ -2793,6 +2807,7 @@ class HUD:
             ("Szünetben a parancsok sorba állnak", T.PARCHMENT_DIM),
             ("Q — fegyvercsere · E — ghoul-tetem", T.PARCHMENT),
             ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
+            ("R — keresés (rejtett ajtók, csapdák) · J — almanach", T.PARCHMENT),
             ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
             ("Egér a képernyő szélén — kamera tolása", T.PARCHMENT),

@@ -2,15 +2,21 @@
 from __future__ import annotations
 import math
 from game.render3d.geometry import Color, Mesh, shade
-from game.render3d.detail_kit import ball, combine, fringe, glowing, hand, hloft, loft, panel, spike, tube
+from game.render3d.detail_kit import ball, combine, fringe, glowing, hand, hloft, loft, panel, slab, spike, tube
 
 
 # Molten red, shared by the gnoll brutes and the necromancer's skeleton.
 RAGE_EYE: Color = (255, 46, 34)
+# A brute that refused to die: nothing is left in them but white fire.
+RISEN_EYE: Color = (255, 255, 255)
 
 
 def build_gnoll(color: Color, accent: Color | None = None,
-                rage_eyes: bool = False) -> Mesh:
+                eyes: Color | None = None, soldier: bool = False) -> Mesh:
+    """``eyes``: the colour they burn in, plain black ones without it.
+
+    ``soldier`` leaves out what boots, clothes and a helmet would cover.
+    """
     fur = color
     dark = accent or shade(fur, .66)
     bone = (222, 208, 186)
@@ -24,6 +30,8 @@ def build_gnoll(color: Color, accent: Color | None = None,
         ankle=(sign*.135,-.025,.075)
         mesh.add(tube([hip,knee,ankle], [.078,.060,.043], shade(fur,.88),
                       sides=7,tones=(1.0,.91)))
+        if soldier:
+            continue
         mesh.add(hloft([(.16,.045,.029,sign*.135,.034),(.09,.082,.044,sign*.135,.045),
                         (-.04,.065,.049,sign*.135,.05)], shade(fur,.67), sides=7))
         for claw in (-1, 1):
@@ -65,21 +73,22 @@ def build_gnoll(color: Color, accent: Color | None = None,
     for sign in (-1, 1):
         ear=[(sign*.085,.035,1.095),(sign*.18,.025,1.08),
              (sign*.157,.01,1.245),(sign*.105,.025,1.21)]
-        mesh.add(combine(panel(ear,shade(fur,.90),thickness=.014),
-                         panel([(sign*.106,.052,1.103),(sign*.158,.05,1.095),
-                                (sign*.145,.035,1.19)],shade(dark,1.05))))
-        if rage_eyes:
+        if not soldier:
+            mesh.add(combine(panel(ear,shade(fur,.90),thickness=.014),
+                             panel([(sign*.106,.052,1.103),(sign*.158,.05,1.095),
+                                    (sign*.145,.035,1.19)],shade(dark,1.05))))
+        if eyes is not None:
             # Bigger, burning eyes under a heavy brow ridge.
-            mesh.add(combine(glowing(ball((sign*.097,.182,1.03),.034,RAGE_EYE,ry=.018,
+            mesh.add(combine(glowing(ball((sign*.097,.182,1.03),.034,eyes,ry=.018,
                                           rz=.027,segments=6,rings=3),1.0),
                              tube([(sign*.045,.185,1.052),(sign*.145,.165,1.078)],
                                   .019,shade(dark,.8),sides=4)))
             continue
-        mesh.add(combine(ball((sign*.097,.177,1.03),.026,(242,206,92),ry=.016,
+        mesh.add(combine(ball((sign*.097,.177,1.03),.028,(16,13,14),ry=.017,
                               rz=.022,segments=6,rings=3),
-                         ball((sign*.098,.192,1.03),.011,(34,30,28),ry=.005,
-                              rz=.013,segments=4,rings=2)))
-    for index in range(4):
+                         ball((sign*.104,.192,1.040),.006,(150,146,150),ry=.003,
+                              rz=.006,segments=4,rings=2)))
+    for index in range(0 if soldier else 4):
         z=1.09-index*.10
         y=-.08-index*.025
         mesh.add(spike((0,y,z),(0,y-.10,z+.10),.065,shade(dark,.92),sides=5))
@@ -90,6 +99,8 @@ def build_gnoll(color: Color, accent: Color | None = None,
                      spike((sx,sy,1.43),(sx,sy,1.63),.057,(150,152,158),sides=5)))
     mesh.add(combine(*[tube([(sx,sy,z),(sx,sy,z+.014)],.026,leather,sides=6)
                        for z in (.40,.44,.48)]))
+    if soldier:
+        return mesh
     # Extra markings remain separate editable parts, after original IDs.
     mesh.add(combine(*[ball((x,y,z),.025,shade(dark,.95),ry=.009,rz=.021,
                             segments=4,rings=2)
@@ -101,49 +112,151 @@ def build_gnoll(color: Color, accent: Color | None = None,
 
 def build_gnoll_brute(color: Color, accent: Color | None = None) -> Mesh:
     """The common gnoll's bigger cousin with burning red eyes."""
-    return build_gnoll(color, accent, rage_eyes=True)
+    return build_gnoll(color, accent, eyes=RAGE_EYE)
 
 
-def build_armored_brute(color: Color, accent: Color | None = None) -> Mesh:
-    """A gnoll brute in scale mail: overlapping steel scales, straps, pauldrons."""
-    mesh = build_gnoll((158, 118, 76), accent, rage_eyes=True)
-    steel = (134, 142, 154)
-    leather = (84, 58, 38)
-    # Torso ellipses of build_gnoll, swollen just enough to sit over the fur.
-    rows = ((.455,.205,.150,.0), (.525,.212,.160,.012), (.595,.226,.168,.026),
-            (.665,.246,.172,.044), (.735,.250,.170,.058))
-    parts = [loft([(.40,.200,.145,0,-.008),(.52,.198,.143,0,.01),(.66,.232,.155,0,.042),
-                   (.775,.215,.145,0,.062)],shade(steel,.62),sides=10,
-                  cap_bottom=False,cap_top=False)]
-    count = 14
-    for row, (z, rx, ry, cy) in enumerate(rows):
-        for index in range(count):
-            a = math.tau*(index + .5*(row % 2))/count
-            half = math.pi/count*1.06
-            def at(angle, height, swell):
-                return (math.cos(angle)*rx*swell, cy+math.sin(angle)*ry*swell, height)
-            tone = shade(steel, (.86,1.0,1.14)[(index*5+row*3) % 3])
-            # A rounded scale: wide at the top, pointed at its free lower edge.
-            parts.append(panel([at(a-half,z+.045,1.0),at(a-half*.8,z-.022,1.05),
-                                at(a,z-.052,1.08),at(a+half*.8,z-.022,1.05),
-                                at(a+half,z+.045,1.0)][::1],tone))
-    mesh.add(combine(*parts))
-    pads = []
-    for sign in (-1,1):
-        for step in range(3):
-            pads.append(ball((sign*(.215+.030*step),.036,.775-.052*step),
-                             .098-.006*step,shade(steel,1.12-.13*step),ry=.105,rz=.046,
-                             segments=8,rings=3))
-        pads.append(tube([(sign*.10,.19,.80),(sign*.155,.215,.60),(sign*.14,.17,.47)],
-                         .016,leather,sides=4))
-    mesh.add(combine(*pads))
-    mesh.add(combine(loft([(.425,.212,.156,0,-.003),(.468,.214,.158,0,.002)],leather,
-                          sides=10,cap_bottom=False,cap_top=False),
-                     panel([(-.045,.166,.425),(.045,.166,.425),(.045,.168,.475),
-                            (-.045,.168,.475)],(206,170,92),thickness=.012)))
-    # Mail skirt of hanging splints below the belt.
-    mesh.add(fringe(.425,.205,.150,.13,shade(steel,.9),count=12,seed=5))
-    # Bracers.
-    mesh.add(combine(*[tube([(sign*.283,.062,.535),(sign*.297,.12,.455 if sign>0 else .40)],
-                            [.062,.052],shade(steel,.95),sides=7) for sign in (-1,1)]))
+def build_gnoll_brute_risen(color: Color, accent: Color | None = None) -> Mesh:
+    return build_gnoll(color, accent, eyes=RISEN_EYE)
+
+
+LACQUER: Color = (52, 54, 62)
+CLOTH: Color = (172, 32, 36)
+GOLD: Color = (214, 174, 88)
+
+
+def _ring_plates(z, rx, ry, cy, height, color, count, start, end, flare=1.12):
+    """One row of overlapping plates along a part of an ellipse."""
+    parts = []
+    for index in range(count):
+        a, b = (start + (end - start) * (index + k) / count for k in (-.04, 1.04))
+        tone = shade(color, 1.12 if index % 2 else .94)
+        parts.append(panel([(math.cos(a)*rx, cy+math.sin(a)*ry, z),
+                            (math.cos(a)*rx*flare, cy+math.sin(a)*ry*flare, z-height),
+                            (math.cos(b)*rx*flare, cy+math.sin(b)*ry*flare, z-height),
+                            (math.cos(b)*rx, cy+math.sin(b)*ry, z)], tone, thickness=.010))
+    return parts
+
+
+def _kabuto() -> list[Mesh]:
+    """Ribbed bowl, peak, flared neck guard and a golden crescent."""
+    cy = .045
+    bowl = [(1.070,.182,.178,0,cy), (1.130,.176,.170,0,cy), (1.195,.138,.132,0,cy),
+            (1.238,.070,.066,0,cy)]
+    parts = [combine(loft(bowl, LACQUER, sides=12, tones=(1.0,1.18,1.36), cap_bottom=False),
+                     ball((0,cy,1.245), .030, GOLD, rz=.022, segments=6, rings=3))]
+    ribs = []
+    for index in range(6):
+        a = math.tau*(index+.5)/6
+        ribs.append(tube([(math.cos(a)*rx*1.02, cy+math.sin(a)*ry*1.02, z)
+                          for z, rx, ry, _x, _y in bowl], .008, shade(LACQUER, 1.75), sides=3, caps=False))
+    parts.append(combine(*ribs))
+    # The rim, and a peak over the burning eyes.
+    parts.append(loft([(1.056,.190,.186,0,cy),(1.082,.190,.186,0,cy)], CLOTH, sides=12,
+                      cap_bottom=False, cap_top=False))
+    peak = [(math.radians(a), r) for a, r in ((35,1.0),(62,1.36),(90,1.48),(118,1.36),(145,1.0))]
+    parts.append(panel([(math.cos(a)*.186*r, cy+math.sin(a)*.182*r, 1.076-.035*(r-1.0))
+                        for a, r in peak], shade(LACQUER, 1.25), thickness=.014))
+    # Neck guard: three widening rows from ear to ear behind the head.
+    for row in range(3):
+        grow = 1.0 + .13*row
+        parts.append(combine(*_ring_plates(1.066-.052*row, .204*grow, .200*grow, cy, .060,
+                                           (LACQUER, CLOTH, LACQUER)[row], 6,
+                                           math.radians(152), math.radians(388))))
+    for sign in (-1, 1):
+        # Blades turned back beside the face, then the crescent on the brow.
+        parts.append(panel([(sign*.176,.110,1.070),(sign*.262,.128,1.030),
+                            (sign*.270,.136,1.110),(sign*.190,.116,1.128)][::sign],
+                           CLOTH, thickness=.012))
+        parts.append(tube([(sign*.012,.222,1.128),(sign*.085,.232,1.165),
+                           (sign*.142,.226,1.255),(sign*.150,.214,1.370)],
+                          [.020,.026,.020,.004], GOLD, sides=5, flat=.45))
+    parts.append(ball((0,.226,1.130), .034, shade(GOLD, 1.08), ry=.016, segments=8, rings=3))
+    return parts
+
+
+def _heater_shield(x: float, y: float, z: float) -> list[Mesh]:
+    """A medium shield on the left forearm, facing forward."""
+    outline = [(-.170,.215),(.170,.215),(.176,.020),(.112,-.140),(0,-.245),(-.112,-.140),
+               (-.176,.020)]
+    def plate(scale, depth, color, thick):
+        return panel([(x-u*scale, y+depth-abs(u)*.16, z+v*scale) for u, v in outline],
+                     color, thickness=thick)
+    cross = [panel([(x-a*w-b*.022,y+.040,z+.17),(x-a*w+b*.022,y+.040,z+.17),
+                    (x-a*w+b*.022,y+.040,z-.19),(x-a*w-b*.022,y+.040,z-.19)][::-1],
+                   GOLD, thickness=.008) for a, w, b in ((0,0,1),)]
+    return [combine(plate(1.0,.0,shade(LACQUER,1.5),.024), plate(.86,.020,CLOTH,.012)),
+            combine(*cross, ball((x,y+.045,z+.02),.052,GOLD,ry=.030,segments=8,rings=3))]
+
+
+def build_armored_brute(color: Color, accent: Color | None = None,
+                        eyes: Color = RAGE_EYE) -> Mesh:
+    """A gnoll soldier: red clothes, boots, kabuto, medium shield and spear."""
+    mesh = build_gnoll((158, 118, 76), accent, eyes=eyes, soldier=True)
+    dark = shade(CLOTH, .66)
+    # Wide red trousers tucked into laced boots.
+    for sign in (-1, 1):
+        mesh.add(tube([(sign*.120,-.012,.44),(sign*.150,.035,.27),(sign*.140,.0,.185)],
+                      [.098,.098,.074], CLOTH, sides=8, tones=(1.0,.88)))
+        mesh.add(loft([(.030,.074,.080,sign*.137,-.008),(.13,.080,.086,sign*.141,.002),
+                       (.235,.096,.098,sign*.146,.014)], (64,44,32), sides=8,
+                      tones=(.95,1.15)))
+        mesh.add(combine(hloft([(.175,.052,.034,sign*.137,.040),(.10,.070,.050,sign*.137,.052),
+                                (-.02,.070,.062,sign*.137,.064),(-.085,.052,.050,sign*.137,.052)],
+                               (64,44,32), sides=8),
+                         loft([(0.0,.074,.138,sign*.137,.045),(.020,.074,.138,sign*.137,.045)],
+                              (30,24,22), sides=8),
+                         *[tube([(sign*.139-.040,.082,h),(sign*.139+.040,.082,h)], .008,
+                                (186,150,96), sides=4) for h in (.105,.140,.175)]))
+    # Tunic with a crossed collar, a sash and a split skirt.
+    mesh.add(loft([(.405,.200,.148,0,-.008),(.50,.206,.152,0,.006),(.62,.236,.168,0,.032),
+                   (.735,.262,.176,0,.050),(.822,.170,.126,0,.060)], CLOTH, sides=12,
+                  tones=(.84,.95,1.05,1.12), cap_bottom=False))
+    mesh.add(combine(*[tube([(sign*.125,.165,.800),(sign*.045,.226,.700),(-sign*.060,.206,.585)],
+                            [.020,.022,.018], (232,214,184) if sign > 0 else dark, sides=4,
+                            flat=.5) for sign in (1,-1)]))
+    mesh.add(combine(loft([(.425,.204,.150,0,-.004),(.492,.202,.150,0,.004)], LACQUER, sides=12,
+                          cap_bottom=False, cap_top=False),
+                     ball((0,.156,.458), .038, GOLD, ry=.018, segments=8, rings=3)))
+    for sign in (-1, 1):
+        for front in (1, -1):
+            a = .012
+            rows = [(.430,.186,.140),(.300,.214,.176),(.215,.226,.196)]
+            for (z1,rx1,ry1), (z2,rx2,ry2) in zip(rows, rows[1:]):
+                points = [(sign*a, front*ry1-.005, z1), (sign*rx1*.92, front*ry1*.30, z1),
+                          (sign*rx2*.92, front*ry2*.34, z2), (sign*.035, front*ry2-.005, z2)]
+                mesh.add(panel(points if sign*front < 0 else points[::-1],
+                               shade(CLOTH, .92 if z1 > .4 else .78), thickness=.010))
+    # Lamellar cuirass over the tunic, laced in gold.
+    for row in range(3):
+        z = .735-.070*row
+        swell = (.272,.258,.242)[row]
+        mesh.add(combine(*_ring_plates(z, swell, .186-.005*row, .052-.014*row, .078,
+                                       LACQUER, 4, math.radians(22), math.radians(158), 1.03),
+                         *_ring_plates(z, swell, .186-.005*row, .052-.014*row, .078,
+                                       LACQUER, 4, math.radians(202), math.radians(338), 1.03)))
+    mesh.add(combine(*[tube([(x,.248-abs(x)*.35,.735),(x,.222-abs(x)*.35,.525)], .007, GOLD,
+                            sides=4) for x in (-.09,0,.09)]))
+    # Hanging shoulder guards and red sleeves.
+    for sign in (-1, 1):
+        plates = []
+        for row in range(4):
+            z, out = .790-.060*row, sign*(.232+.022*row)
+            plates.append(slab((out,.040,z-.024), .026, .190+.008*row, .062,
+                               (LACQUER, CLOTH)[row % 2], yaw=0.0, pitch=0.0, bevel=.006))
+        mesh.add(combine(ball((sign*.215,.038,.785), .072, shade(LACQUER,1.3), ry=.092, rz=.036,
+                              segments=8, rings=3)))
+        mesh.add(combine(*plates))
+        wrist = (.287,.120,.468) if sign > 0 else (.290,.088,.415)
+        mesh.add(tube([(sign*.222,.036,.715),(sign*.278,.046,.555),(sign*wrist[0],*wrist[1:])],
+                      [.082,.070,.060], CLOTH, sides=8, tones=(1.05,.9)))
+        mesh.add(tube([(sign*wrist[0]*.985,wrist[1]*.80,wrist[2]+.035),(sign*wrist[0]*1.01,*wrist[1:])],
+                      [.066,.060], LACQUER, sides=8))
+    for part in _kabuto():
+        mesh.add(part)
+    for part in _heater_shield(-.330, .215, .520):
+        mesh.add(part)
     return mesh
+
+
+def build_armored_brute_risen(color: Color, accent: Color | None = None) -> Mesh:
+    return build_armored_brute(color, accent, RISEN_EYE)

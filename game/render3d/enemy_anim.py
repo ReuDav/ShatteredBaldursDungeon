@@ -134,6 +134,8 @@ RIGS: dict[str, dict] = {
 }
 # Variants keep the bones of the creature they were built from.
 RIGS["gnoll_brute"] = RIGS["armored_brute"] = RIGS["gnoll"]
+RIGS["mimic_gold"] = RIGS["mimic_diamond"] = RIGS["mimic"]
+RIGS["gnoll_shaman"] = RIGS["cultist"]
 RIGS["bone_skeleton"] = RIGS["skeleton"]
 RIGS["swarm"] = dict(style="burst")
 

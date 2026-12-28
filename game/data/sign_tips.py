@@ -59,7 +59,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
     "caves": (
         "A barlangi denevér gyors, de törékeny; egy-két találat elég neki.",
         "A gnoll vadállat erős ütéseket mér; pajzzsal csökkentsd a sebzést.",
-        "A páncélozott vadállat vastag páncélja elnyeli a kisebb sebzést; nagyobb erővel törj át rajta.",
+        "A páncélos gnoll vadállat vastag páncélja elnyeli a kisebb sebzést; nagyobb erővel törj át rajta.",
         "A gnoll sámán távolról lő; keress fedezetet, vagy rohanj rá gyorsan.",
         "A barlangi szövő mérgez; ellenmérget vigyél magaddal.",
         "A kőomlás csapda kábulást okoz és sebez; a repedt mennyezet alatt ne állj meg.",

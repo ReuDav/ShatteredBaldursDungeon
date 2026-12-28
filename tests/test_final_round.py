@@ -315,6 +315,7 @@ class TestResaleDisplay(unittest.TestCase):
         shop = game.level.shop
         cursed = with_curse("longsword", 2)
         game.player.add_item(cursed, 1)
+        game.player.equipped_gear_seen.add(cursed)      # worn once: known
         # No prior purchase: the cursed sale still enters the shop list.
         self.assertTrue(game._shop_sell(cursed))
         entry = next((row for row in shop["stock"]

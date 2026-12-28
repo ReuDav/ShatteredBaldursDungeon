@@ -46,7 +46,8 @@ from game.render3d.creature_models import (  # stage 10 detailed humanoids
     build_ripper as _build_ripper,
     build_crab as _build_crab,
     build_golem as _build_golem,
-    build_mimic as _build_mimic,
+    build_gnoll_shaman as _build_gnoll_shaman, build_mimic as _build_mimic, build_mimic_diamond as _build_mimic_diamond,
+    build_mimic_gold as _build_mimic_gold,
     build_yog_spawn as _build_yog_spawn,
 )
 
@@ -853,42 +854,6 @@ def _build_chest(opened: bool = False) -> Mesh:
                         rings=3, z0=0.20),
                  offset=(sign * 0.045, -0.272, 0.0))
     _chest_panel_detail(mesh, wood, metal, closed=not opened)
-    return mesh
-
-
-def _build_chest_locked(color: Color, accent: Color | None = None) -> Mesh:
-    """Locked vault chest: heavy iron bands, a padlock and a gold trim."""
-    mesh = Mesh()
-    wood = (86, 54, 30)
-    iron = (104, 106, 112)
-    mesh.add(box(0.74, 0.48, 0.36, wood, z0=0.0))
-    mesh.add(wedge(0.76, 0.48, 0.20, shade(wood, 1.08), z0=0.36))
-    for x in (-0.30, 0.0, 0.30):
-        mesh.add(box(0.07, 0.50, 0.40, iron, z0=0.0), offset=(x, 0.0, 0.0))
-    for z in (0.04, 0.30):
-        mesh.add(box(0.80, 0.07, 0.07, iron, z0=z), offset=(0.0, -0.235, 0.0))
-    # Padlock plate and the keyhole the floor key fits into.
-    mesh.add(box(0.20, 0.08, 0.24, (188, 158, 78), z0=0.18),
-             offset=(0.0, -0.26, 0.0))
-    mesh.add(box(0.05, 0.09, 0.10, (28, 22, 16), z0=0.22),
-             offset=(0.0, -0.30, 0.0))
-    mesh.add(ring(0.09, 0.02, (214, 186, 96), segments=10, z0=0.0)
-             .rotated_x(math.pi / 2), offset=(0.0, -0.302, 0.39))
-    # Add seams and lid strips after the original parts to keep their IDs.
-    for x in (-0.16, 0.16):
-        mesh.add(box(0.022, 0.018, 0.23, shade(wood, 0.65), z0=0.075),
-                 offset=(x, -0.243, 0.0))
-    for y in (-0.19, 0.19):
-        for sign in (-1, 1):
-            xa, xb = sorted((sign * 0.02, sign * 0.36))
-            za, zb = (0.561 - 0.20 / 0.38 * abs(xa),
-                      0.561 - 0.20 / 0.38 * abs(xb))
-            verts = [(xa,y-0.022,za),(xb,y-0.022,zb),
-                     (xb,y+0.022,zb),(xa,y+0.022,za)]
-            mesh.add(Mesh(verts,[Face((0,1,2,3),shade(iron,1.12))]))
-    for sign in (-1, 1):
-        mesh.add(box(0.06, 0.15, 0.055, shade(iron,1.12), z0=0.16),
-                 offset=(sign * 0.37, 0.0, 0.0))
     return mesh
 
 
@@ -4203,6 +4168,8 @@ def _build_item_stone_gauntlet(color: Color, accent: Color | None = None) -> Mes
 from game.render3d.gnoll_model import (
     build_armored_brute as _build_armored_brute, build_gnoll as _build_gnoll,
     build_gnoll_brute as _build_gnoll_brute,
+    build_armored_brute_risen as _build_armored_brute_risen,
+    build_gnoll_brute_risen as _build_gnoll_brute_risen,
 )
 
 
@@ -4331,6 +4298,7 @@ _BUILDERS = {
     "goblin": _build_goblin,
     "zombie": _build_zombie,
     "cultist": _build_cultist,
+    "gnoll_shaman": _build_gnoll_shaman,
     "evoker": _build_evoker,
     "abyss_mage": _build_abyss_mage,
     "bat": _build_bat,
@@ -4340,6 +4308,8 @@ _BUILDERS = {
     "gnoll": _build_gnoll,
     "gnoll_brute": _build_gnoll_brute,
     "armored_brute": _build_armored_brute,
+    "gnoll_brute_risen": _build_gnoll_brute_risen,
+    "armored_brute_risen": _build_armored_brute_risen,
     "swarm": _build_swarm,
     "bone_skeleton": _build_bone_skeleton,
     "crab": _build_crab,
@@ -4430,9 +4400,10 @@ _BUILDERS = {
     "entity_lod": _build_entity_lod,
     "chest": lambda c, a=None: _build_chest(False),
     "chest_open": lambda c, a=None: _build_chest(True),
-    "chest_locked": _build_chest_locked,
     "mimic_chest": _build_mimic_chest,
     "mimic": _build_mimic,
+    "mimic_gold": _build_mimic_gold,
+    "mimic_diamond": _build_mimic_diamond,
     "well": _build_well,
     "shopkeeper": _build_shopkeeper,
     "throne": _build_throne,
@@ -4594,7 +4565,12 @@ for _scroll_key, _scroll_rune in SCROLL_RUNES.items():
     _BUILDERS[f"item_scroll_{_scroll_key}"] = _build_item_scroll_rune(_scroll_rune)
 
 # Every trap gets its own recognisable floor model.
-from game.render3d.trap_models import TRAP_BUILDERS  # noqa: E402
+from game.render3d.trap_models import TRAP_BUILDERS, build_sheep  # noqa: E402
+
+_BUILDERS["sheep"] = build_sheep
+from game.render3d.chest_models import BUILDERS as _CHEST_BUILDERS  # noqa: E402
+
+_BUILDERS.update(_CHEST_BUILDERS)
 
 for _trap_key, _trap_builder in TRAP_BUILDERS.items():
     _BUILDERS[f"trap_{_trap_key}"] = _trap_builder
@@ -4697,6 +4673,10 @@ BAT_MODEL_SCALE = 0.42
 DM300_MODEL_SCALE = 1.30
 
 
+#: Creatures that get up once more, and look it.
+RISEN_SPRITES = frozenset(("gnoll_brute", "armored_brute"))
+
+
 def model_for_entity(entity) -> tuple[Mesh, float]:
     """Return the mesh and a world scale for an entity."""
     sprite = getattr(entity, "sprite", "humanoid")
@@ -4715,6 +4695,8 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
             getattr(entity, "helm_key", None),
             getattr(entity, "weapon_key", None))
     else:
+        if getattr(entity, "raging", False) and sprite in RISEN_SPRITES:
+            sprite = f"{sprite}_risen"          # white eyes in the second life
         mesh = build_model(sprite, color, accent)
     scale = max(0.55, min(4.5, getattr(entity, "radius", 11) / 11.0))
     if sprite == "goo":

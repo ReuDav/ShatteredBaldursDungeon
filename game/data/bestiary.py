@@ -221,13 +221,14 @@ _add_family_variants({
         dice=Dice(1, 10, 1), cooldown=1.15, xp=48, color=(158, 118, 76),
         scale=1.14)),
     "armored_brute": ("gnoll", dict(
-        # 1.35x the HP and the damage of a plain brute, in scale mail.
-        name="Páncélozott vadállat", hp=54, ac=5, thac0=18, speed=2.4,
+        # 1.35x the HP and the damage of a plain brute: a soldier with kabuto,
+        # medium shield and spear.
+        name="Páncélos gnoll vadállat", hp=54, ac=5, thac0=18, speed=2.4,
         damage_scale=1.35, sprite="armored_brute",
         dice=Dice(1, 10, 1), windup=0.32, cooldown=1.2, reach=1.45, xp=58,
         color=(140, 128, 112), flat_dr=3, scale=1.18)),
     "gnoll_shaman": ("cultist", dict(
-        name="Gnoll sámán", hp=30, ac=8, thac0=19, speed=2.1, dice=Dice(2, 6),
+        name="Gnoll sámán", sprite="gnoll_shaman", hp=30, ac=8, thac0=19, speed=2.1, dice=Dice(2, 6),
         windup=0.6, cooldown=2.0, xp=52, color=(168, 132, 92),
         projectile_speed=340.0, traits=("gnoll",), preferred_range=5.0)),
     "cave_spinner": ("spider", dict(
@@ -444,11 +445,19 @@ def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = 
     return monster
 
 
-def make_mimic(x: float, y: float, floor: int = 1) -> Monster:
+#: rank -> name, life, extra damage per floor, colour
+MIMIC_RANKS = (("Mimic", 1.0, 0.0, (118, 84, 70)),
+               ("Arany mimic", 1.5, 0.20, (214, 168, 76)),
+               ("Gyémánt mimic", 2.0, 0.35, (120, 196, 236)))
+
+
+def make_mimic(x: float, y: float, floor: int = 1, rank: int = 0) -> Monster:
     """A chest-mimic scaled to the depth of the floor it ambushes on.
 
     Much tougher than a normal chest reward: it hits hard, soaks a little
     damage and carries real D&D stats (AC/THAC0) that grow with the floor.
+    ``rank`` 1 copies a gold-locked chest, 2 a diamond-locked one: tougher,
+    quicker and harder hitting.
     """
     mimic = make_monster("mimic", x, y, floor)
     depth = max(1, int(floor))
@@ -467,4 +476,15 @@ def make_mimic(x: float, y: float, floor: int = 1) -> Monster:
     mimic.ai_kind = "melee"
     mimic.aggro_range = 9.5
     mimic.traits = tuple(mimic.traits) + ("mimic",)
+    if rank:
+        name, life, bite, color = MIMIC_RANKS[rank]
+        mimic.name, mimic.color = name, color
+        mimic.sprite = ("mimic", "mimic_gold", "mimic_diamond")[rank]
+        mimic.max_hp = mimic.hp = round(mimic.max_hp * life)
+        mimic.ac = max(0, mimic.ac - rank)
+        mimic.thac0 = max(4, mimic.thac0 - rank)
+        mimic.flat_dr += 2 * rank
+        mimic.speed *= 1.0 + 0.10 * rank
+        mimic.attack = replace(mimic.attack, dice=Dice(
+            2, 6, mimic.attack.dice.bonus + rank + round(depth * bite)))
     return mimic

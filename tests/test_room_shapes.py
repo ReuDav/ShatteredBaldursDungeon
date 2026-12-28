@@ -263,7 +263,7 @@ class TestDangers(unittest.TestCase):
         player = Player(trap.x, trap.y, "harcos")
         level.entities[:] = [player]
         engine = CombatEngine(level, player, CombatLog(), seed=1)
-        engine._apply_trap_effect(trap, False, (0, 0, 0))
+        engine.trigger_trap(trap)
         self.assertTrue(engine.hero_fall)
 
     def test_sentry_stays_put_and_shoots(self):

@@ -24,8 +24,14 @@ from game.data.wands import (WANDS, is_wand, power_step, recharge_time, wand_lev
 WINDUP = 0.22
 ALLY_SIGHT = 9.0
 ALLY_LEASH = 12.0
-WARD_RANGE = 7.0
 WARD_MAX_TIER = 6
+#: Tier 1-3 is a ward that fades after this many shots; tier 4-6 is a sentry
+#: with a body of its own that pays for every shot with hit points.
+WARD_SHOTS = {1: 1, 2: 3, 3: 5}
+SENTRY_LIFE = {4: 35, 5: 54, 6: 84}
+SENTRY_COST = {4: 5, 5: 6, 6: 7}
+WARD_REPAIR = {2: (1, 1), 3: (1, 2), 4: (9, 9), 5: (12, 12), 6: (16, 16)}
+WARD_SECONDS = 1.0
 GREEN = (126, 206, 130)
 
 
@@ -561,49 +567,92 @@ def _ward_at(engine, aim):
 def _ward_room(engine, key: str, aim) -> bool:
     used = sum(ward.tier for ward in _wards(engine))
     ward = _ward_at(engine, aim)
-    if used < wand_stats(key)["energy"] and (ward is None
-                                             or ward.tier < WARD_MAX_TIER):
+    # Without energy to spare a sentry can still be mended.
+    if used < wand_stats(key)["energy"] or (ward is not None and ward.tier > 3):
         return True
-    engine.log.add("Őrszem pálcája: nincs több őrszem-energia." if ward is None or
-                   ward.tier < WARD_MAX_TIER else "Ez az őrszem már a legerősebb.",
-                   "system")
+    engine.log.add("Őrszem pálcája: nincs több őrszem-energia.", "system")
     engine.add_floating(engine.player.x, engine.player.y - 30, "NINCS ENERGIA",
                         (236, 196, 112))
     return False
+
+
+def ward_range(tier: int) -> float:
+    """How far a ward sees, in tiles: 4 at tier 1, 9 at tier 6."""
+    return 3.0 + tier
 
 
 def _warding(z: Zap) -> None:
     engine = z.engine
     ward = _ward_at(engine, z.aim)
     if ward is None:
-        reach = min(z.length, z.reach_px())
-        _x, _y, clear = z.world.raycast(z.player.x, z.player.y,
-                                        math.atan2(z.uy, z.ux), max(1.0, reach))
-        reach = max(0.0, min(reach, clear - 14))
-        spot = z.world.snap_to_floor(z.player.x + z.ux * reach,
-                                     z.player.y + z.uy * reach, 9)
-        if spot is None:
-            return
-        z.beam_fx(spot)
-        ward = add_ally(engine, "golem", spot, "ward", "Őrszem")
-        ward.sprite, ward.color, ward.radius = "wand_ward", z.color, 8
-        ward.attack = None
-        ward.immobile = True
-        ward.tier, ward.shot_timer = 0, 0.6
+        _set_ward(z)
+        return
+    z.beam_fx((ward.x, ward.y))
+    used = sum(other.tier for other in _wards(engine))
+    ward.wand_level = max(ward.wand_level, z.level)
+    if used < z.stats["energy"] and ward.tier < WARD_MAX_TIER:
+        _raise_ward(engine, ward)
+        engine.log.add(f"Őrszem: {ward.tier}. fokozat.", "magic")
     else:
-        z.beam_fx((ward.x, ward.y))
-    ward.tier += 1
-    ward.wand_level = z.level
-    ward.max_hp = 8 + 4 * z.level + 6 * ward.tier
-    ward.hp = ward.max_hp
-    ward.expires = engine.time + 25.0 + 5.0 * ward.tier
+        _mend_ward(engine, ward)
     engine.add_burst(ward.x, ward.y, z.color, life=0.7, radius=1.4)
-    engine.log.add(f"Őrszem: {ward.tier}. fokozat.", "magic")
 
 
-def ward_interval(tier: int) -> float:
-    """Seconds between two shots: 2.0 at tier 1 down to 1.0 at tier 6."""
-    return 2.0 - 0.2 * (min(WARD_MAX_TIER, tier) - 1)
+def _set_ward(z: Zap) -> None:
+    engine, level = z.engine, z.world
+    reach = min(z.length, z.reach_px())
+    _x, _y, clear = level.raycast(z.player.x, z.player.y, math.atan2(z.uy, z.ux),
+                                  max(1.0, reach))
+    reach = max(0.0, min(reach, clear - 14))
+    # A creature in the way: the ward grows on the last free tile before it.
+    spot = None
+    while reach > 0.0:
+        x, y = z.player.x + z.ux * reach, z.player.y + z.uy * reach
+        tile = int(x // TILE), int(y // TILE)
+        if tile != (int(z.player.x // TILE), int(z.player.y // TILE)) \
+                and level.tile(*tile) != CHASM and not level.is_solid_tile(*tile) \
+                and not plants._standing_on(engine, tile):
+            spot = (tile[0] + 0.5) * TILE, (tile[1] + 0.5) * TILE
+            break
+        reach -= TILE / 2.0
+    if spot is None:
+        engine.log.add("Ide nem kerülhet őrszem.", "system")
+        z.beam_fx(z.aim)
+        return
+    z.beam_fx(spot)
+    ward = add_ally(engine, "golem", spot, "ward", "Őrszem")
+    ward.color, ward.radius = z.color, 8
+    ward.attack, ward.immobile = None, True
+    ward.tier, ward.shots, ward.wand_level = 0, 0, z.level
+    ward.shot_timer = 0.6
+    _raise_ward(engine, ward)
+    engine.add_burst(ward.x, ward.y, z.color, life=0.7, radius=1.4)
+    engine.log.add("Őrszem: 1. fokozat.", "magic")
+
+
+def _raise_ward(engine, ward) -> None:
+    ward.tier += 1
+    ward.sprite = f"wand_ward_{ward.tier}"
+    if ward.tier < 4:
+        ward.max_hp = ward.hp = 1
+        return
+    ward.name = "Nagy őrszem"
+    gained = SENTRY_LIFE[ward.tier] - SENTRY_LIFE.get(ward.tier - 1, 0)
+    ward.max_hp = SENTRY_LIFE[ward.tier]
+    if ward.tier == 4:                  # shots left in the ward become life
+        ward.hp = 15 + (WARD_SHOTS[3] - ward.shots) * 4
+    else:
+        ward.hp = min(ward.max_hp, ward.hp + gained)
+
+
+def _mend_ward(engine, ward) -> None:
+    amount = engine.rng.randint(*WARD_REPAIR.get(ward.tier, (0, 0)))
+    if ward.tier <= 3:
+        ward.shots = max(0, ward.shots - amount)
+    else:
+        ward.hp = min(ward.max_hp, ward.hp + amount)
+        engine.spawn_heal_effect(ward, amount)
+    engine.log.add(f"{ward.name}: feltöltve.", "magic")
 
 
 def _regrowth(z: Zap) -> None:
@@ -738,17 +787,30 @@ def _ward_turn(engine, ward, dt: float) -> None:
     ward.shot_timer -= dt
     if ward.shot_timer > 0.0:
         return
-    foe = _nearest_foe(engine, ward, WARD_RANGE)
+    foe = _nearest_foe(engine, ward, ward_range(ward.tier))
     if foe is None:
         ward.shot_timer = 0.2
         return
-    ward.shot_timer = ward_interval(ward.tier)
+    ward.shot_timer = WARD_SECONDS
+    gap = max(1.0, ward.distance_to(foe))
+    ward.facing = (foe.x - ward.x) / gap, (foe.y - ward.y) / gap
     low, high = wand_stats("wand_warding", ward.wand_level)["damage"]
     engine.add_fx("beam", ward.x, ward.y, 0.25, ward.color, tx=foe.x, ty=foe.y,
-                  width=0.8)
+                  width=0.5 + 0.15 * ward.tier)
     dealt = engine.apply_damage(foe, engine.rng.randint(low, high), "arcane",
                                 engine.player, show=False)
     engine.add_floating(foe.x, foe.y - 26, f"-{dealt}", ward.color)
+    ward.shots += 1
+    if ward.tier <= 3:
+        spent = ward.shots >= WARD_SHOTS[ward.tier]
+    else:
+        ward.hp -= SENTRY_COST[ward.tier]
+        spent = ward.hp <= 0
+    if spent:
+        ward.hp, ward.alive = 0, False
+        engine.add_burst(ward.x, ward.y, ward.color, life=0.6, radius=1.2)
+        engine.add_floating(ward.x, ward.y - 30, "ELHALVÁNYUL", (190, 190, 214))
+        engine.level.allies.remove(ward)
 
 
 def _fighter_turn(engine, ally, dt: float) -> None:

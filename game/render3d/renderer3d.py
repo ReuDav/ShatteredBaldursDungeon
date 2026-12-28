@@ -36,7 +36,7 @@ from game.core.world import (
     BOOKSHELF_BURN_SECONDS, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE,
     STAIRS, STATUE, WALL, WATER,
 )
-from game.data.items import (enchantment_of, find_item, item_display_color,
+from game.data.items import (enchantment_of, visible_enchantment, find_item, item_display_color,
                              item_visual, split_upgrade, weapon_category)
 from game.render3d.camera import NEAR, Camera3D
 from game.render3d.decor_placement import (
@@ -46,10 +46,12 @@ from game.render3d.decor_placement import (
 from game.render3d.geometry import (
     Color, Face, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
 )
+from game.render3d.chest_models import chest_model, facing_camera
+from game.render3d.scenery_speed import OPEN_MODELS
 from game.render3d.enemy_lod import LOD_FAR_PX, LOD_NEAR_PX, LOD_SKIP_PX, select_enemy_mesh
 from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
-    model_for_entity, torch_flame_z, two_handed_grip_delta,
+    RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
 from game.render3d import ability_fx, enemy_anim, hero_anim
 from game.render3d import regional_assets as RA
@@ -100,6 +102,18 @@ def _plants_of(level):
     yield from getattr(level, "plants", {}).items()
     for lotus in getattr(level, "lotuses", ()):
         yield (lotus["tx"], lotus["ty"]), "lotus"
+
+
+def _well_state(level):
+    """``(tile, model, glow)`` of the floor's well, or None."""
+    if getattr(level, "well", None) is None:
+        return None
+    tile = int(level.well[0] // TILE), int(level.well[1] // TILE)
+    glow = 0.0 if level.well_used else 0.25
+    if level.well_kind != "wisdom":
+        return tile, "well", glow
+    step = math.ceil(level.well_fill * WELL_STEPS - 1e-6)
+    return tile, "well_wisdom" if step >= WELL_STEPS else f"well_wisdom_{step}", glow
 
 
 def _shelf_signature(shelf):
@@ -162,7 +176,7 @@ def hero_yaw(facing: tuple[float, float]) -> float:
 
 # A handful of legacy builders are deliberately kept in their original local
 # axes so editor part transforms remain valid. Turn those meshes at render time.
-_ENTITY_FORWARD_NEG_Y = frozenset(('succubus', 'dm100', 'dm300', 'dwarf_king',
+_ENTITY_FORWARD_NEG_Y = frozenset(('sheep', 'succubus', 'dm100', 'dm300', 'dwarf_king',
                                    'yog', 'fist_earth', 'fist_fire',
                                    'fist_dark', 'fist_hunger'))
 _ENTITY_FORWARD_POS_X = frozenset(('dm200', 'dm201'))
@@ -440,6 +454,7 @@ def play_weapon_attack_anim(category: str, progress_t: float) -> dict[str, float
 WALL_COURSES = ((0.0, 0.68, 0.88), (0.694, 0.674, 1.0))
 WALL_TOP = 1.368
 SHADE_REFRESH_HZ = 10.0
+WELL_STEPS = 40                      # see scenery.WELL_STEPS
 _LIGHT_TINT = (1.02, 0.99, 0.92)     # warm torchlight
 # The finest dressing (ore veins, stalactites, embers, grates, runes) fades
 # out sooner than the rest of the scenery; everything else shares one radius.
@@ -2823,6 +2838,9 @@ class Renderer3D:
             states.setdefault(tile, []).append(("burned", (bool(ember),)))
         for tile, key in _plants_of(level):
             states.setdefault(tile, []).append(("plant", (key,)))
+        well = _well_state(level)
+        if well is not None:
+            states.setdefault(well[0], []).append(("well", well[1:]))
         return {
             tile: (level.tile(*tile),
                    tuple(sorted(items, key=lambda item: (item[0], str(item[1])))))
@@ -2873,6 +2891,12 @@ class Renderer3D:
                 return RA.stairs_mesh(zone.key, direction,
                                       RA.variant_at(*tile_key))
         return build_model("stairs_" + direction, (150, 128, 86))
+
+    def _append_well(self, faces, level) -> None:
+        x, y = level.well
+        model, glow = _well_state(level)[1:]
+        self._append_mesh(faces, build_model(model), (int(x // TILE), int(y // TILE)),
+                          (x / TILE, y / TILE, 0.0), "well", glow=glow)
 
     def _append_embers(self, faces, tile) -> None:
         """Coals where furniture burnt down (scenery swaps in the mesh)."""
@@ -3068,7 +3092,8 @@ class Renderer3D:
                  [(shelf.tx, shelf.ty, shelf.ox, shelf.oy, _shelf_signature(shelf),
                    tiles[shelf.ty][shelf.tx])
                   for shelf in getattr(level, "bookshelves", ())],
-                 dict(getattr(level, "burned_decor", {})), list(_plants_of(level)))
+                 dict(getattr(level, "burned_decor", {})), list(_plants_of(level)),
+                 _well_state(level))
         if quick == self._dynamic_quick and old is self._dynamic_quick_for:
             return
         new = self._dynamic_states(level)
@@ -3102,7 +3127,9 @@ class Renderer3D:
             for _kind, value in new.get(tile, (0, ()))[1]:
                 if _kind == "plant":
                     self._append_plant(replacements, tile, value[0])
-            kinds = {"bookshelf", "grass", "broken", "plant"}
+                elif _kind == "well":
+                    self._append_well(replacements, level)
+            kinds = {"bookshelf", "grass", "broken", "plant", "well"}
             ember = getattr(level, "burned_decor", {}).get(tile)
             if ember is not None:
                 # Burnt furniture: the piece is gone, coals may glow instead.
@@ -3282,7 +3309,16 @@ class Renderer3D:
             for variant in (1, 2, 3):       # kept for the whole run of the game
                 for frame in range(24):
                     _bookshelf_visual(variant, "burning", frame)
-        for entity in level.entities:
+        # Whatever wanders in or is summoned later, and brutes that get up again.
+        from game.data.bestiary import make_monster
+        coming = [make_monster(key, 0.0, 0.0, level.floor)
+                  for key, *_weight in getattr(level.zone, "monsters", ())]
+        for monster in list(coming):
+            if monster.sprite in RISEN_SPRITES:
+                risen = make_monster(monster.template_key, 0.0, 0.0, level.floor)
+                risen.raging = True
+                coming.append(risen)
+        for entity in (*level.entities, *coming):
             if getattr(entity, "is_player", False):
                 continue
             mesh, _scale = model_for_entity(entity)
@@ -3590,13 +3626,10 @@ class Renderer3D:
                               (tx + 0.5 + ox, ty + 0.5 + oy, 1.31),
                               "skeleton_hang")
 
-        # The small healing well (2% per floor) stands in the middle of its room.
+        # The small well (2% healing, 2% wisdom per floor) stands in the middle of its room.
         well = getattr(level, "well", None)
         if well is not None:
-            well_key = (int(well[0] // TILE), int(well[1] // TILE))
-            self._append_mesh(faces, build_model("well"), well_key,
-                              (well[0] / TILE, well[1] / TILE, 0.0), "well",
-                              glow=0.25 if not level.well_used else 0.0)
+            self._append_well(faces, level)
 
         # While the boss lives neither staircase exists on a boss floor: the
         # way up vanishes when the fight starts and both reappear, with a burst
@@ -4297,6 +4330,7 @@ class Renderer3D:
         anchor_x, anchor_y = ((self.camera.target[0], self.camera.target[1])
                               if self.spectator
                               else (player.x / TILE, player.y / TILE))
+        batch: dict[bool, list] = {True: [], False: []}
         for entity in level.entities:
             if not entity.alive or entity is player:
                 continue
@@ -4310,11 +4344,14 @@ class Renderer3D:
             if abs(entity.x / TILE - anchor_x) > 18 or \
                     abs(entity.y / TILE - anchor_y) > 18:
                 continue
-            start = len(faces)
             self._append_entity(faces, entity, level, lights, fog,
-                                active=active)
-            if len(faces) > start:
-                self._frame_groups.append((start, len(faces)))
+                                active=active, batch=batch[bool(active)])
+        # All creatures of one visibility go through the numbers together.
+        for active, pieces in batch.items():
+            if pieces:
+                start = len(faces)
+                painted = self._add_solid(faces, *_join_pieces(pieces), lights, fog, active)
+                self._note_groups(start, painted, [len(piece[3]) for piece in pieces])
         start = len(faces)
         self._append_entity(faces, player, level, lights, fog, active=True)
         if len(faces) > start:
@@ -4424,7 +4461,7 @@ class Renderer3D:
         return shown
 
     def _append_entity(self, faces, entity, level, lights, fog,
-                       active: bool = True) -> None:
+                       active: bool = True, batch: list | None = None) -> None:
         if getattr(entity, "is_player", False):
             self._append_player(faces, entity, level, lights, fog)
             return
@@ -4518,9 +4555,16 @@ class Renderer3D:
         if is_ooze:
             # Never let a tilted/pulsing vertex dip under the surface.
             np.maximum(world[:, 2], anchor_z, out=world[:, 2])
-        self._add_solid(faces, world, normals @ turn, placed(centers), corners,
-                        counts, colors, glow, lights, fog, bool(active),
-                        alpha=int(getattr(entity, "body_alpha", None) or 0))
+        alpha = int(getattr(entity, "body_alpha", None) or 0)
+        piece = (world, normals @ turn, placed(centers), corners, counts, colors, glow)
+        if batch is not None and not alpha:
+            if len(corners):
+                batch.append(piece)
+            return
+        start = len(faces)
+        self._add_solid(faces, *piece, lights, fog, bool(active), alpha=alpha)
+        if len(faces) > start and batch is not None:
+            self._frame_groups.append((start, len(faces)))
 
     def _add_creature_streak(self, entity, mesh, elapsed, windup, total, mirror,
                              angle, scale, sink) -> None:
@@ -4953,13 +4997,19 @@ class Renderer3D:
                 verts, corners, counts, normals, centers, colors, glow = \
                     _mesh_arrays(build_model(sprite, color))
                 place = (item.x / TILE, item.y / TILE, 0.16)
+                if sprite in OPEN_MODELS:
+                    # Seen from both sides: every face twice, once per side.
+                    corners = np.concatenate((corners, corners))
+                    counts, colors, glow, centers = (np.concatenate((part, part)) for part in (
+                        counts, colors, glow, centers))
+                    normals = np.concatenate((normals, -normals))
                 pieces.append((verts + place, normals, centers + place, corners,
                                counts, colors, np.full(len(glow), 0.6)))
             sizes = [len(piece[3]) for piece in pieces]
             ends = np.cumsum(sizes).tolist()
             coats = []
             for item, size, end in zip(items, sizes, ends):
-                enchant = enchantment_of(item.key)
+                enchant = visible_enchantment(item.key, player)
                 if enchant is not None:
                     coats.append((slice(end - size, end), enchant.color))
             # The items are kept so that an id cannot be reused.
@@ -4977,7 +5027,7 @@ class Renderer3D:
                 colors[part] = _enchant_coats(colors[part], coat, centers[part], self.time)
         start = len(faces)
         painted = self._add_solid(faces, world, normals, centers, corners, counts,
-                                  colors, glow, lights, fog, active, cull=False)
+                                  colors, glow, lights, fog, active)
         self._note_groups(start, painted, sizes)
 
     def _note_groups(self, start: int, painted, sizes) -> None:
@@ -5061,17 +5111,7 @@ class Renderer3D:
                 # A mimic ate the chest: only the creature is left standing.
                 continue
             tile = (int(chest.x // TILE), int(chest.y // TILE))
-            if chest.opened:
-                model = "chest_open"
-            elif getattr(chest, "mimic", False):
-                # 1% of chests: the very faint reddish-brown mimic shell is
-                # visible before the lid is touched.
-                model = "mimic_chest"
-            elif getattr(chest, "locked", False):
-                model = "chest_locked"
-            else:
-                model = "chest"
-            mesh = build_model(model)
+            mesh = facing_camera(build_model(chest_model(chest)))
             append(chest, mesh, chest.x / TILE, chest.y / TILE, 1.0, tile,
                    glow=0.18 if not chest.opened else 0.0, lod="chest")
         for pile in level.bone_piles:
@@ -5440,7 +5480,8 @@ class Renderer3D:
 
     def _paint_traps(self, faces, traps, active: bool, lights, fog) -> None:
         """All traps of one visibility in a single pass."""
-        from game.data.traps import TRAP_YAW, trap_color
+        from game.data.traps import REGION_FRAMES, TRAP_TYPES, TRAP_YAW, trap_color
+        from game.render3d.trap_models import FRAME_FACES
 
         # The geometry only changes when a trap comes in sight or is found.
         key = tuple((id(trap), lift) for trap, lift, _dim, _glow in traps)
@@ -5456,6 +5497,13 @@ class Renderer3D:
                 ca, sa = math.cos(yaw), math.sin(yaw)
                 turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
                 verts, corners, counts, normals, centers, colors, glow = _mesh_arrays(mesh)
+                if trap.key in TRAP_TYPES:
+                    # The frame is made of what the region builds with.
+                    stone, share = REGION_FRAMES[self._static_level.zone.key]
+                    colors = colors.copy()
+                    frame = colors[:FRAME_FACES]
+                    tone = frame.mean(axis=1, keepdims=True) / 78.0
+                    frame += (np.minimum(255.0, np.array(stone) * tone) - frame) * share
                 place = (trap.x / TILE, trap.y / TILE, 0.0)
                 pieces.append((verts @ turn * (1.0, 1.0, lift) + place, normals @ turn,
                                centers @ turn * (1.0, 1.0, lift) + place,
@@ -5850,6 +5898,11 @@ class Renderer3D:
                 continue
             cx, cy = int(point[0]), int(point[1])
             size = max(2, int(6 - 3 * phase))
+            if level.well_kind == "wisdom":
+                T.text(surface, "?", (cx, cy - 16), 28 - int(6 * phase),
+                       (96, 168, 255) if phase < 0.6 else (150, 200, 255), bold=True,
+                       align="center")
+                continue
             color = (236, 74, 78) if phase < 0.5 else (196, 44, 52)
             pygame.draw.line(surface, color, (cx - size, cy), (cx + size, cy), 2)
             pygame.draw.line(surface, color, (cx, cy - size), (cx, cy + size), 2)
@@ -6608,6 +6661,9 @@ class Renderer3D:
         affected, the hero included, and the puffs rise from the floor.
         """
         for effect in getattr(engine, "ground_effects", ()):
+            if effect["kind"] == "trap_field":
+                ability_fx.draw_field(self, surface, level, effect)
+                continue
             if effect["kind"] == "toxic_cloud":
                 self._draw_gas_lane(surface, effect)
                 continue
@@ -6845,7 +6901,7 @@ class Renderer3D:
     def _draw_enchant_auras(self, surface, level, player) -> None:
         """Pulsing coloured halo under every enchanted item on the floor."""
         for item in level.items:
-            enchant = enchantment_of(item.key)
+            enchant = visible_enchantment(item.key, player)
             if enchant is None:
                 continue
             tile = (int(item.x // TILE), int(item.y // TILE))

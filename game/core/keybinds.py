@@ -17,6 +17,7 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("sprint", "Futás (tartva)", pygame.K_LSHIFT),
     ("pause", "Aktív szünet", pygame.K_SPACE),
     ("interact", "Interakció / felvétel", pygame.K_e),
+    ("search", "Keresés (rejtett ajtók, csapdák)", pygame.K_r),
     ("pickup_dropped", "Eldobott tárgy felvétele", pygame.K_f),
     ("drop_item", "Tárgy eldobása (hátizsák)", pygame.K_g),
     ("throw_item", "Ártalmas ital eldobása", pygame.K_t),
@@ -34,6 +35,7 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("camera_mode", "Kamera követő/szabad váltás", pygame.K_v),
     ("inventory", "Hátizsák", pygame.K_i),
     ("talents", "Képességfa", pygame.K_k),
+    ("almanac", "Almanach", pygame.K_j),
     ("log_filter", "Naplószűrő", pygame.K_l),
     ("swap_weapon", "Fegyvercsere", pygame.K_q),
     ("help", "Súgó", pygame.K_F1),
@@ -50,14 +52,14 @@ KEY_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("movement", "Mozgás és szünet",
      ("move_up", "move_down", "move_left", "move_right", "sprint", "pause")),
     ("combat", "Harc és képességek",
-     ("interact", "pickup_dropped", "drop_item", "throw_item", "attack",
+     ("interact", "search", "pickup_dropped", "drop_item", "throw_item", "attack",
       "ability_1", "ability_2", "item_heal", "ability_3", "item_holy",
       "item_antidote", "swap_weapon")),
     ("camera", "Kamera",
      ("camera_left", "camera_right", "camera_zoom_in", "camera_zoom_out",
       "camera_mode")),
     ("system", "Rendszer és napló",
-     ("inventory", "talents", "log_filter", "help", "menu")),
+     ("inventory", "talents", "almanac", "log_filter", "help", "menu")),
 )
 
 

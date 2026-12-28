@@ -363,7 +363,8 @@ def loft_cuff(cuff, wrist, robe):
                 sides=6)
 
 
-def build_cultist(color: Color, accent: Color | None = None) -> Mesh:
+def build_cultist(color: Color, accent: Color | None = None,
+                  eyes: Color = (214, 62, 62), eye_size: float = 0.022) -> Mesh:
     """Blood cultist: deep hood with glowing eyes, ritual knife, skull charm."""
     accent = accent or shade(color, 0.55)
     mesh = Mesh()
@@ -374,7 +375,7 @@ def build_cultist(color: Color, accent: Color | None = None) -> Mesh:
                         segments=7, rings=4),
                    ball((0.0, 0.10, 0.88), 0.07, skin, ry=0.05, rz=0.05,
                         segments=6, rings=3),
-                   eye_pair((0.0, 0.135, 0.98), 0.045, 0.022, (214, 62, 62),
+                   eye_pair((0.0, 0.135, 0.98), 0.045, eye_size, eyes,
                             pupil=None, glow=True))
     mesh.add(face)
     # Hood: a cowl with a peaked top and an open front.
@@ -420,6 +421,11 @@ def build_cultist(color: Color, accent: Color | None = None) -> Mesh:
                      panel([(-0.04, 0.17, 0.64), (0.04, 0.17, 0.64), (0.0, 0.17, 0.60)],
                            (150, 30, 40))))
     return mesh
+
+
+def build_gnoll_shaman(color: Color, accent: Color | None = None) -> Mesh:
+    """The cultist's robes, and the burning red eyes of the brutes."""
+    return build_cultist(color, accent, (255, 46, 34), 0.032)
 
 
 def build_evoker(color: Color, accent: Color | None = None) -> Mesh:
@@ -1068,12 +1074,14 @@ def build_ripper(color: Color, accent: Color | None = None) -> Mesh:
 
 
 
-def build_mimic(color: Color, accent: Color | None = None) -> Mesh:
-    """Mimic: a living chest; open lid with fangs, tongue, eye and stubby legs."""
-    wood = (116, 80, 66)
-    trim = (126, 92, 78)
-    iron = (82, 78, 80)
-    teeth = (226, 214, 186)
+def build_mimic(color: Color, accent: Color | None = None, wood: Color = (116, 80, 66),
+                trim: Color = (126, 92, 78), iron: Color = (82, 78, 80),
+                rank: int = 0) -> Mesh:
+    """Mimic: a living chest; open lid with fangs, tongue, eye and stubby legs.
+
+    ``rank`` 1 and 2 wear the gold and the diamond chest they were posing as.
+    """
+    teeth = (226, 214, 186) if rank < 2 else (206, 240, 255)
     mesh = Mesh()
     box_parts = [slab((0.0, 0.0, 0.17), 0.74, 0.50, 0.32, wood, bevel=0.02)]
     for k in range(3):
@@ -1106,7 +1114,34 @@ def build_mimic(color: Color, accent: Color | None = None) -> Mesh:
                              (x * 1.3, y * 1.3, 0.0)], [0.04, 0.03, 0.02],
                             shade(wood, 0.8), toes=2, claws=teeth)
                        for x in (-0.28, 0.28) for y in (-0.18, 0.18)]))
+    if rank == 1:
+        # Horns of twisted gold and a second row of golden tusks.
+        for sign in (-1, 1):
+            mesh.add(combine(tube([(sign * 0.32, -0.04, 0.58), (sign * 0.42, 0.02, 0.70),
+                                   (sign * 0.38, 0.10, 0.84)], [0.045, 0.035, 0.006], iron,
+                                  sides=6),
+                             spike((sign * 0.36, 0.22, 0.30), (sign * 0.42, 0.34, 0.46),
+                                   0.045, iron, sides=5)))
+    elif rank == 2:
+        # Crystals have grown through the lid.
+        shards = []
+        for x, y, z, high in ((-0.26, -0.10, 0.56, 0.24), (-0.10, -0.16, 0.58, 0.32),
+                              (0.10, -0.14, 0.58, 0.27), (0.27, -0.08, 0.56, 0.21)):
+            shards.append(glowing(spike((x, y, z - 0.04), (x * 1.25, y - 0.05, z + high),
+                                        0.060, (120, 226, 255), sides=5), 0.6))
+        mesh.add(combine(*shards))
+        for sign in (-1, 1):
+            mesh.add(glowing(spike((sign * 0.36, 0.18, 0.26), (sign * 0.44, 0.32, 0.44), 0.05,
+                                   (150, 236, 255), sides=5), 0.5))
     return mesh
+
+
+def build_mimic_gold(color: Color, accent: Color | None = None) -> Mesh:
+    return build_mimic(color, accent, (116, 48, 34), (130, 56, 38), (222, 178, 74), 1)
+
+
+def build_mimic_diamond(color: Color, accent: Color | None = None) -> Mesh:
+    return build_mimic(color, accent, (66, 88, 126), (78, 104, 146), (196, 206, 220), 2)
 
 
 def build_yog_spawn(color: Color, accent: Color | None = None) -> Mesh:

@@ -21,7 +21,9 @@ OPEN_MODELS = frozenset((
     "item_dart", "item_tipped_dart", "item_incendiary_dart", "item_curare_dart"))
 # Everything else that ``_add_props`` asks for stands still in the shop.
 MOVING_PROPS = frozenset((
-    "chest", "chest_open", "chest_locked", "mimic_chest", "bone_pile",
+    "chest", "chest_open", "chest_locked", "chest_gold_open", "chest_diamond",
+    "chest_diamond_open", "mimic_chest", "mimic_chest_gold", "mimic_chest_diamond",
+    "bone_pile",
     "green_backpack", "barricade"))
 GROUND_KINDS = frozenset((
     "floor", "carpet", "dais", "water", "lava", "sludge", "broken", "grass", "ember"))

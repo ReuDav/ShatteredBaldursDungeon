@@ -75,8 +75,9 @@ WANDS: dict[str, Wand] = {wand.key: wand for wand in (
          "Megronthatja az ellenfelet, aki ettől melletted harcol. Minél "
          "sebesültebb, annál könnyebb. Ha ellenáll, legyengül."),
     Wand("wand_warding", "Őrszem pálcája", (178, 66, 244),
-         "Őrszemet idéz, amely rálő a közeli ellenfelekre. Meglévő "
-         "őrszemre sütve fejleszti azt."),
+         "Őrszemet idéz, amely másodpercenként rálő a közeli ellenfelekre. "
+         "Újra rásütve fokozatot lép: az első három fokozat 1, 3 és 5 lövés "
+         "után elhalványul, a 4–6. fokozat a saját életerejéből lő."),
     Wand("wand_regrowth", "Újranövés pálcája", (124, 197, 118),
          "Magas füvet növeszt kúp alakban, a benne állókat "
          "legyökerezteti. Növényt is teremhet, +9-től Lótuszt, amely "
@@ -237,7 +238,7 @@ def wand_lines(key: str, level: int | None = None) -> list[str]:
                                     f"Kábulás: {n(s['stun'])} mp, falnak csapódva több"],
         "wand_corruption": lambda: [f"Megrontó erő: {n(s['power'])}",
                                     f"Gyengítés: {n(s['weaken'])} mp"],
-        "wand_warding": lambda: [f"Őrszem-energia: {s['energy']}"],
+        "wand_warding": lambda: [f"Őrszem-energia: {s['energy']} (a fokozatok összege)"],
         "wand_regrowth": lambda: [f"Fű: {s['grass']} csempe", f"Gyökér: {n(s['root'])} mp",
                                   f"Növény: {round(s['plant'] * 100)}%"],
         "wand_transfusion": lambda: [f"Pajzspont: {s['barrier']}",

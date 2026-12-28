@@ -744,7 +744,7 @@ def _build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
 
                         rings=3, z0=0.30), offset=(sign * 0.30, -0.02, 0.0))
 
-    # Neck, hyena cranium, long muzzle, black nose, ears and amber eyes.
+    # Neck, hyena cranium, long muzzle, black nose, ears and black eyes.
 
     mesh.add(box(0.16, 0.16, 0.14, shade(fur, 0.96), z0=0.76),
 
@@ -768,7 +768,7 @@ def _build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
 
                  offset=(0.07, sign * 0.12, 0.0))
 
-        mesh.add(sphere(0.032, 0.028, 0.028, (242, 206, 92), segments=5,
+        mesh.add(sphere(0.032, 0.028, 0.028, (16, 13, 14), segments=5,
 
                         rings=3, z0=0.93), offset=(0.24, sign * 0.075, 0.0))
 

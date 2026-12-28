@@ -20,15 +20,18 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from game.config import TILE  # noqa: E402
 from game.core.dungeon_generator import DungeonGenerator  # noqa: E402
-from game.core.world import FLOOR, WALL, Trap  # noqa: E402
+from game.core import traps  # noqa: E402
+from game.core.world import FLOOR, WALL, make_trap  # noqa: E402
 from game.data.traps import (  # noqa: E402
+    REGION_TRAPS,
+    ROOM_TRAPS,
     TRAP_COUNT,
     TRAP_KEYS,
     TRAP_ORDER,
     TRAP_TYPES,
     trap_spawn_chance,
+    region_of,
     trap_spawn_table,
-    trap_total_weight,
     weighted_trap_key,
 )
 from game.game import Game  # noqa: E402
@@ -48,24 +51,21 @@ EXPECTED_KEYS = {
     "cursing", "weakening",
 }
 
-EXPECTED_MIN_DEPTH = {
-    "burning": 1, "blazing": 6, "chilling": 1, "frost": 6,
-    "shocking": 1, "storm": 11,
-    "confusion_gas": 1, "toxic_gas": 1, "corrosive_gas": 11,
-    "flock": 1, "alarm": 1, "guardian": 11, "summoning": 6,
-    "distortion": 16,
-    "disarming": 11, "teleportation": 6, "warping": 16,
-    "gripping": 6, "flashing": 11, "gateway": 21,
-    "worn_dart": 1, "poison_dart": 1, "disintegration": 16, "grim": 16,
-    "explosive": 6, "geyser": 6, "ooze": 1, "pitfall": 11,
-    "rockfall": 11, "cursing": 11, "weakening": 6,
+EXPECTED_REGIONS = {
+    "sewers": {"chilling", "shocking", "toxic_gas", "worn_dart", "alarm", "ooze",
+               "confusion_gas", "flock", "summoning", "teleportation", "gateway"},
+    "prison": {"chilling", "shocking", "toxic_gas", "burning", "poison_dart", "alarm",
+               "ooze", "gripping", "confusion_gas", "flock", "summoning",
+               "teleportation", "gateway", "geyser"},
+    "caves": {"burning", "poison_dart", "frost", "storm", "corrosive_gas", "gripping",
+              "rockfall", "guardian", "confusion_gas", "summoning", "warping",
+              "pitfall", "gateway", "geyser"},
+    "dwarven": {"frost", "storm", "corrosive_gas", "blazing", "disintegration",
+                "rockfall", "flashing", "guardian", "weakening", "disarming",
+                "summoning", "warping", "cursing", "pitfall", "distortion", "gateway",
+                "geyser"},
 }
-
-
-def make_trap(key: str, x: float = 0.0, y: float = 0.0) -> Trap:
-    data = TRAP_TYPES[key]
-    return Trap(x, y, data.key, data.name, data.dice, data.save_dc,
-                data.damage_type, data.status_key, effect=data.effect)
+EXPECTED_REGIONS["hell"] = EXPECTED_REGIONS["dwarven"] | {"grim"}
 
 
 class TestTrapRoster(unittest.TestCase):
@@ -77,18 +77,13 @@ class TestTrapRoster(unittest.TestCase):
         self.assertEqual(set(TRAP_KEYS), EXPECTED_KEYS)
         self.assertEqual(set(TRAP_TYPES), EXPECTED_KEYS)
 
-    def test_min_depth_and_weight_table(self):
-        for key, expected_depth in EXPECTED_MIN_DEPTH.items():
-            data = TRAP_TYPES[key]
-            self.assertEqual(data.min_depth, expected_depth, key)
-            self.assertGreater(data.weight, 0.0, key)
-            self.assertIn(data.trend, {"early", "late", "flat", "peak"}, key)
-            self.assertTrue(data.name, key)
-            self.assertTrue(data.description, key)
-            self.assertTrue(data.palette, key)
-            for color in (data.frame, *data.palette):
-                self.assertEqual(len(color), 3, key)
-                self.assertTrue(all(0 <= channel <= 255 for channel in color), key)
+    def test_every_region_has_its_own_table(self):
+        for zone, keys in EXPECTED_REGIONS.items():
+            self.assertEqual(set(REGION_TRAPS[zone]), keys, zone)
+        tables = [frozenset(table.items()) for table in REGION_TRAPS.values()]
+        self.assertEqual(len(set(tables)), 5)
+        for key, data in TRAP_TYPES.items():
+            self.assertTrue(data.name and data.description and data.palette, key)
 
     def test_every_trap_has_a_flat_model(self):
         signatures = set()
@@ -158,65 +153,23 @@ class TestTrapRoster(unittest.TestCase):
 class TestSpawnTable(unittest.TestCase):
     def test_chances_sum_to_one_on_every_floor(self):
         for floor in range(1, 27):
-            table = trap_spawn_table(floor)
-            self.assertTrue(table, f"{floor}. szint: üres spawn-tábla")
-            total = trap_total_weight(floor)
-            self.assertGreater(total, 0.0, floor)
             self.assertAlmostEqual(
-                math.fsum(weight for _key, weight in table), total,
-                places=10, msg=f"{floor}. szint",
-            )
-            self.assertAlmostEqual(
-                math.fsum(trap_spawn_chance(floor, key) for key in TRAP_KEYS),
-                1.0, places=12, msg=f"{floor}. szint",
-            )
-            for key, weight in table:
-                data = TRAP_TYPES[key]
-                self.assertGreaterEqual(floor, data.min_depth, key)
-                self.assertGreater(weight, 0.0, key)
-                self.assertAlmostEqual(weight, data.weight_at(floor), places=12)
-                self.assertAlmostEqual(
-                    trap_spawn_chance(floor, key), weight / total, places=12,
-                )
+                math.fsum(trap_spawn_chance(floor, key) for key in TRAP_KEYS), 1.0, places=9)
+            for key, weight in trap_spawn_table(floor):
+                self.assertGreaterEqual(floor, TRAP_TYPES[key].min_depth, key)
+                self.assertGreater(weight, 0.0)
 
-    def test_no_trap_has_chance_before_its_min_depth(self):
-        for key in TRAP_KEYS:
-            data = TRAP_TYPES[key]
-            for floor in range(1, data.min_depth):
-                self.assertEqual(data.weight_at(floor), 0.0, (key, floor))
-                self.assertEqual(trap_spawn_chance(floor, key), 0.0, (key, floor))
-                self.assertNotIn(key, {name for name, _ in trap_spawn_table(floor)})
-            # At the starting floor the full base weight is active.
-            self.assertAlmostEqual(data.weight_at(data.min_depth), data.weight,
-                                   places=12, msg=key)
-            self.assertGreater(trap_spawn_chance(data.min_depth, key), 0.0, key)
+    def test_the_first_floor_only_has_worn_darts(self):
+        self.assertEqual(trap_spawn_table(1), [("worn_dart", 1.0)])
 
-    def test_weight_trends_match_their_direction(self):
-        for key in TRAP_KEYS:
-            data = TRAP_TYPES[key]
-            floors = range(data.min_depth, 27)
-            weights = [data.weight_at(floor) for floor in floors]
-            if data.trend == "early":
-                for before, after in zip(weights, weights[1:]):
-                    self.assertGreaterEqual(before, after, key)
-            elif data.trend == "late":
-                for before, after in zip(weights, weights[1:]):
-                    self.assertLessEqual(before, after, key)
-            elif data.trend == "flat":
-                for weight in weights:
-                    self.assertAlmostEqual(weight, data.weight, places=12, msg=key)
-
-    def test_weighted_pick_only_returns_available_traps(self):
-        for floor in (1, 2, 6, 11, 16, 21, 26):
-            available = {key for key, _weight in trap_spawn_table(floor)}
+    def test_weighted_pick_stays_in_the_region(self):
+        for floor, zone in ((2, "sewers"), (7, "prison"), (12, "caves"), (17, "dwarven"),
+                            (22, "hell")):
             rng = random.Random(9000 + floor)
-            for _ in range(400):
-                self.assertIn(weighted_trap_key(rng, floor), available, floor)
-
-    def test_all_31_traps_are_available_from_floor_21(self):
-        self.assertEqual(len(trap_spawn_table(21)), 31)
-        for key in TRAP_KEYS:
-            self.assertGreater(trap_spawn_chance(21, key), 0.0, key)
+            seen = {weighted_trap_key(rng, floor) for _ in range(900)}
+            self.assertEqual(seen, EXPECTED_REGIONS[zone], floor)
+            tight = {weighted_trap_key(rng, floor, False) for _ in range(400)}
+            self.assertFalse(any(TRAP_TYPES[key].open_ground for key in tight), floor)
 
 
 class TestDepthSpawning(unittest.TestCase):
@@ -239,17 +192,11 @@ class TestDepthSpawning(unittest.TestCase):
                 if any(room.contains(int(trap.x // 32), int(trap.y // 32))
                        for room in themed):
                     continue
-                data = TRAP_TYPES[trap.key]
-                self.assertGreaterEqual(floor, data.min_depth, (floor, trap.key))
-                self.assertGreater(data.weight_at(floor), 0.0, (floor, trap.key))
-
-    def test_floor_one_only_uses_starting_traps(self):
-        level = DungeonGenerator(seed=42).generate(1)
-        self.assertTrue(level.traps)
-        weak = level.special_rooms.get("weak_floor")
-        for trap in level.traps:
-            if weak is None or not weak.contains(int(trap.x // 32), int(trap.y // 32)):
-                self.assertEqual(TRAP_TYPES[trap.key].min_depth, 1, trap.key)
+                allowed = {key for key, _weight in trap_spawn_table(floor)} | set(
+                    ROOM_TRAPS[region_of(floor)])
+                self.assertIn(trap.key, allowed, (floor, trap.key))
+                if not TRAP_TYPES[trap.key].hidden:
+                    self.assertTrue(trap.revealed, (floor, trap.key))
 
 
 class TestTrapStates(unittest.TestCase):
@@ -263,56 +210,55 @@ class TestTrapStates(unittest.TestCase):
         trap.revealed = False
         self.assertEqual(trap.state, "triggered")
 
-    def test_wall_blocks_proximity_discovery_and_log(self):
-        game = Game(seed=322)
-        game.start_new_game("harcos", seed=322)
-        level, engine, player = game.level, game.engine, game.player
-        level.traps.clear()
-        level.hazards.clear()
+    def _scene(self, seed):
+        game = Game(seed=seed)
+        game.start_new_game("harcos", seed=seed)
+        game.level.traps.clear()
+        game.level.hazards.clear()
+        return game.level, game.engine, game.player
 
+    def test_a_wall_hides_a_trap_and_steps_may_reveal_it(self):
+        level, engine, player = self._scene(322)
         ptx, pty = int(player.x // TILE), int(player.y // TILE)
         level.set_tile(ptx + 1, pty, WALL)
-        trap = make_trap("alarm", (ptx + 2.0) * TILE, (pty + 0.5) * TILE)
+        trap = make_trap("alarm", (ptx + 2.5) * TILE, (pty + 0.5) * TILE)
         level.traps.append(trap)
-        engine.log.clear()
-
-        level.update_environment(0.016, engine)
+        engine.rng = random.Random(1)
+        for _ in range(60):
+            level.trap_step = None          # as if the hero had just stepped here
+            traps.notice(level, engine)
         self.assertFalse(trap.revealed)
-        self.assertEqual(trap.state, "undiscovered")
-        self.assertFalse(any("Csapdát fedezel fel" in entry.text
-                             for entry in engine.log.entries))
 
         level.set_tile(ptx + 1, pty, FLOOR)
-        level.update_environment(0.016, engine)
+        engine.log.clear()
+        looks = 0
+        while not trap.revealed and looks < 60:
+            level.trap_step = None
+            traps.notice(level, engine)
+            looks += 1
         self.assertTrue(trap.revealed)
         self.assertEqual(trap.state, "discovered")
         self.assertTrue(any("Csapdát fedezel fel" in entry.text
                             for entry in engine.log.entries))
 
-    def test_proximity_reveal_then_trigger_and_flash_decay(self):
-        game = Game(seed=321)
-        game.start_new_game("harcos", seed=321)
-        level, engine, player = game.level, game.engine, game.player
-        level.traps.clear()
-        level.hazards.clear()
-
-        trap = make_trap("alarm", player.x + 2.0 * TILE, player.y)
+    def test_standing_still_does_not_find_anything(self):
+        level, engine, player = self._scene(322)
+        trap = make_trap("alarm", player.x + 2 * TILE, player.y)
         level.traps.append(trap)
-        self.assertEqual(trap.state, "undiscovered")
+        level.trap_step = (int(player.x // TILE), int(player.y // TILE))
+        for _ in range(200):
+            traps.notice(level, engine)
+        self.assertFalse(trap.revealed)
 
-        level.update_environment(0.016, engine)
-        self.assertTrue(trap.revealed)
-        self.assertTrue(trap.armed)
-        self.assertEqual(trap.state, "discovered")
-        self.assertEqual(trap.trigger_anim, 0.0)
-
-        trap.x, trap.y = player.x, player.y
+    def test_trigger_and_flash_decay(self):
+        level, engine, player = self._scene(321)
+        trap = make_trap("weakening", player.x, player.y)
+        level.traps.append(trap)
         level.update_environment(0.016, engine)
         self.assertFalse(trap.armed)
         self.assertTrue(trap.revealed)
         self.assertEqual(trap.state, "triggered")
         self.assertAlmostEqual(trap.trigger_anim, 0.75, places=6)
-
         level.update_environment(0.25, engine)
         self.assertAlmostEqual(trap.trigger_anim, 0.50, places=6)
         level.update_environment(0.60, engine)

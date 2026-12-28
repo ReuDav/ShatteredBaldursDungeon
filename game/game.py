@@ -42,15 +42,16 @@ from game.core.save_txt import (SaveError, list_slots, load_game_file, save_bloc
 from game.core.status import make_effect
 from game.core.world import CHASM, FLOOR, Backpack
 from game.ui.floor_transition import FloorTransition
+from game.core.almanac import CHECK_SECONDS, COMPLETE, TITLES, Almanac
 from game.data.classes import DEFAULT_CLASS, hero_class
 from game.data.items import (
     ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, PROFICIENCY_NAMES,
     PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
     SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
     is_thrown_weapon,
-    gear_curse_visible, gear_row_blue, with_curse,
+    gear_curse_visible, gear_row_blue, visible_key, with_curse,
     item_base_name, item_buy_price, item_category, item_display_name,
-    item_is_equipment, item_name, item_sell_price, split_upgrade,
+    item_is_equipment, item_name, item_sell_price, split_upgrade, upgraded_key,
     weapon_is_two_handed,
 )
 from game.data.zones import boss_for, zone_for
@@ -290,6 +291,13 @@ class Game:
         self.curse_menu = False
         self.proficiency_menu = False
         self._proficiency_previous_pause = False
+        self.almanac = Almanac()
+        self.almanac_page = "weapons"
+        self.almanac_open = False
+        self.almanac_scroll = 0
+        self._almanac_timer = 0.0
+        self._almanac_news: list[str] = []
+        self._search_ready = 0.0
         self.talent_menu = False
         self._reset_alchemy()
         self.talent_selected: str | None = None
@@ -520,6 +528,11 @@ class Game:
         self.toast_timer = 0.0
         self.identify_menu = False
         self.proficiency_menu = False
+        self.almanac_open = False
+        self.almanac_scroll = 0
+        self._almanac_timer = 0.0
+        self._almanac_news = []
+        self._search_ready = 0.0
         self.talent_menu = False
         self._reset_alchemy()
         self.throw_menu = False
@@ -570,6 +583,9 @@ class Game:
             if entry.get("sold_by_player"):
                 continue
             player.mark_gear_known(entry.get("key", ""))
+            if self.shop_open:
+                # Every bottle and scroll on the counter carries a label.
+                player.reveal_item_metadata(entry.get("key", ""))
 
     def _floor_known(self, floor: int) -> bool:
         return floor in self.levels or bool(self.floor_states.get(floor))
@@ -937,6 +953,7 @@ class Game:
             or self.shop_open or self.quick_swap_slot is not None
             or self.sign_popup.is_open or self.examiner.is_open
             or self.show_console or self.talent_menu or self.alchemy_open
+            or self.almanac_open
         )
 
     def _can_drag_camera(self) -> bool:
@@ -962,6 +979,9 @@ class Game:
             self._sfx("ui_page", 0.6)
             return
         if self.examiner.is_open:
+            return
+        if self.almanac_open:
+            self.almanac_scroll += int(step * abs(direction) * 60)
             return
         if self.show_inventory:
             self.hud.bag_grid.scroll_rows(step * abs(direction))
@@ -1195,6 +1215,12 @@ class Game:
                 self._close_proficiency_menu()
             return
 
+        if self.almanac_open:
+            if key == pygame.K_ESCAPE or self._bound("menu", key) \
+                    or self._bound("almanac", key):
+                self._close_almanac()
+            return
+
         if self.talent_menu:
             if self.talent_tip is not None and key == pygame.K_ESCAPE:
                 self.talent_tip = None
@@ -1332,6 +1358,12 @@ class Game:
             if not self.show_inventory:
                 self._inv_ptr = None
             self.hud.bag_grid.reset()
+            return
+        if self._bound("almanac", key) and not self.show_inventory:
+            self._open_almanac()
+            return
+        if self._bound("search", key) and not self.show_inventory and not self.paused:
+            self._search()
             return
         if self._bound("talents", key) and not self.show_inventory:
             self._open_talent_menu()
@@ -1677,6 +1709,9 @@ class Game:
         if self.talent_menu:
             self._click_talent_menu(pos, button)
             return
+        if self.almanac_open:
+            self._click_almanac(pos)
+            return
         if self.popup is not None:
             action = self.hud.popup_button_at(pos)
             if action:
@@ -1793,6 +1828,13 @@ class Game:
         if top == "camera":
             self._sfx("ui_click", 0.55)
             self._toggle_camera_mode(persist=False)
+            return
+        if top == "search":
+            if not self.paused:
+                self._search()
+            return
+        if top == "almanac":
+            self._open_almanac()
             return
         if top == "save":
             self._sfx("ui_click", 0.55)
@@ -2019,6 +2061,7 @@ class Game:
         self._clear_path()
         self.shop_dismissed = False
         self.shop_open = True
+        self.mark_shop_wares_known()
         self.paused = True
         for grid in self.hud.shop_grids:
             grid.reset()
@@ -2098,7 +2141,10 @@ class Game:
     def _set_path(self, destination, interaction=None, marker=None) -> None:
         path = find_path(self.level, self.player.x, self.player.y,
                          destination[0], destination[1], self.player.radius,
-                         allow_chasm=self._ignores_chasm())
+                         allow_chasm=self._ignores_chasm(),
+                         avoid=frozenset((int(trap.x // TILE), int(trap.y // TILE))
+                                         for trap in self.level.traps
+                                         if trap.revealed and (trap.armed or trap.waiting)))
         if not path:
             self.log.add("Nincs járható út.", "system")
             return
@@ -2247,6 +2293,14 @@ class Game:
                 if pending is None or pending[1] is chest:
                     self._clear_path()
 
+    @staticmethod
+    def _polished(key: str) -> str:
+        """Gear out of a golden stomach: curse gone, one level higher."""
+        if not item_is_equipment(key) or is_thrown_weapon(key):
+            return key
+        clean = with_curse(key, 0)
+        return upgraded_key(clean, split_upgrade(clean)[1] + 1)
+
     def _spawn_mimic(self, chest) -> None:
         """The chest was a Mimic: it rises exactly where the chest stood.
 
@@ -2257,9 +2311,11 @@ class Game:
         of Upgrade and the Potion of Strength never spawn in a Mimic.
         """
         from game.data.bestiary import make_mimic
-        from game.data.items import GEAR_POOLS, gear_drop
+        from game.data.items import GEAR_POOLS, gear_drop, tag_found
+        from game.data.wands import roll_wand
         x, y = chest.global_position
-        mimic = make_mimic(x, y, self.floor)
+        rank = chest.rank
+        mimic = make_mimic(x, y, self.floor, rank)
         mimic.uid = self.level.next_uid
         self.level.next_uid += 1
         mimic.home = (x, y)
@@ -2268,12 +2324,26 @@ class Game:
         length = math.hypot(dx, dy) or 1.0
         mimic.facing = (dx / length, dy / length)
         pool = GEAR_POOLS.get(self.level.zone.key, GEAR_POOLS["sewers"])
-        extra = gear_drop(pool[self.floor % len(pool)], self.engine.rng, self.floor)
+        rng = self.engine.rng
+        if rank:
+            # Sealed chests hide the better hoards: clean, upgraded gear.
+            extra = tag_found(upgraded_key(split_upgrade(rng.choice(pool))[0],
+                                           rng.randint(rank, rank + 1)), rng)
+        else:
+            extra = gear_drop(pool[self.floor % len(pool)], rng, self.floor)
         ground_only = ("upgrade_scroll", "strength_potion")
         mimic.mimic_loot = [key for key in list(chest.loot)
                             if key not in ground_only]
+        if rank:
+            # What it swallowed comes out polished: no curse, one level better.
+            mimic.mimic_loot = [self._polished(key) for key in mimic.mimic_loot]
         mimic.mimic_loot += [extra, "greater_heal", "antidote"]
-        mimic.gold = max(20, int(chest.gold) * 2 + self.floor * 4)
+        if rank:
+            mimic.mimic_loot.append(rng.choice(("enchantment", "psionic_blast",
+                                                "teleportation", "recharging")))
+        if rank == 2:
+            mimic.mimic_loot += [roll_wand(rng), "experience"]
+        mimic.gold = max(20, int(chest.gold) * (2 + rank) + self.floor * (4 + 4 * rank))
         # The chest is gone: the creature *is* the chest from now on, so no open
         # wooden box is left under the mimic's feet.
         chest.consumed = True
@@ -2281,8 +2351,11 @@ class Game:
         golden = bool(getattr(chest, "golden_mimic", False))
         mimic.golden_mimic = golden
         self.level.entities.append(mimic)
-        if golden:
-            self.log.add("Arany Mimic - öld meg, egyedi zsákmány!", "boss")
+        if rank == 2:
+            self.log.add("Gyémánt Mimic - a legerősebb, a legjobb zsákmánnyal!", "boss")
+            self.notify("GYÉMÁNT MIMIC - öld meg!")
+        elif golden or rank:
+            self.log.add("Arany Mimic - erős, de egyedi zsákmányt rejt!", "boss")
             self.notify("ARANY MIMIC - öld meg!")
         else:
             self.log.add("Mimic - öld meg, jobb zsákmány!", "boss")
@@ -2598,6 +2671,9 @@ class Game:
         if math.hypot(self.player.x - well[0], self.player.y - well[1]) > TILE * 0.85:
             return
         level.well_used = True
+        if level.well_kind == "wisdom":
+            self._drink_wisdom(well)
+            return
         self.player.hp = self.player.max_hp
         removed = self.player.purge_debuffs()
         self.player.stamina = float(self.player.max_stamina)
@@ -2607,6 +2683,31 @@ class Game:
         self.notify(f"Gyógyító kút: teljes gyógyulás{detail}")
         self.engine.add_floating(well[0], well[1] - 26, "MAX HP", (236, 96, 96))
         self.engine.spawn_heal_effect(self.player, 30)
+
+    def _drink_wisdom(self, well) -> None:
+        """Everything the hero carries is identified, every secret nearby shows."""
+        player, level = self.player, self.level
+        carried = [key for key in player.inventory if player.item_count(key) > 0]
+        carried += [key for key in (player.weapon_key, player.armor_key, player.helm_key,
+                                    player.shield_key) if key and key not in carried]
+        fresh = [key for key in carried if player.reveal_item_metadata(key)]
+        for trap in level.traps:
+            if trap.armed:
+                trap.revealed = True
+        doors = len(level.secret_doors)
+        level.open_secrets(list(level.secret_doors), self.engine)
+        self._sfx("scan", 0.9)
+        self.engine.add_fx("wave", well[0], well[1], 0.9, (96, 160, 246), radius=4.0,
+                           calm=True)
+        # The answer hangs over the hero's head for a while, then fades.
+        self.engine.add_fx("question", player.x, player.y, 3.6, (72, 148, 255),
+                           target=player)
+        names = ", ".join(item_display_name(key, player) for key in fresh[:6])
+        self.log.add(f"Azonosító kút: {len(fresh)} tárgy felismerve"
+                     f"{': ' + names if names else ''}"
+                     f"{' …' if len(fresh) > 6 else '.'}", "magic")
+        self.log.add("A víz tükrében a szint minden rejtett csapdája"
+                     f"{' és titkos ajtaja' if doors else ''} megmutatkozik.", "magic")
 
     # ------------------------------------------------------------------
     # Shop (floors 6, 11, 16, 21)
@@ -2871,7 +2972,7 @@ class Game:
             key = entry["display_key"]
             price = int(entry.get("display_price") or 0)
             if price <= 0:
-                price = int(item_buy_price(key, self.floor))
+                price = int(item_buy_price(visible_key(key, self.player), self.floor))
             if self.player.gold < price:
                 self.notify(f"Kevés arany: {price} kell.")
                 self.log.add(f"A boltos fejet ráz: {price} arany kell.", "system")
@@ -2911,7 +3012,9 @@ class Game:
         return True
 
     def _shop_sell_price(self, key: str) -> int:
-        return item_sell_price(key, self.floor)
+        # He pays for what the hero knows about it: a price must not betray a
+        # hidden level or a curse.
+        return item_sell_price(visible_key(key, self.player), self.floor)
 
     def _shop_sell(self, key: str) -> bool:
         player = self.player
@@ -2936,7 +3039,7 @@ class Game:
         shop = getattr(self.level, "shop", None)
         if shop:
             stock = shop.setdefault("stock", [])
-            buyback_price = int(item_buy_price(key, self.floor))
+            buyback_price = int(item_buy_price(visible_key(key, player), self.floor))
             target = None
             for entry in stock:
                 if entry.get("sold") and not entry.get("display_key"):
@@ -2956,7 +3059,7 @@ class Game:
             target["display_key"] = key
             target["display_price"] = buyback_price
             target["sold_by_player"] = True
-            target["cursed"] = bool(is_cursed(key))
+            target["cursed"] = bool(is_cursed(visible_key(key, player)))
         self.log.add(f"Eladva: {item_display_name(key, self.player)} "
                      f"(+{price} arany).", "loot")
         self.notify(f"Eladva: {item_display_name(key, self.player)} (+{price} arany)")
@@ -3129,8 +3232,72 @@ class Game:
                 return
         if self._toggle_nearby_door():
             return
-        if not self.engine.destroy_corpse() and not self.level.search(self.engine):
-            self.log.add("Körülnézel, de nincs itt semmi.", "system")
+        if not self.engine.destroy_corpse():
+            self._search()
+
+    SEARCH_SECONDS = 2.0
+    SEARCH_HUNGER = 6.0
+
+    def _search(self) -> bool:
+        """Look the surroundings over: two seconds, and it makes hungry."""
+        player = self.player
+        if player is None or self.level is None or self.state != "playing" \
+                or player.statuses.stunned or player.pending is not None:
+            return False
+        if self.engine.time < self._search_ready:
+            return False
+        from game.core.traps import sight_range
+        self._search_ready = self.engine.time + self.SEARCH_SECONDS
+        self._clear_path()
+        if not getattr(player, "godmode", False):
+            player.hunger += self.SEARCH_HUNGER
+        self.engine.add_fx("wave", player.x, player.y, 0.7, (232, 214, 150),
+                           radius=sight_range(player) + 0.6, calm=True)
+        self._sfx("scan", 0.7)
+        if self.level.search(self.engine):
+            return True
+        self.engine.add_floating(player.x, player.y - 30, "SEMMI", (190, 180, 156))
+        self.log.add("Körülnézel, de nincs itt semmi rejtett.", "system")
+        return True
+
+    def _open_almanac(self) -> None:
+        if self.almanac_open or self.player is None or self.state != "playing":
+            return
+        self.almanac.note(self.player, self.floor)
+        self._almanac_previous_pause = self.paused
+        self.almanac_open = True
+        self.almanac_scroll = 0
+        self.paused = True
+        self._sfx("ui_page", 0.6)
+
+    def _close_almanac(self) -> None:
+        self.almanac_open = False
+        self.paused = self._almanac_previous_pause
+
+    def _click_almanac(self, pos) -> None:
+        for rect, (kind, value) in self.hud.almanac_rects:
+            if rect.collidepoint(pos):
+                self._sfx("ui_click", 0.5)
+                if kind == "close":
+                    self._close_almanac()
+                elif value != self.almanac_page:
+                    self.almanac_page, self.almanac_scroll = value, 0
+                return
+
+    def _update_almanac(self, dt: float) -> None:
+        """Write new finds down; a finished page deserves a word."""
+        self._almanac_timer += dt
+        if self._almanac_timer < CHECK_SECONDS or self.player is None \
+                or not self.player.alive:
+            return
+        self._almanac_timer = 0.0
+        self._almanac_news += self.almanac.note(self.player, self.floor)
+        if self._almanac_news and not self.modal_active():
+            page = self._almanac_news.pop(0)
+            title, text = COMPLETE[page]
+            self._sfx("mastery", 0.9)
+            self.log.add(f"Almanach: {TITLES[page].lower()} lapja betelt!", "loot")
+            self.show_popup(title, text)
 
     def _toggle_nearby_door(self) -> bool:
         """Open or close the wooden door within reach (E).
@@ -4538,9 +4705,9 @@ class Game:
                 known = base in player.identified_potions
             elif base in SCROLL_KEYS:
                 known = base in player.identified_scrolls
+            elif base in WEAPONS or base in ARMORS or base in SHIELDS:
+                known = player.gear_fully_identified(key)
             else:
-                # Gear names and enchantments are always visible now; the
-                # Scroll of Identify serves potions and scrolls only.
                 continue
             if not known:
                 found.append(key)
@@ -4590,7 +4757,7 @@ class Game:
             detail = (f"a(z) {name} rúnája - a tekercsfajta minden példánya "
                       "ismert lett")
         else:
-            player.reveal_enchantment(key)
+            player.reveal_gear_metadata(key)
             detail = item_display_name(key, player)
         self.engine.add_floating(self.player.x, self.player.y - 34,
                                  "FELISMERVE", (236, 224, 150))
@@ -4717,7 +4884,8 @@ class Game:
                                              (245, 245, 245))
                 self._close_upgrade_menu()
                 return
-            self.log.add("Fejlesztés: az átok megmaradt.", "system")
+            if gear_curse_visible(key, self.player):
+                self.log.add("Fejlesztés: az átok megmaradt.", "system")
         if current >= MAX_UPGRADE:
             self.notify(f"{item_name(key)}: +{MAX_UPGRADE} a max.")
             self.log.add(f"{item_name(key)}: +{MAX_UPGRADE} a max.", "system")
@@ -4747,10 +4915,15 @@ class Game:
             name = (ARMORS if self.player.gear_base(key) in ARMORS else SHIELDS)[
                 self.player.gear_base(key)].name
             perfect = "AC javul, erőigény csökken, állapot helyreáll"
-        self.log.add(f"Fejlesztési tekercs: {name} +{level} ({perfect}).", "loot")
-        self.notify(f"{name} +{level} fejlesztve")
+        # An unknown piece grows by one, but from where stays its secret.
+        if kind == "wand" or self.player.gear_fully_identified(self.player.last_upgraded_key):
+            reached = f"+{level}"
+        else:
+            reached = "erősebb lett"
+        self.log.add(f"Fejlesztési tekercs: {name} {reached} ({perfect}).", "loot")
+        self.notify(f"{name} {reached}")
         self.engine.add_floating(self.player.x, self.player.y - 24,
-                                 f"+{level}", (120, 230, 130))
+                                 reached if reached[0] == "+" else "+1", (120, 230, 130))
         self._close_upgrade_menu()
 
     def _execute_order(self, order: tuple) -> None:
@@ -5179,7 +5352,7 @@ class Game:
             self._open_proficiency_menu()
         if (self.paused or self.show_inventory or self.show_help or self.show_menu
                 or self.upgrade_menu or self.curse_menu or self.proficiency_menu
-                or self.talent_menu or self.alchemy_open
+                or self.talent_menu or self.alchemy_open or self.almanac_open
                 or self.identify_menu
                 or self.throw_menu or self.throw_aim is not None
                 or self.quit_confirm or self.shop_open
@@ -5214,6 +5387,7 @@ class Game:
             self.viewer.enforce()
         if not plants.bubble_active(self.engine):
             self._update_hunger(dt)
+            self._update_almanac(dt)
         self._collect_loot()
         self._check_transition()
         self._camera_manual = max(0.0, self._camera_manual - dt)

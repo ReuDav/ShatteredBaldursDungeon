@@ -17,7 +17,7 @@ from game.data.item_lore import (class_restriction_text, item_description,
                                  unknown_potion_description)
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
                              curse_level, damage_range_text, dice_range,
-                             enchantment_of, gear_fully_identified, is_helm,
+                             armor_value_known, gear_fully_identified, visible_enchantment, is_helm,
                              is_potion, is_scroll, item_display_color,
                              item_display_name, split_upgrade, thrown_durability)
 from game.data.plants import is_seed
@@ -50,7 +50,7 @@ def examine_details(game, kind: str | None, key: str) -> dict:
     restriction = class_restriction_text(key)
     notes: list[str] = []
     stats: list[str] = []
-    enchant = enchantment_of(key)
+    enchant = visible_enchantment(key, player)
 
     if kind == "weapon" and base in WEAPONS:
         entry = WEAPONS[base]
@@ -90,7 +90,8 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         entry = table.get(base)
         if entry is not None:
             full = gear_fully_identified(key, player) if player is not None else False
-            if full and player is not None:
+            worn = armor_value_known(key, player)
+            if worn:
                 if kind == "armor":
                     ac, req = player.armor_ac_mod(key), player.armor_str_req(key)
                 elif kind == "helm":
@@ -99,7 +100,10 @@ def examine_details(game, kind: str | None, key: str) -> dict:
                     ac, req = player.shield_ac_mod(key), player.shield_str_req(key)
             else:
                 ac, req = int(entry.ac_mod), int(entry.str_req)
-            stats.append(f"AC: {ac:+d} (alacsonyabb a jobb) · védelem: {abs(ac)} pont")
+            if worn:
+                stats.append(f"AC: {ac:+d} (alacsonyabb a jobb) · védelem: {abs(ac)} pont")
+            else:
+                stats.append(f"AC: {ac:+d} körül, a valódi érték felvéve derül ki")
             if req:
                 stats.append(f"Erőszint-követelmény (STR): {req}")
             else:

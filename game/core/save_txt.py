@@ -59,6 +59,7 @@ from game.data.items import (
     split_upgrade,
     upgraded_key,
     with_curse,
+    with_tag,
 )
 from game.paths import save_dir
 
@@ -81,7 +82,26 @@ def _preserve_enchant(source_key: str, normalised: str) -> str:
     enchant = enchantment_of(source_key)
     result = f"{normalised}~{enchant.key}" if enchant is not None else normalised
     curse = curse_level(source_key)
-    return with_curse(result, curse) if curse else result
+    return with_tag(with_curse(result, curse) if curse else result, source_key)
+
+
+def _floor_list(floors: dict[str, int]) -> str:
+    return ",".join(f"{key}:{int(floor)}" for key, floor in sorted(floors.items()))
+
+
+def _read_floors(text: str) -> dict[str, int]:
+    """``dagger:1,club:3``; anything that is no known item is skipped."""
+    found = {}
+    for chunk in text.split(","):
+        key, mark, floor = chunk.strip().partition(":")
+        if not mark or not floor.isdigit():
+            continue
+        try:
+            find_item(key)
+        except KeyError:
+            continue
+        found[key] = max(1, min(26, int(floor)))
+    return found
 
 
 REQUIRED_FIELDS = (
@@ -314,6 +334,9 @@ class SaveData:
     known_gear: tuple[str, ...] = ()
     equipped_gear_seen: tuple[str, ...] = ()
     identified_gear: tuple[str, ...] = ()
+    found_on: dict[str, int] = field(default_factory=dict)
+    learnt_on: dict[str, int] = field(default_factory=dict)
+    almanac_done: tuple[str, ...] = ()
     gear_walk: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     equipped_helm: str | None = None
@@ -405,6 +428,9 @@ def serialize_game(game) -> str:
         "GEAR_KNOWN=" + ",".join(sorted(getattr(player, "known_gear", set()))),
         "GEAR_SEEN=" + ",".join(sorted(getattr(player, "equipped_gear_seen", set()))),
         "GEAR_IDENTIFIED=" + ",".join(sorted(getattr(player, "identified_gear", set()))),
+        "ALMANAC_FOUND=" + _floor_list(getattr(player, "found_on", {})),
+        "ALMANAC_LEARNT=" + _floor_list(getattr(player, "learnt_on", {})),
+        "ALMANAC_DONE=" + ",".join(sorted(getattr(player, "almanac_done", ()))),
         "GEAR_WALK=" + ",".join(
             f"{key}:{float(value):.1f}" for key, value in
             sorted((getattr(player, "gear_walk", {}) or {}).items())),
@@ -1019,6 +1045,11 @@ def parse_save(text: str, source: str = "") -> SaveData:
         known_gear=tuple(sorted({
             chunk.strip() for chunk in raw.get("GEAR_KNOWN", "").split(",")
             if chunk.strip()})),
+        found_on=_read_floors(raw.get("ALMANAC_FOUND", "")),
+        learnt_on=_read_floors(raw.get("ALMANAC_LEARNT", "")),
+        almanac_done=tuple(sorted({
+            chunk.strip() for chunk in raw.get("ALMANAC_DONE", "").split(",")
+            if chunk.strip()})),
         equipped_gear_seen=tuple(sorted({
             chunk.strip() for chunk in raw.get("GEAR_SEEN", "").split(",")
             if chunk.strip()})),
@@ -1076,6 +1107,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                         "POS_Z", "ACTIVE_EFFECTS", "WEAPONS", "WEAPON_UPGRADES", "EQUIPPED_WEAPON",
                 "EQUIPPED_ARMOR", "EQUIPPED_HELM", "EQUIPPED_SHIELD", "FLOOR_STATE", "ITEM",
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
+                "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
                 "TALENTS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
@@ -1125,6 +1157,9 @@ def apply_save(game, data: SaveData) -> None:
     player.known_gear = set(getattr(data, "known_gear", ()))
     player.equipped_gear_seen = set(getattr(data, "equipped_gear_seen", ()))
     player.identified_gear = set(getattr(data, "identified_gear", ()))
+    player.found_on = dict(getattr(data, "found_on", {}))
+    player.learnt_on = dict(getattr(data, "learnt_on", {}))
+    player.almanac_done = set(getattr(data, "almanac_done", ()))
     # Wares on the current shop floor are known even in older saves or after
     # the restored known-gear set replaced the fresh-player markings.
     game.mark_shop_wares_known()

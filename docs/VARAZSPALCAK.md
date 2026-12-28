@@ -271,26 +271,26 @@ Megronthatja az ellenfelet, aki ettől melletted harcol. Minél sebesültebb, an
 
 ### Őrszem pálcája
 
-Őrszemet idéz, amely rálő a közeli ellenfelekre. Meglévő őrszemre sütve fejleszti azt.
+Őrszemet idéz, amely másodpercenként rálő a közeli ellenfelekre. Újra rásütve fokozatot lép: az első három fokozat 1, 3 és 5 lövés után elhalványul, a 4–6. fokozat a saját életerejéből lő.
 
 | Szint | Mért átlag | Számok |
 | ---: | ---: | --- |
-| +0 | 5 | Őrszem sebzése: 2–8 · Őrszem-energia: 2 |
-| +1 | 7,5 | Őrszem sebzése: 3–12 · Őrszem-energia: 3 |
-| +2 | 10 | Őrszem sebzése: 4–16 · Őrszem-energia: 4 |
-| +3 | 12,5 | Őrszem sebzése: 5–20 · Őrszem-energia: 5 |
-| +4 | 15 | Őrszem sebzése: 6–24 · Őrszem-energia: 6 |
-| +5 | 17,5 | Őrszem sebzése: 7–28 · Őrszem-energia: 7 |
-| +6 | 20 | Őrszem sebzése: 8–32 · Őrszem-energia: 8 |
-| +7 | 22,5 | Őrszem sebzése: 9–36 · Őrszem-energia: 9 |
-| +8 | 25 | Őrszem sebzése: 10–40 · Őrszem-energia: 10 |
-| +9 | 27,5 | Őrszem sebzése: 11–44 · Őrszem-energia: 11 |
-| +10 | 30 | Őrszem sebzése: 12–48 · Őrszem-energia: 12 |
-| +11 | 32,5 | Őrszem sebzése: 13–52 · Őrszem-energia: 13 |
-| +12 | 35 | Őrszem sebzése: 14–56 · Őrszem-energia: 14 |
-| +13 | 37,5 | Őrszem sebzése: 15–60 · Őrszem-energia: 15 |
-| +14 | 40 | Őrszem sebzése: 16–64 · Őrszem-energia: 16 |
-| +15 | 42,5 | Őrszem sebzése: 17–68 · Őrszem-energia: 17 |
+| +0 | 5 | Őrszem sebzése: 2–8 · Őrszem-energia: 2 (a fokozatok összege) |
+| +1 | 7,5 | Őrszem sebzése: 3–12 · Őrszem-energia: 3 (a fokozatok összege) |
+| +2 | 10 | Őrszem sebzése: 4–16 · Őrszem-energia: 4 (a fokozatok összege) |
+| +3 | 12,5 | Őrszem sebzése: 5–20 · Őrszem-energia: 5 (a fokozatok összege) |
+| +4 | 15 | Őrszem sebzése: 6–24 · Őrszem-energia: 6 (a fokozatok összege) |
+| +5 | 17,5 | Őrszem sebzése: 7–28 · Őrszem-energia: 7 (a fokozatok összege) |
+| +6 | 20 | Őrszem sebzése: 8–32 · Őrszem-energia: 8 (a fokozatok összege) |
+| +7 | 22,5 | Őrszem sebzése: 9–36 · Őrszem-energia: 9 (a fokozatok összege) |
+| +8 | 25 | Őrszem sebzése: 10–40 · Őrszem-energia: 10 (a fokozatok összege) |
+| +9 | 27,5 | Őrszem sebzése: 11–44 · Őrszem-energia: 11 (a fokozatok összege) |
+| +10 | 30 | Őrszem sebzése: 12–48 · Őrszem-energia: 12 (a fokozatok összege) |
+| +11 | 32,5 | Őrszem sebzése: 13–52 · Őrszem-energia: 13 (a fokozatok összege) |
+| +12 | 35 | Őrszem sebzése: 14–56 · Őrszem-energia: 14 (a fokozatok összege) |
+| +13 | 37,5 | Őrszem sebzése: 15–60 · Őrszem-energia: 15 (a fokozatok összege) |
+| +14 | 40 | Őrszem sebzése: 16–64 · Őrszem-energia: 16 (a fokozatok összege) |
+| +15 | 42,5 | Őrszem sebzése: 17–68 · Őrszem-energia: 17 (a fokozatok összege) |
 
 ### Újranövés pálcája
 

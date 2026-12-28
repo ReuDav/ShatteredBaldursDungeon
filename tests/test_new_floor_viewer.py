@@ -18,8 +18,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from game.config import TILE
-from game.core.world import CHASM, FLOOR, Trap, WALKABLE
-from game.data.traps import TRAP_TYPES
+from game.core.world import CHASM, FLOOR, WALKABLE, make_trap
 from game.game import Game
 
 
@@ -130,10 +129,7 @@ class TestViewerDamageImmunity(unittest.TestCase):
         game = make_viewer_game(seed=11)
         player = game.player
         hp = player.hp
-        data = TRAP_TYPES["grim"]
-        trap = Trap(player.x, player.y, data.key, data.name, data.dice,
-                    data.save_dc, data.damage_type, data.status_key,
-                    effect=data.effect)
+        trap = make_trap("grim", player.x, player.y)
         old_roller, old_rng = game.engine.roller, game.engine.rng
         game.engine.roller = _AlwaysFailRoller()
         game.engine.rng = _AlwaysProcRng()

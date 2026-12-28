@@ -13,6 +13,7 @@ from pathlib import Path
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
+from game.data.traps import TRAP_TYPES  # noqa: E402
 from game.core.save_txt import (  # noqa: E402
     SaveError, SaveIntegrityError, list_saves, list_slots, load_game_file,
     parse_save, read_save, save_block_reason, save_game, serialize_game,
@@ -103,31 +104,34 @@ class TestSaveTxt(unittest.TestCase):
     def test_trap_states_roundtrip(self):
         game = self.game
         game.start_new_game("harcos", seed=4242)
+        game.load_floor(2, intro=False)
         traps = game.level.traps
         self.assertGreaterEqual(len(traps), 3)
-        traps[0].armed, traps[0].revealed = True, False
-        traps[1].armed, traps[1].revealed = True, True
-        traps[2].armed, traps[2].revealed = False, True
+        hidden = next(i for i, trap in enumerate(traps) if TRAP_TYPES[trap.key].hidden)
+        seen, sprung = [i for i in range(len(traps)) if i != hidden][:2]
+        traps[hidden].armed, traps[hidden].revealed = True, False
+        traps[seen].armed, traps[seen].revealed = True, True
+        traps[sprung].armed, traps[sprung].revealed = False, True
 
         path = save_game(game, slot=4, directory=self.tmp)
         data = read_save(path)
-        states = dict(data.floor_states[1]["trap_states"])
-        self.assertNotIn(0, states)
-        self.assertEqual(states[1], "discovered")
-        self.assertEqual(states[2], "triggered")
+        states = dict(data.floor_states[2]["trap_states"])
+        self.assertNotIn(hidden, states)
+        self.assertEqual(states[seen], "discovered")
+        self.assertEqual(states[sprung], "triggered")
 
         other = Game(seed=1)
         other.start_new_game("harcos", seed=1)
         load_game_file(other, path)
         loaded = other.level.traps
-        self.assertFalse(loaded[0].revealed)
-        self.assertEqual(loaded[0].state, "undiscovered")
-        self.assertTrue(loaded[1].armed)
-        self.assertTrue(loaded[1].revealed)
-        self.assertEqual(loaded[1].state, "discovered")
-        self.assertFalse(loaded[2].armed)
-        self.assertTrue(loaded[2].revealed)
-        self.assertEqual(loaded[2].state, "triggered")
+        self.assertFalse(loaded[hidden].revealed)
+        self.assertEqual(loaded[hidden].state, "undiscovered")
+        self.assertTrue(loaded[seen].armed)
+        self.assertTrue(loaded[seen].revealed)
+        self.assertEqual(loaded[seen].state, "discovered")
+        self.assertFalse(loaded[sprung].armed)
+        self.assertTrue(loaded[sprung].revealed)
+        self.assertEqual(loaded[sprung].state, "triggered")
 
     def test_opened_door_state_roundtrip(self):
         from game.core.world import DOOR

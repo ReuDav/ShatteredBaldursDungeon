@@ -60,6 +60,7 @@ CHASM_TILES = frozenset({CHASM})
 # Wall-mounted shelves burn for five seconds from each ignition before the
 # shelf turns to ash and its own wall cell opens.
 BOOKSHELF_BURN_SECONDS = 5.0
+WELL_DRAIN_SECONDS = 5.0
 
 
 @dataclass
@@ -67,18 +68,23 @@ class Trap:
     x: float
     y: float
     key: str
-    name: str
-    dice: Dice
-    save_dc: int
+    name: str = ""
+    # Only the plain spikes of a boss fight roll these dice; what the 31 traps
+    # do is in ``game.core.traps``.
+    dice: Dice | None = None
+    save_dc: int = 0
     damage_type: str = "physical"
     status_key: str | None = None
     armed: bool = True
     revealed: bool = False
-    # Trap behaviour key: fire_small, freeze, alarm, curse, ...  ``damage``
-    # alone leaves the plain dice/damage trap.
+    # ``damage`` marks the plain dice trap.
     effect: str = "damage"
-    # Free-form extra payload (reserved for future trap variants).
+    # A pitfall of a weak floor breaks through without warning.
     power: int = 0
+    # Jaws and gates wait here until the victim has left, then arm again.
+    waiting: bool = False
+    # Where a gateway leads, once it has been used.
+    gate: tuple[int, int] | None = None
     # Countdown of the triggered flash: 0.75 -> 0 after the mechanism fires.
     trigger_anim: float = 0.0
 
@@ -89,9 +95,18 @@ class Trap:
     @property
     def state(self) -> str:
         """``undiscovered`` | ``discovered`` | ``triggered``."""
-        if not self.armed:
+        if not self.armed and not (self.waiting and self.trigger_anim <= 0.0):
             return "triggered"
         return "discovered" if self.revealed else "undiscovered"
+
+
+def make_trap(key: str, x: float = 0.0, y: float = 0.0,
+              revealed: bool | None = None) -> Trap:
+    """One of the 31 traps; those that cannot hide start in plain sight."""
+    from game.data.traps import TRAP_TYPES
+    data = TRAP_TYPES[key]
+    return Trap(x, y, key, data.name, effect=data.effect,
+                revealed=not data.hidden if revealed is None else revealed)
 
 
 @dataclass
@@ -178,6 +193,11 @@ class Chest:
     # already rolled once at generation time (SPD 1/20 normal, 1/10 golden),
     # so opening them never rolls again.
     generated: bool = False
+
+    @property
+    def rank(self) -> int:
+        """0 wooden, 1 gold-locked, 2 diamond-locked (mimics copy the look)."""
+        return 2 if self.diamond_locked else 1 if self.locked or self.golden_mimic else 0
 
     @property
     def global_position(self) -> tuple[float, float]:
@@ -379,6 +399,7 @@ class Level:
         # renderer and the proximity/click handler (see decor_placement).
         self.signs: list[dict] | None = None
         self.traps: list[Trap] = []
+        self.trap_step: tuple[int, int] | None = None   # last tile looked from
         self.hazards: list[HazardField] = []
         self.corpses: list[Corpse] = []
         self.torches: list[tuple[float, float]] = []
@@ -402,6 +423,10 @@ class Level:
         # Healing well (2% per floor): a small well in a separate room that
         # restores full HP and purges every debuff once.
         self.well: tuple[float, float] | None = None
+        # "heal" or "wisdom"; it follows from the seed, so no save needs it.
+        self.well_kind = "heal"
+        # The water of a used well of wisdom seeps away: 1 full, 0 dry.
+        self.well_fill = 1.0
         # The dedicated merchant chamber on floors 6 / 11 / 16 / 21.
         self.shop_room: Room | None = None
         self.shop: dict | None = None
@@ -939,6 +964,9 @@ class Level:
         # its own pace instead of exploding into a fireball.
         self.update_fires(dt, engine)
 
+        if self.well_used and self.well_kind == "wisdom" and self.well_fill > 0.0:
+            self.well_fill = max(0.0, self.well_fill - dt / WELL_DRAIN_SECONDS)
+
         # hazards damage every 0.5 s
         for hazard in list(self.hazards):
             hazard.elapsed += dt
@@ -973,20 +1001,16 @@ class Level:
                 or self.backpacks or self.diamond_room is not None
                 or getattr(self, "signs", None)):
             self.sanitize_boss_floor()
+        from game.core import traps
+        if player.alive and not boss_floor_has_no_traps(self.floor):
+            traps.notice(self, engine)
         for trap in (() if boss_floor_has_no_traps(self.floor) else self.traps):
             if trap.trigger_anim > 0:
                 trap.trigger_anim = max(0.0, trap.trigger_anim - dt)
+            if trap.waiting:
+                traps.rearm(engine, trap)
             if not trap.armed:
                 continue
-            # A mechanism reveals itself once the hero is close enough to make
-            # out the emblem, long before it actually fires.  The check must
-            # use line of sight: proximity alone would reveal (and log) traps
-            # through walls, closed doors or other opaque cover.
-            if (not trap.revealed and player.alive
-                    and player.distance_to((trap.x, trap.y)) <= 2.4 * TILE
-                    and self.has_los((player.x, player.y), (trap.x, trap.y))):
-                trap.revealed = True
-                engine.log.add(f"Csapdát fedezel fel: {trap.name}.", "system")
             if player.statuses.has("levitate"):
                 continue
             if player.alive and player.distance_to((trap.x, trap.y)) < trap.radius + player.radius * 0.4:
@@ -1025,11 +1049,19 @@ class Level:
                     engine.log.add(f"{corpse.name} teteme felkel! Végezz vele (E).", "combat")
 
     def search(self, engine) -> bool:
-        """A deliberate search finds every secret door within two tiles."""
+        """A deliberate search finds every hidden trap and door close by."""
+        from game.core import traps
         player = engine.player
-        return self.open_secrets(
+        near = (traps.sight_range(player) + 0.6) * TILE
+        hidden = [trap for trap in self.traps if trap.armed and not trap.revealed
+                  and player.distance_to((trap.x, trap.y)) <= near
+                  and self.has_los((player.x, player.y), (trap.x, trap.y))]
+        for trap in hidden:
+            traps.uncover(engine, trap)
+        doors = self.open_secrets(
             [door for door in self.secret_doors if player.distance_to(
-                ((door[0] + 0.5) * TILE, (door[1] + 0.5) * TILE)) <= 2.6 * TILE], engine)
+                ((door[0] + 0.5) * TILE, (door[1] + 0.5) * TILE)) <= near], engine)
+        return bool(hidden) or doors
 
     def open_secrets(self, doors, engine) -> bool:
         """Turn false walls into open passages, for good."""
@@ -1682,6 +1714,8 @@ class Level:
                     self.destroyed_walls.append(pair)
         self.sanitize_boss_floor()
         self.well_used = bool(state.get("well_used", self.well_used))
+        if self.well_used and self.well_kind == "wisdom":
+            self.well_fill = 0.0
         # The DM-300 red carpet strip is part of the arena from the start:
         # it stays visible during the boss fight, the gate-sink cutscene and
         # after the exit unlocks.

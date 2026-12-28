@@ -456,7 +456,152 @@ def _beam(stage, fx, x, y, u):
                             spot[2] + rng.uniform(0.0, 0.3)), 2 * fade)
 
 
-_DRAW = {"beam": _beam, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
+QUESTION_FADE = 0.30                    # the last share of its life
+
+
+def _question(stage, fx, x, y, u):
+    """One great question mark over a head; it pops up, hangs and fades out."""
+    source = fx.get("target")
+    if source is not None:
+        x, y = source.x / TILE, source.y / TILE
+    point = stage.at(x, y, 2.0 + 0.06 * math.sin(stage.time * 3.0) + 0.25 * max(0.0, u - 0.65))
+    if point is None:
+        return
+    grown = min(1.0, u / 0.08)
+    grown *= 1.0 + 0.25 * math.sin(min(1.0, u / 0.16) * math.pi)
+    size = max(12, min(150, int(stage.scale(x, y, 1.9) * 1.15 * grown)))
+    size -= size % 4                    # few sizes, so the pictures stay cached
+    key = ("?", tuple(fx["color"]), size)
+    sign = _PUFFS.get(key)
+    if sign is None:
+        from game.ui import theme
+        font = theme.get_font(size, True)
+        body = font.render("?", False, fx["color"])
+        edge = max(2, size // 22)
+        sign = pygame.Surface((body.get_width() + 2 * edge, body.get_height() + 2 * edge),
+                              pygame.SRCALPHA)
+        rim = font.render("?", False, (10, 24, 66))
+        for ox, oy in ((0, 0), (2, 0), (0, 2), (2, 2), (1, 0), (0, 1), (2, 1), (1, 2)):
+            sign.blit(rim, (ox * edge, oy * edge))
+        sign.blit(body, (edge, edge))
+        sign.blit(font.render("?", False, (132, 190, 255)), (edge, edge),
+                  (0, 0, body.get_width(), body.get_height() * 2 // 5))
+        _PUFFS[key] = sign
+    left = min(1.0, (1.0 - u) / QUESTION_FADE)
+    stage.glass([((*fx["color"], int(46 * left)), point, size * 0.75)])
+    sign.set_alpha(int(255 * left))
+    stage.surface.blit(sign, sign.get_rect(center=point))
+
+
+def _rocks(stage, fx, x, y, u):
+    """Blocks breaking out of the ceiling, and the dust where they land."""
+    rng = random.Random(fx["seed"])
+    for _ in range(5):
+        ox, oy = rng.uniform(-0.4, 0.4), rng.uniform(-0.4, 0.4)
+        start = rng.uniform(0.0, 0.35)
+        fall = min(1.0, max(0.0, (u - start) / 0.4))
+        size = rng.uniform(0.07, 0.15) * (1.0 if fall < 1.0 else max(0.0, 1.5 - u))
+        z = 2.2 * (1.0 - fall * fall)
+        tone = rng.uniform(0.7, 1.15)
+        color = tuple(min(255, int(c * tone)) for c in fx["color"])
+        if fall > 0.0 and size > 0.0:
+            top = [stage.at(x + ox + sx * size, y + oy + sy * size, z + size)
+                   for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            low = [stage.at(x + ox + sx * size, y + oy + sy * size, z - size)
+                   for sx, sy in ((-1, 1), (1, 1))]
+            stage.poly(_mix(color, (0, 0, 0), 0.35), [top[3], top[2], low[1], low[0]])
+            stage.poly(color, top)
+        if fall >= 1.0:
+            stage.glass([((150, 140, 126, int(90 * (1.0 - u))),
+                          stage.at(x + ox, y + oy, 0.12), stage.scale(x, y) * (0.12 + 0.3 * u))])
+
+
+_PUFFS: dict = {}
+
+
+def _puff(color, size: int):
+    """A cached soft blob of one gas."""
+    key = (color, size)
+    puff = _PUFFS.get(key)
+    if puff is None:
+        if len(_PUFFS) > 160:
+            _PUFFS.clear()
+        puff = _PUFFS[key] = pygame.Surface((size * 2, size * 2), pygame.SRCALPHA)
+        for step in range(6):
+            pygame.draw.circle(puff, (*_mix(_mix(color, (0, 0, 0), 0.35), color, step / 5.0),
+                                      36 + step * 30), (size, size),
+                               max(1, int(size * (1.0 - step / 6.0))))
+    return puff
+
+
+def draw_field(renderer, surface, level, field) -> None:
+    """Gas, flames, sparks, frost or cracks on every tile a trap still holds."""
+    stage, kind, now = _Stage(renderer, surface), field["field"], renderer.time
+    camera = renderer.camera
+    color = tuple(field["color"])
+    # Far tiles first, so that near flames stand in front of them.
+    px, py = camera.position[0], camera.position[1]
+    tiles = sorted((t for t in field["cells"] if t in level.visible),
+                   key=lambda t: -((t[0] + 0.5 - px) ** 2 + (t[1] + 0.5 - py) ** 2))
+    for tx, ty in tiles:
+        if not camera.in_view((tx + 0.5, ty + 0.5, 0.3), 0.8):
+            continue
+        seed = (tx * 73 + ty * 151) % 97
+        cx, cy, amount = tx + 0.5, ty + 0.5, field["cells"][(tx, ty)]
+        if kind in ("toxic", "confusion", "corrosive"):
+            dense = min(1.0, 0.35 + amount / 14.0)
+            for k in range(2):
+                phase = (now * 0.3 + k / 2.0 + seed / 97.0) % 1.0
+                angle = seed + k * 2.6 + now * 0.45
+                x, y = cx + math.cos(angle) * 0.24, cy + math.sin(angle) * 0.24
+                point = stage.at(x, y, 0.12 + phase * 0.6)
+                if point is None:
+                    continue
+                size = min(54, max(6, int(stage.scale(x, y) * 0.44)))
+                puff = _puff(color, size - size % 3)
+                puff.set_alpha(int(175 * dense * math.sin((phase * 0.8 + 0.2) * math.pi)))
+                surface.blit(puff, (point[0] - puff.get_width() // 2,
+                                    point[1] - puff.get_height() // 2))
+        elif kind == "fire":
+            for k in range(3):
+                angle = seed + k * 2.1
+                x, y = cx + math.cos(angle) * 0.25, cy + math.sin(angle) * 0.25
+                high = 0.35 + 0.35 * abs(math.sin(now * 6.0 + seed + k * 1.7))
+                for share, tone in ((1.0, (236, 92, 30)), (0.55, (255, 206, 96))):
+                    stage.poly(tone, [stage.at(x - 0.13 * share, y, 0.03),
+                                      stage.at(x + 0.13 * share, y, 0.03),
+                                      stage.at(x, y, 0.05 + high * share)])
+        elif kind == "shock":
+            rng = random.Random(seed + int(now * 14.0))
+            spots = [(cx + rng.uniform(-0.45, 0.45), cy + rng.uniform(-0.45, 0.45),
+                      rng.uniform(0.03, 0.45)) for _ in range(4)]
+            for a, b in zip(spots, spots[1:]):
+                stage.line(color, stage.at(*a), stage.at(*b), 3)
+                stage.line((240, 250, 255), stage.at(*a), stage.at(*b), 1)
+        elif kind == "frost":
+            stage.glass([((176, 220, 246, 70), [stage.at(cx + ox, cy + oy, 0.03) for ox, oy in (
+                (-0.48, -0.48), (0.48, -0.48), (0.48, 0.48), (-0.48, 0.48))])])
+            for k in range(3):
+                phase = (now * 0.4 + k / 3.0 + seed / 97.0) % 1.0
+                angle = seed + k * 2.1 + now * 0.3
+                spot = stage.at(cx + math.cos(angle) * 0.34, cy + math.sin(angle) * 0.34,
+                                0.75 * (1.0 - phase))
+                if spot is not None:
+                    surface.fill((236, 246, 255), (spot[0], spot[1], 3, 3))
+        elif kind == "pit":
+            rng = random.Random(seed)
+            stage.glass([((0, 0, 0, 60 + int(50 * math.sin(now * 22.0))),
+                          [stage.at(cx + ox, cy + oy, 0.03) for ox, oy in (
+                              (-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))])])
+            for _ in range(3):
+                x, y = cx, cy
+                for _ in range(3):
+                    nx, ny = x + rng.uniform(-0.3, 0.3), y + rng.uniform(-0.3, 0.3)
+                    stage.line((12, 10, 9), stage.at(x, y, 0.035), stage.at(nx, ny, 0.035), 3)
+                    x, y = nx, ny
+
+
+_DRAW = {"beam": _beam, "rocks": _rocks, "question": _question, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
          "nova": _nova, "bolt": _bolt, "slashx": _slashx, "smoke": _smoke, "step": _step,
          "trap": _trap, "mark": _mark, "gather": _gather, "wave": _wave, "flash": _flash}
 

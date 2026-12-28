@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import plants, talents, wands
+from game.core import plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -47,7 +47,7 @@ from game.data.items import (
     is_thrown_weapon, item_category, item_display_color, item_display_name,
     item_name, ranged_ammo_model, split_upgrade,
 )
-from game.data.traps import trap_color
+from game.data.traps import TRAP_TYPES, trap_color
 from game.data.zones import zone_for
 
 
@@ -948,6 +948,10 @@ class CombatEngine:
             if kind == "wand_gas":
                 if not wands.update_gas(self, effect, dt):
                     self.ground_effects.pop(index)
+                continue
+            if kind == traps.FIELD:
+                if not traps.update_field(self, effect, dt):
+                    self.ground_effects.remove(effect)
                 continue
             if kind == "toxic_cloud":
                 self._update_toxic_cloud(effect, dt)
@@ -4507,7 +4511,7 @@ class CombatEngine:
                 return nx, ny
         return entity.x, entity.y
 
-    def trigger_trap(self, trap) -> None:
+    def trigger_trap(self, trap, victim=None) -> None:
         from game.data.zones import boss_floor_has_no_traps
         if boss_floor_has_no_traps(getattr(self.level, "floor", 0)):
             # Strict zero-trap rule: disarm triggers on these boss floors.
@@ -4515,203 +4519,28 @@ class CombatEngine:
             return
         if not trap.armed:
             return
+        if trap.key in TRAP_TYPES:
+            traps.spring(self, trap, victim or self.player)
+            return
+        # The plain spikes a boss throws down: dice, a save for half.
         trap.armed = False
         trap.revealed = True
         trap.trigger_anim = 0.75
         self._sfx("trap", 0.95)
         self.log.add(f"Csapda! {trap.name} aktiválódott.", "combat")
         player = self.player
-        color = trap_color(trap.key)
-        self.add_burst(trap.x, trap.y, color, life=0.9, radius=2.2)
-        save = saving_throw(self.roller, dc=trap.save_dc,
-                            stat_mod=player.stat_mod("DEX"))
-        self.log.add(save.describe(
-            f"Mentés a(z) {trap.name if hasattr(trap, 'name') else 'csapda'} ellen"),
-                     "magic")
-        effect = str(getattr(trap, "effect", "damage") or "damage")
-        # The Grim Trap is the one trap that can simply end a run: a failed
-        # save has a small chance to reap the hero outright, even in God Mode
-        # (traps remain lethal there by design).
-        if effect == "grim" and not save.success and self.rng.random() < 0.12:
-            self.log.add("Kaszapenge: nincs mentődobás.", "damage")
-            self.add_floating(player.x, player.y - 34, "KASZA", (240, 72, 84))
-            player.take_damage(player.hp)
-            if not player.alive:
-                self._on_death(player, None)
-            return
-        damage = roll_damage(self.roller, trap.dice, flat_dr=player.flat_dr,
-                            resist_pct=player.resist_pct)
+        self.add_burst(trap.x, trap.y, trap_color(trap.key), life=0.9, radius=2.2)
+        save = saving_throw(self.roller, dc=trap.save_dc, stat_mod=player.stat_mod("DEX"))
+        self.log.add(save.describe(f"Mentés a(z) {trap.name} ellen"), "magic")
+        damage = roll_damage(self.roller, trap.dice or Dice(1, 6), flat_dr=player.flat_dr,
+                             resist_pct=player.resist_pct)
         amount = damage.final if not save.success else max(1, damage.final // 2)
         self.log.add(f"Csapda: {amount} sebzés ({'fél' if save.success else 'teljes'}).", "damage")
         player.take_damage(amount)
         self.damage_taken += amount
         self.add_floating(player.x, player.y - 26, f"-{amount}", (230, 100, 80))
-        if trap.status_key and not save.success:
-            self.try_status(player, trap.status_key, dc=trap.save_dc, stat="CON")
         if not player.alive:
             self._on_death(player, None)
-            return
-        self._apply_trap_effect(trap, save.success, color)
-
-    # --- individual trap behaviours -----------------------------------------
-    def _apply_trap_effect(self, trap, saved: bool, color) -> None:
-        """Run a trap's special effect after its ordinary damage and save.
-
-        Utility traps (alarm, summoning, teleport) always fire; debuffs and
-        secondary bursts only land when the saving throw failed, matching the
-        damage the hero just took.
-        """
-        player = self.player
-        level = self.level
-        effect = str(getattr(trap, "effect", "damage") or "damage")
-        radius = 2.4
-        if effect == "fire_small":
-            self.add_hazard(trap.x, trap.y, 1.8, 3.0, 3.0, "fire", "monsters",
-                            color, "burn")
-        elif effect == "fire_big":
-            self.add_hazard(trap.x, trap.y, radius, 4.5, 4.0, "fire", "monsters",
-                            color, "burn")
-            if not saved:
-                player.statuses.add(make_effect("burn", duration=10.0))
-        elif effect == "explosive":
-            self.add_hazard(trap.x, trap.y, radius, 3.0, 4.0, "fire", "monsters",
-                            color, "burn")
-            self._trap_knockback(player, trap.x, trap.y, 2.0)
-            if not saved:
-                player.statuses.add(make_effect("burn", duration=8.0))
-        elif effect == "chill":
-            if not saved:
-                player.statuses.add(make_effect("slow", duration=6.0))
-        elif effect == "freeze":
-            if not saved:
-                player.statuses.add(make_effect("root", duration=3.5))
-                player.statuses.add(make_effect("slow", duration=5.0))
-        elif effect == "shock":
-            if not saved:
-                player.statuses.add(make_effect("stun", duration=1.2))
-        elif effect == "storm":
-            # The bolt arcs to every hostile near the trap as well.
-            for entity in list(self.all_entities()):
-                if entity is player or not entity.alive:
-                    continue
-                if entity.distance_to((trap.x, trap.y)) > 4.0 * TILE:
-                    continue
-                arc = roll_damage(self.roller, Dice(1, 8))
-                self.apply_damage(entity, arc.final, "lightning", None)
-                self.add_floating(entity.x, entity.y - 28, f"-{arc.final}",
-                                  (180, 220, 255))
-            if not saved:
-                player.statuses.add(make_effect("stun", duration=2.0))
-        elif effect == "confusion":
-            if not saved:
-                player.statuses.add(make_effect("confusion", duration=7.0))
-        elif effect == "toxic_cloud":
-            self.add_hazard(trap.x, trap.y, radius, 10.0, 3.0, "poison",
-                            "monsters", color, "poison")
-        elif effect == "acid_cloud":
-            self.add_hazard(trap.x, trap.y, radius, 10.0, 3.0, "acid",
-                            "monsters", color, "corrosion")
-        elif effect == "flock":
-            for _ in range(3):
-                self.spawn_near("bat", trap.x, trap.y, 1.8, force_in_fov=True)
-            self.log.add("Denevérek a repedésekből!", "combat")
-        elif effect == "alarm":
-            self._sfx("alert", 0.95)
-            player.statuses.add(make_effect("marked", duration=15.0))
-            self.log.add("Riasztás: minden szörny a nyomodban.", "combat")
-        elif effect == "guardian":
-            guardian = self.spawn_near("golem", trap.x, trap.y, 1.4, force_in_fov=True)
-            if guardian is not None:
-                guardian.name = "Kő őrszem"
-            self.log.add("Őrszem lép elő.", "combat")
-        elif effect == "summon":
-            options = list(getattr(level.zone, "monsters", ()) or (("rat", 1),))
-            keys = [entry[0] for entry in options]
-            weights = [max(1, int(entry[1])) for entry in options]
-            for _ in range(2):
-                key = self.rng.choices(keys, weights=weights, k=1)[0]
-                self.spawn_near(key, trap.x, trap.y, 1.8, force_in_fov=True)
-            self.log.add("Idézőkör: 2 lény.", "combat")
-        elif effect == "distort":
-            self.teleport_random(player, 3.0, 7.0)
-            player.statuses.add(make_effect("confusion", duration=6.0))
-            self.log.add("Tércsavarás.", "magic")
-        elif effect == "disarm":
-            key = player.weapon_key
-            if key and player.item_count(key) > 0 \
-                    and player.consume_thrown_weapon(key):
-                level.drop_item(key, "weapon", player.x, player.y)
-                self.log.add("Csapda: fegyver kiesett.", "combat")
-                self.add_floating(player.x, player.y - 30, "LEFEGYVERZVE",
-                                  (220, 204, 160))
-        elif effect == "teleport":
-            self.teleport_random(player, 3.0, 7.0)
-            self.log.add("Teleport.", "magic")
-        elif effect == "warp":
-            self.teleport_random(player, 8.0, 14.0)
-            if not saved:
-                player.statuses.add(make_effect("confusion", duration=6.0))
-            self.log.add("Szintteleport.", "magic")
-        elif effect == "grip":
-            if not saved:
-                player.statuses.add(make_effect("root", duration=3.5))
-        elif effect == "flash":
-            if not saved:
-                player.statuses.add(make_effect("blind", duration=5.0))
-        elif effect == "gateway":
-            rooms = [room for room in level.rooms if room is not level.start_room]
-            if rooms:
-                room = self.rng.choice(rooms)
-                spot = level.snap_to_floor((room.center[0] + 0.5) * TILE,
-                                           (room.center[1] + 0.5) * TILE,
-                                           player.radius)
-                if spot is not None:
-                    player.x, player.y = spot
-                    level.update_fov(player.x, player.y, force=True)
-            self.log.add("Kőkapu: teleport.", "magic")
-        elif effect == "poison_dart":
-            if not saved:
-                player.statuses.add(make_effect("poison", duration=8.0))
-        elif effect == "disintegrate":
-            extra = roll_damage(self.roller, Dice(1, 6))
-            player.take_damage(extra.final)
-            self.damage_taken += extra.final
-            self.add_floating(player.x, player.y - 34, f"-{extra.final}",
-                              (246, 180, 255))
-        elif effect == "geyser":
-            self._trap_knockback(player, trap.x, trap.y, 2.2)
-            player.statuses.add(make_effect("stun", duration=0.6))
-        elif effect == "ooze":
-            player.statuses.add(make_effect("corrosion", duration=8.0))
-            player.statuses.add(make_effect("slow", duration=4.0))
-        elif effect == "pitfall":
-            # SPD: the hero drops to the next floor (the game does the falling).
-            self.hero_fall = True
-            self.log.add("Beszakad alattad a padló!", "damage")
-        elif effect == "rockfall":
-            if not saved:
-                player.statuses.add(make_effect("stun", duration=2.0))
-        elif effect == "curse":
-            cursed = player.curse_worn_piece(1)
-            if cursed:
-                self.spawn_curse_smoke(player, "in", life=1.6)
-                self.log.add("Csapda: átok a felszerelésen.", "damage")
-            else:
-                player.statuses.add(make_effect("weaken", duration=8.0))
-        elif effect == "weaken":
-            if not saved:
-                player.statuses.add(make_effect("weaken", duration=8.0))
-
-    def _trap_knockback(self, entity, origin_x: float, origin_y: float,
-                        distance_tiles: float) -> None:
-        dx, dy = entity.x - origin_x, entity.y - origin_y
-        length = math.hypot(dx, dy)
-        if length < 1e-6:
-            dx, dy, length = 1.0, 0.0, 1.0
-        nx = entity.x + dx / length * distance_tiles * TILE
-        ny = entity.y + dy / length * distance_tiles * TILE
-        if self.level.can_stand(nx, ny, entity.radius):
-            entity.x, entity.y = nx, ny
 
     def add_floating(self, x: float, y: float, text: str, color) -> None:
         self.floating.append(FloatingText(x, y, text, color))

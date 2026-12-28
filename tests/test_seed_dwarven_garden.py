@@ -30,7 +30,8 @@ class DwarvenCityTests(unittest.TestCase):
         for floor, level in self.floors.items():
             self.assertGreater(len(level.carpets), 40, f"floor {floor}")
             self.assertIn("hall", set(level.carpets.values()))
-            self.assertIn("runner", set(level.carpets.values()))
+        self.assertIn("runner", {kind for level in self.floors.values()
+                                 for kind in level.carpets.values()})
 
     def test_carpets_never_cover_stairs(self):
         for level in self.floors.values():

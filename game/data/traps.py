@@ -1,29 +1,21 @@
-"""The complete Shattered Pixel Dungeon trap set (31 types).
+"""The 31 traps: which region uses them, what they do and how they look.
 
-Source of the roster, starting depths, relative rarity and the exact colour
-keys: https://pixeldungeon.fandom.com/wiki/Shattered_Pixel_Dungeon/Traps
+The region tables, the hiding rules and the numbers follow the original game
+(``*Level.trapClasses`` / ``trapChances`` and the ``*Trap`` classes).  One of
+its turns is one second here, and because a hero has about one and a half
+times as many hit points, every damage number is multiplied by
+:data:`LIFE_SCALE`, so a trap takes the same share of a life.
 
-Every trap carries:
-
-* ``min_depth``  - first dungeon floor it may spawn on,
-* ``weight``     - its relative spawn weight on an eligible floor,
-* ``trend``      - how that weight shifts as the dungeon gets deeper,
-* ``frame``      - the forged iron/stone frame colour,
-* ``palette``    - the emblem's exact colours (hex values from the wiki table).
-
-The spawn chance on a floor is ``weight_at(floor) / sum(weight_at(floor))``
-over every trap whose ``min_depth`` has been reached.  No trap is hard-wired
-to a single zone: the depth gate and the weight curve make the early floors
-lean and the deep halls deadly.
+A trap has no saving throw: what stands on it is hit, armour takes its part
+off the blow, and whoever sees it in time can walk around it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from game.core.dice_and_rules import Dice
-
 Color = tuple[int, int, int]
+LIFE_SCALE = 1.5
 
 
 def _hex(value: str) -> Color:
@@ -31,46 +23,107 @@ def _hex(value: str) -> Color:
     return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
 
 
+# ---------------------------------------------------------------------------
+# Regions
+# ---------------------------------------------------------------------------
+#: Relative chances per region.  The very first floor only has worn darts.
+REGION_TRAPS: dict[str, dict[str, int]] = {
+    "sewers": {"chilling": 4, "shocking": 4, "toxic_gas": 4, "worn_dart": 4,
+               "alarm": 2, "ooze": 2,
+               "confusion_gas": 1, "flock": 1, "summoning": 1, "teleportation": 1,
+               "gateway": 1},
+    "prison": {"chilling": 4, "shocking": 4, "toxic_gas": 4, "burning": 4,
+               "poison_dart": 4,
+               "alarm": 2, "ooze": 2, "gripping": 2,
+               "confusion_gas": 1, "flock": 1, "summoning": 1, "teleportation": 1,
+               "gateway": 1, "geyser": 1},
+    "caves": {"burning": 4, "poison_dart": 4, "frost": 4, "storm": 4,
+              "corrosive_gas": 4,
+              "gripping": 2, "rockfall": 2, "guardian": 2,
+              "confusion_gas": 1, "summoning": 1, "warping": 1, "pitfall": 1,
+              "gateway": 1, "geyser": 1},
+    "dwarven": {"frost": 4, "storm": 4, "corrosive_gas": 4, "blazing": 4,
+                "disintegration": 4,
+                "rockfall": 2, "flashing": 2, "guardian": 2, "weakening": 2,
+                "disarming": 1, "summoning": 1, "warping": 1, "cursing": 1,
+                "pitfall": 1, "distortion": 1, "gateway": 1, "geyser": 1},
+    "hell": {"frost": 4, "storm": 4, "corrosive_gas": 4, "blazing": 4,
+             "disintegration": 4,
+             "rockfall": 2, "flashing": 2, "guardian": 2, "weakening": 2,
+             "disarming": 1, "summoning": 1, "warping": 1, "cursing": 1,
+             "grim": 1, "pitfall": 1, "distortion": 1, "gateway": 1, "geyser": 1},
+}
+FIRST_FLOOR = {"worn_dart": 1}
+REGION_ORDER = ("sewers", "prison", "caves", "dwarven", "hell")
+#: Set by hand in minefields and trap rooms, never by the tables.
+SPECIAL_ONLY = {"explosive": 2}
+
+#: What the frame of a trap is made of: (stone or metal, how much of it).
+REGION_FRAMES: dict[str, tuple[Color, float]] = {
+    "sewers": ((74, 92, 66), 0.45),         # mossy stone
+    "prison": ((122, 74, 48), 0.45),        # rusty iron
+    "caves": ((128, 98, 62), 0.50),         # raw timber and rock
+    "dwarven": ((172, 138, 66), 0.50),      # polished brass
+    "hell": ((112, 34, 38), 0.55),          # scorched, blood-red stone
+}
+
+#: The one kind of trap that covers a whole trap room, by region.
+ROOM_TRAPS: dict[str, tuple[str, ...]] = {
+    "sewers": ("gripping", "teleportation", "flock"),
+    "prison": ("poison_dart", "gripping", "explosive"),
+    "caves": ("poison_dart", "flashing", "explosive"),
+    "dwarven": ("warping", "flashing", "disintegration"),
+    "hell": ("grim",),
+}
+
+
+def region_of(floor: int) -> str:
+    return REGION_ORDER[max(0, min(4, (int(floor) - 1) // 5))]
+
+
 @dataclass(frozen=True)
 class TrapType:
     key: str
     name: str
-    dice: Dice
-    save_dc: int
-    damage_type: str
-    status_key: str | None
-    effect: str
-    min_depth: int
-    weight: float
-    trend: str
+    #: ``False``: always in plain sight, however careless the hero is.
+    hidden: bool
+    #: Placed in open rooms only, never where a corridor squeezes the hero.
+    open_ground: bool
+    #: Springs back and waits for the next victim.
+    rearms: bool
     frame: Color
     palette: tuple[Color, ...]
     description: str = ""
+
+    @property
+    def effect(self) -> str:
+        return self.key
 
     @property
     def color(self) -> Color:
         """Burst / UI colour: the brightest emblem colour."""
         return self.palette[0] if self.palette else self.frame
 
+    @property
+    def regions(self) -> tuple[str, ...]:
+        return tuple(zone for zone in REGION_ORDER if self.key in REGION_TRAPS[zone])
+
+    @property
+    def min_depth(self) -> int:
+        """First floor it can lie on."""
+        if self.key in FIRST_FLOOR:
+            return 1
+        if self.regions:
+            return max(2, 5 * REGION_ORDER.index(self.regions[0]) + 1)
+        return SPECIAL_ONLY[self.key]
+
     def weight_at(self, floor: int) -> float:
-        """Relative spawn weight on ``floor`` (0 before ``min_depth``)."""
-        floor = max(1, int(floor))
-        if floor < self.min_depth:
-            return 0.0
-        depth = floor - self.min_depth
-        if self.trend == "early":
-            factor = max(0.42, 1.0 - depth * 0.045)
-        elif self.trend == "late":
-            factor = 1.0 + depth * 0.055
-        elif self.trend == "peak":
-            factor = 1.0 + min(depth, 8) * 0.025 - max(0, depth - 8) * 0.04
-        else:
-            factor = 1.0
-        return max(0.5, self.weight * factor)
+        """Relative spawn weight on ``floor``."""
+        table = FIRST_FLOOR if int(floor) <= 1 else REGION_TRAPS[region_of(floor)]
+        return float(table.get(self.key, 0))
 
 
-# The exact order of the wiki page; also used for the item viewer and for the
-# per-trap model rotation.
+# Order of the item viewer and of the per-trap model rotation.
 TRAP_ORDER: tuple[str, ...] = (
     "burning", "blazing", "chilling", "frost", "shocking", "storm",
     "confusion_gas", "toxic_gas", "corrosive_gas",
@@ -82,126 +135,88 @@ TRAP_ORDER: tuple[str, ...] = (
     "cursing", "weakening",
 )
 
+SIGHT = {"worn_dart", "poison_dart", "disintegration", "rockfall", "grim"}
+OPEN_GROUND = SIGHT | {"gripping", "flashing", "gateway"}
+REARMS = {"gripping", "flashing", "gateway"}
 
-def _trap(
-    key: str, name: str, dice: Dice, dc: int, damage_type: str,
-    status_key: str | None, effect: str, min_depth: int, weight: float,
-    trend: str, frame: str, palette: tuple[str, ...], description: str,
-) -> TrapType:
-    return TrapType(
-        key=key, name=name, dice=dice, save_dc=dc,
-        damage_type=damage_type, status_key=status_key, effect=effect,
-        min_depth=min_depth, weight=weight, trend=trend,
-        frame=_hex(frame), palette=tuple(_hex(value) for value in palette),
-        description=description,
-    )
+
+def _trap(key: str, name: str, frame: str, palette: tuple[str, ...],
+          description: str) -> TrapType:
+    return TrapType(key, name, key not in SIGHT, key in OPEN_GROUND, key in REARMS,
+                    _hex(frame), tuple(_hex(value) for value in palette), description)
 
 
 _TRAPS: tuple[TrapType, ...] = (
-    # --- elemental --------------------------------------------------------
-    _trap("burning", "Égő csapda", Dice(1, 6), 12, "fire", "burn", "fire_small",
-          1, 16.0, "early", "#2E2A29", ("#FF6A00", "#D92B1E"),
-          "Sötétkő és vas keret, belső lángnyelv: a rács alatt parázs izzik."),
-    _trap("blazing", "Lángoló csapda", Dice(2, 6), 14, "fire", "burn", "fire_big",
-          6, 9.0, "late", "#231F20", ("#FFC83D", "#FF5E00", "#C81D11"),
-          "Többrétegű lángmotívum arany, narancs és vörös maggal; a tűz hosszan tombol."),
-    _trap("chilling", "Hűtő csapda", Dice(1, 8), 13, "cold", "slow", "chill",
-          1, 12.0, "flat", "#36454F", ("#8CE8FF", "#38BDF8"),
-          "Hűvös kő-acél keret, fagykristály-motívum: jeges pára csap fel."),
-    _trap("frost", "Fagycsapda", Dice(2, 6), 14, "cold", "root", "freeze",
-          6, 9.0, "late", "#243447", ("#1D8FE1", "#EAF8FF"),
-          "Sűrű jégkristályok mély jégkékkel és hófehér tüskékkel; a padlóhoz fagyaszt."),
-    _trap("shocking", "Villámcsapda", Dice(2, 6), 13, "lightning", "stun", "shock",
-          1, 12.0, "flat", "#3B4252", ("#38B6FF", "#FFE600"),
-          "Réz-acél keret, cikkcakkos villám-motívum elektromos kékkel és sárga szikrával."),
-    _trap("storm", "Viharcsapda", Dice(2, 8), 15, "lightning", "stun", "storm",
-          11, 5.0, "late", "#1F2937", ("#2563EB", "#22D3EE", "#FEF08A"),
-          "Nehézfém foglalat, összetett vihar-motívum; a villám körös-körül csap le."),
-    # --- gas --------------------------------------------------------------
-    _trap("confusion_gas", "Bódító gáz csapda", Dice(1, 4), 13, "poison", None,
-          "confusion", 1, 11.0, "flat", "#2D2638", ("#9B5DE5", "#E056FD"),
-          "Örvényes lila-mályva szimbólum; illatos gáz keveri össze az irányokat."),
-    _trap("toxic_gas", "Mérgező gáz csapda", Dice(1, 6), 14, "poison", "poison",
-          "toxic_cloud", 1, 11.0, "flat", "#263028", ("#39B54A", "#7ED957"),
-          "Gáz- és szellőzőmotívum mérgező zölddel; a felhő marja a tüdőt."),
-    _trap("corrosive_gas", "Maró gáz csapda", Dice(1, 8), 15, "acid", "corrosion",
-          "acid_cloud", 11, 8.0, "late", "#2B3022", ("#A3E635", "#84CC16", "#FACC15"),
-          "Maratott sav-motívum sárgászöld és limonádézöld színekkel; a pára mar."),
-    # --- alarm / summoning ------------------------------------------------
-    _trap("flock", "Nyájcsapda", Dice(1, 4), 12, "physical", None, "flock",
-          1, 7.0, "flat", "#4A443F", ("#F3EFE6", "#C4B59B", "#E6D7C3"),
-          "Kő-fém keret, gyapjú- és bárány-motívum; denevérek röppennek elő."),
-    _trap("alarm", "Riasztócsapda", Dice(1, 4), 11, "physical", None, "alarm",
-          1, 7.0, "flat", "#3D2B24", ("#E11D48", "#F97316", "#C26D3A"),
-          "Vas-réz keret, harang-motívum; a kondulás minden szörnyet a nyomodba állít."),
-    _trap("guardian", "Őrcsapda", Dice(1, 6), 13, "physical", None, "guardian",
-          11, 4.0, "late", "#27272A", ("#BE185D", "#EAB308", "#3F3F46"),
-          "Őrszem- és pajzsmotívum bíborral, arannyal; kőőr lép elő a padlóból."),
-    _trap("summoning", "Idézőcsapda", Dice(1, 4), 13, "necrotic", None, "summon",
-          6, 7.0, "flat", "#231F36", ("#6D28D9", "#4338CA"),
-          "Idézőkör mélylilával és indigóval; a vésett körből lények lépnek ki."),
-    _trap("distortion", "Torzítócsapda", Dice(1, 6), 13, "force", "stun", "distort",
-          16, 3.0, "late", "#252338", ("#A855F7", "#06B6D4", "#1E3A8A"),
-          "Aszimmetrikus fémkeret, megtört rúna; a tér összecsavarodik körülötted."),
-    # --- teleportation ----------------------------------------------------
-    _trap("disarming", "Lefegyverző csapda", Dice(1, 4), 12, "physical", None,
-          "disarm", 11, 6.0, "flat", "#374151", ("#CBD5E1", "#64748B"),
-          "Acélszürke keret, fegyvertörő-béklyó; mágneses hurok rántja ki a fegyvert."),
-    _trap("teleportation", "Teleportcsapda", Dice(1, 4), 12, "force", None,
-          "teleport", 6, 7.0, "flat", "#252942", ("#3B82F6", "#8B5CF6"),
-          "Koncentrikus térkapu-gyűrűk; rúna villan, és máshol tűnsz fel."),
-    _trap("warping", "Elcsavaró csapda", Dice(2, 6), 14, "force", "confusion",
-          "warp", 16, 5.0, "late", "#1E243B", ("#1D4ED8", "#9333EA", "#60A5FA"),
-          "Kettős térörvény mélykékkel és lilával; messzire sodródsz."),
-    # --- permanent / mechanical ------------------------------------------
-    _trap("gripping", "Megragadó csapda", Dice(1, 4), 13, "physical", "root",
-          "grip", 6, 11.0, "flat", "#2B2625", ("#7C2D12", "#3F3F46", "#991B1B"),
-          "Befelé hajló satukarmok rozsdabarnával; vaskarmok záródnak a bokád köré."),
-    _trap("flashing", "Villanócsapda", Dice(1, 4), 14, "radiant", "blind",
-          "flash", 11, 5.0, "flat", "#3B3B38", ("#FFFFFF", "#FDE047", "#BAE6FD"),
-          "Fénylencse és villanó-csillag; vakító fény villan a szemedbe."),
-    _trap("gateway", "Kapu-csapda", Dice(1, 4), 14, "force", None, "gateway",
-          21, 3.0, "late", "#292536", ("#FACC15", "#7E22CE", "#1F1B2E"),
-          "Sötétkő és aranyozott perem, átjáróív; a szint másik felén tűnsz fel."),
-    # --- aimed / projectile / lethal -------------------------------------
-    _trap("worn_dart", "Kopott dárda csapda", Dice(1, 4), 11, "physical", None,
-          "dart", 1, 15.0, "early", "#4B3F35", ("#9CA3AF", "#78553A", "#6B7280"),
-          "Kopott fa-vas keret, egyszerű nyílhegy; rozsdás dárda suhan ki a falból."),
-    _trap("poison_dart", "Mérgezett dárda csapda", Dice(1, 6), 13, "poison",
-          "poison", "poison_dart", 1, 11.0, "flat", "#2B302C",
-          ("#94A3B8", "#22C55E"),
-          "Hegyes dárdahegy acélszürkével és méregzöld heggyel."),
-    _trap("disintegration", "Szétzúzó csapda", Dice(3, 6), 16, "force", None,
-          "disintegrate", 16, 7.0, "late", "#2A1E2E",
+    _trap("burning", "Égő csapda", "#2E2A29", ("#FF6A00", "#D92B1E"),
+          "Lángba borítja a szomszédos csempéket. A víz eloltja a tüzet."),
+    _trap("blazing", "Lángoló csapda", "#231F20", ("#FFC83D", "#FF5E00", "#C81D11"),
+          "Két csempén belül mindent elborít a tűz, és hosszan ég."),
+    _trap("chilling", "Hűtő csapda", "#36454F", ("#8CE8FF", "#38BDF8"),
+          "Dermesztő pára lepi el a szomszédos csempéket. Lassít, és aki benne "
+          "marad, megfagy."),
+    _trap("frost", "Fagycsapda", "#243447", ("#1D8FE1", "#EAF8FF"),
+          "Két csempén belül fagyos köd terjed. Lassít, majd jégbe zár."),
+    _trap("shocking", "Villámcsapda", "#3B4252", ("#38B6FF", "#FFE600"),
+          "Szikrázó mező a szomszédos csempéken: megbénít és sebez. A vízben "
+          "továbbterjed."),
+    _trap("storm", "Viharcsapda", "#1F2937", ("#2563EB", "#22D3EE", "#FEF08A"),
+          "Villámló mező két csempén belül: hosszan bénít és sebez."),
+    _trap("confusion_gas", "Bódító gáz csapda", "#2D2638", ("#9B5DE5", "#E056FD"),
+          "Kábító gáz tölti meg a termet. Aki belélegzi, tántorog."),
+    _trap("toxic_gas", "Mérgező gáz csapda", "#263028", ("#39B54A", "#7ED957"),
+          "Terjedő mérges gáz: másodpercenként sebez mindenkit, aki benne áll."),
+    _trap("corrosive_gas", "Maró gáz csapda", "#2B3022",
+          ("#A3E635", "#84CC16", "#FACC15"),
+          "Maró gáz: minél tovább maradsz benne, annál nagyobbat sebez."),
+    _trap("flock", "Nyájcsapda", "#4A443F", ("#F3EFE6", "#C4B59B", "#E6D7C3"),
+          "Bárányok teremnek körülötted. Nem bántanak, de hat másodpercig "
+          "elállják az utat."),
+    _trap("alarm", "Riasztócsapda", "#3D2B24", ("#E11D48", "#F97316", "#C26D3A"),
+          "A harangszó a szint minden szörnyét rád uszítja."),
+    _trap("guardian", "Őrcsapda", "#27272A", ("#BE185D", "#EAB308", "#3F3F46"),
+          "Riadót fúj, és kőőrök indulnak érted. Mélyebben több."),
+    _trap("summoning", "Idézőcsapda", "#231F36", ("#6D28D9", "#4338CA"),
+          "Egy–három szörnyet idéz melléd a környékről."),
+    _trap("distortion", "Torzítócsapda", "#252338", ("#A855F7", "#06B6D4", "#1E3A8A"),
+          "Három–öt lényt ránt ide, bármelyik mélységből."),
+    _trap("disarming", "Lefegyverző csapda", "#374151", ("#CBD5E1", "#64748B"),
+          "A kezedben lévő fegyvert a szint egy távoli pontjára repíti."),
+    _trap("teleportation", "Teleportcsapda", "#252942", ("#3B82F6", "#8B5CF6"),
+          "Mindenkit a szint egy véletlen pontjára dob, aki a közelében áll."),
+    _trap("warping", "Elcsavaró csapda", "#1E243B", ("#1D4ED8", "#9333EA", "#60A5FA"),
+          "Messzire dob, és elfeledteti a bejárt térképet."),
+    _trap("gripping", "Megragadó csapda", "#2B2625", ("#7C2D12", "#3F3F46", "#991B1B"),
+          "Vaskarmok: vérzés és sántulás. Újra meg újra bezárul."),
+    _trap("flashing", "Villanócsapda", "#3B3B38", ("#FFFFFF", "#FDE047", "#BAE6FD"),
+          "Pengék és vakító fény: vérzés, vakság, sántulás. Többször is működik."),
+    _trap("gateway", "Kapu-csapda", "#292536", ("#FACC15", "#7E22CE", "#1F1B2E"),
+          "Állandó átjáró: mindig ugyanarra a helyre visz."),
+    _trap("worn_dart", "Kopott dárda csapda", "#4B3F35", ("#9CA3AF", "#78553A", "#6B7280"),
+          "Rozsdás dárdát lő a legközelebbi célpontba. Mindig jól látszik."),
+    _trap("poison_dart", "Mérgezett dárda csapda", "#2B302C", ("#94A3B8", "#22C55E"),
+          "Mérgezett dárdát lő: a sebzés után hosszan mérgez. Mindig jól látszik."),
+    _trap("disintegration", "Szétzúzó csapda", "#2A1E2E",
           ("#DB2777", "#F472B6", "#581C87"),
-          "Fókuszált sugár-motívum bíborral és rózsaszínnel; a test anyaga szétesik."),
-    _trap("grim", "Kaszás csapda", Dice(2, 8), 16, "necrotic", None, "grim",
-          16, 4.0, "late", "#141416", ("#991B1B", "#E5E7EB", "#09090B"),
-          "Koponya- és halálmotívum csontfehérrel, sötétvörössel; a kasza elvágja az életet."),
-    # --- other ------------------------------------------------------------
-    _trap("explosive", "Robbanó csapda", Dice(3, 6), 14, "fire", "burn",
-          "explosive", 6, 8.0, "flat", "#272424",
-          ("#DC2626", "#F97316", "#374151"),
-          "Robbanó- és szilánkmotívum puskapor-vörössel; a robbanás szétveti a termet."),
-    _trap("geyser", "Gejzír csapda", Dice(2, 6), 13, "bludgeoning", None,
-          "geyser", 6, 7.0, "flat", "#2B3A42",
-          ("#14B8A6", "#0284C7", "#F0FDFA"),
-          "Vízsugár- és hullámmotívum türkizzel; a kőcsőből vízoszlop csap fel."),
-    _trap("ooze", "Nyálkacsapda", Dice(1, 6), 13, "acid", "corrosion", "ooze",
-          1, 11.0, "flat", "#262B20", ("#166534", "#4D3B24", "#65A30D"),
-          "Sűrű nyálkacsepp-motívum sötétzölddel és olívazölddel; ragad és mar."),
-    _trap("pitfall", "Akna csapda", Dice(2, 6), 14, "bludgeoning", "cripple",
-          "pitfall", 11, 6.0, "flat", "#3F3A36", ("#070709", "#272421"),
-          "Letört szélű aknakeret mélység-fekete belsővel; a padló beszakad alattad."),
-    _trap("rockfall", "Kőomlás", Dice(3, 6), 14, "physical", "stun", "rockfall",
-          11, 11.0, "late", "#3E3C3A", ("#78716C", "#57534E", "#6E5D4F"),
-          "Repedt kőkeret, leomló szikladarabok; a mennyezet a fejedre szakad."),
-    _trap("cursing", "Átokcsapda", Dice(1, 6), 15, "necrotic", "weaken",
-          "curse", 11, 4.0, "flat", "#2E1624", ("#9D174D", "#7E22CE", "#18181B"),
-          "Átok-rúna és tövismotívum sötétbíborral; a felszerelésedre átok száll."),
-    _trap("weakening", "Gyengítő csapda", Dice(1, 6), 13, "necrotic", "weaken",
-          "weaken", 6, 8.0, "flat", "#3B3942", ("#9CA3AF", "#C4B5FD"),
-          "Megtört, lefelé mutató motívum; szürke pára szívja ki az erőt."),
+          "Pusztító sugár a legközelebbi célpontra. Mindig jól látszik."),
+    _trap("grim", "Kaszás csapda", "#141416", ("#991B1B", "#E5E7EB", "#09090B"),
+          "Halálos árnyék: szörnyet egy csapással megöl, a hős életének akár "
+          "90%-át elviszi. Mindig jól látszik."),
+    _trap("explosive", "Robbanó csapda", "#272424", ("#DC2626", "#F97316", "#374151"),
+          "Bombaként robban, és felgyújtja a környéket."),
+    _trap("geyser", "Gejzír csapda", "#2B3A42", ("#14B8A6", "#0284C7", "#F0FDFA"),
+          "Vízsugár lök el két csempényire. A tüzet eloltja, a tüzes lényeket "
+          "megsebzi."),
+    _trap("ooze", "Nyálkacsapda", "#262B20", ("#166534", "#4D3B24", "#65A30D"),
+          "Maró nyálka fröccsen a szomszédos csempékre. Vízben lemosható."),
+    _trap("pitfall", "Akna csapda", "#3F3A36", ("#070709", "#272421"),
+          "Egy másodperc múlva beszakad alattad a padló. Ha gyors vagy, "
+          "kiugorhatsz a széléről."),
+    _trap("rockfall", "Kőomlás", "#3E3C3A", ("#78716C", "#57534E", "#6E5D4F"),
+          "Az egész terem mennyezete leszakad: sebez és elkábít. Mindig jól látszik."),
+    _trap("cursing", "Átokcsapda", "#2E1624", ("#9D174D", "#7E22CE", "#18181B"),
+          "Megátkozza a fegyveredet vagy a páncélodat."),
+    _trap("weakening", "Gyengítő csapda", "#3B3942", ("#9CA3AF", "#C4B5FD"),
+          "Egy percre kiszívja az erődet."),
 )
 
 TRAP_TYPES: dict[str, TrapType] = {trap.key: trap for trap in _TRAPS}
@@ -209,7 +224,7 @@ TRAP_KEYS: tuple[str, ...] = tuple(trap.key for trap in _TRAPS)
 TRAP_COUNT = len(_TRAPS)
 
 # The boss Tengu still lays its own emergency spikes; they are not part of the
-# 31-floor spawn table and never appear in the item viewer.
+# tables and never appear in the item viewer.
 LEGACY_TRAP_COLORS: dict[str, Color] = {"spike": (186, 92, 60)}
 
 # A deterministic rotation per trap type, so a room full of the same mechanism
@@ -226,14 +241,47 @@ def trap_color(key: str) -> Color:
     return LEGACY_TRAP_COLORS.get(str(key), (226, 138, 66))
 
 
+# ---------------------------------------------------------------------------
+# Numbers (hit points before armour)
+# ---------------------------------------------------------------------------
+def _life(low: float, high: float) -> tuple[int, int]:
+    return max(0, round(low * LIFE_SCALE)), max(1, round(high * LIFE_SCALE))
+
+
+def trap_damage(key: str, floor: int) -> tuple[int, int] | None:
+    """Lowest and highest blow, or damage per second of a field."""
+    f = max(1, int(floor))
+    return {
+        "worn_dart": _life(4, 8),
+        "poison_dart": _life(4, 8),
+        "disintegration": _life(30 + f, 50 + f),
+        "rockfall": _life(5 + f, 10 + 2 * f),
+        "explosive": _life(4 + f, 12 + 3 * f),
+        "geyser": _life(5 + f, 10 + 2 * f),         # fiery creatures only
+        "gripping": _life(2 + f // 2, 2 + f // 2),  # bleeding
+        "flashing": _life(4 + f // 2, 4 + f // 2),
+        "burning": _life(1, 3 + f // 4),
+        "blazing": _life(1, 3 + f // 4),
+        "shocking": _life(0, 2 + f / 5),
+        "storm": _life(0, 2 + f / 5),
+        "toxic_gas": _life(1 + f // 5, 1 + f // 5),
+        "corrosive_gas": _life(1 + f // 4, 2 + f // 2),
+        "ooze": _life(0.5, 1) if f <= 5 else _life(1 + f // 5, 1 + f // 5),
+    }.get(key)
+
+
+def poison_turns(floor: int) -> int:
+    """Length of the poison on a dart, in seconds."""
+    return 8 + round(2 * floor / 3)
+
+
+# ---------------------------------------------------------------------------
+# Spawning
+# ---------------------------------------------------------------------------
 def trap_spawn_table(floor: int) -> list[tuple[str, float]]:
     """Every trap available on ``floor`` with its current relative weight."""
-    table: list[tuple[str, float]] = []
-    for key in TRAP_KEYS:
-        weight = TRAP_TYPES[key].weight_at(floor)
-        if weight > 0:
-            table.append((key, weight))
-    return table
+    return [(key, TRAP_TYPES[key].weight_at(floor)) for key in TRAP_KEYS
+            if TRAP_TYPES[key].weight_at(floor) > 0]
 
 
 def trap_total_weight(floor: int) -> float:
@@ -241,18 +289,20 @@ def trap_total_weight(floor: int) -> float:
 
 
 def trap_spawn_chance(floor: int, key: str) -> float:
-    total = trap_total_weight(floor)
-    if total <= 0:
-        return 0.0
     data = TRAP_TYPES.get(str(key))
-    return data.weight_at(floor) / total if data is not None else 0.0
+    return data.weight_at(floor) / trap_total_weight(floor) if data is not None else 0.0
 
 
-def weighted_trap_key(rng, floor: int) -> str:
-    """Pick one trap using only the depth-gated weight table."""
-    table = trap_spawn_table(floor)
-    if not table:
-        return "burning"
-    keys = [key for key, _weight in table]
-    weights = [weight for _key, weight in table]
-    return rng.choices(keys, weights=weights, k=1)[0]
+def weighted_trap_key(rng, floor: int, open_ground: bool = True) -> str:
+    """Pick one trap of the region.
+
+    ``open_ground=False`` leaves out those that must not block a passage.
+    """
+    table = [(key, weight) for key, weight in trap_spawn_table(floor)
+             if open_ground or not TRAP_TYPES[key].open_ground] or trap_spawn_table(floor)
+    return rng.choices([key for key, _w in table], weights=[w for _k, w in table], k=1)[0]
+
+
+def room_trap_key(rng, floor: int) -> str:
+    """The trap that fills a whole trap room."""
+    return rng.choice(ROOM_TRAPS[region_of(floor)])

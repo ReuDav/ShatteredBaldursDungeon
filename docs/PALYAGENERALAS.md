@@ -47,7 +47,7 @@ A szobák kb. 22%-a különleges. A 18 típus sorrendjét a seed keveri meg, ez�
 | Élő szobor (`statue`) | a szobor megelevenedik, legyőzve fegyvert hagy |
 | Kincses szoba (`chest_room`) | 2–3 láda |
 | Kert (`garden`) | tó és magas növényzet |
-| Kút (`wells`) | gyógyító kút két lámpával |
+| Kút (`wells`) | gyógyító vagy azonosító kút két lámpával |
 | Oltár (`altar`) | emelt szentély |
 | Labor (`laboratory`) | alkímiai üst, polcok, italok; régiónként egy, a 3. vagy 4. szinten |
 | Éléskamra (`larder`) | 3–5 étel |
@@ -64,7 +64,7 @@ A medencéhez, a csapdafolyosóhoz és az őrszemhez segítő ital is kerül ugy
 
 - A 2. szinttől szintenként átlagosan 0,72 van belőlük, boss-szinten egy sem.
 - Fajtái: kert, éléskamra, könyvtár, labor, arzenál, aranykészlet, idézőszoba, labirintus, kút.
-- Az ajtó falnak látszik. Három módon kerülhet elő: a közelben sétálva véletlenül, az **`E`** gombbal keresve (ha nincs a közelben más, amit használni lehetne), vagy a Varázslatos térképezés tekercsétől.
+- Az ajtó falnak látszik. Három módon kerülhet elő: a közelben sétálva véletlenül, az **`R`** gombbal vagy a HUD Keresés gombjával, vagy a Varázslatos térképezés tekercsétől.
 - A megtalált ajtó mentés után is nyitva marad.
 
 ## Biztosítékok

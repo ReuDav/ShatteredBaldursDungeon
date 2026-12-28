@@ -324,19 +324,49 @@ _RECIPES = {
 }
 
 
-def _ward(color, accent=None) -> Mesh:
-    """The sentry the Wand of Warding calls: a violet crystal over a plinth."""
-    stone, violet = (126, 121, 118), (170, 30, 236)
-    mesh = Mesh()
-    for part in (
-            _lathe([(0.0, 0.0, stone), (0.24, 0.01, stone), (0.24, 0.07, (150, 145, 140)),
-                    (0.15, 0.11, stone), (0.12, 0.20, (183, 176, 165)),
-                    (0.16, 0.24, (176, 156, 238), 0.15), (0.0, 0.27, WHITE)]),
-            _gem(0.17, 0.34, 0.66, 1.05, violet, 0.5),
-            _gem(0.05, 0.42, 0.54, 0.70, (204, 51, 255), 0.5, 0.25, 0.0),
-            _gem(0.05, 0.48, 0.60, 0.76, (204, 51, 255), 0.5, -0.25, 0.0)):
-        mesh.add(part)
-    return mesh
+def _ward_builder(tier: int):
+    """Tier 1-3: a hovering crystal that gains shards; 4-6: a stone sentry."""
+    stone, pale = (126, 121, 118), (183, 176, 165)
+    lilac, violet, bright = (176, 156, 238), (170, 30, 236), (204, 51, 255)
+
+    def ring(count, reach, low, size, turn=0.0):
+        return [_gem(size, low, low + size * 2.2, low + size * 5.0, bright, 0.5,
+                     math.cos(turn + k * math.tau / count) * reach,
+                     math.sin(turn + k * math.tau / count) * reach) for k in range(count)]
+
+    def build(color=None, accent=None) -> Mesh:
+        if tier <= 3:
+            size = 0.075 + 0.022 * tier
+            low = 0.42 - 0.03 * tier
+            parts = [_lathe([(0.0, 0.004, lilac, 0.2), (0.10 + 0.03 * tier, 0.008, lilac, 0.2),
+                             (0.0, 0.018, violet, 0.3)], 12),
+                     _gem(size, low, low + size * 1.9, low + size * 4.4, violet, 0.55)]
+            if tier >= 2:
+                parts += ring(tier, size + 0.10, low + 0.06, 0.028)
+        else:
+            big = tier - 4              # 0, 1, 2
+            top = 0.34 + 0.07 * big
+            wide = 0.23 + 0.02 * big
+            parts = [_lathe([(0.0, 0.0, stone), (wide, 0.01, stone), (wide, 0.08, pale),
+                             (wide * 0.62, 0.12, stone), (wide * 0.50, top - 0.10, pale),
+                             (wide * 0.72, top - 0.04, lilac, 0.15),
+                             (wide * 0.72, top, lilac, 0.25), (0.0, top + 0.02, WHITE)], 8),
+                     _gem(0.15 + 0.02 * big, top + 0.06, top + 0.34 + 0.03 * big,
+                          top + 0.68 + 0.08 * big, violet, 0.55)]
+            parts += ring(3 + big, 0.24 + 0.02 * big, top + 0.12, 0.036)
+            if big:                     # stone fingers holding the crystal
+                for k in range(3 + big):
+                    angle = (k + 0.5) * math.tau / (3 + big)
+                    parts.append(_gem(0.032, top - 0.06, top + 0.10, top + 0.30 + 0.06 * big,
+                                      pale, 0.0, math.cos(angle) * wide * 0.78,
+                                      math.sin(angle) * wide * 0.78, 4))
+            if big == 2:
+                parts += ring(4, 0.12, top + 0.86, 0.022, 0.4)
+        mesh = Mesh()
+        for part in parts:
+            mesh.add(part)
+        return mesh
+    return build
 
 
 @lru_cache(maxsize=None)
@@ -353,7 +383,9 @@ def install(models) -> None:
             return mesh
         return build
 
-    models._BUILDERS["wand_ward"] = _ward
+    for tier in range(1, 7):
+        models._BUILDERS[f"wand_ward_{tier}"] = _ward_builder(tier)
+    models._BUILDERS["wand_ward"] = _ward_builder(4)
     for key in WAND_KEYS:
         models._BUILDERS[f"item_{key}"] = builder(key)
         models._GRIP_HEIGHTS[key] = 0.115

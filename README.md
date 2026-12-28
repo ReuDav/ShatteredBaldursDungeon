@@ -307,6 +307,8 @@ tölthető be.
 | `E` | ghoul-tetem végleges megsemmisítése / közeli interakció |
 | `I` | felszerelés / hátizsák ablak: forgatható hősmodell, 7 felszerelési slot, jobb oldali 5×6-os (5×30-as) rács drag-and-drop-pal; `G` eldobás |
 | `K` | képességfa: szintlépésenként 1 pont (a Zsiványnál kész, lásd `docs/kepessegek/`) |
+| `R` vagy HUD `Keresés` | keresés: két csempén belül (Zsivány: három) minden rejtett csapda és titkos ajtó előkerül; 2 mp és egy kis éhség az ára |
+| `J` vagy HUD `Almanach` | almanach: a felfedezett tárgyak és a szintenkénti leletek |
 | `L` | harci napló szűrője (Mind / Harc / Sebzés / Mágia / Boss / Zsákmány / Rendszer) |
 | egérgörgő | 3D kamera sima zoom (min/max között) |
 | `Ctrl` + egérgörgő | harci napló görgetése |
@@ -513,11 +515,12 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   rövid folyosóval), és a szoba közepén áll a hoodos, lámpás **boltos**. A
   szoba padlója, fáklyái és bejárata a generálás része, a talapzatok mind a
   szobán belül helyezkednek el.
-- **18–20 tétel** (16+ különböző) van kirakva a talapzatokra, saját 3D modellel,
-  köztük a kis gyógyital is:
-  két-két gyógyital és ellenméreg, gyógytekercs, szentelt víz, oltalom
-  ital, kenyér/hús/erdei gyümölcs/fejadag, fejlesztési tekercs, oltalomgyűrű,
-  valamint a zóna választékából 4 fegyver/páncél/pajzs.
+- **Kínálat:** Ankh, élelem, gyógyital, ellenméreg, szentelt víz, azonosító,
+  átoktörő és térképező tekercs, valamint a zóna fegyverei, páncéljai és
+  pajzsai. Minden áru **sima, átokmentes és azonosított**: fejlesztett vagy
+  bűvölt tárgyat a boltos nem árul.
+- **Vételár:** a boltos annyit ad egy tárgyért, amennyit te tudsz róla. Az
+  ismeretlen, fejlesztett vagy átkozott darab ára ugyanannyi, mint a simáé.
 - A boltoshoz érve **automatikusan felugrik a vásárló/eladó ablak**: bal oldalon
   a készlet árával (aranyhiány esetén piros ár), jobb oldalon a hátizsák
   eladható tárgyai a kapott arany mennyiségével. A viselt felszerelés egyetlen
@@ -597,7 +600,7 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   ellenfelek nem lépnek be és oda nem támadnak, így egy rövid pihenés nem
   jelent azonnali halált.
 
-### Szintkulcs, Mimic, gyógyító kút és pályadíszítés
+### Szintkulcs, mimicek, kutak és pályadíszítés
 
 - **Ajtók:** szintenként legfeljebb **két doorway** épül. Minden ajtó
   **pontosan egy csempe széles**: a kétsávos folyosó egyik sávját fal zárja
@@ -613,18 +616,29 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   rögzített, a perzisztens szintállapot menti); a láda jutalma jobb (2–3 tárgy
   + garantált **Fejlesztési tekercs** + arany). A lépcső felé vezető út kulcs
   nélkül is járható – a zárt láda opcionális jutalom, nem kapu.
-- **Mimic:** a ládák **1%-a** már a generáláskor Mimicnek jelölődik, ezért a
-  láda **kinyitás előtt** nagyon halvány vöröses-barna árnyalatot, egyenetlen
-  fedélillesztést és két halvány szemecskét mutat. Kinyitáskor a lény a láda
-  **pontos helyén** (`chest.global_position`) jelenik meg, a láda eltűnik.
-  A Mimic szintskálázott erős ellenfél (HP `40 + 8×szint`, AC/THAC0 és
-  `2d6+2+szint/5` sebzés a mélység szerint, lapos DR), zsákmánya jobb a
-  ládáénál, és **fixen tartalmaz egy Fejlesztési Tekercset**.
-- **Gyógyító kút:** szintenként **2%** eséllyel egy külön teremben kis kút
-  áll, amelyből **piros `+` jelek** szállnak fel. Rálépve a hős **max HP-ra
-  gyógyul**, minden debuff (méreg, égés, vérzés, lassulás, éhezés-büntetés)
-  eltűnik, a stamina feltöltődik; a kút szintenként egyszer használható, ezt
-  a mentett szintállapot is megőrzi.
+- **Zárt ládák:** az aranyzáras (szintkulcs) sötét mahagóni, hordófedéllel,
+  arany pántokkal és kerek zárral; a gyémántzáras (gyémántkulcs) kék kő, ezüst
+  élekkel és világító kristályokkal. Nyitva mindkettő mutatja a kincsét.
+- **Mimic:** a faládák **5%-a**, a zárt ládák **10%-a** mimic (az 1. szinten a
+  zártak között nincs). Az álca egy árnyalattal melegebb színű, a fedél nem
+  zárul egészen. A lény a láda pontos helyén kel életre, kulcs nem kell hozzá.
+
+  | Mimic | Életerő | Sebzés | Zsákmány a láda tartalmán felül |
+  | --- | --- | --- | --- |
+  | sima | `40 + 8×szint` | `2d6 + 2 + szint/5` | felszerelés, nagy gyógyital, ellenméreg |
+  | arany | 1,5× | +1 és szintenként +0,2 | átokmentes `+1`/`+2` felszerelés, ritka tekercs, 3× arany |
+  | gyémánt | 2× | +2 és szintenként +0,35 | átokmentes `+2`/`+3` felszerelés, ritka tekercs, varázspálca, tapasztalat itala, 4× arany |
+
+  Az arany és a gyémánt mimic a lenyelt felszerelésről leveszi az átkot, és egy
+  szinttel javítja. Fejlesztési tekercset és Erő italt mimic sosem rejt.
+- **Gyógyító kút:** szintenként **2%** eséllyel egy teremben kis kút áll,
+  amelyből **piros `+` jelek** szállnak fel. Rálépve a hős **max HP-ra
+  gyógyul**, minden debuff eltűnik, a stamina feltöltődik.
+- **Azonosító kút:** ugyancsak **2%** eséllyel; kék vizéből **`?` jelek**
+  szállnak fel. Rálépve a hősnél lévő minden tárgy azonosított lesz, és a szint
+  összes rejtett csapdája és titkos ajtaja előkerül. Ilyenkor nagy kék kérdőjel
+  lebeg a hős fölött, a víz pedig 5 másodperc alatt elszivárog. A kút-termekben fele-fele
+  arányban áll a kétféle kút. Mindkettő egyszer használható.
 - **Növényzet / indák / vízesések:** több moha- és alga csomó a padlón,
   falakon lelógó indák, a nedves (csatorna / börtön / barlang) zónákban apró
   falivízesések. A dekoráció 10 csempén belül rajzolódik, így a 40+ FPS
@@ -644,7 +658,7 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
 - **Zsákmány 1,25×, ellenfél 1,35×, visszatérés 1,5×** a kimért alaphoz képest;
   mindhárom a `game/core/map_profiles.py` elején állítható.
 - **Titkos szobák:** a 2. szinttől szintenként átlag 0,72. Az ajtó falnak
-  látszik; a közelben sétálva, `E`-vel keresve vagy a Varázslatos térképezés
+  látszik; a közelben sétálva, `R`-rel keresve vagy a Varázslatos térképezés
   tekercsével kerül elő.
 - Részletes leírás: [docs/PALYAGENERALAS.md](docs/PALYAGENERALAS.md).
 - **Közös foglaltsági nyilvántartás:** a `Level.prop_grid` csempénként
@@ -1060,14 +1074,21 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   szűrőgomb a rácsot Mind / Fegyver / Páncél / Tárgy nézetre váltja, a
   színpadon a hős húzással forgatható, a pajzsot vagy sisakot a rácsra
   húzva le lehet venni.
-* **Átkozott tárgy felvétele és levétele:** a felvett átkozott felszerelés a
-  hátizsákba kerül, és a sora azonnal piros lesz (a `-N` mérték továbbra is
-  csak teljes azonosítás után látszik). Az átok büntetése (THAC0, sebzés, AC)
-  és a levételi korlátozás csak **felszereléskor** lép életbe: viselve nem
-  vehető le, nem cserélhető és nem dobható el, amíg Átoktörő tekercs (vagy
-  33% eséllyel Fejlesztési tekercs) fel nem oldja. A hátizsákban lévő átkozott
-  példány simán eldobható. Átoktöréskor a `-N` büntetés `+N` fejlesztéssé
-  válik, és a tárgy visszakerül a hátizsákba.
+* **Ismeretlen felszerelés:** a talált fegyver, páncél és pajzs semmivel sem
+  árulja el, hogy fejlesztett, bűvölt vagy átkozott: se név, se szín, se ikon,
+  se sorrend, se ár. Egyetlen kivétel az **Ősi** bűvölet, az azonnal látszik.
+  Felszereléskor derül ki az átok és a bűvölet, és ekkor mutatja a páncél a
+  valódi AC-t is (átok esetén a rosszabbat). A pontos `+N` / `-N` teljes
+  azonosításkor látszik: 150–300 megtett csempe után vagy Azonosítás tekerccsel.
+* **Átkozott tárgy viselése:** az átok büntetése (THAC0, sebzés, AC) csak
+  felszerelve hat. Viselve nem vehető le, nem cserélhető és nem dobható el,
+  amíg Átoktörő tekercs (vagy 33% eséllyel Fejlesztési tekercs) fel nem oldja.
+  Átoktöréskor a `-N` büntetés `+N` fejlesztéssé válik.
+* **Almanach (`J` vagy HUD gomb):** mutatja, melyik fegyvert, páncélt, italt és
+  tekercset ismered, és hányadik szinten találtad; a *Szintek* lap szintenként
+  sorolja a leleteket. Az italok és a tekercsek futásonként nulláról indulnak, a
+  fegyverek és a páncélok örökre megmaradnak. Egy betelt lapot felugró szöveg
+  ünnepel.
 * **3D páncélréteg és élő modell:** a karakter modellje a viselt páncélhoz
   (vászon, bőr, szegecselt, lánc, pikkely, lemez), pajzshoz, sisakhoz és a
   kézben tartott fegyverhez igazodó réteget kap; csere/levétel után a
@@ -1306,7 +1327,7 @@ szinten. A napló figyelmeztet, amikor a tetem remegni kezd.
 python -m unittest discover -s tests -t .
 ```
 
-Több mint 1200 teszt, többek között:
+Több mint 1240 teszt, többek között:
 
 * kockajelölés parse/határok/seed-determinizmus,
 * `mod(S)`, AC-képlet, THAC0 találat/mellé, nat 20 kritikus, nat 1,
@@ -1367,8 +1388,8 @@ Több mint 1200 teszt, többek között:
   zsanéros ajtót kap,
 * **szintkulcs**: 26/26 szinten 1 zárt láda + 1 kulcs a pálya túloldalán, a
   kulcs csak a saját szintjén nyit, a lépcső kulcs nélkül is elérhető,
-* **Mimic**: 1%-os kapu, halvány vöröses-barna sablon, jobb loot + fix
-  Fejlesztési tekercs; **gyógykút**: 2%-os generálás, teljes gyógyítás +
+* **Mimic**: 5%-os kapu, halvány vöröses-barna sablon, jobb loot,
+  arany és gyémánt rang; **gyógykút**: 2%-os generálás, teljes gyógyítás +
   debuff-tisztítás, szintenként egyszer (mentés-roundtrip is),
 * növények/indák/vízesések megjelennek a statikus geometriában,
 * **gyógyital-skálázás**: kis 25% (15% azonnal + 10% tíz mp alatt), gyógyital
@@ -1420,27 +1441,16 @@ Több mint 1200 teszt, többek között:
   leég és hamu marad,
 * **magas fű**: 30%-os rejtőzködés, azonos csempén azonnali észlelés, külön a
   gomba 20%-ától; a modell ~1,0–1,2 csempe magas,
-* **csapdák – mind a 31 wiki-típus**: égő/lángoló, hűtő/fagy, villám/vihar,
-  bódító/mérgező/maró gáz, nyáj, riasztó, őr, idéző, torzító, lefegyverző,
-  teleport, elcsavaró, megragadó, villanó, kapu, kopott/mérgezett dárda,
-  szétzúzó, kaszás, robbanó, gejzír, nyálka, akna, kőomlás, átok, gyengítő.
-  Közös, lapos kovácsoltvas/kő keret (`#2B2D30`–`#4A4E54` metal bevel és
-  szegecsek), trap-enként a wiki pontos HEX palettájával és saját belső 3D
-  szimbólummal (`game/render3d/trap_models.py`).
+* **csapdák – mind a 31 típus**: régiónként saját tábla és saját keretanyag,
+  mentődobás nélkül, terjedő gáz-, tűz-, áram- és fagymezőkkel. Részletek és
+  számok: [docs/CSAPDAK.md](docs/CSAPDAK.md),
 * **csapdaállapotok**: `undiscovered` (a padlóba simul, halvány, emelés
   nélkül) → `discovered` (kiemelt betét, finom pulzálás) → `triggered`
-  (0,75 mp-es felvillanás + térbeli effekt). A hős csak akkor fedezi fel a
-  mechanizmust, ha közel van **és** látótérben (LOS) van; fal, zárt ajtó vagy
-  más takarás mögül sem felfedés, sem naplóbejegyzés nem történik. A
-  `Trap.state` és a renderer ugyanezt a három állapotot használja.
-* **csapda-spawn**: minden típusnak van `min_depth` és `weight` értéke, a
-  mélyebb szintek felé `early`/`late` súlygörbével. Egy szinten
-  `esély = weight(trap, floor) / Σ weight(floor)`; a kezdő szintek 3,
-  a legmélyebbek 9 csapdát kapnak. Kezdő szintek: 1 (alap), 6 (Blazing/Frost/
-  Summoning/Teleport/Gripping/Explosive/Geyser/Weakening), 11 (Storm/Corrosive/
-  Guardian/Disarming/Flashing/Pitfall/Rockfall/Cursing), 16 (Distortion/Warping/
-  Disintegration/Grim), 21 (Gateway). A súlytábla és a valószínűség-számítás
-  `game/data/traps.py`-ban van.
+  (0,75 mp-es felvillanás + térbeli effekt). Rejtett csapdát minden lépésnél
+  40–30% eséllyel, vagy az `R` kereséssel biztosan veszel észre; fal vagy zárt
+  ajtó mögül soha,
+* **csapda-spawn**: csak a régió táblájából, az 1. szinten csak kopott dárda;
+  szintenként 2 .. 3 + szint/5, a szobaszám szorzójával,
 * **levendula színű varázsital**: ismeretlen nevű ital, de a 3D modellje
   kardos emberre hasonlító figura (nem üveg); a többi ital klasszikus
   nyakas-dugós fiola, a folyadék színére színezve.

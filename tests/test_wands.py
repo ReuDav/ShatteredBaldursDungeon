@@ -371,10 +371,38 @@ class TestCasting(unittest.TestCase):
         player.wand_charge.clear()
         self.assertFalse(wands.zap(engine, wand, aim))
         self.assertEqual(player.wand_charge, {})
-        run(engine, 3.0)
+        ward = world.allies[0]
+        self.assertEqual((ward.sprite, ward.max_hp), ("wand_ward_3", 1))
+        run(engine, 2.0)
         self.assertLess(foe.hp, foe.max_hp)
-        run(engine, 45.0)
-        self.assertEqual(world.allies, [])
+        run(engine, 8.0)
+        self.assertEqual(world.allies, [])      # five shots, then it is spent
+        self.assertEqual(ward.shots, 5)
+
+    def test_a_sentry_pays_for_its_shots_and_can_be_mended(self):
+        world, player, engine, (foe,), wand = setup("wand_warding", 4, hp=5000)
+        aim = (player.x + 2 * TILE, player.y + 2 * TILE)
+        for _ in range(6):
+            player.wand_charge.clear()
+            self.assertTrue(fire(engine, wand, aim))
+        sentry = world.allies[0]
+        self.assertEqual((sentry.tier, sentry.max_hp), (6, 84))
+        before, shots = sentry.hp, sentry.shots
+        run(engine, 3.0)
+        self.assertEqual(before - sentry.hp, 7 * (sentry.shots - shots))
+        self.assertGreater(sentry.shots, shots)
+        tired = sentry.hp
+        player.wand_charge.clear()
+        sentry.shot_timer = 99.0
+        self.assertTrue(fire(engine, wand, aim))    # no energy left: it mends
+        self.assertEqual((sentry.tier, sentry.hp), (6, tired + 16))
+
+    def test_a_ward_never_grows_inside_a_creature(self):
+        world, player, engine, (foe,), wand = setup("wand_warding", 2, hp=5000)
+        self.assertTrue(fire(engine, wand, (foe.x, foe.y)))
+        ward = world.allies[0]
+        self.assertNotEqual((int(ward.x // TILE), int(ward.y // TILE)),
+                            (int(foe.x // TILE), int(foe.y // TILE)))
 
     def test_regrowth_grows_more_and_roots(self):
         grown = []

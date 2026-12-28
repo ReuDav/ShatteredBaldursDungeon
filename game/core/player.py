@@ -45,6 +45,8 @@ from game.data.items import (
     gear_bonuses,
     gear_curse_visible,
     is_cursed,
+    visible_enchantment,
+    with_tag,
     item_is_equipment,
     proficiency_bonuses,
     proficiency_category,
@@ -213,6 +215,11 @@ class Player(Entity):
         self.known_gear: set[str] = set()
         self.equipped_gear_seen: set[str] = set()
         self.identified_gear: set[str] = set()
+        # Almanac pages of this run: item -> floor of the first find / the
+        # moment of recognition, and the collections already celebrated.
+        self.found_on: dict[str, int] = {}
+        self.learnt_on: dict[str, int] = {}
+        self.almanac_done: set[str] = set()
         # Items whose full sheet (name, description, stats) has been examined
         # in this run, including the debug 'experienced' reveal.
         self.examined_items: set[str] = set()
@@ -713,6 +720,7 @@ class Player(Entity):
         if curse:
             from game.data.items import with_curse
             new_key = with_curse(new_key, curse)
+        new_key = with_tag(new_key, key)
         # The exact copy is the one being upgraded.  A plain ``sword`` and a
         # ``sword+2`` stay separate stacks and separate rows.
         old_key = key if key in self.inventory else base
@@ -833,6 +841,7 @@ class Player(Entity):
         if curse:
             from game.data.items import with_curse
             new_key = with_curse(new_key, curse)
+        new_key = with_tag(new_key, key)
         old_key = key if key in self.inventory else base
         self._carry_gear_knowledge(key, new_key)
         self._carry_gear_knowledge(old_key, new_key)
@@ -1140,10 +1149,7 @@ class Player(Entity):
 
     def knows_enchantment(self, key: str | None) -> bool:
         """True when the gear has no enchantment or it has been discovered."""
-        enchant = enchantment_of(key)
-        if enchant is None:
-            return True
-        return split_upgrade(key or "")[0] in self.known_enchantments
+        return enchantment_of(key) is None or visible_enchantment(key, self) is not None
 
     def reveal_enchantment(self, key: str) -> bool:
         """Equipping a piece uncovers its enchantment for the rest of the run."""
@@ -1435,6 +1441,7 @@ class Player(Entity):
         enchant = enchantment_of(key)
         if enchant is not None:
             new_key = with_enchantment(new_key, enchant.key)
+        new_key = with_tag(new_key, key)
         self._carry_gear_knowledge(key, new_key)
         # Move one copy: out of the cursed stack, into the cleansed stack.
         if self.inventory.get(key, 0) > 0:

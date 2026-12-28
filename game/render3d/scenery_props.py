@@ -394,8 +394,8 @@ def pile_far(color) -> Mesh:
     return kit.done()
 
 
-def well() -> Mesh:
-    """Round healing well: ring wall, water, roof beam and bucket."""
+def well(water=(176, 44, 48), fill: float = 1.0) -> Mesh:
+    """Round well (red heals, blue tells), ``fill`` full: ring wall, water, roof beam and bucket."""
     kit = Kit()
     stones = (STONE, STONE_LIGHT, shade(STONE, 0.88))
     outer, inner, top = 0.44, 0.33, 0.34
@@ -404,16 +404,23 @@ def well() -> Mesh:
     kit.part()
     ring = [(math.cos(TAU * (i + 0.5) / 8), math.sin(TAU * (i + 0.5) / 8))
             for i in range(8)]
+    # A sinking surface uncovers the shaft; dry, only its wet floor is left.
+    level = 0.015 + 0.185 * fill
+    low = 0.20 if fill >= 1.0 else 0.0
     for i in range(8):
         (ax, ay), (bx, by) = ring[i], ring[(i + 1) % 8]
         kit.face(((ax * inner, ay * inner, top), (ax * outer, ay * outer, top),
                   (bx * outer, by * outer, top), (bx * inner, by * inner, top)),
                  stones[(i + 1) % 3])
-        kit.face(((bx * inner, by * inner, 0.20), (ax * inner, ay * inner, 0.20),
+        kit.face(((bx * inner, by * inner, low), (ax * inner, ay * inner, low),
                   (ax * inner, ay * inner, top), (bx * inner, by * inner, top)),
                  shade(STONE_DARK, 0.8))
     kit.part()
-    kit.face([(x * inner, y * inner, 0.20) for x, y in ring], (176, 44, 48), 0.25)
+    if fill > 0.0:
+        kit.face([(x * inner, y * inner, level) for x, y in ring],
+                 shade(water, 0.6 + 0.4 * fill), 0.25 * fill)
+    else:
+        kit.face([(x * inner, y * inner, 0.012) for x, y in ring], shade(STONE_DARK, 0.55))
     kit.part()
     # Posts stand on the ring wall, the beam rests on the posts.
     for x in (-0.385, 0.385):

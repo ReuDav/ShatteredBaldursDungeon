@@ -70,6 +70,7 @@ class TestTooltipBadge(unittest.TestCase):
     def _tooltip_calls(self, key):
         player = Player(0, 0, "harcos")
         player.inventory[key] = 1
+        player.equipped_gear_seen.add(key)      # worn once: its magic is known
         game = SimpleNamespace(player=player)
         hud = HUD()
         surface = pygame.Surface((LOGICAL_W, LOGICAL_H))

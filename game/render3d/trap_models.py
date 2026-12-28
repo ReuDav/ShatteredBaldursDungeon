@@ -558,3 +558,30 @@ TRAP_BUILDERS = {
     for key, data in TRAP_TYPES.items()
 }
 TRAP_BUILDERS["spike"] = _build_legacy
+
+#: The forged frame comes first in every trap mesh: the renderer tints exactly
+#: these faces with the stone or metal of the region.
+FRAME_FACES = len(_frame_mesh((60, 60, 60)).faces)
+
+
+def build_sheep(color: Color | None = None, _accent: Color | None = None) -> Mesh:
+    """The woolly guest of a flock trap, looking along -y."""
+    wool, face = color or (236, 230, 216), (58, 48, 44)
+    mesh = Mesh()
+    for x in (-0.11, 0.11):
+        for y in (-0.16, 0.17):
+            mesh.add(box(0.06, 0.06, 0.20, face), offset=(x, y, 0.0))
+    mesh.add(sphere(0.25, 0.32, 0.21, wool, segments=9, rings=6, z0=0.14))
+    for x, y, z, r in ((-0.12, -0.10, 0.36, 0.11), (0.12, -0.04, 0.38, 0.11),
+                       (0.0, 0.12, 0.38, 0.13), (0.0, -0.18, 0.40, 0.10)):
+        mesh.add(sphere(r, r, r * 0.8, shade(wool, 1.05), segments=7, rings=4, z0=z),
+                 offset=(x, y, 0.0))
+    mesh.add(box(0.15, 0.17, 0.17, face, z0=0.38), offset=(0.0, -0.36, 0.0))
+    mesh.add(sphere(0.085, 0.07, 0.05, wool, segments=7, rings=4, z0=0.52),
+             offset=(0.0, -0.32, 0.0))
+    for side in (-1, 1):
+        mesh.add(box(0.09, 0.04, 0.045, shade(face, 1.25), z0=0.48),
+                 offset=(side * 0.11, -0.32, 0.0))
+        mesh.add(box(0.028, 0.012, 0.030, (240, 238, 230), z0=0.485),
+                 offset=(side * 0.045, -0.448, 0.0))
+    return mesh

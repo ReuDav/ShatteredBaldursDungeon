@@ -18,7 +18,7 @@ from game.core.dice_and_rules import STAT_KEYS, STAT_NAMES, ability_mod
 from game.data.items import (
     ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
     curse_level, enchantment_of, gear_curse_visible, gear_fully_identified,
-    gear_row_blue, gear_visible_upgrade, is_cursed, is_helm,
+    gear_row_blue, gear_visible_upgrade, split_tag, visible_key, is_cursed, is_helm,
     item_display_color, item_display_name, item_tier, item_unknown_for_player,
     item_visual, split_upgrade, thrown_durability,
 )
@@ -385,7 +385,8 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
         key = pair[1]
         return (0 if key == last_upgraded else 1,
                 0 if key in equipped_keys else 1,
-                -item_tier(key), split_upgrade(key)[0], key)
+                -item_tier(key), split_upgrade(key)[0], -upgrade_of(key),
+                visible_key(key, player), split_tag(key)[1])
 
     weapons.sort(key=gear_order)
     gear_rows.sort(key=gear_order)

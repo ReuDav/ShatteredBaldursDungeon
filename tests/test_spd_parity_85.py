@@ -212,7 +212,7 @@ class TestLootParity(unittest.TestCase):
     def test_mimic_chance_is_spd_one_in_twenty(self):
         self.assertAlmostEqual(parity.SPD_MIMIC_CHANCE, 0.05)
         flagged = total = 0
-        for seed in (31337, 4242, 77, 991, 5050, 808, 2024, 64):
+        for seed in (31337, 4242, 77, 991, 5050, 808, 2024, 64, 7, 12, 99, 1234, 555, 8080):
             generator = DungeonGenerator(seed=seed)
             for floor in range(1, 27):
                 level = generator.generate(floor)
@@ -443,7 +443,7 @@ class TestSPDRoomKeysAndGoldenMimic(unittest.TestCase):
         self.assertEqual(game.player.keys, keys_before, "golden mimic uses no key")
         mimics = [e for e in game.level.entities if getattr(e, "golden_mimic", False)]
         self.assertEqual(len(mimics), 1)
-        self.assertIn("horned_helmet", mimics[0].mimic_loot)
+        self.assertIn("horned_helmet+1", mimics[0].mimic_loot)    # polished
         # Ground-only rule: the upgrade scroll never spawns in a Mimic, even
         # when a chest carries one in a synthetic test setup.
         self.assertNotIn("upgrade_scroll", mimics[0].mimic_loot)

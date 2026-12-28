@@ -87,24 +87,22 @@ class TestItemSystem(unittest.TestCase):
         fallback = fallback_illustration("Hiányzó tárgy", (300, 340))
         self.assertEqual(fallback.get_size(), (300, 340))
 
-    def test_shop_stocks_clean_horned_helmet_variants_and_ankh_without_curses(self):
+    def test_shop_stocks_plain_gear_a_horned_helmet_and_the_ankh(self):
         for floor in (6, 11, 16, 21):
             with self.subTest(floor=floor):
                 self.game.load_floor(floor)
                 shop = self.game.level.shop
                 stock = [entry["key"] for entry in shop["stock"]]
                 self.assertGreaterEqual(len(stock), 14)
-                self.assertGreaterEqual(len(set(stock)), 14)
+                self.assertGreaterEqual(len(set(stock)), 12)
                 self.assertIn("ankh", stock)
-                for variant in ("horned_helmet", "horned_helmet+1",
-                                "horned_helmet+2", "horned_helmet+3"):
-                    self.assertIn(variant, stock)
+                self.assertIn("horned_helmet", stock)
                 # Generated shop stock is ALWAYS clean, Horned Helmet included.
                 self.assertFalse(any(is_cursed(key) for key in stock), stock)
                 self.assertTrue(all(not entry.get("cursed")
                                     and not entry.get("sold_by_player")
                                     for entry in shop["stock"]))
-                self.assertTrue(any("+" in key for key in stock))
+                self.assertFalse(any("+" in key for key in stock), stock)
 
     def test_generated_shop_never_contains_cursed_gear_for_any_seed(self):
         from game.core.dungeon_generator import DungeonGenerator

@@ -17,7 +17,7 @@ from game.bosses import spawn_boss
 from game.config import TILE
 from game.core.world import (
     WALL, FLOOR, DOOR, WATER, WATER_TILES, STAIRS, PILLAR, RUBBLE, LAVA, CHASM,
-    SLUDGE, STATUE, SOLID, Level, Room, Trap, Chest, BonePile, Bookshelf, Vegetation,
+    SLUDGE, STATUE, SOLID, WALKABLE, Level, Room, Chest, BonePile, make_trap, Bookshelf, Vegetation,
     BOOKSHELF_BURN_SECONDS,
 )
 from game.data.bestiary import make_monster, maybe_rare_variant
@@ -25,11 +25,11 @@ from game.data import spd_parity as parity
 from game.data.items import (
     FOOD_KEYS, GEAR_POOLS, POTION_KEYS, ROLL_SCROLL_KEYS, SCROLL_KEYS, SHIELDS,
     WEAPONS, ARMORS, weighted_food_key, weighted_potion_key, weighted_scroll_key,
-    ZONE_LOOT, curse_level, gear_drop, is_cursed, is_potion, is_scroll,
+    ZONE_LOOT, curse_level, split_upgrade, gear_drop, is_cursed, is_potion, is_scroll,
     item_buy_price, item_category, item_visual, split_curse, upgraded_key,
     weighted_spawn_count, with_curse,
 )
-from game.data.traps import TRAP_TYPES, weighted_trap_key
+from game.data.traps import TRAP_TYPES, room_trap_key, weighted_trap_key
 from game.core import room_shapes
 from game.core.alchemy import lab_floor
 from game.data.plants import (GARDEN_CHANCE, PLANT_ROOM_CHANCE, SECRET_GARDEN_CHANCE,
@@ -88,6 +88,7 @@ SECRET_ROOM_TYPES: tuple[str, ...] = (
     "garden", "larder", "library", "laboratory", "artillery", "hoard", "summoning",
     "maze", "well")
 SECRETS_PER_FLOOR = 0.72
+WISDOM_WELL_CHANCE = 0.02
 
 #: Keys that may only spawn as loose ground loot (never in a chest or Mimic).
 GROUND_ONLY_KEYS: tuple[str, ...] = ("upgrade_scroll", "strength_potion")
@@ -539,11 +540,8 @@ class DungeonGenerator:
                 if letter == "e":
                     level.burned_decor[(tx, ty)] = True
                 elif letter == "m":
-                    data = TRAP_TYPES["explosive"]
-                    level.traps.append(Trap((tx + 0.5) * TILE, (ty + 0.5) * TILE, "explosive",
-                                            data.name, data.dice, data.save_dc,
-                                            data.damage_type, data.status_key,
-                                            effect=data.effect))
+                    level.traps.append(make_trap("explosive", (tx + 0.5) * TILE,
+                                                 (ty + 0.5) * TILE))
                 elif letter == "g":
                     level.vegetation.append(Vegetation(tx=tx, ty=ty,
                                                        height=rng.uniform(0.94, 1.18)))
@@ -739,12 +737,9 @@ class DungeonGenerator:
                 x, y = world(tile)
                 level.bone_piles.append(BonePile(x=x, y=y, gold=rng.randint(15, 35)))
         elif kind == "summoning":
-            data = TRAP_TYPES["summoning"]
             for tile in free[:5]:
                 if tile != far:
-                    level.traps.append(Trap(*world(tile), "summoning", data.name, data.dice,
-                                            data.save_dc, data.damage_type, data.status_key,
-                                            effect=data.effect))
+                    level.traps.append(make_trap("summoning", *world(tile)))
             self._prize_chest(level, room, rng, far)
         elif kind == "maze":
             room_shapes.PAINTERS["maze"](grid, rng)
@@ -758,7 +753,7 @@ class DungeonGenerator:
             self._prize_chest(level, room, rng, max(
                 open_tiles, key=lambda t: (abs(t[0] - mouth[0]) + abs(t[1] - mouth[1]), t)))
         elif kind == "well" and level.well is None:
-            level.well = world(far)
+            level.well, level.well_kind = world(far), self._well_kind(level)
     # ------------------------------------------------------------------
     # Loot budget
     # ------------------------------------------------------------------
@@ -2550,12 +2545,8 @@ class DungeonGenerator:
                 if self._near_stairs(level, (tx + 0.5) * TILE,
                                      (ty + 0.5) * TILE):
                     continue
-                key = rng.choice(("toxic_gas", "confusion_gas", "alarm"))
-                data = TRAP_TYPES[key]
-                level.traps.append(Trap(
-                    (tx + 0.5) * TILE, (ty + 0.5) * TILE, key, data.name,
-                    data.dice, data.save_dc, data.damage_type, data.status_key,
-                    effect=data.effect))
+                level.traps.append(make_trap(weighted_trap_key(rng, level.floor),
+                                             (tx + 0.5) * TILE, (ty + 0.5) * TILE))
         elif boss_key == "dm300":
             # Four corner pylons around the hall.
             for tx, ty in ((arena.x + 3, arena.y + 3),
@@ -3499,9 +3490,10 @@ class DungeonGenerator:
             candidates = []
         elif not candidates:
             candidates = list(level.rooms)
-        # Traps stay rare: at most two plates per room, at least two tiles
-        # apart, and the whole floor grows from 3 towards 6 instead of 9.
-        count = 2 if len(candidates) == 1 else max(3, 2 + floor // 6)
+        # SPD lays 2 .. 3 + depth / 5; there are more rooms here to share them.
+        low, high = 2, 3 + floor // 5
+        rolled = low + int((rng.random() + rng.random()) * (high - low + 1) / 2.0)
+        count = 2 if len(candidates) == 1 else round(rolled * ROOM_MULTIPLIER)
 
         def traps_in(room: Room) -> int:
             return sum(1 for trap in level.traps
@@ -3527,13 +3519,11 @@ class DungeonGenerator:
                     if any(abs(t.x - px) < TILE * 2 and abs(t.y - py) < TILE * 2
                            for t in level.traps):
                         continue
-                    # Depth-gated, weighted table: chance = weight / total weight
-                    # of every trap whose min_depth this floor has reached.
-                    key = weighted_trap_key(rng, floor)
-                    data = TRAP_TYPES[key]
-                    level.traps.append(Trap(px, py, key, data.name, data.dice,
-                                            data.save_dc, data.damage_type,
-                                            data.status_key, effect=data.effect))
+                    # The region's own table; what always shows itself never
+                    # lies where a passage squeezes the hero onto it.
+                    wide = all(any(level.tile(*spot) in WALKABLE for spot in pair) for pair in (
+                        ((tx - 1, ty), (tx + 1, ty)), ((tx, ty - 1), (tx, ty + 1))))
+                    level.traps.append(make_trap(weighted_trap_key(rng, floor, wide), px, py))
                     break
         if not level.traps:
             # At least one safe FLOOR mechanism on every floor, even when
@@ -3553,11 +3543,7 @@ class DungeonGenerator:
                     continue
                 if self._near_stairs(level, px, py):
                     continue
-                key = weighted_trap_key(rng, floor)
-                data = TRAP_TYPES[key]
-                level.traps.append(Trap(px, py, key, data.name, data.dice,
-                                        data.save_dc, data.damage_type,
-                                        data.status_key, effect=data.effect))
+                level.traps.append(make_trap(weighted_trap_key(rng, floor), px, py))
                 break
 
     def _place_loot(self, level: Level, rng: random.Random, zone, start_room: Room) -> None:
@@ -5313,9 +5299,14 @@ class DungeonGenerator:
 
     def _place_well(self, rng: random.Random, level: Level, start_room: Room,
                     stairs_room: Room) -> None:
-        """2% per generated floor: a small healing well in its own room."""
+        """2% per floor for a healing well, another 2% for one of wisdom."""
+        kind = "heal"
         if rng.random() >= 0.02:
-            return
+            # Its own stream: the rest of the floor stays as it was.
+            own = random.Random(derive_seed(level.seed + 6217733, level.floor))
+            if own.random() >= WISDOM_WELL_CHANCE:
+                return
+            kind, rng = "wisdom", own
         rooms = [room for room in level.rooms
                  if room is not start_room and room is not stairs_room
                  and room is not level.shop_room]
@@ -5328,7 +5319,13 @@ class DungeonGenerator:
         spot = self._free_spot(level, room, 12, rng)
         if spot is None:
             return
-        level.well = spot
+        level.well, level.well_kind = spot, kind
+
+    @staticmethod
+    def _well_kind(level: Level) -> str:
+        """A well with a room of its own heals or tells, one as often as the other."""
+        own = random.Random(derive_seed(level.seed + 6217741, level.floor))
+        return "wisdom" if own.random() < 0.5 else "heal"
 
     # ------------------------------------------------------------------
     def _place_hanging_skeletons(self, rng: random.Random, level: Level) -> None:
@@ -5539,10 +5536,7 @@ class DungeonGenerator:
             if room_traps >= 3:
                 return False
             trap_key = key or weighted_trap_key(rng, level.floor)
-            data = TRAP_TYPES[trap_key]
-            level.traps.append(Trap(px, py, trap_key, data.name, data.dice,
-                                    data.save_dc, data.damage_type,
-                                    data.status_key, effect=data.effect))
+            level.traps.append(make_trap(trap_key, px, py))
             return True
         return False
 
@@ -5838,19 +5832,15 @@ class DungeonGenerator:
             return False
         grid, mouth, way = found
         prize = self._far_end(grid, mouth, way)
-        key = weighted_trap_key(rng, level.floor)
-        data = TRAP_TYPES[key]
+        key = room_trap_key(rng, level.floor)
         for y in range(grid.h):
             for x in range(grid.w):
                 deep = abs(x - mouth[0]) if way[0] else abs(y - mouth[1])
                 last = (grid.w if way[0] else grid.h) - 1
                 if deep in (0, last) or (room.x + x, room.y + y) in level.torch_tiles:
                     continue
-                trap = Trap((room.x + x + 0.5) * TILE, (room.y + y + 0.5) * TILE, key,
-                            data.name, data.dice, data.save_dc, data.damage_type,
-                            data.status_key, effect=data.effect)
-                trap.revealed = True
-                level.traps.append(trap)
+                level.traps.append(make_trap(key, (room.x + x + 0.5) * TILE,
+                                             (room.y + y + 0.5) * TILE, revealed=True))
         self._prize_chest(level, room, rng, prize)
         return True
 
@@ -5862,17 +5852,16 @@ class DungeonGenerator:
         if found is None:
             return False
         grid, mouth, way = found
-        data = TRAP_TYPES["pitfall"]
         prize = self._far_end(grid, mouth, way)
         for y in range(grid.h):
             for x in range(grid.w):
                 deep = abs(x - mouth[0]) if way[0] else abs(y - mouth[1])
                 if deep >= 1 and (x, y) != prize \
                         and (room.x + x, room.y + y) not in level.torch_tiles:
-                    level.traps.append(Trap(
-                        (room.x + x + 0.5) * TILE, (room.y + y + 0.5) * TILE, "pitfall",
-                        data.name, data.dice, data.save_dc, data.damage_type,
-                        data.status_key, effect=data.effect))
+                    trap = make_trap("pitfall", (room.x + x + 0.5) * TILE,
+                                     (room.y + y + 0.5) * TILE)
+                    trap.power = 1          # a weak floor gives no warning
+                    level.traps.append(trap)
         level.bone_piles.append(BonePile(x=(room.x + prize[0] + 0.5) * TILE,
                                          y=(room.y + prize[1] + 0.5) * TILE,
                                          gold=rng.randint(20, 40)))
@@ -5954,7 +5943,7 @@ class DungeonGenerator:
         spot = self._free_spot(level, room, 12, rng, tries=30)
         if spot is None:
             return False
-        level.well = spot
+        level.well, level.well_kind = spot, self._well_kind(level)
         self._flank_torches(level, room)
         return True
 
@@ -6186,45 +6175,15 @@ class DungeonGenerator:
                       "antidote"]
         keys = [key for key in essentials if key not in SHOP_FORBIDDEN_KEYS
                 and not is_cursed(key)]
-        # The Horned Helmet is a shop staple in its clean variants: plain and
-        # blessed (+1..+3).  Cursed variants are never generated or sold.
-        horned = ["horned_helmet", "horned_helmet+1", "horned_helmet+2",
-                  "horned_helmet+3"]
-        for key in horned:
-            if (key not in keys and key not in SHOP_FORBIDDEN_KEYS
-                    and not is_cursed(key)):
-                keys.append(key)
-        # At least one weapon, plus a blessed copy of it.  Never cursed.
-        weapon_pool = [key for key in gear if key in WEAPONS
-                       and not is_cursed(key)]
-        if weapon_pool:
-            weapon = rng.choice(weapon_pool)
-            for candidate in (weapon,
-                              upgraded_key(weapon, rng.choice((1, 2)))):
-                if (candidate not in keys and candidate not in SHOP_FORBIDDEN_KEYS
-                        and not is_cursed(candidate)):
-                    keys.append(candidate)
-        # Two bottles of each potion are kept on purpose; only the gear is
-        # de-duplicated so two identical pedestals never appear next to each
-        # other by accident.
-        gear_sample = rng.sample(gear, min(len(gear), max(8, len(gear))))
-        for key in gear_sample:
-            if (key not in keys and key not in SHOP_FORBIDDEN_KEYS
-                    and not is_cursed(key)):
-                keys.append(key)
-        # Upgraded wares: a +1..+3 piece is a separate, more expensive item,
-        # never a plain base copy with a hidden bonus.  No cursed rolls exist.
-        upgrade_count = min(8, max(4, len(gear) // 2))
-        attempts = 0
-        while upgrade_count > 0 and attempts < 60:
-            attempts += 1
-            base = rng.choice(gear)
-            plus = rng.choice((1, 1, 2, 2, 3))
-            candidate = upgraded_key(base, plus)
-            if (candidate not in keys and candidate not in SHOP_FORBIDDEN_KEYS
-                    and not is_cursed(candidate)):
-                keys.append(candidate)
-                upgrade_count -= 1
+        # Labelled scrolls, as in the original shop.
+        keys += ["identify", "remove_curse", "magic_mapping", "horned_helmet"]
+        # Gear is plain: never cursed, never upgraded, never enchanted.
+        shelf = list(dict.fromkeys(split_upgrade(key)[0] for key in gear))
+        weapons = [key for key in shelf if key in WEAPONS]
+        if weapons:                     # at least one weapon near the front
+            keys.append(rng.choice(weapons))
+        rng.shuffle(shelf)
+        keys += [key for key in shelf if key not in keys and key not in SHOP_FORBIDDEN_KEYS]
 
         # Stock capacity is the room edge: one pedestal per free perimeter
         # tile (plain floor, not a torch, not beside the shop door).  The

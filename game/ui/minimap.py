@@ -504,7 +504,8 @@ class Minimap:
         well = getattr(level, "well", None)
         if well is not None and (int(well[0] // TILE), int(well[1] // TILE)) in level.explored:
             px, py = map_px(well[0], well[1])
-            pygame.draw.circle(surface, (90, 200, 220), (px, py), 4, 1)
+            pygame.draw.circle(surface, (96, 150, 255) if level.well_kind == "wisdom"
+                               else (236, 96, 100), (px, py), 4, 1)
 
         mind_vision = player.statuses.has("mind_vision")
         boss = level.boss

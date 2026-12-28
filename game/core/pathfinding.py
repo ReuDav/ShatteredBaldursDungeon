@@ -56,7 +56,7 @@ def find_path(level, start_px: float, start_py: float,
               end_px: float, end_py: float, radius: int = 11,
               allow_chasm: bool = False,
               allow_chasm_fallback: bool = True,
-              allowed=None) -> list[tuple[float, float]]:
+              allowed=None, avoid=frozenset()) -> list[tuple[float, float]]:
     """Return waypoints from start to end, or an empty list if unreachable.
 
     The first pass treats chasms as blocked (a walker goes around a hole); when
@@ -65,8 +65,14 @@ def find_path(level, start_px: float, start_py: float,
     ``allow_chasm=True`` and takes the direct route across the void.  Monsters
     pass ``allow_chasm_fallback=False`` so they never pick a route through a
     chasm just because no dry detour exists.  ``allowed`` limits the route to
-    an explicit tile set (piranhas: WATER only).
+    an explicit tile set (piranhas: WATER only).  ``avoid`` lists tiles to go
+    around (known traps) as long as there is another way.
     """
+    if avoid:
+        path = _find_path(level, start_px, start_py, end_px, end_py, radius,
+                          allow_chasm, allowed, avoid)
+        if path:
+            return path
     if allow_chasm:
         return _find_path(level, start_px, start_py, end_px, end_py, radius,
                           True, allowed)
@@ -80,7 +86,7 @@ def find_path(level, start_px: float, start_py: float,
 
 def _find_path(level, start_px: float, start_py: float,
                end_px: float, end_py: float, radius: int,
-               allow_chasm: bool, allowed=None) -> list[tuple[float, float]]:
+               allow_chasm: bool, allowed=None, avoid=frozenset()) -> list[tuple[float, float]]:
     sx, sy = int(start_px // TILE), int(start_py // TILE)
     gx, gy = int(end_px // TILE), int(end_py // TILE)
     goal = _nearest_open(level, gx, gy, radius, allow_chasm, allowed)
@@ -121,6 +127,10 @@ def _find_path(level, start_px: float, start_py: float,
                 if ox == 0 and oy == 0:
                     continue
                 tx, ty = nx + ox, ny + oy
+                if avoid and (tx, ty) != goal_node and (
+                        (tx, ty) in avoid or (ox and oy and (
+                            (nx + ox, ny) in avoid or (nx, ny + oy) in avoid))):
+                    continue
                 if not _walkable(level, tx, ty, radius, allow_chasm, allowed):
                     continue
                 if ox and oy:

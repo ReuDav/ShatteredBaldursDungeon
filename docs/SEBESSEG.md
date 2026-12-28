@@ -21,13 +21,48 @@ A „p95” azt jelenti, hogy a képek 95%-a ennél gyorsabb. A játék 60 FPS-n
 
 A legnehezebb a törp város (sok könyvespolc) és a 25. szint (a főellenség és öklei, sok csapda és tárgy). Itt az átlag 55–60 FPS, a zsúfolt pillanatokban viszont 41–48 FPS-ig is visszaeshet.
 
+## Mind a 26 szint
+
+Egyenként mérve, szintenként 4 másodperc séta, 2026-12-28-i állapot (új csapdák, ládák, páncélos gnoll).
+
+| Szint | Középérték | FPS | Lassú képek (p95) | p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1. | 13,3 ms | 75 | 16,6 ms | 19,3 ms |
+| 2. | 14,1 ms | 71 | 20,1 ms | 22,6 ms |
+| 3. | 11,3 ms | 88 | 15,3 ms | 18,6 ms |
+| 4. | 13,4 ms | 75 | 16,8 ms | 19,6 ms |
+| 5. | 9,5 ms | 105 | 11,6 ms | 13,8 ms |
+| 6. | 13,5 ms | 74 | 17,0 ms | 18,8 ms |
+| 7. | 11,4 ms | 88 | 15,3 ms | 19,5 ms |
+| 8. | 11,6 ms | 86 | 14,2 ms | 16,3 ms |
+| 9. | 12,1 ms | 83 | 16,4 ms | 17,6 ms |
+| 10. | 9,4 ms | 106 | 13,2 ms | 15,7 ms |
+| 11. | 11,9 ms | 84 | 16,1 ms | 19,5 ms |
+| 12. | 11,7 ms | 85 | 16,2 ms | 18,5 ms |
+| 13. | 14,5 ms | 69 | 20,1 ms | 22,4 ms |
+| 14. | 12,3 ms | 81 | 16,2 ms | 18,7 ms |
+| 15. | 10,8 ms | 93 | 14,7 ms | 17,4 ms |
+| 16. | 15,3 ms | 65 | 21,8 ms | 27,2 ms |
+| 17. | 13,6 ms | 74 | 19,9 ms | 26,1 ms |
+| 18. | 17,2 ms | 58 | 24,1 ms | 26,3 ms |
+| 19. | 18,9 ms | 53 | 25,9 ms | 32,0 ms |
+| 20. | 14,4 ms | 69 | 18,4 ms | 22,9 ms |
+| 21. | 12,9 ms | 78 | 18,4 ms | 20,3 ms |
+| 22. | 10,5 ms | 95 | 14,1 ms | 17,4 ms |
+| 23. | 13,1 ms | 76 | 17,3 ms | 19,7 ms |
+| 24. | 14,4 ms | 69 | 17,7 ms | 20,6 ms |
+| 25. | 19,1 ms | 52 | 26,3 ms | 28,9 ms |
+| 26. | 12,0 ms | 83 | 19,2 ms | 24,8 ms |
+
+A leglassabb a 25. szint 52 FPS-sel. A zsúfolt pillanatokat a p95 oszlop mutatja: 20 ms alatt 50 FPS felett marad a játék.
+
 ## Mi lett gyorsabb
 
-- **Sokszögek kötegelve:** a látvány sokszögeit nem Python-ciklus adja át egyenként a pygame-nek, hanem egy folyamatos sor. Pontlista már csak álló kamerához készül.
+- **Sokszögek kötegelve:** a látvány sokszögeit nem Python-ciklus adja át egyenként a pygame-nek, hanem egy folyamatos sor. Pontlista már csak álló kamerához készül. A látható lények is egyetlen menetben készülnek.
 - **Vetítés:** a hátat fordító lapok az első lépésben kiesnek, a többi számítás csak a maradékon fut.
 - **Hős, lények, csapdák, tárgyak, harmatcsepp:** csúcspontjaik numpy-tömbben, egy menetben készülnek. A hős hét testrésze és az összes csapda egy-egy köteg.
 - **Lépéskor nincs akadás:** az alapréteg 3×3 csempés darabokban gyorsítótárazott, ezért egy lépés vagy letaposott fűcsomó csak a megváltozott darabokat számolja újra.
-- **Előmelegítés:** a szint lényei, a távoli csempék és az égő könyvespolcok a betöltéskor készülnek el, nem az első megpillantáskor.
+- **Előmelegítés:** a szint lényei, a régió később megjelenő szörnyei, a távoli csempék és az égő könyvespolcok a betöltéskor készülnek el, nem az első megpillantáskor.
 - **Nagyítás négy szálon:** a kész képet négy vízszintes sávban, egyszerre nagyítja fel, varrat nélkül. Kb. 3 ms helyett 1,6 ms.
 - **Tábla csillagai:** csak a tábla által takart képrészlet áll helyre, nem az egész képernyő.
 

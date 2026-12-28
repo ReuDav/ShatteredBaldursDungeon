@@ -30,8 +30,15 @@ _SIDES = ((0, 1), (0, -1), (1, 0), (-1, 0))
 # Shafts: the floor is left open above them.
 SHAFT_KINDS = frozenset(("stairs", "stairs_down"))
 
+#: The blue water of a used well of wisdom sinks in this many steps.
+WELL_STEPS = 40
+WISDOM_WATER = (66, 132, 220)
+
 _SINGLE = {
-    "pylon": props.pylon, "well": props.well, "stone_column": props.stone_column,
+    "pylon": props.pylon, "well": props.well,
+    "well_wisdom": lambda: props.well(WISDOM_WATER),
+    **{f"well_wisdom_{step}": (lambda step=step: props.well(WISDOM_WATER, step / WELL_STEPS))
+       for step in range(WELL_STEPS)}, "stone_column": props.stone_column,
     "bone_pile": props.bone_pile, "torch": props.torch,
     "torch_small": lambda: props.torch(True), "throne": props.throne,
     "hanging_skeleton": props.hanging_skeleton, "skull_pillar": props.skull_pillar,

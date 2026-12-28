@@ -9,6 +9,7 @@ ground, in chests, in the save file and in the inventory tooltip.
 
 from __future__ import annotations
 
+import zlib
 from dataclasses import dataclass
 
 from game.core.dice_and_rules import Dice
@@ -1086,6 +1087,7 @@ ENCHANTMENTS: dict[str, Enchantment] = {
 }
 
 ENCHANT_KEYS: tuple[str, ...] = tuple(ENCHANTMENTS)
+ANCIENT = "eldritch"
 
 
 def item_is_equipment(key: str) -> bool:
@@ -1120,6 +1122,41 @@ def gear_curse_visible(key: str, player) -> bool:
                ("weapon_key", "armor_key", "shield_key", "helm_key"))
 
 
+def visible_enchantment(key: str | None, player) -> Enchantment | None:
+    """The magic the hero can make out.
+
+    Only the Ancient ("Ősi") kind shows itself on an unknown piece; every
+    other one is felt when the piece is first put on.
+    """
+    enchant = enchantment_of(key)
+    if enchant is None or enchant.key == ANCIENT or player is None:
+        return enchant if enchant is not None and enchant.key == ANCIENT else None
+    return enchant if gear_curse_visible(key, player) else None
+
+
+def visible_key(key: str, player) -> str:
+    """``key`` as the hero knows it: hidden levels, curses and magic left out.
+
+    Whatever is priced, sorted or painted for the player goes through here.
+    """
+    if not item_is_equipment(key):
+        return key
+    base, level = split_upgrade(key)
+    result = upgraded_key(base, level) if gear_fully_identified(key, player) \
+        and player is not None else base
+    enchant = visible_enchantment(key, player)
+    if enchant is not None:
+        result = with_enchantment(result, enchant.key)
+    if player is not None and is_cursed(key) and gear_curse_visible(key, player):
+        result = with_curse(result, curse_level(key))
+    return result
+
+
+def armor_value_known(key: str, player) -> bool:
+    """Worn once, a piece of armour shows how much it really protects."""
+    return player is not None and gear_curse_visible(key, player)
+
+
 def gear_visible_upgrade(key: str, player) -> int:
     """Upgrade level shown to the player (+0 until full identification)."""
     if not gear_fully_identified(key, player):
@@ -1143,11 +1180,11 @@ def gear_row_blue(key: str, player) -> bool:
 def item_display_name(key: str, player=None) -> str:
     """Player-facing name: unknown items hide only what is not yet known.
 
-    Gear always shows its real name and beneficial enchantment.  The
-    +0/+1/+2/+3 level stays hidden until full identification (150-300 walked
-    blocks, starter kit or shop ware); the curse -1/-2/-3 is revealed as soon
-    as the piece is equipped.  Without a player context gear is treated as
-    unidentified, so no caller can leak an upgrade level by accident.
+    Unknown gear only shows its plain name, or that it is Ancient.  Putting it
+    on tells its magic and whether it is cursed; the exact +N / -N follows with
+    full identification (150-300 walked blocks, a Scroll of Identify, starter
+    kit or shop ware).  Without a player context gear counts as unknown, so no
+    caller can leak anything by accident.
     """
     base, upgrade = split_upgrade(key)
     if base == DEW_VIAL_KEY:
@@ -1165,20 +1202,22 @@ def item_display_name(key: str, player=None) -> str:
             and base not in getattr(player, "identified_scrolls", set()):
         return scroll_unknown_name(key, player)
     name = find_item(base).name
-    enchant = enchantment_of(key)
+    enchant = visible_enchantment(key, player)
     label = f"{enchant.name} {name}" if enchant is not None else name
     equipment = item_is_equipment(key)
     if equipment and player is None:
         full = False
     else:
         full = gear_fully_identified(key, player)
-    # The hidden modifier (-N curse or +N upgrade) is only named once the
-    # piece is fully identified.  An unidentified piece still shows the
-    # red/blue row wash, but its name and tooltip never leak the number.
+    # The number (-N curse or +N upgrade) is only named once the piece is
+    # fully identified.
     if equipment and full:
         curse = curse_level(key)
         if curse:
             label = f"{label} (átkozott -{curse})"
+    elif equipment and player is not None and is_cursed(key) \
+            and gear_curse_visible(key, player):
+        label = f"{label} (átkozott)"
     return f"{label} +{upgrade}" if full and upgrade else label
 
 
@@ -1197,10 +1236,6 @@ def item_unknown_for_player(key: str, player) -> bool:
         if not hasattr(player, "equipped_gear_seen"):
             return False
         return not gear_curse_visible(key, player)
-    knows_enchant = getattr(player, "knows_enchantment", None)
-    if enchantment_of(key) is not None and (knows_enchant is None
-                                            or not knows_enchant(key)):
-        return True
     return False
 
 
@@ -1212,6 +1247,34 @@ def item_unknown_for_player(key: str, player) -> bool:
 # ---------------------------------------------------------------------------
 MAX_CURSE = 3
 CURSE_MARK = "!curse"
+TAG_MARK = "?"
+
+
+def split_tag(key: str | None) -> tuple[str, str]:
+    """``"sword+2!curse1?k3f9"`` -> ``("sword+2!curse1", "k3f9")``.
+
+    Found gear carries a serial of its own.  What the hero learns belongs to
+    that one piece, and a plain sword that was found never merges with a known
+    one: the difference would give away the special ones.
+    """
+    text, _mark, tag = str(key or "").partition(TAG_MARK)
+    return text, tag
+
+
+def with_tag(key: str, source: str | None) -> str:
+    """``key`` with the serial of ``source`` (none stays none)."""
+    tag = split_tag(source)[1]
+    text = split_tag(key)[0]
+    return f"{text}{TAG_MARK}{tag}" if tag else text
+
+
+def tag_found(key: str, rng) -> str:
+    """Give freshly generated gear its serial.  Thrown weapons stack instead."""
+    if not item_is_equipment(key) or split_tag(key)[1] or thrown_durability(key)[1]:
+        return key
+    # Read, not rolled: the dungeon of a seed must not depend on serials.
+    state = rng.getstate()[1] if hasattr(rng, "getstate") else (id(rng),)
+    return f"{key}{TAG_MARK}{zlib.crc32(repr((state[-1], state[0], state[1:3], key)).encode()):08x}"
 
 
 def split_curse(key: str) -> tuple[str, int]:
@@ -1222,7 +1285,7 @@ def split_curse(key: str) -> tuple[str, int]:
     curse turns that penalty into a matching positive upgrade (``-2`` ->
     ``+2``), exactly as the scroll promises.
     """
-    text = split_charge(key or "")[0]      # a wand's rolled recharge time
+    text = split_charge(split_tag(key)[0])[0]   # no serial, no recharge time
     if CURSE_MARK in text:
         base, _, tail = text.rpartition(CURSE_MARK)
         if base and tail.isdigit():
@@ -1241,8 +1304,8 @@ def is_cursed(key: str | None) -> bool:
 def with_curse(key: str, level: int = 1) -> str:
     base, _existing = split_curse(key)
     if int(level) <= 0:
-        return base
-    return f"{base}{CURSE_MARK}{max(1, min(MAX_CURSE, int(level)))}"
+        return with_tag(base, key)
+    return with_tag(f"{base}{CURSE_MARK}{max(1, min(MAX_CURSE, int(level)))}", key)
 
 
 def split_enchant(key: str) -> tuple[str, str | None]:
@@ -1264,7 +1327,7 @@ def with_enchantment(key: str, enchant_key: str) -> str:
     base, _existing = split_enchant(key)
     curse = curse_level(key)
     result = f"{base}~{enchant_key}" if enchant_key in ENCHANTMENTS else base
-    return with_curse(result, curse) if curse else result
+    return with_tag(with_curse(result, curse) if curse else result, key)
 
 
 # SPD 3.3.8 parity: every generated weapon and armour has a 30% chance to be
@@ -1574,7 +1637,7 @@ def upgraded_key(key: str, level: int) -> str:
     result = with_enchantment(result, enchant_key) if enchant_key else result
     if base in WANDS:
         return with_charge(result, split_charge(key)[1])
-    return with_curse(result, curse) if curse else result
+    return with_tag(with_curse(result, curse) if curse else result, key)
 
 
 def dice_range(dice, upgrade: int = 0, curse: int = 0) -> tuple[int, int]:
@@ -1625,7 +1688,7 @@ def gear_drop(key: str, rng, floor: int = 1) -> str:
         return key
     level = roll_upgrade(rng, floor)
     rolled = maybe_enchant(upgraded_key(base, level), rng, floor)
-    return maybe_curse(rolled, rng, floor)
+    return tag_found(maybe_curse(rolled, rng, floor), rng)
 
 
 # ---------------------------------------------------------------------------
