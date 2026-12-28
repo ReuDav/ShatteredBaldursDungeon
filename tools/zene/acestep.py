@@ -1,8 +1,8 @@
 """Remix a folder of music with a locally running ACE-Step 1.5.
 
     1. start ACE-Step's ``start_api_server.bat`` (needs an NVIDIA card);
-    2. python tools/zene/acestep.py --src "D:/zene/SPD OST Deluxe" \\
-           --minta "D:/zene/Dwarf King remix.mp3" --out zene_ai
+    2. python tools/zene/acestep.py --src "D:/zene/sajat" \\
+           --minta "D:/zene/minta.mp3" --out zene_ai
 
 Every track is sent as a *cover*: the melody stays, the instruments follow the
 description of its mood.  ``--minta`` is a recording whose sound should be
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--src", type=Path, required=True, help="zenefájl vagy mappa")
     parser.add_argument("--out", type=Path, default=Path("zene_ai"))
-    parser.add_argument("--minta", type=Path, help="hangzásminta, pl. a Dwarf King remix")
+    parser.add_argument("--minta", type=Path, help="hangzásminta, pl. egy saját felvétel")
     parser.add_argument("--erosseg", type=float, default=0.4,
                         help="0-1: mennyire maradjon az eredeti (0.2 szabadabb, 0.6 hűbb)")
     parser.add_argument("--valtozat", type=int, default=3, help="változat számonként (1-8)")

@@ -2,14 +2,11 @@
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Az új munka két ágon van. Mindkettő a jelenlegi `main`-ből (ed38f4a) épül, az új sisakok és fegyverek is benne vannak:
+Az új munka a **`feature/spd-remix-zene`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek, leírás és a 16 zene.
 
-| Ág | Mi van benne |
-|---|---|
-| `feature/spd-szobak-parazs-zene` | minden kód, teszt, leírás és a zenei eszközök |
-| `feature/zene-remixek` | ugyanez, és a kész zenék is (32 OGG, kb. 107 MB) |
+**A `feature/zene-remixek` és a `feature/eredeti-zene` ágat ne használd.** Ezek korábbi, elvetett zenei változatok. A `feature/spd-szobak-parazs-zene` ág tartalma már benne van ebben.
 
-A dolgod: a `feature/zene-remixek` ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR-t nyitni és minden exe-t újraépíteni. Ha a gazdám a zenéket nem kéri a repóba, a másik ággal dolgozz: a játék remixek nélkül is működik.
+A dolgod: az ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR-t nyitni és minden exe-t újraépíteni.
 
 ## 0. Szabályok
 
@@ -25,7 +22,7 @@ A dolgod: a `feature/zene-remixek` ágat ellenőrizni a valódi pygame-mel, a hi
 ```powershell
 git status
 git fetch origin
-git switch feature/zene-remixek
+git switch feature/spd-remix-zene
 ```
 
 Ha a gépen van nem commitolt munka, előbb commitold a **saját** ágára. Ha a saját ágadon olyan commit van, ami nincs a `main`-ben, olvaszd be ebbe az ágba.
@@ -42,7 +39,7 @@ Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `d
 | Élő portré | `game/ui/living_portrait.py`, `assets/portraits/elo.npz` | `hud._draw_portrait` |
 | Vigyor és harci arc jelei | `last_strike_time`, `last_crit_time` | `combat_engine` találatkezelése |
 | Halálanimáció | `game/render3d/hero_death.py` | `game._begin_death_show`, `_update_death_show`, `renderer3d._append_player`, `hud` |
-| Zene | `game/audio.py`, `assets/audio/remix/` | `game._update_music`, `audio.update()` minden képkockában |
+| Zene | `game/audio.py`, `assets/audio/zene/` | `game._update_music`, `audio.update()` minden képkockában |
 | Zenei eszközök | `tools/zene/` | parancssorból |
 
 ## 3. Ellenőrzés valódi pygame-mel
@@ -65,13 +62,13 @@ Kézzel nézd meg, és írd le, mit láttál:
 2. **Parázs:** a csatornában és még két régióban a padló illik-e a környezethez.
 3. **Portrék:** mind a négy hőssel állva, harcban, kritikus találatnál, mérgezve, lángolva, vízzel eloltva, fagyottan, 50% és 25% élet alatt.
 4. **Halál:** mind a négy hőssel, nyílt téren és szűk folyosón is. A „Meghaltál” képernyő kb. 5 másodperc után jön, kattintásra azonnal. Új játéknál visszaáll a nagyítás.
-5. **Zene:** szól-e a remix, a boss-harc kezdetén vált-e a boss-zenére, és visszavált-e utána. Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
+5. **Zene:** szól-e a régió saját zenéje, a boss-harc kezdetén vált-e a boss-zenére, és visszavált-e utána. Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
 6. **FPS és memória** az 1. pont szintjein, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
 
 ## 4. Feltöltés
 
 ```powershell
-git push origin feature/zene-remixek
+git push origin feature/spd-remix-zene
 ```
 
 Exe, `build/`, `dist/` és napló ne kerüljön bele. Nyiss pull requestet a `main` felé, de **ne olvaszd be**, azt én döntöm el.

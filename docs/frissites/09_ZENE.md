@@ -1,48 +1,36 @@
-# Zene: remixek és a készítésük
+# Zene: az SPD zenéinek sötét remixei
+
+16 remix a Shattered Pixel Dungeon zenéiből (szerző: Lumine Thomas Haaristo). A főcímdal kimaradt, a főmenü zenéje változatlan.
+
+## Hogyan készültek
+
+1. A `lejegyzo.py` leírja az eredeti dallamát, basszusát és akkordjait.
+2. A `remixek.py` ezt új hangszerelésben játssza el: tompított csellók, lant, hárfa, mély furulya, harsona és kürt, elöl keretdobokkal, kongával és nagydobbal.
+3. Az eredeti felvételekből semmi nem szól a remixekben. A tempó lassabb, a hangnem mélyebb, a dallam csak a bevezető után, mély fekvésben lép be.
 
 ## A játékban
 
-- A remixek helye: `assets/audio/remix/<név>_<a|b>.ogg`. Ha a mappa hiányzik, minden a régi zenékkel szól.
-- Nevek: `sewers`, `prison`, `caves`, `city` (törp város), `halls` (démoni csarnok), és mindháromféle hangulatban: sima, `_tense`, `_boss`.
-- Mikor melyik szól:
-  - **sima:** felfedezés,
-  - **`_tense`:** a boss előtti szinten és a boss-szinten, amíg nem kezdődik el a harc,
-  - **`_boss`:** amíg a boss életcsíkja látszik.
-- A változatot a szint száma és a seed választja. Új változat hozzáadásához elég egy `_c.ogg` fájl.
-- A remixeket a játék lemezről folyamatosan olvassa (`pygame.mixer.music`), nem tölti be egészben. Egy 6 perces szám betöltve kb. 65 MB memória lenne.
-- A főmenü zenéje változatlan. A két menüremix (`menu_a.ogg`, `menu_b.ogg`) csak meghallgatásra van, nincs bekötve.
+- Hely: `assets/audio/zene/<név>_a.ogg`. A nevek: `sewers`, `prison`, `caves`, `city`, `halls`, utánuk semmi, `_tense` vagy `_boss`. A győzelem zenéje a `finale_a.ogg`.
+- Változat hozzáadásához elég egy `_b.ogg` fájl.
+- **Felfedezés:** rendes szinteken. **Feszült:** a boss előtti szinten és a boss-szinten a harc kezdetéig. **Boss:** amíg a boss életcsíkja látszik.
+- A játék lemezről olvassa a zenét, nem tölti be egészben a memóriába.
+- Ha a `zene` mappa hiányzik, a régi zónazenék szólnak.
 
-## Remixelés videokártya nélkül
+## Újrakészítés
 
-Kell hozzá Python, `numpy` és az `ffmpeg`. A `scipy` nem kötelező, de gyorsít.
+Kell hozzá Python, `numpy`, `scipy`, `ffmpeg`, és két közkincs (CC0) hangmintakönyvtár:
 
 ```powershell
-python tools/zene/remix.py --src "D:\zene\SPD OST Deluxe" --out zene_kimenet
+mkdir hangok; cd hangok
+git clone https://github.com/sgossner/VSCO-2-CE vsco
+git clone https://github.com/sgossner/VCSL vcsl
+cd ..
+git clone https://github.com/00-Evan/shattered-pixel-dungeon spd
+python tools/zene/remixek.py --zene spd/core/src/main/assets/music --hangok hangok --out zene_kimenet
 ```
 
-A program lelassítja és mélyebbre hangolja a felvételt, ütemenként kiolvassa belőle az akkordokat, és ezekre új szólamokat játszik: vonósok, kórus, mély alaphang, hárfa, rézfúvók, háborús dobok. A hangszerek számítógéppel előállítottak. A darab végén túlnyúló hangok a darab elején szólnak tovább, ezért a hurok illesztése nem hallatszik.
-
-| Kapcsoló | Mire jó |
-|---|---|
-| `--style ambient/tense/boss/menu` | hangulat; alapból a fájlnév dönti el |
-| `--variant a` vagy `b` | csak az egyik változat |
-| `--loop fajl.mp3` | kész zenét vág ütemre és hurokba |
-| `--plan spd_terv.json` | a 15 szám és a menü terve az SPD nyílt forráskódjában lévő zenékhez |
-
-## Remixelés mesterséges intelligenciával
-
-Az **ACE-Step 1.5** ingyenes, MIT licencű, saját gépen fut. NVIDIA kártya ajánlott.
-
-1. Töltsd le a windowsos csomagot: <https://github.com/ace-step/ACE-Step-1.5>
-2. Indítsd el a `start_api_server.bat` fájlt.
-3. Futtasd:
-
-```powershell
-python tools/zene/acestep.py --src "D:\zene\SPD OST Deluxe" --minta "D:\zene\Dwarf King remix.mp3" --out zene_ai
-```
-
-A `--minta` a hangzás mintája. Az `--erosseg 0.4` azt adja meg, mennyire maradjon meg az eredeti: 0.2 szabadabb, 0.6 hűbb. A kész számokat a program ütemre vágja és hurokba zárja. A jól sikerülteket nevezd át a fenti nevekre, és tedd a remix mappába.
+Egy szám hangulata a `PLANS` táblában állítható: `pace` a tempó, `up` a hangnem félhangban, `groove` a dobminta, `voice` a dallam két hangszere. A dobminták a `QUIET`, `DRIVE` és `WAR` táblában vannak.
 
 ## Jogok
 
-A mellékelt remixek az SPD nyilvános, GPLv3 licencű forráskódjában lévő zenékből készültek. A játék nyilvános terjesztése előtt nézd meg ennek és az OST-nek a feltételeit.
+A remixek feldolgozások: az eredeti szerzemények az SPD részei, amely GPLv3 licencű. Nyilvános kiadásnál tüntesd fel a szerzőt, és tartsd be a GPLv3 feltételeit, vagy kérj engedélyt a szerzőtől.

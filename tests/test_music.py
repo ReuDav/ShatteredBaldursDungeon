@@ -1,4 +1,4 @@
-"""Streamed remixes: choice of piece, fallback, and the remixer's loop."""
+"""The streamed score: choice of piece, fallback, loops and the remix plans."""
 
 import importlib.util
 import shutil
@@ -13,7 +13,8 @@ import numpy as np
 from game import audio
 from game.audio import AudioManager
 
-TOOL = Path(__file__).resolve().parents[1] / "tools" / "zene" / "remix.py"
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools" / "zene" / "remix.py"
 
 
 def load_tool():
@@ -52,14 +53,14 @@ class TestStream(unittest.TestCase):
     def setUp(self):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)
-        (folder / "remix").mkdir()
+        (folder / "zene").mkdir()
         for name in ("sewers_a", "sewers_b", "sewers_boss_a", "city_a"):
-            (folder / "remix" / f"{name}.ogg").touch()
+            (folder / "zene" / f"{name}.ogg").touch()
         for target in (patch("game.audio._audio_dir", return_value=folder),):
             target.start()
             self.addCleanup(target.stop)
-        audio.remix_paths.cache_clear()
-        self.addCleanup(audio.remix_paths.cache_clear)
+        audio.track_paths.cache_clear()
+        self.addCleanup(audio.track_paths.cache_clear)
         self.manager = AudioManager(0.5)
         if not self.manager.enabled:
             self.skipTest("no mixer")
@@ -69,7 +70,7 @@ class TestStream(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def test_variants_moods_and_regions(self):
-        names = lambda *a: [path.stem for path in audio.remix_paths(*a)]
+        names = lambda *a: [path.stem for path in audio.track_paths(*a)]
         self.assertEqual(names("sewers"), ["sewers_a", "sewers_b"])
         self.assertEqual(names("sewers", "boss"), ["sewers_boss_a"])
         self.assertEqual(names("dwarven"), ["city_a"])
@@ -131,6 +132,53 @@ class TestRemixer(unittest.TestCase):
         steps = np.abs(np.diff(out[:, 0]))
         self.assertLessEqual(abs(out[0, 0] - out[-1, 0]), steps.max())
         self.assertLess(np.abs(out).max(), 1.0)
+
+
+@unittest.skipUnless(importlib.util.find_spec("scipy"), "scipy missing")
+class TestRemixPlans(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(TOOL.parent))
+        cls.addClassCleanup(sys.path.remove, str(TOOL.parent))
+        import remixek
+        cls.tool = remixek
+
+    def test_every_region_and_mood_has_a_plan(self):
+        names = {f"{region}{mood}_a" for region in set(audio.TRACK_NAMES.values()) - {"finale"}
+                 for mood in audio.MOODS.values()} | {"finale_a"}
+        self.assertEqual(set(self.tool.PLANS), names)
+
+    def test_drum_rows_fill_whole_bars_and_players_exist(self):
+        from hangszerek import HITS, VOICES
+        for rows in (*self.tool.QUIET, *self.tool.DRIVE, *self.tool.WAR, self.tool.FILL):
+            for drum, row in rows.items():
+                self.assertIn(drum, HITS)
+                self.assertEqual(len(row) % 16, 0, (drum, row))
+        for plan in self.tool.PLANS.values():
+            self.assertTrue({plan.pluck, *plan.voice} <= set(VOICES))
+
+    def test_the_transcriber_hears_a_simple_tune(self):
+        import lejegyzo
+        rate, bpm = self.tool.SR, 120
+        tune, step = [60, 63, 67, 72, 70, 67, 63, 62] * 4, 60 / bpm
+        t = np.arange(int(step * rate)) / rate
+        def tone(pitch, level):
+            f = 440 * 2 ** ((pitch - 69) / 12)
+            return level * np.exp(-t * 3) * sum(np.sin(2 * np.pi * f * k * t) / k ** 1.6
+                                                for k in range(1, 7))
+        sound = np.concatenate([tone(p, .3) + tone(36, .25) for p in tune]).astype(np.float32)
+        with patch("lejegyzo.load", return_value=np.stack((sound, sound), 1)):
+            sheet = lejegyzo.transcribe(Path("x"), bpm)
+        heard = {int(start): pitch for start, _length, pitch, _power in sheet.tune}
+        right = sum(heard.get(i * 4, 0) % 12 == p % 12 for i, p in enumerate(tune))
+        self.assertGreaterEqual(right, len(tune) * .7)
+        self.assertEqual({pitch % 12 for _s, _l, pitch, _p in sheet.bass}, {0})
+
+    def test_the_game_has_all_sixteen(self):
+        folder = ROOT / "assets" / "audio" / "zene"
+        if not folder.is_dir():
+            self.skipTest("the score is not in this checkout")
+        self.assertEqual({path.stem for path in folder.glob("*.ogg")}, set(self.tool.PLANS))
 
 
 if __name__ == "__main__":

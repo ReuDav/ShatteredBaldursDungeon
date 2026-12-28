@@ -11,7 +11,7 @@ import time
 
 import pygame
 
-from game.audio import AudioManager
+from game.audio import AudioManager, track_paths
 from game.config import (
     FPS, GAME_TITLE, HUD_H, LOGICAL_H, LOGICAL_W, TILE, VIEW_H, VIEW_W, WINDOW_H, WINDOW_W,
 )
@@ -3382,6 +3382,7 @@ class Game:
                     "Yog-Dzewa szeme tartja a kaput.")
                 return
             self.state = "escaped"
+            self._play_finale()
             self.paused = False
             self.log.add("A kapu kinyílt - feljutottál a felszínre!", "system")
             return
@@ -5411,6 +5412,7 @@ class Game:
         if self.engine.victory:
             self.final_boss_defeated = True
             self.state = "victory"
+            self._play_finale()
             self.paused = False
         elif self.engine.player_dead or not self.player.alive:
             # The Ankh gets the first word: it revives the hero, drops the rest
@@ -5458,6 +5460,11 @@ class Game:
         self._music_mood = mood
         self.audio.play_zone(level.zone.key, mood=mood,
                              pick=self.floor + int(getattr(level, "seed", 0) or 0) // 7)
+
+    def _play_finale(self) -> None:
+        """The closing piece once the run is won; silent when it is missing."""
+        if track_paths("finale"):
+            self.audio.play_zone("finale", fade_ms=2500)
 
     def _skip_death_show(self) -> bool:
         """First key or click ends the scene instead of reaching a button."""

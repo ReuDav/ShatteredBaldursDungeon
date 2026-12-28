@@ -9,7 +9,7 @@ change really overlaps them: the new track fades in while the old one fades
 out over the same time.  Each track loops forever (``loops=-1``).  Volume and
 mute apply to both channels, so they keep working during and after a change.
 
-Optional remixes in ``assets/audio/remix`` replace the region tracks: a calm, a
+The score in ``assets/audio/zene`` replaces the region tracks: a calm, a
 tense and a boss piece per region, each in one or more variants
 (``sewers_a.ogg``, ``sewers_boss_b.ogg``).  They are several minutes long, so
 they are *streamed* from disk through ``pygame.mixer.music``: a decoded one
@@ -63,10 +63,11 @@ ZONE_TRACKS: dict[str, str] = {
 }
 
 
-# File name stem of a region's remixes.
-REMIX_NAMES: dict[str, str] = {
+# File name stem of a region's own pieces.
+TRACK_NAMES: dict[str, str] = {
     "sewers": "sewers", "prison": "prison", "caves": "caves",
     "dwarven": "city", "hell": "halls", "final": "halls",
+    "finale": "finale",             # the run is won
 }
 MOODS = {"ambient": "", "tense": "_tense", "boss": "_boss"}
 STREAM_GAP = 0.05
@@ -96,13 +97,13 @@ def zone_theme_path(zone_key: str) -> Path | None:
 
 
 @lru_cache(maxsize=64)
-def remix_paths(zone_key: str, mood: str = "ambient") -> tuple[Path, ...]:
-    """All variants of a region's remix for one mood, in name order."""
-    name = REMIX_NAMES.get(str(zone_key or "").lower())
+def track_paths(zone_key: str, mood: str = "ambient") -> tuple[Path, ...]:
+    """All variants of a region's piece for one mood, in name order."""
+    name = TRACK_NAMES.get(str(zone_key or "").lower())
     if name is None or mood not in MOODS:
         return ()
     stem = f"{name}{MOODS[mood]}"
-    return tuple(sorted((_audio_dir() / "remix").glob(f"{stem}_[a-z].ogg")))
+    return tuple(sorted((_audio_dir() / "zene").glob(f"{stem}_[a-z].ogg")))
 
 
 # ----------------------------------------------------------------------
@@ -425,8 +426,8 @@ class AudioManager:
         if not self.enabled:
             return False
         path = zone_theme_path(zone_key)
-        if path is None or not path.exists() or remix_paths(zone_key):
-            return False                # a remix is streamed: nothing to decode
+        if path is None or not path.exists() or track_paths(zone_key):
+            return False                # its piece is streamed: nothing to decode
         with _SOUND_LOCK:
             if path in _SOUND_CACHE or path in _PRELOADING:
                 return False
@@ -482,7 +483,7 @@ class AudioManager:
         return True
 
     # ------------------------------------------------------------------
-    # Streamed remixes
+    # Streamed score
     # ------------------------------------------------------------------
     def _stop_stream(self, fade_ms: int) -> None:
         self._next_stream = None
@@ -753,17 +754,17 @@ class AudioManager:
         """Loop the region's music, cross-fading from whatever plays now.
 
         ``mood`` is ``ambient``, ``tense`` or ``boss``; ``pick`` chooses among
-        the variants.  Without remixes every mood is the plain region track.
+        the variants.  Without the score every mood is the plain region track.
         """
         label = f"zone:{str(zone_key or '').lower()}"
-        variants = (remix_paths(zone_key, mood) or remix_paths(zone_key)) if self.enabled else ()
+        variants = (track_paths(zone_key, mood) or track_paths(zone_key)) if self.enabled else ()
         if variants:
             path = variants[pick % len(variants)]
-            remix = f"{label}:{path.stem}"
-            if self.current_track == remix and (
-                    self._stream == remix or self._next_stream is not None):
+            piece = f"{label}:{path.stem}"
+            if self.current_track == piece and (
+                    self._stream == piece or self._next_stream is not None):
                 return True
-            if self._play_stream(path, remix, fade_ms):
+            if self._play_stream(path, piece, fade_ms):
                 self.playing_menu = False
                 return True
         path = zone_theme_path(zone_key)
@@ -817,5 +818,5 @@ class AudioManager:
 
 
 __all__ = ["AudioManager", "menu_theme_path", "zone_theme_path", "sfx_path",
-           "MENU_TRACK", "ZONE_TRACKS", "MOODS", "remix_paths", "DEFAULT_VOLUME", "DEFAULT_SFX_VOLUME",
+           "MENU_TRACK", "ZONE_TRACKS", "MOODS", "track_paths", "DEFAULT_VOLUME", "DEFAULT_SFX_VOLUME",
            "CROSSFADE_MS", "SOUND_CACHE_LIMIT", "SFX_POOL_SIZE"]
