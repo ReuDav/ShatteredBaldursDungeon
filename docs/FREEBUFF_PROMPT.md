@@ -1,13 +1,15 @@
-# Feladat: a teljes frissítés átvétele, ellenőrzése és minden exe újraépítése
+# Feladat: pályagenerálás, parázs, élő portrék, halálanimáció és zene átvétele
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Minden készen van a GitHubon, a **`feature/teljes-frissites`** ágon. Ez már a két korábbi ág összeolvasztása:
+Az új munka két ágon van. Mindkettő a jelenlegi `main`-ből (15a1c17) indul, amelyben a korábbi teljes frissítés már benne van:
 
-- `feature/mainmenu-weather-pixelfx` (48c1e76): a gépen készült munka,
-- `feature/voxel-models-and-scenery`: új modellek, díszlet, animációk, főmenü, hátizsák.
+| Ág | Mi van benne |
+|---|---|
+| `feature/spd-szobak-parazs-zene` | minden kód, teszt, leírás és a zenei eszközök |
+| `feature/zene-remixek` | ugyanez, és a kész zenék is (32 OGG, kb. 107 MB) |
 
-**Ne olvaszd össze újra a két ágat, és ne írd meg újra a leírt részeket.** Zip nem kell. A dolgod: átvenni az ágat, a gépen lévő, fel nem töltött munkát beleolvasztani, ellenőrizni, hogy minden újdonság a helyén van és működik a valódi pygame-mel, kijavítani a hibákat, végül minden exe-t újraépíteni.
+A dolgod: a `feature/zene-remixek` ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR-t nyitni és minden exe-t újraépíteni. Ha a gazdám a zenéket nem kéri a repóba, a másik ággal dolgozz: a játék remixek nélkül is működik.
 
 ## 0. Szabályok
 
@@ -16,65 +18,36 @@ Minden készen van a GitHubon, a **`feature/teljes-frissites`** ágon. Ez már a
 - Ütközésnél egész fájlra ne használj `--ours` vagy `--theirs` kapcsolót.
 - A mentések formátuma ne változzon.
 - Tesztet ne törölj és ne lazíts csak azért, hogy átmenjen.
-- Új vagy módosított modell legyen üreges, kevés lapból, egymást metsző elemek nélkül.
+- A leírt részeket ne írd meg újra. Az `extracted_bg1_ee_gfx/` mappát ne töröld és ne commitold.
 
 ## 1. Átvétel
 
 ```powershell
-cd <a repó mappája>
 git status
-```
-
-Ha van nem mentett vagy nem commitolt munka, commitold a **saját** ágára, és jegyezd fel az ág nevét. Utána:
-
-```powershell
 git fetch origin
-git switch feature/teljes-frissites
-git log --oneline -5
+git switch feature/zene-remixek
 ```
 
-Ha a gépen van olyan commit, ami nincs a `feature/teljes-frissites` ágon, olvaszd be:
+Ha a gépen van nem commitolt munka, előbb commitold a **saját** ágára. Ha a saját ágadon olyan commit van, ami nincs a `main`-ben, olvaszd be ebbe az ágba.
 
-```powershell
-git log --oneline feature/teljes-frissites..<saját ág>
-git merge <saját ág>
-```
+Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `docs/frissites/09_ZENE.md`.
 
-Ütközésnél a `docs/frissites/07_OSSZEOLVASZTAS.md` írja le, melyik fájlban mi az alap.
+## 2. Minden a helyén van?
 
-Az `extracted_bg1_ee_gfx/` mappa nincs a Gitben, csak a gépen. **Ne töröld és ne commitold.** A régi, „classic” menüháttér és a hozzá tartozó tesztek használják.
-
-## 2. Olvasd el, mi változott
-
-Kezdd a `docs/frissites/00_ATTEKINTES.md` fájllal, abból nyílik a többi.
-
-## 3. Ellenőrizd, hogy minden a helyén van
-
-Menj végig a táblán. Ahol a bekötés hiányzik vagy egy későbbi módosítás felülírta, állítsd helyre.
-
-| Újdonság | Fájlok | Hol kell bekötve lennie |
+| Újdonság | Fájlok | Hol van bekötve |
 |---|---|---|
-| Fegyverek | `game/render3d/voxel_weapons_t1.py`, `_t5.py`, `_rest.py` | `models.py` vége, `install(...)` |
-| Páncélok | `game/render3d/armor_models.py` | `models.py` vége, a fegyverek után |
-| Hősök és portrék | `game/render3d/hero_models.py`, `assets/portraits/` | `models.py` vége, a páncélok után |
-| Italok, főzetek, elixírek | `game/render3d/potion_models.py` | `models.py` vége |
-| Edzőbábuk | `game/render3d/dojo_models.py` | `models.py` vége, és a bábuk `sprite` értéke a `tools/dojo/runner.py`-ban |
-| Díszlet | `game/render3d/scenery.py`, `_kit`, `_tiles`, `_props`, `_speed` | `renderer3d.py` legvégén |
-| Fegyverfogás | `game/render3d/weapon_pose.py` | `renderer3d.one_handed_weapon_pose`, `helper/weapon_fit_harness.py` |
-| Hősök mozdulatai | `game/render3d/hero_anim.py` | `renderer3d._begin_move`, `_append_player` |
-| Ellenfelek mozdulatai | `game/render3d/enemy_anim.py` | `renderer3d._append_entity` |
-| Effektek | `game/render3d/ability_fx.py` | `renderer3d.draw`, `_add_entities`; `combat_engine.add_fx`, `gladiator._show_combo` |
-| Repülő dobófegyver | `renderer3d._draw_thrown_weapon` | `_draw_projectiles_3d` |
-| Élő főmenü | `game/ui/menu_backdrop.py` | `main_menu._draw_living_scene`; `MainMenu.scene` alapértéke `"living"` |
-| Betűk | `assets/fonts/`, `game/ui/theme.py` | minden felirat a `theme.text` / `theme.get_font` útján |
-| Görgethető lista | `game/ui/item_grid.py` | `inventory_panel.py`, `hud._draw_shop`, `game._wheel_zoom` |
-| Dojo | `tools/dojo/runner.py`, `helper/dojo_main.py` | `main.py --dojo`, `BUILD_TARGETS["dojo"]` |
+| Alaprajz | `game/core/spd_layout.py` | `dungeon_generator._plan_layout`, `_generate_once` |
+| Kulcs és segítő ital biztosítéka | `dungeon_generator._secure_needs` | `generate()` vége |
+| Parázs | `scenery_tiles.ember_tile`, `ember_look` | `scenery.py` |
+| Élő portré | `game/ui/living_portrait.py`, `assets/portraits/elo.npz` | `hud._draw_portrait` |
+| Vigyor és harci arc jelei | `last_strike_time`, `last_crit_time` | `combat_engine` találatkezelése |
+| Halálanimáció | `game/render3d/hero_death.py` | `game._begin_death_show`, `_update_death_show`, `renderer3d._append_player`, `hud` |
+| Zene | `game/audio.py`, `assets/audio/remix/` | `game._update_music`, `audio.update()` minden képkockában |
+| Zenei eszközök | `tools/zene/` | parancssorból |
 
-A `game/ui/dojo.py` szándékosan nincs meg, ne hozd vissza. Ha a repóban vagy a gépen más régi modell-, menü- vagy dojo-kód is van, ami már sehonnan nem hívódik, sorold fel, de törlés előtt kérdezz.
+## 3. Ellenőrzés valódi pygame-mel
 
-## 4. Ellenőrzés valódi pygame-mel
-
-Az összeolvasztás egy pygame-helyettesítővel lett kipróbálva, valódi pygame és ablak nélkül. Ez a lépés ezért kötelező.
+Ez a munka egy pygame-helyettesítővel lett kipróbálva, ablak és hangkártya nélkül. Ez a lépés ezért kötelező.
 
 ```powershell
 python -m pip install -r requirements.txt pyinstaller
@@ -84,40 +57,28 @@ python main.py --dojo --smoke-test
 python main.py --new-floor-viewer --smoke-test
 ```
 
-Ha egy teszt elbukik, futtasd az eredeti ágon is:
+Ha egy teszt elbukik, futtasd a `main` ágon is (`git worktree add ../sbd-alap origin/main`). Ami ott is bukik, azt jelentsd. Ami csak itt bukik, annak az okát javítsd.
+
+Kézzel nézd meg, és írd le, mit láttál:
+
+1. **Szobák:** az 1., 7., 12., 17. és 22. szint alaprajza. Faltól falig álló szobák, ajtók a közös falban, körbejárható út.
+2. **Parázs:** a csatornában és még két régióban a padló illik-e a környezethez.
+3. **Portrék:** mind a négy hőssel állva, harcban, kritikus találatnál, mérgezve, lángolva, vízzel eloltva, fagyottan, 50% és 25% élet alatt.
+4. **Halál:** mind a négy hőssel, nyílt téren és szűk folyosón is. A „Meghaltál” képernyő kb. 5 másodperc után jön, kattintásra azonnal. Új játéknál visszaáll a nagyítás.
+5. **Zene:** szól-e a remix, a boss-harc kezdetén vált-e a boss-zenére, és visszavált-e utána. Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
+6. **FPS és memória** az 1. pont szintjein, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
+
+## 4. Feltöltés
 
 ```powershell
-git worktree add ../sbd-alap origin/feature/mainmenu-weather-pixelfx
+git push origin feature/zene-remixek
 ```
 
-Ami ott is bukik, azt jelentsd. Ami csak az új ágon bukik, annak az okát javítsd.
+Exe, `build/`, `dist/` és napló ne kerüljön bele. Nyiss pull requestet a `main` felé, de **ne olvaszd be**, azt én döntöm el.
 
-Utána nézd meg kézzel, és írd le, mit láttál:
+## 5. Minden exe újraépítése
 
-1. **Főmenü:** mozog-e a háttér, jók-e az ő és ű betűk, működik-e az időjárás-kapcsoló és a csapadék-csúszka, kifér-e minden felirat ablakban és teljes képernyőn.
-2. **Hősök:** mind a négy kaszt karddal, lándzsával, kétkezes fegyverrel, íjjal és számszeríjjal, állva, futva, támadva.
-3. **Támadások:** minden képesség, a gladiátor hét kombója, zónánként legalább három ellenfél, és mind az öt főellenség.
-4. **Dobás:** tőr vagy kunai, bumeráng, gerely, tomahawk.
-5. **Hátizsák 40-nél több tárggyal:** görgetés, sáv húzása, kategóriák, tárgy helyére húzása görgetés után, eldobás a lista végéről.
-6. **Bolt:** vásárlás, eladás, visszavásárlás.
-7. **Dojo:** `F1`–`F8`, `R`, a bolt, a ládák, a mérés.
-8. **Minitérkép:** a görgő egy lépésre egyet nagyít-e.
-9. **Mentés:** egy régi mentés betöltése.
-10. **FPS:** az 1., 7., 12., 17. és 22. szinten, állva és harc közben. Mérd meg ugyanezt a `../sbd-alap` mappában is, és add meg mindkét számot.
-
-Ha valahol az új ág lassabb, először a `scenery_speed.py`-t és az `ability_fx.py`-t vizsgáld meg.
-
-## 5. Feltöltés
-
-```powershell
-git push origin feature/teljes-frissites
-```
-
-Exe, `build/`, `dist/`, napló és `extracted_bg1_ee_gfx/` ne kerüljön bele. Nyiss pull requestet a `main` felé, de **ne olvaszd be**, azt én döntöm el.
-
-## 6. Minden exe újraépítése
-
-Csak akkor kezdd el, ha a 4. pont rendben van. Előtte zárd be a futó példányokat.
+Csak akkor kezdd el, ha a 3. pont rendben van. Előtte zárd be a futó példányokat.
 
 ```powershell
 python helper/build_exe.py --check
@@ -142,6 +103,6 @@ python helper/build_exe.py --build --target all
 - A játékban és a dojóban nézd meg az új betűket. Ha rendszerbetű látszik, az `assets/fonts` nem került a csomagba.
 - Hiba esetén a `build.log` és az `error.log` alapján javíts, majd építsd újra az adott célt.
 
-## 7. Zárójelentés
+## 6. Zárójelentés
 
 Írd le röviden: a feltöltött commit és a PR linkje, hány teszt futott és melyik bukott, az FPS-ek előtte és utána, az elkészült exe-k, mit javítottál, és mi maradt nyitva.

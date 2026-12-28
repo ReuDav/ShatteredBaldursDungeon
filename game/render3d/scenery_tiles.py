@@ -408,18 +408,96 @@ def ash_tile(region: str, variant: int) -> Mesh:
     return kit.done()
 
 
-@lru_cache(maxsize=8)
-def ember_tile(variant: int) -> Mesh:
-    """Halls floor torn open by a glowing crack."""
-    hot, red = (236, 112, 44), (156, 42, 28)
-    path = (((2, 11), (4, 10), (6, 9), (8, 8), (10, 7), (12, 5)),
-            ((3, 3), (4, 5), (6, 7), (8, 8), (9, 10), (11, 12)),
-            ((2, 7), (4, 8), (6, 7), (8, 6), (10, 7), (12, 8)))[variant - 1]
-    marks = [(x, y, 3, 2, red) for x, y in path]
-    marks += [(x + 1, y, 2, 1, hot) for x, y in path[1:-1]]
+# Coals on ordinary stones: s soot, k charred, g grey ash, e ember, h hot core.
+# The stones of the region stay visible between the marks.
+_EMBERS = (
+    # scattered coals, thrown wide
+    ("................", "...k............", "..keh......s....", "...ks......ke...",
+     "...........ks...", "......s.........", ".....khek.......", "......kks.......",
+     ".............k..", "..s.........keh.", ".ke..........k..", ".kk.....s.......",
+     ".......khe......", "........ks...g..", "...g............", "................"),
+    # a burnt-down heap: ash rim, glowing middle
+    ("................", "................", ".....sgsgs......", "...sgkkkkgs.....",
+     "..sgkkekkkkg....", "..gkkehhekkks...", ".sgkehhehkekg...", "..gkkehehkkks...",
+     "..skkkeekkkg....", "...gkkkkkkgs....", "....sgkkgss.....", "......sgs....k..",
+     "............ke..", "..g..........s..", "................", "................"),
+    # a ring: burnt out from the inside
+    ("................", ".....sssss......", "...skkekkks.....", "..skeg..gkks....",
+     "..kkg....gehk...", ".skg......gks...", ".seg.......ks...", ".khg.......ek...",
+     ".skg.......kk...", "..kk......gks...", "..skeg..ggeks...", "...skkkhkkks....",
+     ".....ssksss.....", "..............g.", "...g............", "................"),
+    # charred beams lying crosswise
+    ("................", "..kk............", "..kkek..........", "....kkks......k.",
+     ".....skkek...ke.", ".......skkkkkk..", "........ghekks..", ".......kkkkkks..",
+     ".....skkes.skkk.", "...skkks.....kek", "..kekk.........k", "..kks...........",
+     "................", "......g.........", ".........s......", "................"),
+    # soot smear with a last few sparks
+    ("................", "................", "....ssss........", "..sskkkkss......",
+     ".sskkgkkkkss....", ".skkkkkkekkkss..", "..skkgkkkkkkks..", "...sskkkkkgkks..",
+     ".....sskkkkkss..", ".......sssss....", "................", "...........e....",
+     "....s...........", "................", ".........s......", "................"),
+    # two small fires side by side
+    ("................", "...skks.........", "..skeeks........", "..kehhek........",
+     "..skekks........", "...sgks.........", "................", "..........s.....",
+     ".........skks...", "........skeeks..", "........kehhek..", "........skekks..",
+     ".........skgs...", "...g............", "................", "................"),
+    # nearly cold: ash drifts, one ember left
+    ("................", "..ggg...........", ".ggsgg.....g....", "..gg............",
+     "........gg......", ".......gskkg....", "......gskkekg...", ".......gkkkg....",
+     "........ggg.....", "...g............", "..gsg........g..", ".ggkgg......gsg.",
+     "..ggg........g..", "................", "................", "................"),
+)
+# The Halls' floor also tears open by itself.
+_CRACKS = (
+    ("................", "................", "................", "................",
+     "..........kek...", ".........kehk...", ".......kkehek...", ".....kkehhk.....",
+     "...kkehhekk.....", "..kehhekk.......", ".kehkkk.........", ".kek............",
+     "..k.............", "................", "................", "................"),
+    ("................", "..kk............", "..kek...........", "..kehk..........",
+     "...kehk.........", "....kehk........", ".....kehekk.....", "......kehhek....",
+     "........kkehk...", ".........kehk...", ".........kehhk..", "..........kkek..",
+     "...........kk...", "................", "................", "................"),
+    ("................", "................", "................", "...........kk...",
+     "..........kehk..", "....kk...kehkk..", "...kehkkkehk....", "..kehhehhek.....",
+     "..kekkkehkk.....", "..kk..kehk......", ".......kehk.....", "........kek.....",
+     ".........k......", "................", "................", "................"),
+)
+_COALS = {"e": (206, 82, 36), "h": (246, 158, 62)}
+EMBER_COUNT = len(_EMBERS)
+
+
+@lru_cache(maxsize=512)
+def ember_tile(region: str, floor: int, pattern: int, turn: int,
+               cracked: bool = False) -> Mesh:
+    """The region's own floor ``floor`` (1..3) with coals lying on it.
+
+    ``pattern`` picks the fire place, ``turn`` (0..7) mirrors and turns it.
+    """
+    rows = _CRACKS[pattern % len(_CRACKS)] if cracked else _EMBERS[pattern % EMBER_COUNT]
+    if turn & 1:
+        rows = [row[::-1] for row in rows]
+    if turn & 2:
+        rows = rows[::-1]
+    if turn & 4:
+        rows = ["".join(column) for column in zip(*rows)]
+    tones, light, joint, _accent = _FLOOR[region]
+    colors = dict(_COALS)
+    colors["s"] = tuple(round(c * 0.72) for c in tones[1])      # sooty stone
+    colors["k"] = tuple(round(c * 0.55) for c in joint)         # char
+    colors["g"] = tuple(round(l * 0.7 + 34) for l in light)     # ash
+    pic = _floor_picture(region, floor, 0)
+    for y, row in enumerate(rows):
+        for x, char in enumerate(row):
+            if char != ".":
+                pic.fill(x, y, 1, 1, colors[char])
     kit = Kit()
-    _lay(kit, _painted("halls", variant, marks), 0.004, glows=(hot, red))
+    _lay(kit, pic.cut(), 0.004, glows=tuple(_COALS.values()))
     return kit.done()
+
+
+def ember_look(tx: int, ty: int) -> tuple[int, int]:
+    """(pattern, turn) of a tile; touching tiles never share a pattern."""
+    return (tx * 2 + ty * 3) % EMBER_COUNT, (tx * 5 + ty * 11 + tx * ty) % 8
 
 
 # --- walls --------------------------------------------------------------------

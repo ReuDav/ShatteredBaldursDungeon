@@ -15,6 +15,27 @@ Az alapértékek mélységenként külön állnak a `SPD_ROOMS`, `SPD_MOBS` és 
 
 A térkép 72 × 54 csempés, hogy a több szoba elférjen.
 
+## Alaprajz: így kapcsolódnak a szobák
+
+Az alaprajzot a `game/core/spd_layout.py` készíti, ugyanazzal az elvvel, mint az SPD:
+
+1. A bejárat, a kijárat és néhány szoba **zárt kört** alkot, néha nyolcast. A körben a szobák között összekötő elemek is lehetnek: alagút, palló, peremjáró, körfolyosó.
+2. A többi szoba, a különleges termek és a bolt **ágként** csatlakozik a körhöz. A boltnak és a különleges termeknek egy bejáratuk van.
+3. A szobák **faltól falig** állnak, a szomszédok közös falon osztoznak, és az ajtó ebben a közös falban van.
+4. Az egymáshoz érő szobák között gyakran nyílik még egy ajtó, néhány szomszédos szoba pedig összenyílik.
+5. Ha a rajz nem záródik vagy nem fér el, a generátor újat készít.
+
+Mérve, 10–25 seeden, szintenként legfeljebb 15 mélységben:
+
+| | Régi | Új |
+| --- | ---: | ---: |
+| Leghosszabb folyosó, átlag | 12–24 csempe | 8–10 csempe |
+| Leghosszabb folyosó, legrosszabb eset | 45 csempe | 19 csempe |
+| Ajtók száma szintenként | 1–3 | 22–40 |
+| Legalább 2 átjárós szobák aránya | 48–64% | 57–65% (SPD: 52–62%) |
+
+A generálás szintenként 0,1–0,6 másodperc. A boss-szintek a régi, kézzel rajzolt pályát használják.
+
 ## Szobaformák
 
 A formák a `game/core/room_shapes.py` fájlban vannak. Minden szoba először formát kap (súlyozott sorsolás a régió szerint), aztán méretet a mért méretek közül, végül a festő kirajzolja a falakat, vizet, szakadékot és díszeket.
@@ -29,7 +50,7 @@ A formák a `game/core/room_shapes.py` fájlban vannak. Minden szoba először f
 
 Tíz ritkább forma bármelyik régióban előjöhet: növényes szoba, akvárium, emelvény, kiégett szoba, hasadék, füves temető, csíkos szoba, dolgozószoba, gyanús láda, aknamező. Az 1. szinten csak az öt veszélytelen fordulhat elő közülük.
 
-A lépcsők is formázott szobákba kerülnek. A folyosók találkozásánál öt csomópontforma lehet: palló, peremjáró, körfolyosó, körpalló és labirintus.
+A lépcsők is formázott szobákba kerülnek. A szobák közé hat összekötő forma kerülhet: alagút, palló, peremjáró, pallós járda, körfolyosó és körpalló.
 
 A boss-szintek pályája változatlan.
 
@@ -71,6 +92,7 @@ A medencéhez, a csapdafolyosóhoz és az őrszemhez segítő ital is kerül ugy
 
 - Minden zsákmány, ajtó és lépcső gyalog elérhető. Amit szakadék vagy fal zárna el, ahhoz a generátor hidat vagy átjárót nyit.
 - A bolt termének pontosan egy ajtaja van, körülötte végig fal.
+- A `_secure_needs` a legvégén ellenőrzi, hogy megvan-e a zárt láda kulcsa, a különleges szobák segítő itala és a labor itala. Korábban ezek ritkán szakadékba csúszhattak.
 - Ugyanaz a seed és szint mindig ugyanazt a pályát adja.
 
 Az ellenőrzés 160 szinten futott: a szobaszám 1,76–1,98×, az ellenfelek száma átlagosan 1,36×, és nem maradt elérhetetlen tárgy.
@@ -78,5 +100,11 @@ Az ellenőrzés 160 szinten futott: a szobaszám 1,76–1,98×, az ellenfelek sz
 ## Ami nincs meg
 
 Küldetésszobák (kovács, imp, rituális hely, tömegsír, rothadókert), kristálykulcsos szobák, mágikus tűzfal, mérges gázos szoba, áldozati oltár jutalommal, Patkánykirály terme, titkos ládasziget, titkos méhes és titkos rúnakőszoba.
+
+## Parázs
+
+A parázs hét mintában készül (`scenery_tiles.ember_tile`), és mindig az adott régió saját padlóján fekszik. Szomszédos csempe sosem kap azonos mintát.
+
+## Mentések
 
 A régi mentések betölthetők, de a már bejárt szintek elrendezése megváltozik, mert azokat a seedből építi újra a játék.

@@ -1,0 +1,18 @@
+[
+ {"name": "sewers", "style": "ambient", "bpm": 100, "files": ["sewers_1.ogg", "sewers_2.ogg", "sewers_3.ogg"]},
+ {"name": "sewers_tense", "style": "tense", "bpm": 115, "files": ["sewers_tense.ogg"]},
+ {"name": "sewers_boss", "style": "boss", "bpm": 140, "files": ["sewers_boss.ogg"]},
+ {"name": "prison", "style": "ambient", "bpm": 110, "files": ["prison_1.ogg", "prison_2.ogg", "prison_3.ogg"]},
+ {"name": "prison_tense", "style": "tense", "bpm": 130, "files": ["prison_tense.ogg"]},
+ {"name": "prison_boss", "style": "boss", "bpm": 120, "files": ["prison_boss.ogg"]},
+ {"name": "caves", "style": "ambient", "bpm": 135, "files": ["caves_1.ogg", "caves_2.ogg", "caves_3.ogg"]},
+ {"name": "caves_tense", "style": "tense", "bpm": 140, "files": ["caves_tense.ogg"]},
+ {"name": "caves_boss", "style": "boss", "bpm": 150, "files": ["caves_boss.ogg", "caves_boss_finale.ogg"]},
+ {"name": "city", "style": "ambient", "bpm": 130, "files": ["city_1.ogg", "city_2.ogg", "city_3.ogg"]},
+ {"name": "city_tense", "style": "tense", "bpm": 130, "files": ["city_tense.ogg"]},
+ {"name": "city_boss", "style": "boss", "bpm": 120, "files": ["city_boss.ogg", "city_boss_finale.ogg"]},
+ {"name": "halls", "style": "ambient", "bpm": 130, "files": ["halls_1.ogg", "halls_2.ogg", "halls_3.ogg"]},
+ {"name": "halls_tense", "style": "tense", "bpm": 130, "files": ["halls_tense.ogg"]},
+ {"name": "halls_boss", "style": "boss", "bpm": 100, "files": ["halls_boss.ogg"]},
+ {"name": "menu", "style": "menu", "bpm": 77, "files": ["theme_1.ogg", "theme_2.ogg", "theme_finale.ogg"]}
+]

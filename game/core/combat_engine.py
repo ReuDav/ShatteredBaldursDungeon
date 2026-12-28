@@ -2081,6 +2081,9 @@ class CombatEngine:
 
         marked_bonus = 4 if target.statuses.has("marked") else 0
         crit = result.crit or force_crit
+        attacker.last_strike_time = self.time
+        if crit:
+            attacker.last_crit_time = self.time     # the portrait grins
         kai_active = bool(getattr(attacker, "is_player", False)
                           and not style.ranged and attacker.statuses.has("kai"))
         if kai_active:

@@ -297,7 +297,11 @@ def install(renderer) -> None:
             mesh = mesh.rotated_z(math.atan2(ox, -oy))
             offset = (tx + 0.5 + ox * 0.70, ty + 0.5 + oy * 0.70, offset[2])
         elif kind == "ember":
-            mesh, glow = tiles.ember_tile(1 + (tx * 5 + ty * 3) % 3), 0.0
+            region = regional.region_of(self._scenery_level.zone.key)
+            burnt = (tx, ty) in getattr(self._scenery_level, "burned_decor", {})
+            mesh = tiles.ember_tile(region, regional.select_floor(region, tx, ty),
+                                    *tiles.ember_look(tx, ty), cracked=not burnt)
+            glow = 0.0
             offset = (tx + 0.5, ty + 0.5, 0.0)
         elif kind == "rubble":
             key = ("rubble", tuple(self._scenery_level.zone.wall))

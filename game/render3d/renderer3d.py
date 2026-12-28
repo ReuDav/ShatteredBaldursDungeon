@@ -22,6 +22,7 @@ import operator
 import time
 from dataclasses import dataclass
 from functools import lru_cache
+from types import SimpleNamespace
 
 import pygame
 
@@ -561,6 +562,21 @@ def _join_pieces(pieces) -> tuple:
     columns = list(zip(*pieces))
     return (*map(np.concatenate, columns[:3]), np.concatenate(corners),
             *map(np.concatenate, columns[4:]))
+
+
+def _ground_item(key: str, player) -> tuple:
+    """Mesh arrays of an item as it lies on the floor, and whether it is open."""
+    try:
+        color = item_display_color(key, player)
+    except KeyError:
+        color = (220, 180, 90)
+    sprite = item_visual(key, player)
+    return _mesh_arrays(build_model(sprite, color)), sprite in OPEN_MODELS
+
+
+#: What the death scene borrows from this module.
+_DEATH_TOOLS = SimpleNamespace(build_parts=build_player_parts, mesh_arrays=_mesh_arrays,
+                               item=_ground_item, yaw=hero_yaw)
 
 
 def _vegetation_mesh(color: Color) -> Mesh:
@@ -4591,6 +4607,10 @@ class Renderer3D:
 
     def _append_player(self, faces, player, level, lights, fog) -> None:
         """Draw the hero as an articulated rig (swinging limbs + weapon)."""
+        show = getattr(player, "death_show", None)
+        if show is not None and not player.alive:
+            show.add_faces(self, faces, lights, fog, _DEATH_TOOLS)
+            return
         parts = build_player_parts(player.sprite, player.color,
                                    getattr(player, "accent_color", None),
                                    getattr(player, "armor_key", None),

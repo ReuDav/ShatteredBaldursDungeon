@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from game.core.dungeon_generator import (  # noqa: E402
-    DungeonGenerator, MAX_CONNECTIVITY_EXTRA, ROOM_CONNECTIVITY_TARGET_PCT,
+    DungeonGenerator,
 )
 from game.core.map_profiles import (  # noqa: E402
     ENEMY_MULTIPLIER, LOOT_MULTIPLIER, ROOM_MULTIPLIER,
@@ -179,15 +179,12 @@ def main() -> None:
     add(f"| `ROOM_MULTIPLIER` | `{ROOM_MULTIPLIER}` | `game/core/map_profiles.py` | room quantity >= ceil(baseline * 2.75), +175% on expandable floors |")
     add(f"| `LOOT_MULTIPLIER` | `{LOOT_MULTIPLIER}` | `game/core/map_profiles.py` | normal floor loot 1.35x; boss floors 0 (floor 10 Tengu mask excepted) |")
     add(f"| `ENEMY_MULTIPLIER` | `{ENEMY_MULTIPLIER}` | `game/core/map_profiles.py` | non-boss enemies 1.55x |")
-    add(f"| `ROOM_CONNECTIVITY_TARGET_PCT` | `{ROOM_CONNECTIVITY_TARGET_PCT}` | `game/core/dungeon_generator.py` | target share of rooms with 2+ passages (SPD ordinary floors 51.9-61.7%) |")
-    add(f"| `MAX_CONNECTIVITY_EXTRA` | `{MAX_CONNECTIVITY_EXTRA}` | `game/core/dungeon_generator.py` | maximum extra loop passages per ordinary floor |")
     add("| `ROOM_COUNT_RANGES` | sewers/prison 22-36, caves 31-46, dwarven 28-42, hell 31-46, final 1-6 | `game/core/dungeon_generator.py` | valid room-count window keeping >= +175% |")
     add("| Chasm/bridge | jump-only chasm, 0 bridge tiles | `game/core/world.py`, `game/core/map_profiles.py` | SPD bridge architecture deviation, documented above |")
     add("")
-    add("The loop pass (`DungeonGenerator._raise_room_connectivity`) tries only "
-        "non-adjacent room pairs, carves a corridor between them, and keeps the "
-        "carve only if the number of rooms with 2+ passages increases; otherwise "
-        "it restores the exact tile snapshot. Fixed boss/SPD/final layouts "
+    add("Ordinary floors are laid out by `game/core/spd_layout.py`: rooms edge to "
+        "edge along one loop or a figure of eight, so the share of rooms with 2+ "
+        "passages follows from the plan. Fixed boss/SPD/final layouts "
         "(d5, d10, d15, d20, d25, d26) are excluded.")
     add("")
     add(f"_Measurement runtime: {time.time() - started:.1f} s._")

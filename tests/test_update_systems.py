@@ -140,7 +140,7 @@ class TestSparseDoors(unittest.TestCase):
                         stack.append(neighbour)
         return count
 
-    def test_at_most_two_doorways_per_floor(self):
+    def test_doorways_match_the_number_of_rooms(self):
         from game.data.spd_boss_layouts import BOSS_LAYOUTS
         for seed in (4242, 77, 991):
             generator = DungeonGenerator(seed=seed)
@@ -166,9 +166,9 @@ class TestSparseDoors(unittest.TestCase):
                     self.assertEqual(doorways, expected,
                                      f"seed {seed} floor {floor}: reference doors")
                     continue
-                # Two sparse dungeon doorways, plus the vault door on every
-                # ordinary floor and the merchant door on shop floors.
-                self.assertLessEqual(doorways, 4,
+                # SPD's rooms share their walls and a door hangs in almost
+                # every shared one: about one or two per room.
+                self.assertLessEqual(doorways, 2.4 * len(level.rooms),
                                      f"seed {seed} floor {floor}: {doorways} doorways")
 
     def test_every_door_is_a_corridor_pinch(self):

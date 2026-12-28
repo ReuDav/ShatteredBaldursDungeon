@@ -56,9 +56,10 @@ from game.data.items import (
 )
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
+from game.render3d.hero_death import HeroDeath
 from game.render3d.camera import DEFAULT_DISTANCE, LOOKAHEAD_MAX
 from game.render3d.renderer3d import Renderer3D
-from game.ui.hud import HUD
+from game.ui.hud import HUD, boss_bar_engaged
 from game.ui.inventory_panel import (SLOT_DISPLAY_NAMES, equipment_slot_kind,
                                      equipped_key_for_slot, slot_allows_item)
 from game.ui.item_examiner import ItemExaminer, examine_kind
@@ -268,6 +269,10 @@ class Game:
         self.floor = 1
         self.mode = "menu"          # menu | playing
         self.state = "menu"         # playing | dead | victory | escaped | menu
+        self.death_show: HeroDeath | None = None
+        self._death_zoom = 0.0
+        self._music_timer = 0.0
+        self._music_mood = ""
         self.paused = False
         self.show_inventory = False
         self.show_help = False
@@ -653,7 +658,7 @@ class Game:
         self.mark_shop_wares_known()
         # The region track loops forever; a new floor of the same region keeps
         # playing, a new region cross-fades to its own track.
-        self.audio.play_zone(self.level.zone.key)
+        self._update_music(force=True)
         # Prepare the next region's track while this floor is still played,
         # so the boundary cross-fade does not have to wait for the decode.
         next_zone = zone_for(min(26, self.floor + 1))
@@ -1270,6 +1275,8 @@ class Game:
             return
 
         if key == pygame.K_r and self.state in ("dead", "victory", "escaped"):
+            if self._skip_death_show():
+                return
             self.start_new_game(base_class_key(self.player.hero_class)
                                     if self.player else None)
             return
@@ -1596,6 +1603,8 @@ class Game:
         # The end screen owns the whole window: its own two buttons are the
         # only thing a click may reach while the hero is dead or victorious.
         if self.state in ("dead", "victory", "escaped"):
+            if self._skip_death_show():
+                return
             action = self.hud.end_screen_button_at(pos)
             if action == "new_game":
                 self.start_new_game(base_class_key(self.player.hero_class)
@@ -5280,6 +5289,8 @@ class Game:
     def update(self, dt: float) -> None:
         self.toast_timer = max(0.0, self.toast_timer - dt)
         self._transition_cooldown = max(0.0, self._transition_cooldown - dt)
+        self._update_death_show(dt)
+        self.audio.update()
         if self.mode == "menu":
             self.menu.update(dt)
             return
@@ -5393,6 +5404,10 @@ class Game:
         self._camera_manual = max(0.0, self._camera_manual - dt)
         self._sync_camera(dt)
         self._stairs_note_cooldown = max(0.0, self._stairs_note_cooldown - dt)
+        self._music_timer -= dt
+        if self._music_timer <= 0.0:
+            self._music_timer = 0.5
+            self._update_music()
         if self.engine.victory:
             self.final_boss_defeated = True
             self.state = "victory"
@@ -5404,6 +5419,52 @@ class Game:
                 self._sfx("death", 1.0)
                 self.state = "dead"
                 self.paused = False
+                self._begin_death_show()
+
+    def _begin_death_show(self) -> None:
+        """The hero turns to ash before the end screen appears."""
+        camera = self.renderer.camera
+        self.death_show = self.player.death_show = HeroDeath(self.player, self.level)
+        self._death_zoom = camera.base_distance
+        camera.zoom_to(min(camera.base_distance, max(4.2, camera.base_distance * 0.62)))
+
+    def _update_death_show(self, dt: float) -> None:
+        show = self.death_show
+        if show is None:
+            return
+        if self.state != "dead" or show.player is not self.player:
+            # A new run or the menu: give the player's own zoom back.
+            self.renderer.camera.zoom_to(self._death_zoom)
+            self.death_show = None
+            return
+        for sound in show.update(dt):
+            self._sfx(sound, 0.8)
+
+    def _update_music(self, force: bool = False) -> None:
+        """Boss piece while a boss fights, a tense one on the way to a boss."""
+        level = self.level
+        if level is None:
+            return
+        boss = getattr(level, "boss", None)
+        if boss_bar_engaged(level, boss, self.player):
+            mood = "boss"
+        elif (boss is not None and getattr(boss, "alive", False)) \
+                or boss_for(min(26, self.floor + 1)) is not None:
+            mood = "tense"
+        else:
+            mood = "ambient"
+        if mood == self._music_mood and not force:
+            return
+        self._music_mood = mood
+        self.audio.play_zone(level.zone.key, mood=mood,
+                             pick=self.floor + int(getattr(level, "seed", 0) or 0) // 7)
+
+    def _skip_death_show(self) -> bool:
+        """First key or click ends the scene instead of reaching a button."""
+        if self.state != "dead" or self.death_show is None or self.death_show.finished:
+            return False
+        self.death_show.skip()
+        return True
 
     EDGE_PAN_MARGIN = 16.0
     FREE_RETURN_DISTANCE = 6.0
