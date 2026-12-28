@@ -25,7 +25,7 @@ from game.data import spd_parity as parity
 from game.data.items import (
     FOOD_KEYS, GEAR_POOLS, POTION_KEYS, ROLL_SCROLL_KEYS, SCROLL_KEYS, SHIELDS,
     WEAPONS, ARMORS, weighted_food_key, weighted_potion_key, weighted_scroll_key,
-    ZONE_LOOT, curse_level, split_upgrade, gear_drop, is_cursed, is_potion, is_scroll,
+    ZONE_LOOT, shop_helmets, curse_level, split_upgrade, gear_drop, is_cursed, is_potion, is_scroll,
     item_buy_price, item_category, item_visual, split_curse, upgraded_key,
     weighted_spawn_count, with_curse,
 )
@@ -340,6 +340,7 @@ class DungeonGenerator:
                             if level.tile(veg.tx, veg.ty) == FLOOR]
         level.vegetation_blocks &= {(veg.tx, veg.ty) for veg in level.vegetation}
         level.statues = [tile for tile in level.statues if level.tile(*tile) == STATUE]
+        self._settle_keys_and_altars(level, floor)
         self._place_secret_rooms(level, floor)
         self._balance_loot(level, floor)
         self._finalize_telemetry(level, zone, floor)
@@ -3774,6 +3775,31 @@ class DungeonGenerator:
                        (room.center[1] - c.y / TILE) ** 2 for c in chests)
         return max(candidates, key=separation)
 
+    def _settle_keys_and_altars(self, level: Level, floor: int) -> None:
+        """Repair what the late passes may have undone.
+
+        Moving sealed loot can push a floor key back beside its own lock, and
+        clearing the passages can take the altar out of a cramped shrine.
+        """
+        altar_room = level.special_rooms.get("altar")
+        if altar_room is not None and not any(altar_room.contains(*tile)
+                                              for tile in level.altars):
+            del level.special_rooms["altar"]        # an ordinary room after all
+        rng = random.Random(derive_seed(self.seed + 8812043, floor))
+        for chest in level.chests:
+            if not getattr(chest, "locked", False) or getattr(chest, "diamond_locked", False):
+                continue
+            chest_room = self._room_at(level, chest.x, chest.y)
+            for item in level.items:
+                if (chest_room is None or getattr(item, "key", "") != "floor_key"
+                        or self._room_at(level, item.x, item.y) is not chest_room):
+                    continue
+                target = self._other_room_for_key(level, chest)
+                spot = target and self._free_spot(level, target, 8, rng)
+                if spot and self._room_at(level, *spot) is not chest_room:
+                    item.x, item.y = spot
+                    level.key_rooms["floor_key"] = target
+
     def _ensure_room_keys(self, rng: random.Random, level: Level) -> None:
         """Every lock gets its key in another room, as far away as possible.
 
@@ -6176,7 +6202,9 @@ class DungeonGenerator:
         keys = [key for key in essentials if key not in SHOP_FORBIDDEN_KEYS
                 and not is_cursed(key)]
         # Labelled scrolls, as in the original shop.
-        keys += ["identify", "remove_curse", "magic_mapping", "horned_helmet"]
+        keys += ["identify", "remove_curse", "magic_mapping"]
+        # Three kinds of helmet, drawn apart so the rest of the stock stays put.
+        keys += shop_helmets(random.Random(derive_seed(level.seed + 5310077, level.floor)))
         # Gear is plain: never cursed, never upgraded, never enchanted.
         shelf = list(dict.fromkeys(split_upgrade(key)[0] for key in gear))
         weapons = [key for key in shelf if key in WEAPONS]

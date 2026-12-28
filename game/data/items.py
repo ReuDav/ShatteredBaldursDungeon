@@ -282,10 +282,27 @@ WEAPONS: dict[str, Weapon] = {
         hit_bonus=-1, str_req=16, color=(148, 148, 156), tier=5,
         description="Páncéltörő hadikalapács – sebzés: 3–17, -1 találat, de brutális sebzés.",
     ),
+    "light_hammer": Weapon(
+        "light_hammer", "Harci kalapács", Dice(1, 6, 2), windup=0.26, cooldown=0.84,
+        reach=1.55, hit_bonus=1, str_req=9, color=(164, 164, 172), tier=2,
+        description="Könnyű, egykezes kalapács lapos ütőfejjel és hátsó csőrrel – "
+                    "sebzés: 3–8, +1 találat, pajzs mellé is jó.",
+    ),
+    "wakizashi": Weapon(
+        "wakizashi", "Vakizasi", Dice(1, 8, 1), windup=0.22, cooldown=0.74, reach=1.65,
+        hit_bonus=2, str_req=9, color=(208, 212, 220), tier=2,
+        description="Rövid, ívelt szúrópenge – sebzés: 2–9, gyors, +2 találat.",
+    ),
+    "ninjato": Weapon(
+        "ninjato", "Nindzsató", Dice(1, 8, 2), windup=0.26, cooldown=0.82, reach=1.8,
+        hit_bonus=1, str_req=10, color=(178, 182, 196), tier=3,
+        description="Egyenes, ferdére vágott végű kard – sebzés: 3–10, +1 találat.",
+    ),
     "glaive": Weapon(
         "glaive", "Alabárd", Dice(2, 6, 2), windup=0.40, cooldown=1.10, reach=3.0,
         hit_bonus=1, str_req=14, color=(190, 194, 204), tier=5,
-        description="Rúdra szerelt alárdpenge – sebzés: 4–14, 3,0 csempe hatótáv.",
+        description="Bárdfej, döfőhegy és hátsó kampó egy hosszú rúdon – "
+                    "sebzés: 4–14, 3,0 csempe hatótáv.",
     ),
     "greataxe": Weapon(
         "greataxe", "Nagy csatabárd", Dice(3, 6, 1), windup=0.58, cooldown=1.42, reach=2.0,
@@ -356,6 +373,14 @@ WEAPONS: dict[str, Weapon] = {
         color=(176, 178, 184), tier=1, durability=4,
         description="Kiegyensúlyozott dobókés – sebzés: 2–5, +2 találat, 6 csempe, "
                     "4 dobásig bírja.",
+    ),
+    "poisoned_throwing_knife": Weapon(
+        "poisoned_throwing_knife", "Mérgezett hajítókés", Dice(1, 4, 1), windup=0.16,
+        cooldown=0.55, reach=6.0, ranged=True, projectile_speed=720.0, hit_bonus=1,
+        damage_type="poison", status_key="poison", color=(120, 176, 104), tier=2,
+        durability=2,
+        description="Zöld méreggel bekent dobókés – sebzés: 2–5, találatkor méreg, "
+                    "6 csempe, 2 találatig bírja.",
     ),
     "throwing_stone": Weapon(
         "throwing_stone", "Hajítókő", Dice(1, 4), windup=0.18, cooldown=0.55,
@@ -492,7 +517,8 @@ def ranged_ammo_model(key: str | None) -> str | None:
 THROWN_WEAPONS: tuple[str, ...] = (
     "dart", "incendiary_dart", "shuriken", "curare_dart", "javelin",
     "tomahawk", "boomerang",
-    "throwing_knife", "throwing_stone", "fishing_spear", "throwing_club",
+    "throwing_knife", "poisoned_throwing_knife", "throwing_stone", "fishing_spear",
+    "throwing_club",
     "tipped_dart", "throwing_spear", "kunai", "bolas", "heavy_boomerang",
     "trident", "throwing_hammer", "force_cube",
 )
@@ -539,7 +565,7 @@ _WEAPON_CATEGORIES: dict[str, str] = {}
 for _category, _keys in (
     ("axe", ("hand_axe", "battle_axe", "greataxe", "pickaxe", "tomahawk")),
     ("blunt", ("cudgel", "club", "mace", "morning_star", "flail", "war_hammer",
-               "knuckleduster", "stone_gauntlet", "throwing_club", "throwing_hammer",
+               "light_hammer", "knuckleduster", "stone_gauntlet", "throwing_club", "throwing_hammer",
                "throwing_stone", "force_cube")),
     ("polearm", ("spear", "quarterstaff", "mage_staff", "wand", "glaive",
                  "fishing_spear", "throwing_spear", "javelin", "trident",
@@ -552,7 +578,8 @@ for _category, _keys in (
                "shortsword", "dirk", "sword", "scimitar", "sickle", "sai",
                "longsword", "bastard_sword", "runic_blade", "assassins_blade",
                "katana", "broadsword", "greatsword", "war_scythe",
-               "throwing_knife", "kunai")),
+               "wakizashi", "ninjato", "throwing_knife", "poisoned_throwing_knife",
+               "kunai")),
 ):
     for _key in _keys:
         _WEAPON_CATEGORIES[_key] = _category
@@ -615,7 +642,8 @@ _PROFICIENCY_MEMBERS: dict[str, tuple[str, ...]] = {
     "kensai_main": ("worn_shortsword", "dagger", "poisoned_dagger", "rapier",
                     "cudgel", "club", "shortsword", "hand_axe", "spear",
                     "knuckleduster", "dirk", "sword", "pickaxe", "scimitar",
-                    "sickle", "sai", "whip", "assassins_blade", "stone_gauntlet"),
+                    "sickle", "sai", "whip", "assassins_blade", "stone_gauntlet",
+                    "wakizashi", "ninjato", "light_hammer"),
     # Two-handed and heavy weapons: greatswords, maces, axes, polearms, the
     # quarterstaff, the mage staff and the war scythe.
     "kensai_heavy": ("mage_staff", "quarterstaff", "bastard_sword", "mace",
@@ -729,6 +757,30 @@ ARMORS: dict[str, Armor] = {
                            description="Ezüstösen csillogó acélbúra két ívelt csontszarvval és "
                                        "mély árnyékot vető arcnyílással. Védelem: 1.",
                            color=(178, 182, 192), tier=2),
+    **{key: Armor(key, name, "helm", -1, description=f"{text} Védelem: 1.",
+                  color=color, tier=2)
+       for key, name, color, text in (
+        ("steel_cap", "Egyszerű acélsisak", (150, 154, 164),
+         "Sima acélbúra rövid orrvédővel és arclemezekkel."),
+        ("open_helm", "Nyitott acélsisak", (172, 178, 190),
+         "Szögletes sisak, amely az orrot és a nyakat is védi."),
+        ("crested_helm", "Taréjos sisak", (166, 172, 186),
+         "T-nyílású sisak magas, rozsdavörös lószőrtaréjjal."),
+        ("watch_helm", "Taréjos őrsisak", (150, 150, 176),
+         "Kis szarvú, orrvédős őrsisak vörös tollbokrétával."),
+        ("winged_helm", "Szárnyas katonasisak", (170, 178, 164),
+         "Nyitott, kúpos búra kétoldalt rétegzett fémtollakkal."),
+        ("bat_helm", "Vörös szárnyú sisak", (196, 172, 160),
+         "Nyitott búra feszülő, vörös bőrszárnyakkal."),
+        ("dwarven_helm", "Törp szárnyas sisak", (146, 150, 156),
+         "Mély, vastag falú törpmunka két felfelé álló fémszárnnyal."),
+        ("great_helm", "Csöbörsisak", (156, 160, 172),
+         "Teljesen zárt lovagi sisak keskeny szemréssel."),
+        ("plumed_helm", "Tollforgós zárt sisak", (190, 196, 208),
+         "Aranyszegélyes, zárt sisak kerek, vörös tollforgóval."),
+        ("royal_helm", "Szárnyas díszsisak", (198, 202, 214),
+         "Zárt díszsisak vörös szárnyakkal, tollforgóval és aranyszegéllyel."),
+    )},
     "antler_guard_helm": Armor("antler_guard_helm", "Szarvas őrsisak", "helm", -1,
                                description="Nehéz őrsisak ágas aganccsal: sötét acélbúra, "
                                            "csontszarvak és arany homlokpánt. Védelem: 1.",
@@ -1531,34 +1583,35 @@ ZONE_LOOT = {
                "healing_scroll", "bread", "meat", "fruit", "ration", "ration",
                "poisoned_dagger", "dirk", "quarterstaff", "shortsword", "rapier",
                "spear", "pickaxe", "sickle", "sword", "morning_star",
-               "light_crossbow",
+               "light_crossbow", "light_hammer", "poisoned_throwing_knife",
                "throwing_knife", "shuriken", "fishing_spear", "tipped_dart",
-               "leather", "studded", "hide", "horned_helmet",
+               "leather", "studded", "hide", "horned_helmet", "steel_cap", "open_helm",
                "round_shield", "medium_shield"],
     "caves": ["small_heal", "heal_potion", "heal_potion", "greater_heal", "antidote",
               "antidote", "meat", "meat", "fruit", "bread", "ration", "rapier",
               "scimitar", "whip", "mace", "sword", "sai", "shortbow", "sling",
-              "light_crossbow",
+              "light_crossbow", "wakizashi",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "studded",
-              "chain", "horned_helmet", "kite", "large_shield"],
+              "chain", "horned_helmet", "crested_helm", "watch_helm", "winged_helm",
+              "kite", "large_shield"],
     "dwarven": ["heal_potion", "greater_heal", "greater_heal", "antidote", "holy_water",
                 "ward_draught", "meat", "bread", "ration", "fruit", "battle_axe",
                 "flail", "runic_blade", "crossbow", "heavy_crossbow", "katana",
-                "broadsword", "longsword",
+                "broadsword", "longsword", "ninjato",
                 "bastard_sword", "longbow", "assassins_blade", "boomerang",
                 "heavy_boomerang", "throwing_club", "curare_dart", "tomahawk",
-                "scale", "splint", "chain", "horned_helmet", "kite",
-                "large_shield", "greatshield"],
+                "scale", "splint", "chain", "horned_helmet", "dwarven_helm",
+                "bat_helm", "great_helm", "kite", "large_shield", "greatshield"],
     "hell": ["heal_potion", "greater_heal", "greater_heal", "greater_heal", "antidote",
              "holy_water", "healing_scroll", "meat", "fruit", "ration", "bread",
              "greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
              "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart",
              "composite_longbow", "plate", "full_plate", "epic_armor", "scale",
-             "greatshield", "epic_shield"],
+             "plumed_helm", "royal_helm", "greatshield", "epic_shield"],
     "final": ["greater_heal", "greater_heal", "greater_heal", "antidote", "ward_draught",
               "holy_water", "ring_ward", "meat", "bread", "fruit", "greatsword",
               "greataxe", "war_scythe", "composite_longbow", "force_cube", "plate",
-              "full_plate", "epic_armor", "epic_shield"],
+              "full_plate", "epic_armor", "royal_helm", "epic_shield"],
 }
 
 # One guaranteed weapon/armour drop per floor, filtered by zone.
@@ -1568,27 +1621,30 @@ GEAR_POOLS = {
                "leather", "buckler", "small_shield"],
     "prison": ["dirk", "quarterstaff", "shortsword", "spear", "sword", "rapier",
                "morning_star", "pickaxe", "sickle", "light_crossbow",
+               "light_hammer", "poisoned_throwing_knife",
                "throwing_knife", "shuriken",
                "fishing_spear", "tipped_dart",
-               "leather", "studded", "hide", "horned_helmet",
+               "leather", "studded", "hide", "horned_helmet", "steel_cap", "open_helm",
                "round_shield", "medium_shield"],
     "caves": ["sword", "mace", "scimitar", "whip", "sai", "shortbow", "sling",
-              "light_crossbow",
+              "light_crossbow", "wakizashi",
               "javelin", "throwing_spear", "kunai", "bolas", "bow", "chain",
-              "studded", "horned_helmet", "kite", "large_shield"],
+              "studded", "horned_helmet", "crested_helm", "watch_helm", "winged_helm",
+              "kite", "large_shield"],
     "dwarven": ["longsword", "battle_axe", "flail", "runic_blade", "crossbow",
-                "heavy_crossbow", "katana",
+                "heavy_crossbow", "katana", "ninjato",
                 "broadsword", "bastard_sword", "longbow", "assassins_blade",
                 "boomerang", "heavy_boomerang", "throwing_club", "curare_dart",
-                "tomahawk", "scale", "splint", "chain", "horned_helmet", "kite",
+                "tomahawk", "scale", "splint", "chain", "horned_helmet",
+                "dwarven_helm", "bat_helm", "great_helm", "kite",
                 "large_shield", "greatshield"],
     "hell": ["greatsword", "war_hammer", "glaive", "greataxe", "war_scythe",
              "stone_gauntlet", "trident", "throwing_hammer", "incendiary_dart",
              "composite_longbow", "plate", "full_plate", "epic_armor", "scale",
-             "greatshield", "epic_shield"],
+             "plumed_helm", "royal_helm", "greatshield", "epic_shield"],
     "final": ["greatsword", "greataxe", "war_scythe", "composite_longbow",
-              "force_cube", "plate", "full_plate", "epic_armor", "epic_shield",
-              "greatshield"],
+              "force_cube", "plate", "full_plate", "epic_armor", "royal_helm",
+              "epic_shield", "greatshield"],
 }
 
 # Food keys used by the dungeon generator for its hunger-supply drops.
@@ -1733,6 +1789,23 @@ _CONSUMABLE_VALUES = {
 }
 
 
+#: Every helmet protects alike, so looks set the price.  The horned helmet is
+#: the plain, cheapest one.
+_HELM_VALUES: dict[str, int] = {
+    "horned_helmet": 40, "steel_cap": 50, "open_helm": 55, "crested_helm": 65,
+    "watch_helm": 70, "winged_helm": 80, "bat_helm": 90, "dwarven_helm": 100,
+    "great_helm": 110, "plumed_helm": 130, "royal_helm": 160,
+}
+#: The merchant always offers this many different helmets, the cheapest included.
+SHOP_HELMETS = 3
+
+
+def shop_helmets(rng) -> list[str]:
+    """The horned helmet and two other kinds, for one shop's shelf."""
+    others = [key for key in _HELM_VALUES if key != "horned_helmet"]
+    return ["horned_helmet", *rng.sample(others, SHOP_HELMETS - 1)]
+
+
 def _gear_base_value(tier: int) -> int:
     """Pixel Dungeon tier ladder: 20 / 40 / 80 / 160 / 320."""
     return 20 * (2 ** max(0, min(4, int(tier) - 1)))
@@ -1746,7 +1819,7 @@ def item_base_price(key: str) -> int:
     if base in WEAPONS:
         value = _gear_base_value(WEAPONS[base].tier)
     elif base in ARMORS:
-        value = _gear_base_value(ARMORS[base].tier)
+        value = _HELM_VALUES.get(base) or _gear_base_value(ARMORS[base].tier)
     elif base in SHIELDS:
         value = _gear_base_value(SHIELDS[base].tier)
     else:
@@ -1829,6 +1902,7 @@ def item_base_name(key: str) -> str:
 _ONE_HANDED_BLADES = frozenset({
     "worn_shortsword", "dagger", "poisoned_dagger", "rapier", "shortsword",
     "dirk", "sword", "scimitar", "longsword", "katana", "runic_blade",
+    "wakizashi", "ninjato",
 })
 # Heavy melee weapons whose two-handed weight adds raw damage (the gear
 # synergy below).  Bows and polearms also fill both hands, but their bonus is

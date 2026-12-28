@@ -50,7 +50,7 @@ INK = (52, 34, 18)
 POSE_BY_KIND = {
     "weapon": 0.0,
     "armor": 3.14,
-    "helm": 3.14,
+    "helm": -0.3,
     "shield": 3.14,
     "consumable": 0.35,
     "key": 0.35,

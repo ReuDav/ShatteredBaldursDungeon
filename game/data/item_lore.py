@@ -50,7 +50,13 @@ ITEM_LORE.update({
     "broadsword": "A széles pallos lassú, de nagyot sebez, és komoly erőt kíván a forgatása.",
     "greatsword": "A kétkezes nagykard hatalmas csapásai egyetlen lendületből döntenek csatát.",
     "war_hammer": "A páncéltörő hadikalapács nehéz, de brutális sebzése miatt félnek tőle az ellenfelek.",
-    "glaive": "A rúdra szerelt hosszú penge messzire elér, és széles ívben kaszál.",
+    "glaive": "A bárdfej lesújt, a hegy távol tart, a kampó leránt a lóról. A városi őrségek "
+              "kedvence, mert egyetlen fegyverrel három mesterséget tud.",
+    "light_hammer": "Ahol a kard lecsúszik a páncélról, ott ez a kis kalapács behorpasztja. "
+                    "A csőrével a sisakrostélyt is fel lehet feszíteni.",
+    "wakizashi": "A hosszú kard kisebbik párja. Szűk folyosón és szobában ez kerül elő először.",
+    "ninjato": "Egyenes pengéje könnyen készül és gyorsan előkerül. Gazdái ritkán mutatkoznak "
+               "be, mielőtt használják.",
     "greataxe": "A kétkezes óriásbárd lesújtó csapásaival ritkítja az ellenséget.",
     "battle_axe": "A csatabárd nehéz feje mély sebet hasít, ezért a pajzsok és a csontok is megsínylik a találatot.",
     "flail": "A láncos buzogány csapása megkerüli a pajzs élét, és a lendületből fakadó erővel zúzza az ellenfél vértezetét.",
@@ -64,6 +70,8 @@ ITEM_LORE.update({
     "javelin": "A nehéz hajítólándzsa áthatol a sorokon, és nagy távolságból is elér.",
     "tomahawk": "A forgó hajítóbalta széles ívben repül, és minden dobással kopik.",
     "boomerang": "A visszatérő dobófa kiszámíthatatlan íven suhan, de ügyes kézben vissza is tér.",
+    "poisoned_throwing_knife": "A kovács kesztyűben adja át, és azt tanácsolja, hogy kesztyűben "
+                               "is dobd el.",
     "throwing_knife": "A kiegyensúlyozott dobókés gyors és pontos, ezért a tolvajok kedvence.",
     "throwing_stone": "A lecsiszolt kő egyszerű fegyver, amelyet mindenhonnan fel lehet venni.",
     "fishing_spear": "A könnyű horgászlándzsa több dobást bír ki, mint a nehéz vetőfegyverek.",
@@ -103,6 +111,23 @@ ITEM_LORE.update({
     "plate": "A nehéz lemezvért kiváló védelmet nyújt, de komoly erő kell a viseléséhez.",
     "full_plate": "A fejtől térdig érő, domborított lemezvért a csatatér ura, ha a hős bírja a súlyát.",
     "epic_armor": "Az ősi rúnákkal erősített epikus vért fénye a vándor erejét is növeli.",
+    "steel_cap": "Minden fegyverraktárban áll belőle egy tucat. Nem szép, de számtalan "
+                 "koponyát tartott már egyben.",
+    "open_helm": "Szögletes élein lecsúszik a kard. Aki viseli, még levegőt is kap benne.",
+    "crested_helm": "A magas taréj messziről nagyobbnak mutatja a gazdáját, és a csatasorban "
+                    "azt is megmondja, kit kell követni.",
+    "watch_helm": "Egy régi könyvtárvár őrei viselték. A bokréta sosem volt poros, az őrök "
+                  "sosem voltak vidámak.",
+    "winged_helm": "Déli katonák egyensisakja. A fémtollak minden lépésnél halkan csörrennek.",
+    "bat_helm": "A szárnyakat denevérbőrből szabták és vörösre festették. Állítólag a fejesek "
+                "is jobban sikerülnek benne.",
+    "dwarven_helm": "A törpök szerint a sisaknak ki kell bírnia egy beomlást. Ez már kettőt "
+                    "kibírt.",
+    "great_helm": "Kívülről félelmetes, belülről sötét és meleg. A zsoldosok szerint a kilátás "
+                  "úgyis csak elriaszt.",
+    "plumed_helm": "Díszszemlére készült, de az acélja valódi. A vörös tollforgót évente cserélik.",
+    "royal_helm": "Szárny, toll és arany egyetlen sisakon. Aki ezt hordja, azt mindenki először "
+                  "nézi meg, és először is támadja.",
     "horned_helmet": "Az északi zsoldosok viseltek ilyet, akik szerint a szarvak elijesztik a rossz szellemeket. A kardcsapást mindenesetre félrevezetik, és aki alatta áll, egy fejjel magasabbnak látszik.",
 })
 

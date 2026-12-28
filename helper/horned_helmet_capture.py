@@ -28,7 +28,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame  # noqa: E402
 
 from game.game import Game  # noqa: E402
-from game.render3d.horned_helmet_model import build_horned_helmet  # noqa: E402
+from game.render3d.helmet_models import horned_helmet as build_horned_helmet  # noqa: E402
 
 SEED = 4242
 FLOOR = 1

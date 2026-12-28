@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from functools import lru_cache
 
+from game.render3d.forged_weapons import RECIPES as _FORGED
 from game.render3d.geometry import Face, Mesh, shade
 from game.render3d.voxel_weapons_t1 import (_arc, _assemble, _bend, _Grid,
                                              _mesh, _prism, _sweep)
@@ -154,9 +155,9 @@ def _scimitar() -> Mesh:
     return _assemble(g, 8 * cell, 0.8, blade)
 
 
-def _katana_grip(z0: float, z1: float, diamonds: int) -> Mesh:
+def _katana_grip(z0: float, z1: float, diamonds: int, wrap=(26, 26, 28),
+                 skin=(244, 244, 242)) -> Mesh:
     """Flat-sided grip whose wrap leaves pale diamonds open front and back."""
-    wrap, skin = (26, 26, 28), (244, 244, 242)
     x, y = 0.019, 0.014
     mesh = Mesh()
 
@@ -653,6 +654,7 @@ _RECIPES = {
     "assassins_blade": _assassins_blade,
     "scimitar": _scimitar,
     "katana": _katana,
+    **{stem: recipe for stem, recipe in _FORGED.items() if stem != "glaive"},
     "sai": _sai,
     "sickle": _sickle,
     "spear": _spear,
@@ -685,6 +687,8 @@ _RECIPES = {
     "wand": _wand,
 }
 STEMS = tuple(_RECIPES)
+#: Weapons that never had an older model to replace.
+_NEW = frozenset(("wakizashi", "ninjato", "light_hammer", "poisoned_throwing_knife"))
 _USES_COLOR = frozenset(("wand",))
 
 
@@ -717,7 +721,7 @@ def install(models) -> None:
     for stem in STEMS:
         builder = _builder(stem)
         models._BUILDERS[f"item_{stem}"] = builder
-        if stem in models._CRAFTED_WEAPONS:
+        if stem in models._CRAFTED_WEAPONS or stem in _NEW:
             models._CRAFTED_WEAPONS[stem] = builder
 
     original = models.build_weapon_in_hand
@@ -732,7 +736,8 @@ def install(models) -> None:
             # Grip-centred: the palm closes on the middle of the stave.
             bow = _copy(template(stem))
             middle = max(v[2] for v in bow.vertices) / 2.0
-            cached = (bow.translated((0.0, 0.0, -middle)).scaled(0.62)
+            cached = (bow.translated((0.0, 0.0, -middle))
+                      .scaled(0.70 if "long" in stem else 0.62)
                       .translated((0.0, 0.0, -0.05)))
             models._HAND_CACHE[key] = cached
         return cached

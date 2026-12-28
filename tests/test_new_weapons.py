@@ -320,11 +320,12 @@ class TestModelChoiceRule(unittest.TestCase):
         "knuckleduster", "stone_gauntlet", "crossbow", "light_crossbow",
         "heavy_crossbow", "pickaxe",
         # BG1 base weapons: bastard sword, club, morning star and the bows
-        "bastard_sword", "club", "morning_star",
+        "bastard_sword", "club", "morning_star", "light_hammer", "wakizashi", "ninjato",
         "shortbow", "longbow", "composite_longbow", "sling",
         # the hurled family
         "dart", "incendiary_dart", "shuriken", "curare_dart", "javelin",
-        "tomahawk", "boomerang", "throwing_knife", "throwing_stone",
+        "tomahawk", "boomerang", "throwing_knife", "poisoned_throwing_knife",
+        "throwing_stone",
         "fishing_spear", "throwing_club", "tipped_dart", "throwing_spear",
         "kunai", "bolas", "heavy_boomerang", "trident", "throwing_hammer",
         "force_cube",
@@ -488,7 +489,8 @@ class TestBladeModelsAreDistinct(unittest.TestCase):
             ("war_hammer", "battle_axe"), ("mage_staff", "spear"),
             ("quarterstaff", "mage_staff"), ("glaive", "spear"),
             ("war_scythe", "glaive"), ("whip", "flail"),
-            ("scimitar", "katana"),
+            ("scimitar", "katana"), ("glaive", "battle_axe"), ("light_hammer", "war_hammer"),
+            ("wakizashi", "ninjato"),
         )
         shapes: dict[str, set[tuple[int, int]]] = {}
         for first, second in pairs:
