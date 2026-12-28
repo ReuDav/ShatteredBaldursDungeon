@@ -22,8 +22,11 @@ COVER_KINDS = frozenset(("carpet", "dais", "broken", "grass", "bookshelf", "embe
 # their front.
 FACING_KINDS = frozenset((
     "stairs", "stairs_up", "stairs_down", "statue", "throne", "skull_pillar",
-    "hanging_cage", "yog_shrine", "sewer_exit", "prison_exit_gate", "ritual_banner",
+    "hanging_cage", "yog_shrine", "sewer_exit", "ritual_banner",
     "sewer_barrel"))
+# Everything else that hangs on or stands against a wall.  One wall side never
+# carries more than one of all these (``wall_claims``).
+_SIDES = ((0, 1), (0, -1), (1, 0), (-1, 0))
 # Shafts: the floor is left open above them.
 SHAFT_KINDS = frozenset(("stairs", "stairs_down"))
 
@@ -47,7 +50,6 @@ DECOR = {
 }
 BOSS_DECOR = {
     "boss_decor_goo_nest_v2": props.goo_nest, "boss_decor_sewer_exit_v3": props.sewer_exit,
-    "boss_decor_prison_exit_gate_v1": props.prison_exit_gate,
     "boss_decor_pylon_conduit_v1": props.pylon_conduit,
     "boss_decor_summoning_pedestal_v2": props.summoning_pedestal,
     "boss_decor_yog_shrine_v2": props.yog_shrine,
@@ -55,6 +57,42 @@ BOSS_DECOR = {
     "boss_decor_sewer_barrel_v1": props.barrel,
     "boss_decor_sewer_barrel_v3": lambda: props.barrel(True),
 }
+
+
+def wall_claims(level) -> dict:
+    """Wall sides already taken by a prop: ``{(wall tile, side): owner}``.
+
+    Shelves and hanging skeletons own the side they are mounted on, torches,
+    signs and solid props the side(s) they stand against.  Whatever comes
+    later (vines, trickles, ore, runes, grates, chips) gets only free sides,
+    so a wall side shows at most one decoration.
+    """
+    from game.core.world import CHASM, DOOR, FLOOR, WALL, WATER
+    from game.render3d.decor_placement import plan_regional_signs, wall_facing
+
+    claims: dict = {}
+
+    def stand(tx, ty, owner, sides=_SIDES) -> None:
+        for ox, oy in sides:
+            if level.tile(tx + ox, ty + oy) == WALL:
+                claims.setdefault(((tx + ox, ty + oy), (-ox, -oy)), owner)
+
+    for shelf in getattr(level, "bookshelves", ()):
+        side = (int(round(shelf.ox)), int(round(shelf.oy)))
+        claims.setdefault(((shelf.tx, shelf.ty), side), "bookshelf")
+    for x, y in getattr(level, "torches", ()):
+        stand(int(x // 32), int(y // 32), "torch")
+    for tx, ty, _mesh, kind, _glow in getattr(level, "decor_props", None) or ():
+        stand(tx, ty, kind, (wall_facing(level, tx, ty),)
+              if kind == "sewer_pipe" else _SIDES)
+    for sign in plan_regional_signs(level):
+        stand(sign["tx"], sign["ty"], "sign", ((sign["ox"], sign["oy"]),))
+    for tx, ty in getattr(level, "hanging_skeletons", ()):
+        for ox, oy in _SIDES:
+            if level.tile(tx + ox, ty + oy) in (FLOOR, DOOR, WATER, CHASM):
+                claims.setdefault(((tx, ty), (ox, oy)), "skeleton_hang")
+                break
+    return claims
 
 
 def _install_regions(regional) -> None:
@@ -163,6 +201,7 @@ def install(renderer) -> None:
 
     def _build_static(self, level):
         self._scenery_level, self._scenery_walls = level, {}
+        self._scenery_claims, self._scenery_done = wall_claims(level), set()
         self._scenery_blood = blood_tiles(level)
         self._scenery_dais = {(tx, ty): 0.10 + 0.09 * step
                               for tx, ty, step in getattr(level, "dais", ())}
@@ -226,9 +265,17 @@ def install(renderer) -> None:
         tx, ty = tile_key
         dx, dy = offset[0] - tx - 0.5, offset[1] - ty - 0.5
         aside = max(abs(dx), abs(dy)) > 0.2
+        side = ((1 if dx > 0 else -1, 0) if abs(dx) > abs(dy)
+                else (0, 1 if dy > 0 else -1))
+        if aside and (kind in WALL_KINDS or kind in ("skeleton_hang", "stalactite")) \
+                and hasattr(self, "_scenery_claims"):
+            # At most one decoration per wall side: the first owner keeps it.
+            place = ((tx, ty), side)
+            owner = self._scenery_claims.setdefault(place, kind)
+            if owner != kind or place in self._scenery_done:
+                return
+            self._scenery_done.add(place)
         if aside and kind in WALL_KINDS and hasattr(self, "_scenery_walls"):
-            side = ((1 if dx > 0 else -1, 0) if abs(dx) > abs(dy)
-                    else (0, 1 if dy > 0 else -1))
             self._scenery_walls.setdefault((tx, ty), {}).setdefault(side, []).append(
                 (kind, (tx * 7 + ty * 13) % 6))
             return

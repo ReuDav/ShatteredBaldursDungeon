@@ -238,6 +238,15 @@ class TestShopRequirements(unittest.TestCase):
         self.assertFalse(game.shop_open)
         shop = game.level.shop
         kx, ky = shop["keeper"]
+        # From outside, through the wall, the keeper cannot be reached.
+        game.renderer.camera.snap_to_target(kx / TILE, ky / TILE)
+        projected = game.renderer.camera.project((kx / TILE, ky / TILE, 0.55))
+        self.assertFalse(game._shop_keeper_at(
+            game._ui_mouse((projected[0], projected[1]))))
+        fx, fy = shop["keeper_facing"]
+        game.player.x, game.player.y = game.level.snap_to_floor(
+            kx + fx * 2 * TILE, ky + fy * 2 * TILE, game.player.radius)
+        game.level.update_fov(game.player.x, game.player.y, force=True)
         camera = game.renderer.camera
         camera.snap_to_target(kx / TILE, ky / TILE)
         projected = camera.project((kx / TILE, ky / TILE, 0.55))

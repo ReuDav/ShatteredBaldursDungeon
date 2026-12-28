@@ -14,6 +14,7 @@ recolour them one by one.
 from __future__ import annotations
 
 import math
+import random
 
 from game.render3d.detail_kit import (ball, boot, combine, eye_pair, fringe,
                                       glowing, hand, head, hloft, loft, panel,
@@ -1433,12 +1434,64 @@ def build_golem(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
-def build_skeleton(color: Color, accent: Color | None = None) -> Mesh:
+def build_bone_skeleton(color: Color, accent: Color | None = None) -> Mesh:
+    """The necromancer's servant: a skeleton with burning red eyes."""
+    from game.render3d.gnoll_model import RAGE_EYE
+    return build_skeleton(color, accent, glow=RAGE_EYE, eye_size=0.036)
+
+
+def build_swarm(color: Color, accent: Color | None = None) -> Mesh:
+    """A buzzing cloud of fat flies around one dark, seething core."""
+    shell_tones = ((58, 66, 60), (46, 58, 72), (72, 66, 48))
+    wing = (190, 202, 206)
+    eye = (196, 44, 36)
+    mesh = Mesh()
+    rng = random.Random(41)
+
+    def fly(center, yaw: float, size: float, tone: Color, spread: float) -> Mesh:
+        """One fly looking along +Y before it is turned by ``yaw``."""
+        parts = [hloft([(0.095, 0.040, 0.038, 0.0, 0.0), (0.03, 0.062, 0.058, 0.0, 0.006),
+                        (-0.07, 0.074, 0.062, 0.0, -0.004), (-0.17, 0.028, 0.026, 0.0, -0.020)],
+                       tone, sides=6, tones=(1.2, 1.0, 0.8)),
+                 ball((0.0, 0.115, 0.004), 0.042, shade(tone, 0.8), segments=5, rings=2)]
+        for sign in (-1, 1):
+            parts.append(glowing(ball((sign * 0.032, 0.135, 0.018), 0.025, eye,
+                                      segments=5, rings=2), 0.45))
+            root = (sign * 0.03, 0.02, 0.055)
+            tip = [(sign * 0.20, 0.03, 0.055 + spread), (sign * 0.235, -0.07, 0.05 + spread),
+                   (sign * 0.13, -0.13, 0.055 + spread * 0.5)]
+            blade = [root] + tip
+            blade = blade if sign < 0 else blade[::-1]
+            parts.append(panel(blade, wing))
+            parts.append(panel(blade[::-1], shade(wing, 0.75)))
+            for step in (-0.04, 0.03):
+                parts.append(tube([(sign * 0.04, step, -0.035), (sign * 0.085, step, -0.075)],
+                                  0.007, (30, 30, 32), sides=3, caps=False))
+        return combine(*parts).scaled(size).rotated_z(yaw).translated(center)
+
+    # Three flies fill the core, eleven circle around it at different heights.
+    spots = [((0.0, 0.06, 0.86), 0.2, 1.45), ((-0.12, -0.10, 0.70), 2.3, 1.25),
+             ((0.14, -0.04, 1.02), -1.7, 1.25)]
+    for index in range(11):
+        angle = index * 2.399
+        reach = 0.26 + 0.20 * rng.random()
+        spots.append(((math.cos(angle) * reach, math.sin(angle) * reach,
+                       0.42 + 0.92 * ((index * 5) % 11) / 11.0),
+                      angle + math.pi * (0.35 + 0.3 * rng.random()),
+                      0.85 + 0.35 * rng.random()))
+    for index, (center, yaw, size) in enumerate(spots):
+        mesh.add(fly(center, yaw, size, shell_tones[index % 3],
+                     0.10 if index % 2 else -0.01))
+    return mesh
+
+
+def build_skeleton(color: Color, accent: Color | None = None,
+                   glow: Color = (120, 200, 230),
+                   eye_size: float = 0.02) -> Mesh:
     """Risen skeleton; parts keep the stage-9 order (legs/arms 0-3, spine 4,
     ribs 5-7, skull 8, eyes 9-10, sword 11, hips 12, collar 13, feet 14-15,
     jaw 16, sword hand 17) with the off hand and buckler appended."""
     bone = color
-    glow = (120, 200, 230)
     mesh = Mesh()
     wrists = {}
     for sign in (-1, 1):                                  # 0 leg L, 1 arm L, 2/3 R
@@ -1467,7 +1520,7 @@ def build_skeleton(color: Color, accent: Color | None = None) -> Mesh:
                     seed=7))                                # 7 loincloth
     mesh.add(_skull((0.0, 0.02, 1.02), 0.135, bone, jaw=False))  # 8 skull
     for sign in (-1, 1):                                  # 9, 10 eye lights
-        mesh.add(glowing(ball((sign * 0.048, 0.137, 1.025), 0.02, glow, ry=0.01,
+        mesh.add(glowing(ball((sign * 0.048, 0.137, 1.025), eye_size, glow, ry=eye_size / 2,
                               segments=5, rings=2), 1.0))
     g = wrists[1]
     mesh.add(combine(tube([(g[0], g[1] - 0.02, g[2] - 0.06), (g[0], g[1] + 0.02, g[2] + 0.05)],

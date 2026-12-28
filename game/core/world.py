@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from game.data.plants import PLANTS
 from game.config import TILE
 from game.core.dice_and_rules import Dice
 from game.core.entities import Entity, Monster
@@ -247,6 +248,8 @@ class Vegetation:
     # The hero walked through the clump: shown as low trampled grass until it
     # burns.  Visual state only; the concealment rule is unchanged.
     trampled: bool = False
+    # Raised by the Wand of Regrowth: not part of the generated floor.
+    grown: bool = False
 
 
 @dataclass
@@ -257,6 +260,10 @@ class Room:
     h: int
     # Stable per-floor room id (1..N), assigned by the generator telemetry.
     room_id: int = field(default=0, compare=False)
+    # SPD shape painted into the room, and what has to be furnished there
+    # (tile -> grid letter, see game.core.room_shapes).
+    shape: str = field(default="", compare=False)
+    features: dict = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def center(self) -> tuple[int, int]:
@@ -328,6 +335,21 @@ class Level:
         # Tall vegetation: (tile, height) plus a fast lookup set for the AI.
         self.vegetation: list[Vegetation] = []
         self.vegetation_blocks: set[tuple[int, int]] = set()
+        # Barrels, barricades, banners and carpets on fire: tile -> seconds;
+        # and what is left of them: tile -> True for embers, False for dust.
+        self.burning_decor: dict[tuple[int, int], float] = {}
+        self.burned_decor: dict[tuple[int, int], bool] = {}
+        # Corrupted enemies, the stone guardian and wards of the hero.
+        self.allies: list = []
+        # Junction chambers on the corridors (never counted as rooms) and
+        # chambers behind secret doors.
+        self.junctions: list[Room] = []
+        self.secret_rooms: list[Room] = []
+        self.secret_doors: set[tuple[int, int]] = set()
+        self.secret_timer = 0.0
+        # Plants by tile, and the Lotuses of a strong Wand of Regrowth.
+        self.plants: dict[tuple[int, int], str] = {}
+        self.lotuses: list[dict] = []
         # Newly trampled tall-grass tiles (tx, ty) waiting for the Dewdrop
         # roll; the game drains this list each frame (no per-frame alloc).
         self.trample_events: list[tuple[int, int]] = []
@@ -420,11 +442,10 @@ class Level:
         self.crystal_tiles: list[tuple[int, int]] = []
         self.crystals: list = []
         self.boss_encounter_started = False
-        # DM-300 arena dressing: floor vents, seeded gold ore and exposed
+        # DM-300 arena dressing: floor vents, exposed
         # wires, the fixed metal gate tiles and the red carpet strip that is
         # laid down when the gate opens on the boss's death.
         self.vents: list[tuple[int, int]] = []
-        self.gold_ore: list[tuple[int, int]] = []
         self.exposed_wires: list[tuple[int, int]] = []
         self.boss_gate_tiles: list[tuple[int, int]] = []
         # Gate blocks removed after the cutscene (zero remain in the scene).
@@ -470,12 +491,12 @@ class Level:
         # Monotonic id for generated monsters; used by the persistent floor
         # state to remember exactly which of them were killed.
         self.next_uid = 0
-        # --- Generator telemetry (2.75x rooms / 1.35x loot / 1.55x enemies)
+        # --- Generator telemetry (see game.core.map_profiles)
         # Every level object carries the same fields so the spawn audit and
         # the tests can read the floor budget without importing the generator.
         self.baseline_room_count = int(getattr(zone, "room_count", len(rooms)))
         self.target_min_room_count = int(math.ceil(
-            self.baseline_room_count * 2.75))
+            self.baseline_room_count * 1.75))
         self.room_increase_pct = 0.0
         self.room_ids: list[int] = []
         self.room_rule_exempt = False
@@ -484,9 +505,9 @@ class Level:
         self.baseline_enemy_count = 0
         self.scaled_enemy_count = 0
         self.target_enemy_count = 0
-        self.room_multiplier = 2.75
-        self.loot_multiplier = 1.35
-        self.enemy_multiplier = 1.55
+        self.room_multiplier = 1.875
+        self.loot_multiplier = 1.25
+        self.enemy_multiplier = 1.35
         # Room passage connectivity (doorways / openings per room) and chasm
         # parity telemetry, stamped by the generator on the finished floor.
         self.room_door_counts: list[int] = []
@@ -971,6 +992,18 @@ class Level:
             if player.alive and player.distance_to((trap.x, trap.y)) < trap.radius + player.radius * 0.4:
                 engine.trigger_trap(trap)
 
+        # Secret doors: SPD notices one in five per second at two tiles, a
+        # little less with every floor.
+        if self.secret_doors and not player.statuses.has("time_bubble"):
+            self.secret_timer += dt
+            if self.secret_timer >= 1.0:
+                self.secret_timer = 0.0
+                near = [door for door in self.secret_doors
+                        if player.distance_to(((door[0] + 0.5) * TILE,
+                                               (door[1] + 0.5) * TILE)) <= 2.0 * TILE
+                        and engine.rng.random() < max(0.05, 0.20 - self.floor / 100.0)]
+                self.open_secrets(near, engine)
+
         # corpses: ghouls rise again unless the corpse was destroyed
         for corpse in list(self.corpses):
             corpse.timer += dt
@@ -991,6 +1024,28 @@ class Level:
                 else:
                     engine.log.add(f"{corpse.name} teteme felkel! Végezz vele (E).", "combat")
 
+    def search(self, engine) -> bool:
+        """A deliberate search finds every secret door within two tiles."""
+        player = engine.player
+        return self.open_secrets(
+            [door for door in self.secret_doors if player.distance_to(
+                ((door[0] + 0.5) * TILE, (door[1] + 0.5) * TILE)) <= 2.6 * TILE], engine)
+
+    def open_secrets(self, doors, engine) -> bool:
+        """Turn false walls into open passages, for good."""
+        for tx, ty in doors:
+            self.secret_doors.discard((tx, ty))
+            self.tiles[ty][tx] = FLOOR
+            self.destroyed_walls.append((tx, ty))
+            self.topology_version = int(self.topology_version) + 1
+            x, y = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            engine.add_burst(x, y, (206, 186, 240), life=1.0, radius=1.4)
+            engine.add_floating(x, y - 20, "TITKOS AJTÓ", (214, 196, 246))
+            engine.log.add("Titkos ajtót találtál!", "loot")
+            engine._sfx("secret", 0.8)
+            self._last_fov_pos = None
+        return bool(doors)
+
     # --- fire and vegetation ------------------------------------------------
     def _ash_bookshelf(self, shelf: Bookshelf) -> None:
         """Burn only the shelf's own wall cell away; keep every other prop."""
@@ -1006,9 +1061,67 @@ class Level:
             # A stationary observer must see through the new opening at once.
             self._last_fov_pos = None
 
+    def ignite_tile(self, tx: int, ty: int) -> bool:
+        """Set whatever burns on a tile alight; True when something caught."""
+        from game.core import wands
+        lit = self.ignite_vegetation(tx, ty)
+        for shelf in self.bookshelves:
+            if (shelf.tx, shelf.ty) == (tx, ty) and not shelf.charred \
+                    and shelf.burning <= 0.0:
+                shelf.burning = BOOKSHELF_BURN_SECONDS
+                lit = True
+        if (tx, ty) not in self.burning_decor and wands.burnable_decor(self, (tx, ty)):
+            self.burning_decor[(tx, ty)] = wands.DECOR_BURN_SECONDS
+            lit = True
+        return lit
+
+    def douse_tile(self, tx: int, ty: int) -> None:
+        """Frost puts out grass, shelves and furniture on one tile."""
+        self.burning_decor.pop((tx, ty), None)
+        for thing in (*self.bookshelves, *self.vegetation):
+            if (thing.tx, thing.ty) == (tx, ty):
+                thing.burning = 0.0
+
+    def crumble_tile(self, tx: int, ty: int) -> None:
+        """Disintegration turns burnable things to dust without a flame."""
+        from game.core import wands
+        for veg in self.vegetation:
+            if (veg.tx, veg.ty) == (tx, ty) and not veg.charred:
+                veg.charred, veg.burning = True, 0.0
+                self.vegetation_blocks.discard((tx, ty))
+        for shelf in self.bookshelves:
+            if (shelf.tx, shelf.ty) == (tx, ty) and not shelf.charred:
+                self._ash_bookshelf(shelf)
+        if wands.burnable_decor(self, (tx, ty)):
+            wands.remove_decor(self, (tx, ty), ember=False)
+
+    def grow_grass(self, tx: int, ty: int) -> bool:
+        from game.core import wands
+        return wands.grow(self, (tx, ty))
+
+    def _update_decor_fire(self, dt: float, engine) -> None:
+        """Burning furniture scorches its neighbours and leaves embers."""
+        from game.core import wands
+        for tile, left in list(self.burning_decor.items()):
+            before, left = left, left - dt
+            cx, cy = (tile[0] + 0.5) * TILE, (tile[1] + 0.5) * TILE
+            if int(before * 2.0) != int(left * 2.0):        # twice a second
+                engine.add_fx("flames", cx, cy, 0.7, (244, 116, 44))
+                for entity in engine.all_entities():
+                    if not getattr(entity, "fire_immune", False) and math.hypot(
+                            entity.x - cx, entity.y - cy) <= TILE * 1.10:
+                        engine.apply_damage(entity, 2, "fire", None, show=False)
+                        engine.try_status(entity, "burn", dc=12, stat="CON", quiet=True)
+            if left <= 0.0:
+                wands.remove_decor(self, tile)
+            else:
+                self.burning_decor[tile] = left
+
     def update_fires(self, dt: float, engine) -> None:
         if dt <= 0.0:
             return
+        if self.burning_decor:
+            self._update_decor_fire(dt, engine)
         # The countdown runs with every positive dt, independent of the 0.25 s
         # damage/spread tick.  Only shelves burning at the start of this update
         # are processed: newly spread fire gets its full five seconds.
@@ -1425,6 +1538,9 @@ class Level:
             "boss_alive": bool(getattr(self.boss, "alive", False)),
             "dead": dead,
             "monsters": monsters,
+            "raging": [int(e.uid) for e in self.entities
+                       if e.alive and getattr(e, "raging", False)
+                       and e.uid is not None],
             "chests": [index for index, chest in enumerate(self.chests) if chest.opened],
             "piles": [index for index, pile in enumerate(self.bone_piles) if pile.disturbed],
             "traps": [index for index, trap in enumerate(self.traps) if not trap.armed],
@@ -1438,6 +1554,14 @@ class Level:
                         for c in self.corpses],
             "opened_doors": sorted(self.opened_doors),
             "destroyed_walls": [list(tile) for tile in self.destroyed_walls],
+            "burned_decor": [(tx, ty, int(ember)) for (tx, ty), ember in
+                             sorted({**self.burned_decor,
+                                     **dict.fromkeys(self.burning_decor, True)}.items())],
+            "grown": [(veg.tx, veg.ty) for veg in self.vegetation
+                      if getattr(veg, "grown", False)],
+            "plants": sorted((tx, ty, key) for (tx, ty), key in self.plants.items()),
+            "lotuses": [(l["tx"], l["ty"], l["level"], l["life"])
+                        for l in self.lotuses],
             "well_used": bool(self.well_used),
             "shop_sold": ([index for index, entry in enumerate(self.shop["stock"])
                            if entry.get("sold")] if self.shop else []),
@@ -1471,8 +1595,13 @@ class Level:
         if not state:
             return
         dead = set(int(uid) for uid in state.get("dead", ()))
+        if self.deferred_boss_key == "dm300" and not state.get("boss_defeated"):
+            # DM-300 itself is never stored, so an interrupted fight starts
+            # over: without its crystals the machine could not appear again.
+            dead -= {int(c.uid) for c in self.crystals if c.uid is not None}
         self.dead_uids = set(dead)
         saved = {int(row[0]): row for row in state.get("monsters", ())}
+        raging = {int(uid) for uid in state.get("raging", ())}
         # The boss is kept in the entity list even when dead so level.boss
         # stays a valid reference; the renderer/engine treat it as a corpse.
         for entity in list(self.entities):
@@ -1494,6 +1623,8 @@ class Level:
                 if len(row) > 6:
                     entity.revive_count = max(0, int(row[6]))
                     entity.is_permanently_dead = False
+                if uid in raging and hasattr(entity, "start_rage"):
+                    entity.start_rage()
         for index in state.get("chests", ()):
             if 0 <= index < len(self.chests):
                 self.chests[index].opened = True
@@ -1546,6 +1677,7 @@ class Level:
                 self.tiles[ty][tx] = FLOOR
                 self.solid_props.discard((tx, ty))
                 pair = (tx, ty)
+                self.secret_doors.discard(pair)
                 if pair not in self.destroyed_walls:
                     self.destroyed_walls.append(pair)
         self.sanitize_boss_floor()
@@ -1612,6 +1744,14 @@ class Level:
                     self.gate_cutscene_explosions = 0
                 else:
                     self.unlock_exit()
+        if self.deferred_boss_key == "dm300" and self.boss_defeated:
+            # The machine is gone; the gate it guarded stands open.
+            self.deferred_boss_key = None
+            self.gate_sink = 1.0
+            gates_before = list(self.boss_gate_tiles)
+            self.unlock_exit()
+            self.removed_gate_tiles = gates_before
+            self.boss_gate_tiles.clear()
         for shelf, row in zip(self.bookshelves, state.get("bookshelves", ())):
             shelf.charred = bool(row[1])
             if shelf.charred:
@@ -1622,6 +1762,21 @@ class Level:
                                  if len(row) > 2 else BOOKSHELF_BURN_SECONDS)
             else:
                 shelf.burning = 0.0
+        from game.core import wands
+        if state.get("plants") is not None:     # absent in older saves
+            self.plants = {(int(tx), int(ty)): key for tx, ty, key in state["plants"]
+                           if key in PLANTS}
+            self.lotuses = [dict(tx=int(tx), ty=int(ty), level=int(level),
+                                 life=float(life))
+                            for tx, ty, level, life in state.get("lotuses", ())]
+        for tx, ty, ember in state.get("burned_decor", ()):
+            wands.remove_decor(self, (int(tx), int(ty)), ember=bool(ember))
+        for tx, ty in state.get("grown", ()):
+            # Same order as in the snapshot, behind the floor's own grass.
+            veg = Vegetation(int(tx), int(ty))
+            veg.grown = True
+            self.vegetation.append(veg)
+            self.vegetation_blocks.add((veg.tx, veg.ty))
         for veg, row in zip(self.vegetation, state.get("vegetation", ())):
             veg.burning = 4.0 if row[0] else 0.0
             veg.charred = bool(row[1])

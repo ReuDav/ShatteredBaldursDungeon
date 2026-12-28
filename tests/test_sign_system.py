@@ -177,10 +177,20 @@ class TestSignSystem(unittest.TestCase):
 
     def test_board_click_and_untouched_sign_keeps_its_stars(self):
         game = self.game
-        game.load_floor(16)
-        signs = game.level.signs
-        self.assertGreaterEqual(len(signs), 1)
-        sign = signs[0]
+        # Any floor will do where one board can be read from another.
+        for floor in (f for f in range(1, 25) if f % 5):
+            game.load_floor(floor)
+            signs = game.level.signs
+            for sign in signs:
+                game.level.update_fov(sign["ax"] * TILE, sign["ay"] * TILE, force=True)
+                if any(other is not sign and game.level.is_visible_px(
+                        other["ax"] * TILE, other["ay"] * TILE) for other in signs):
+                    break
+            else:
+                continue
+            break
+        else:
+            self.fail("no two boards in sight of each other")
         self._enter_sign_tile(game, sign)
         point = sign_screen_point(game.renderer.camera, sign, 0.52)
         self.assertIsNotNone(point)
@@ -195,7 +205,7 @@ class TestSignSystem(unittest.TestCase):
                   if (s["tx"], s["ty"]) != clicked
                   and game.level.is_visible_px(s["ax"] * TILE,
                                                s["ay"] * TILE)]
-        self.assertTrue(others, "floor 16 should show another unread sign")
+        self.assertTrue(others, "another unread sign should be in sight")
         for other in others:
             self.assertGreaterEqual(
                 game.sign_popup.star_count_for(other),

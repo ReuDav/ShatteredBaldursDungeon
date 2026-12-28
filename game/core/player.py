@@ -18,7 +18,10 @@ from game.core.dice_and_rules import (
 from game.core.entities import AttackStyle, Entity
 from game.core.gladiator import COMBO_TIMEOUT
 from game.data.abilities import abilities_for_class
-from game.data.classes import DEFAULT_CLASS, SUBCLASSES, hero_class
+from game.data.classes import DEFAULT_CLASS, SUBCLASSES, base_class_key, hero_class
+from game.data.wands import WANDS, recharge_time
+from game.data.talents import (SUBCLASS_TIER, TALENTS, TIER_LEVELS, ability_at_rank,
+                               available_talents, earned_points)
 from game.data.items import (
     ARMORS,
     CONSUMABLES,
@@ -116,6 +119,32 @@ class Player(Entity):
         self.total_kills = 0
         self.gold = 0
         self.prof_bonus = 2
+        # Skill tree: learned ranks and the running state of the talents (the
+        # rules live in game.core.talents).
+        self.talents: dict[str, int] = {}
+        self.ration_stock = 0           # Eldugott elemózsia: chests to come
+        self.barrier = 0.0              # shield points, lost before HP
+        self.barrier_hold = 0.0
+        self.talent_timers: dict[str, float] = {}
+        self.cooldown_rush = 0.0
+        self.dodge_timer = 0.0
+        self.roll_move: tuple[float, float, float, float] | None = None
+        self.shadow_timer = 0.0
+        self.mimic_timer = 0.0
+        self.blade_count = 0
+        self.prep_time = 0.0
+        self.cloak_active = False
+        self.momentum = 0.0
+        self.momentum_idle = 0.0
+        self.freerun_left = 0.0
+        self.freerun_spent = 0
+        # Wands: exact item key -> seconds until it is charged again.
+        self.wand_charge: dict[str, float] = {}
+        self.brewed_healing = 0         # healing potions from the alchemy pot
+        self.wand_boost: tuple[int, float, str] | None = None
+        self.stone_armor = 0            # Élő föld: stone gathered so far
+        self.zapping: str | None = None
+        self.zap_time = -9.0
         # Gladiator combo state: stacks (..X), 7.5 s window, combo use resets.
         self.combo_stacks = 0
         self.combo_timer = 0.0
@@ -140,7 +169,7 @@ class Player(Entity):
         # blessed state of a carried Ankh.
         self.inventory.setdefault("dew_vial", 1)
         self.dew_charge: int = 0
-        self.ankh_blessed: bool = False
+        self._blessed_ankhs: int = 0
         # Hunger clock (seconds since the last meal) and its two tickers.
         self.hunger = 0.0
         self.starving_timer = 0.0
@@ -149,7 +178,7 @@ class Player(Entity):
         self.starving_interval = random.uniform(*self.STARVING_DAMAGE_INTERVAL)
         self.misc_ac = 0
         # Sprint stamina and the floor keys collected from locked chests.
-        self.max_stamina = (self.ROGUE_MAX_STAMINA if chosen.key == "zsivany"
+        self.max_stamina = (self.ROGUE_MAX_STAMINA if base_class_key(chosen.key) == "zsivany"
                             else self.BASE_MAX_STAMINA)
         self.stamina = float(self.max_stamina)
         self.sprinting = False
@@ -226,6 +255,7 @@ class Player(Entity):
             "heal_potion"] + ability_list[2:3] + ["holy_water"]
         while len(self.quick_slots) < 6:
             self.quick_slots.append("heal_potion")
+        self._apply_path_traits()
         # Weapon copies live in the inventory too, so a second poisoned dagger
         # stacks (x2) instead of vanishing.  ``weapons`` stays unique for the
         # swap/upgrade menus.
@@ -350,8 +380,14 @@ class Player(Entity):
     def speed_multiplier(self) -> float:
         """Status effects on top of the Shift sprint."""
         base = self.statuses.speed_multiplier
+        if self.slow_immune:
+            base = max([1.0, *(effect.speed_mult
+                               for effect in self.statuses.effects.values())])
         if self.sprinting and base > 0.0 and self.stamina > 0.0:
-            return base * self.SPRINT_MULTIPLIER
+            base *= self.SPRINT_MULTIPLIER
+        if self.freerun_left > 0.0 or (self.talent("speedy_stealth") >= 3
+                                       and self.statuses.has("invisible")):
+            base = max(base, 2.0)       # the greater speed counts, no product
         return base
 
     def take_damage(self, amount: int) -> int:
@@ -359,6 +395,106 @@ class Player(Entity):
         if getattr(self, "viewer_invulnerable", False):
             return 0
         return super().take_damage(amount)
+
+    # ---------------------------------------------------------- shield points
+    def grant_barrier(self, amount: float) -> None:
+        """Temporary shield points; of several sources the largest counts."""
+        if amount >= self.barrier:
+            self.barrier = float(amount)
+            self.barrier_hold = 10.0
+
+    def absorb(self, amount: int) -> int:
+        """Take what the shield points can; returns the damage left."""
+        soaked = min(int(self.barrier), max(0, int(amount)))
+        self.barrier -= soaked
+        return int(amount) - soaked
+
+    # ------------------------------------------------------------- skill tree
+    @property
+    def slow_immune(self) -> bool:
+        """Szabadfutó: no slow, root, limp, mire or water holds him back."""
+        return self.hero_class == "szabadfuto"
+
+    def talent(self, key: str) -> int:
+        """Learned rank of a talent (0: not learned)."""
+        return self.talents.get(key, 0)
+
+    def talent_points(self, tier: int) -> int:
+        """Unspent points of one tier."""
+        spent = sum(rank for key, rank in self.talents.items()
+                    if TALENTS[key].tier == tier)
+        return max(0, earned_points(self.level, tier) - spent)
+
+    def usable_talent_points(self) -> int:
+        """Points the hero could spend right now."""
+        total = 0
+        for tier in (*TIER_LEVELS, SUBCLASS_TIER):
+            room = sum(talent.max_rank - self.talent(talent.key)
+                       for talent in available_talents(self.hero_class)
+                       if talent.tier == tier)
+            total += min(room, self.talent_points(tier))
+        return total
+
+    def can_learn(self, key: str) -> bool:
+        talent = TALENTS.get(key)
+        return (talent is not None and talent in available_talents(self.hero_class)
+                and self.talent(key) < talent.max_rank
+                and self.talent_points(talent.tier) > 0)
+
+    def learn_talent(self, key: str) -> int:
+        """Spend one point; returns the new rank (0 when it is not possible)."""
+        if not self.can_learn(key):
+            return 0
+        rank = self.talent(key) + 1
+        self.talents[key] = rank
+        if key == "cached_rations":
+            self.ration_stock += 2 if rank == 1 else 1
+        if TALENTS[key].active:
+            self.refresh_abilities()
+            if rank == 1:
+                self._seat_ability(key)
+        return rank
+
+    def restore_talents(self, ranks: dict[str, int]) -> None:
+        """Load saved ranks, never more than the hero's level pays for."""
+        self.talents = {}
+        for talent in available_talents(self.hero_class):
+            rank = min(talent.max_rank, max(0, int(ranks.get(talent.key, 0))),
+                       self.talent_points(talent.tier))
+            if rank:
+                self.talents[talent.key] = rank
+        self.refresh_abilities()
+
+    def refresh_abilities(self) -> None:
+        """Class kit first, then the learned active talents."""
+        old = list(self.abilities)
+        kit = {ability.key: ability for ability in abilities_for_class(self.hero_class)}
+        swapped = dict(zip(old[:len(kit)], kit))    # a path replaces one by one
+        kit.update((key, ability_at_rank(key, rank))
+                   for key, rank in self.talents.items() if TALENTS[key].active)
+        self.abilities = kit
+        for slots in (self.super_slots, self.quick_slots):
+            for index, key in enumerate(slots):
+                if key in old and key not in kit:
+                    slots[index] = swapped.get(key, "attack")
+        self.super_slots += [key for key in kit if key not in self.super_slots]
+        self.cooldowns = {key: left for key, left in self.cooldowns.items()
+                          if key in kit}
+
+    def _seat_ability(self, key: str) -> None:
+        """Put a new ability on a quick slot whose item has run out."""
+        for index, slot in enumerate(self.quick_slots):
+            if slot != "attack" and slot not in self.abilities \
+                    and self.item_count(slot) <= 0:
+                self.quick_slots[index] = key
+                return
+
+    def gain_gold(self, amount: int) -> int:
+        """Found gold (never shop money), with the Tolvajösztön's share."""
+        amount = int(amount)
+        amount += amount * 10 * self.talent("thiefs_intuition") // 100
+        self.gold += amount
+        return amount
 
     def can_move_to(self, level, px: float, py: float) -> bool:
         """Viewer mode: the hero may walk across chasms without falling."""
@@ -466,7 +602,8 @@ class Player(Entity):
         return self.proficiency_bonus(key)["thac0"]
 
     def proficiency_crit_chance(self, key: str | None = None) -> float:
-        return self.proficiency_bonus(key)["crit_pct"] / 100.0
+        return (self.proficiency_bonus(key)["crit_pct"]
+                + 5 * self.talent("keen_eye")) / 100.0
 
     def proficiency_defense(self, key: str | None = None) -> int:
         return self.proficiency_bonus(key)["defense_ac"]
@@ -524,11 +661,12 @@ class Player(Entity):
         name = weapon.name + (f" +{upgrade}" if upgrade else "")
         if curse:
             name += f" (átkozott -{curse})"
+        pace = 1.0 - 0.05 * self.talent("quick_hands")
         return AttackStyle(
             name=name,
             dice=self.upgraded_dice(),
-            windup=weapon.windup,
-            cooldown=weapon.cooldown,
+            windup=weapon.windup * pace,
+            cooldown=weapon.cooldown * pace,
             # Every curse point shortens the weapon's reach a little; the
             # heroic hand still keeps at least one tile of swing.
             reach=max(1.0, weapon.reach - min(0.2, 0.1 * curse)),
@@ -772,9 +910,35 @@ class Player(Entity):
         return self.weapon.name
 
     # ------------------------------------------------------------- inventory
+    # ------------------------------------------------------------ blessed Ankh
+    @property
+    def blessed_ankhs(self) -> int:
+        """How many Ankhs of the carried stack are blessed."""
+        return max(0, min(self._blessed_ankhs, self.inventory.get("ankh", 0)))
+
+    @blessed_ankhs.setter
+    def blessed_ankhs(self, value: int) -> None:
+        self._blessed_ankhs = max(0, int(value))
+
+    @property
+    def ankh_blessed(self) -> bool:
+        """True while at least one carried Ankh is blessed."""
+        return self.blessed_ankhs > 0
+
+    @ankh_blessed.setter
+    def ankh_blessed(self, value: bool) -> None:
+        self._blessed_ankhs = max(1, self._blessed_ankhs) if value else 0
+
+    @property
+    def ankhs_all_blessed(self) -> bool:
+        return 0 < self.inventory.get("ankh", 0) <= self._blessed_ankhs
+
     def add_item(self, key: str, count: int = 1) -> None:
         """Add copies of an item.  Upgraded gear keeps its own suffix key."""
         base, upgrade = split_upgrade(key)
+        if key == "ankh":
+            # A blessed Ankh that left the bag never blesses a new one.
+            self._blessed_ankhs = self.blessed_ankhs
         if base in WEAPONS:
             if key not in self.weapons:
                 self.weapons.append(key)
@@ -1239,6 +1403,22 @@ class Player(Entity):
             self.reveal_gear_on_equip(key)
         return key
 
+    def upgrade_wand(self, key: str) -> int:
+        """Raise one wand by a level; it keeps its own rolled recharge time."""
+        base, level = split_upgrade(key)
+        if base not in WANDS or self.item_count(key) <= 0 or level >= MAX_UPGRADE:
+            return 0
+        new_key = upgraded_key(key, level + 1)
+        self.consume(key)
+        self.inventory[new_key] = self.inventory.get(new_key, 0) + 1
+        left = self.wand_charge.pop(key, 0.0)
+        if left > 0.0:
+            self.wand_charge[new_key] = min(left, recharge_time(new_key))
+        self.quick_slots = [new_key if slot == key and self.item_count(key) <= 0
+                            else slot for slot in self.quick_slots]
+        self.last_upgraded_key = new_key
+        return level + 1
+
     def break_curse(self, key: str) -> tuple[str, int, int] | None:
         """Lift a curse: the -N penalty turns into a permanent +N upgrade.
 
@@ -1407,8 +1587,8 @@ class Player(Entity):
 
     # ---------------------------------------------------------- subclass path
     def become_subclass(self, key: str) -> bool:
-        """Turn a Harcos into a Gladiator or Kensai (final, no way back)."""
-        if key not in SUBCLASSES or self.hero_class != "harcos":
+        """Take one of the class's two Tengu-mask paths (no way back)."""
+        if key not in SUBCLASSES or SUBCLASSES[key].parent != self.hero_class:
             return False
         chosen = SUBCLASSES[key]
         self.hero_class = chosen.key
@@ -1416,6 +1596,11 @@ class Player(Entity):
         self.class_title = chosen.title
         self.accent_color = chosen.accent
         self.sprite = f"player_{chosen.parent or chosen.key}"
+        if chosen.parent != "harcos":
+            # One ability gives way to the path's own; the bar stays as it is.
+            self.refresh_abilities()
+            self._apply_path_traits()
+            return True
         # New ability kit (Kensai replaces Power Strike with Kai).
         self.abilities = {ability.key: ability
                           for ability in abilities_for_class(chosen.key)}
@@ -1437,6 +1622,12 @@ class Player(Entity):
             self.reset_combo()
         return True
 
+    def _apply_path_traits(self) -> None:
+        if self.slow_immune:
+            self.statuses.immune = frozenset(("slow", "root", "cripple"))
+            for key in self.statuses.immune:
+                self.statuses.remove(key)
+
     def next_level_xp(self) -> int | None:
         return xp_to_next_level(self.xp, self.level)
 
@@ -1449,11 +1640,15 @@ class Player(Entity):
     def tick_cooldowns(self, dt: float) -> None:
         if getattr(self, "no_ability_cooldown", False):
             self.cooldowns.clear()
+            self.wand_charge.clear()
             self.attack_cooldown = 0.0
             self.use_cooldown = 0.0
         else:
+            rate = 2.0 if self.cooldown_rush > 0.0 else 1.0
+            self.wand_charge = {key: left - dt * rate for key, left in
+                                self.wand_charge.items() if left > dt * rate}
             for key in list(self.cooldowns):
-                self.cooldowns[key] = max(0.0, self.cooldowns[key] - dt)
+                self.cooldowns[key] = max(0.0, self.cooldowns[key] - dt * rate)
                 if self.cooldowns[key] == 0.0:
                     del self.cooldowns[key]
             self.attack_cooldown = max(0.0, self.attack_cooldown - dt)

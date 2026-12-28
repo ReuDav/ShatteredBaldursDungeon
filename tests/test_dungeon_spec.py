@@ -15,8 +15,9 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
 from game.config import TILE  # noqa: E402
+from game.core.map_profiles import SPD_ROOMS, spd_reference  # noqa: E402
 from game.core.dungeon_generator import (  # noqa: E402
-    ROOM_COUNT_RANGES, DungeonGenerator, derive_seed, room_count_target,
+    DungeonGenerator, derive_seed, room_count_target,
 )
 from game.core.world import (  # noqa: E402
     CHASM, DOOR, SOLID, WALKABLE,
@@ -59,9 +60,10 @@ class TestRoomCounts(unittest.TestCase):
                 level = self.levels[(seed, floor)]
                 # SPD reference floors (5, 10, 15, 20, 25) use fixed
                 # hand-mirrored reference layouts, not room-count rolls.
-                if getattr(level, "spd_reference", False):
+                if getattr(level, "spd_reference", False) or floor > 24:
                     continue
-                low, high = ROOM_COUNT_RANGES[level.zone.key]
+                base = spd_reference(SPD_ROOMS, floor)
+                low, high = 1.75 * base, 2.0 * base + 0.5
                 with self.subTest(seed=seed, floor=floor):
                     self.assertGreaterEqual(len(level.rooms), low)
                     self.assertLessEqual(len(level.rooms), high)

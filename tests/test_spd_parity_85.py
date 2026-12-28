@@ -287,7 +287,8 @@ def weighted_depth_top(depth: int) -> str:
 class TestPreservedUniqueRules(unittest.TestCase):
     def test_base_classes_and_subclasses_are_unchanged(self):
         self.assertEqual(len(HERO_CLASSES), 4)
-        self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai"})
+        self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai",
+                                           "bergyilkos", "szabadfuto"})
 
     def test_upgrade_and_curse_scales(self):
         self.assertEqual(MAX_UPGRADE, 20)
@@ -320,28 +321,30 @@ class TestSPDCategoryDeck(unittest.TestCase):
 
     def test_deck_weights_decrease_and_reset_with_deck_swap(self):
         deck = parity.CategoryDeck(random.Random(11), using_first=True)
-        self.assertEqual(deck.total(), 24.0)
+        self.assertEqual(deck.total(), 25.0)
         before = deck.snapshot()
         drawn = deck.draw()
         self.assertEqual(deck.probs[drawn], before[drawn] - 1.0)
-        self.assertEqual(deck.total(), 23.0)
-        for _ in range(23):
+        self.assertEqual(deck.total(), 24.0)
+        for _ in range(24):
             deck.draw()
         self.assertEqual(deck.total(), 0.0)
         first_before = deck.using_first
         deck.draw()  # empty deck: switch to the second deck and refill
         self.assertNotEqual(deck.using_first, first_before)
-        self.assertEqual(deck.total(), 23.0)
+        self.assertEqual(deck.total(), 24.0)
 
     def test_full_deck_matches_spd_folded_category_totals(self):
         # potion 8, scroll 8, gear 6 (WEAPON 2 + ARMOR 2/1 + MISSILE 1/2 +
-        # RING 1 / ARTIFACT 1), food 2 (SEED 1 + STONE 1): 24 draws.
+        # RING 1 / ARTIFACT 1), food 1 (for STONE 1), seed 1, wand 1.
         for using_first in (True, False):
             deck = parity.CategoryDeck(random.Random(3), using_first=using_first)
-            counts = {"potion": 0, "scroll": 0, "food": 0, "gear": 0}
-            for _ in range(24):
+            counts = {"potion": 0, "scroll": 0, "food": 0, "seed": 0,
+                      "gear": 0, "wand": 0}
+            for _ in range(25):
                 counts[deck.draw()] += 1
-            self.assertEqual(counts, {"potion": 8, "scroll": 8, "food": 2, "gear": 6})
+            self.assertEqual(counts, {"potion": 8, "scroll": 8, "food": 1, "seed": 1,
+                                      "gear": 6, "wand": 1})
 
     def test_floor_deck_is_deterministic_and_decays_with_depth(self):
         gen = DungeonGenerator(seed=4242)

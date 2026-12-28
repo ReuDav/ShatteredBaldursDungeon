@@ -217,8 +217,8 @@ class TestDM300Supercharge(unittest.TestCase):
         boss_before = boss.hp
         boss._shock_ground(engine)
         loss = before - player.hp
-        self.assertGreaterEqual(loss, 6)
-        self.assertLessEqual(loss, 12)
+        self.assertGreaterEqual(loss, 5)
+        self.assertLessEqual(loss, 15)
         self.assertEqual(boss.hp, boss_before)
 
     def test_boss_death_sinks_gate_then_opens_and_drops_two_to_four_items(self):
@@ -238,9 +238,14 @@ class TestDM300Supercharge(unittest.TestCase):
             engine.update(0.05)
         engine.apply_damage(boss, 9999, "physical", player)
         self.assertFalse(level.boss_alive())
-        # Gate cutscene runs first; the explosion waits for the very end.
-        self.assertIsNone(engine.boss_death_explosion)
+        # The machine blows up first; the gate waits for the hero.
+        self.assertIsNotNone(engine.boss_death_explosion)
         self.assertTrue(level.exit_locked)
+        for _ in range(40):
+            engine.update(0.05)
+        player.x, player.y = level.snap_to_floor(
+            (gate[0] + 0.5) * TILE, (gate[1] + 5.5) * TILE, player.radius)
+        engine.update(0.05)
         self.assertTrue(engine.boss_cutscene["active"])
         for _ in range(240):
             engine.update(0.05)
@@ -249,7 +254,7 @@ class TestDM300Supercharge(unittest.TestCase):
                     and (seq is None or seq.get("done"))):
                 break
         self.assertTrue(level.gate_cutscene["done"])
-        # Death explosion: zero damage to the hero, after the gates sank.
+        # Death explosion: zero damage to the hero.
         self.assertEqual(engine.boss_death_explosion["hero_damage"], 0)
         self.assertTrue(engine.boss_death_explosion["completed"])
         self.assertEqual(engine.boss_death_order, ["explosion", "boss_slain"])

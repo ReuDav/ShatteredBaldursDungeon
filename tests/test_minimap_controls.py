@@ -110,6 +110,8 @@ class TestMinimapControls(unittest.TestCase):
 
     def test_pan_drag_disables_follow_and_toggle_recenters(self):
         minimap, surface, level, player = make_minimap()
+        # Away from the border, where the map would stop panning.
+        player.x, player.y = level.w * TILE / 2, level.h * TILE / 2
         minimap.draw(surface, level, player, (620, 10))
         minimap.zoom_by(2, player=player)
         minimap.draw(surface, level, player, (620, 10))

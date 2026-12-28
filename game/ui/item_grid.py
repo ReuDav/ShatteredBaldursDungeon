@@ -22,6 +22,8 @@ CATEGORIES = (
     ("armor", "Páncél", "Páncélok, sisakok, pajzsok"),
     ("potion", "Ital", "Italok"),
     ("scroll", "Tekercs", "Tekercsek"),
+    ("wand", "Pálca", "Varázspálcák"),
+    ("seed", "Mag", "Magok"),
     ("food", "Étel", "Ételek"),
     ("other", "Egyéb", "Kulcsok és egyéb"),
 )
@@ -39,6 +41,8 @@ def item_category(base: str) -> str:
         return "thrown" if is_thrown_weapon(base) else "weapon"
     if entry.kind == "food":
         return "food"
+    if entry.kind in ("wand", "seed"):
+        return entry.kind
     if str(item_visual(base)).startswith("item_scroll"):
         return "scroll"
     if base in ("ring_ward", "tengu_mask"):

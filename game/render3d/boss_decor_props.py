@@ -154,83 +154,6 @@ def _gear(mesh: Mesh, x: float, y: float, z: float, radius: float,
 
 
 # ---------------------------------------------------------------------------
-# 1. Börtön-boss kijárat (PrisonBossLevel.ExitVisual / ExitVisualWalls)
-# ---------------------------------------------------------------------------
-
-def _prison_exit_gate_v1(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Vaskapus (portcullis): kőpillérek, hegyes rácsrudak, zárlemez, lánc."""
-    mesh = Mesh()
-    for sign in (-1, 1):
-        mesh.add(box(0.18, 0.24, 0.50, _STONE_COLD_DARK, z0=0.0), offset=(sign * 0.44, 0.0, 0.0))
-        mesh.add(box(0.22, 0.28, 0.14, _STONE_COLD, z0=0.50), offset=(sign * 0.44, 0.0, 0.0))
-    mesh.add(box(1.10, 0.26, 0.14, _STONE_COLD, z0=0.64))
-    mesh.add(box(0.86, 0.20, 0.10, _STONE_COLD_DARK, z0=0.78))
-    for index in range(7):
-        bx = -0.33 + index * 0.11
-        mesh.add(cylinder(0.03, 0.62, _IRON_DARK, segments=6, z0=0.0), offset=(bx, 0.0, 0.0))
-        mesh.add(cone(0.045, 0.10, _IRON, segments=5, z0=0.0), offset=(bx, 0.0, -0.10))
-    mesh.add(box(0.76, 0.06, 0.06, _IRON, z0=0.14))
-    mesh.add(box(0.76, 0.06, 0.06, _IRON, z0=0.44))
-    mesh.add(box(0.16, 0.08, 0.16, _BRASS, z0=0.28), offset=(0.0, -0.06, 0.0))
-    mesh.add(box(0.05, 0.03, 0.08, _MAW, z0=0.32), offset=(0.0, -0.11, 0.0))
-    for index in range(6):
-        _bolt(mesh, -0.40 + index * 0.16, -0.14, 0.70)
-    _chain(mesh, 0.44, -0.16, 0.64, 0.36, radius=0.035, width=0.012)
-    return mesh
-
-
-def _prison_exit_gate_v2(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Kétszárnyú nehéz börtönkapu vasabroncsokkal, szegélyszögekkel és koponyával."""
-    mesh = Mesh()
-    for sign in (-1, 1):
-        mesh.add(box(0.34, 0.12, 0.72, _WOOD_DARK, z0=0.0), offset=(sign * 0.18, 0.0, 0.0))
-        mesh.add(box(0.36, 0.14, 0.08, _IRON_DARK, z0=0.10), offset=(sign * 0.18, 0.0, 0.0))
-        mesh.add(box(0.36, 0.14, 0.08, _IRON_DARK, z0=0.34), offset=(sign * 0.18, 0.0, 0.0))
-        mesh.add(box(0.36, 0.14, 0.08, _IRON_DARK, z0=0.58), offset=(sign * 0.18, 0.0, 0.0))
-        mesh.add(ring(0.08, 0.02, _BRASS, segments=10, z0=0.0).rotated_x(math.pi / 2),
-                 offset=(sign * 0.10, -0.10, 0.36))
-    for sign in (-1, 1):
-        mesh.add(box(0.16, 0.22, 0.50, _STONE_COLD_DARK, z0=0.0), offset=(sign * 0.46, 0.0, 0.0))
-        mesh.add(box(0.20, 0.26, 0.12, _STONE_COLD, z0=0.50), offset=(sign * 0.46, 0.0, 0.0))
-    mesh.add(box(1.12, 0.24, 0.14, _STONE_COLD, z0=0.62))
-    for index in range(5):
-        for sign in (-1, 1):
-            mesh.add(_glow(sphere(0.025, 0.025, 0.025, _IRON_LIGHT, segments=6, rings=3, z0=0.0), 0.10),
-                     offset=(sign * 0.18, -0.09, 0.14 + index * 0.12))
-    for sign in (-1, 1):
-        mesh.add(box(0.05, 0.05, 0.14, _IRON_DARK, z0=0.0), offset=(sign * 0.34, -0.06, 0.12))
-        mesh.add(box(0.05, 0.05, 0.14, _IRON_DARK, z0=0.0), offset=(sign * 0.34, -0.06, 0.56))
-    _skull(mesh, 0.0, -0.10, 0.66, size=0.075)
-    return mesh
-
-
-def _prison_exit_gate_v3(color: Color = _IRON, accent: Color | None = None) -> Mesh:
-    """Sérült börtönkapu: elgörbült rácsrudak, omladék, lánc és koponya."""
-    mesh = Mesh()
-    for sign in (-1, 1):
-        mesh.add(box(0.18, 0.24, 0.46, _STONE_COLD_DARK, z0=0.0), offset=(sign * 0.44, 0.0, 0.0))
-        mesh.add(box(0.22, 0.28, 0.12, _STONE_COLD, z0=0.46), offset=(sign * 0.44, 0.0, 0.0))
-    mesh.add(box(0.60, 0.24, 0.12, _STONE_COLD, z0=0.58), offset=(-0.22, 0.0, 0.0))
-    mesh.add(wedge(0.34, 0.22, 0.16, _STONE_COLD_DARK, z0=0.58).rotated_z(math.pi),
-             offset=(0.30, 0.0, 0.0))
-    for index in range(3):
-        bx = -0.30 + index * 0.14
-        mesh.add(cylinder(0.03, 0.56, _IRON_DARK, segments=6, z0=0.0), offset=(bx, 0.0, 0.0))
-        mesh.add(cone(0.045, 0.10, _IRON, segments=5, z0=0.0), offset=(bx, 0.0, -0.10))
-    mesh.add(box(0.36, 0.05, 0.05, _IRON, z0=0.0).rotated_z(0.55), offset=(0.18, 0.0, 0.30))
-    mesh.add(box(0.32, 0.05, 0.05, _IRON, z0=0.0).rotated_z(-0.70), offset=(0.30, 0.0, 0.14))
-    for rx, ry, rz, spin in ((-0.16, -0.14, 0.0, 0.3), (0.10, -0.18, 0.0, -0.5),
-                             (0.30, -0.10, 0.0, 0.8), (-0.32, 0.10, 0.0, 0.2)):
-        mesh.add(box(0.16, 0.12, 0.10, _STONE_COLD_DARK, z0=0.0).rotated_z(spin),
-                 offset=(rx, ry, rz))
-    _chain(mesh, 0.44, -0.16, 0.58, 0.20, radius=0.038, width=0.013)
-    _skull(mesh, -0.08, -0.20, 0.02, size=0.08)
-    for index in range(4):
-        _bolt(mesh, -0.36 + index * 0.16, -0.14, 0.62)
-    return mesh
-
-
-# ---------------------------------------------------------------------------
 # 2. Barlangi boss-kapu (CavesBossLevel.gate, 5x1 CUSTOM_DECO)
 # ---------------------------------------------------------------------------
 
@@ -677,9 +600,6 @@ def _sewer_barrel_v3(color: Color = _WOOD, accent: Color | None = None) -> Mesh:
 # ---------------------------------------------------------------------------
 #: kulcs -> építő függvény.  A kulcsok a ``boss_decor_<elem>_v<1..3>`` sémát követik.
 BOSS_DECOR_PROP_BUILDERS = {
-    "boss_decor_prison_exit_gate_v1": _prison_exit_gate_v1,
-    "boss_decor_prison_exit_gate_v2": _prison_exit_gate_v2,
-    "boss_decor_prison_exit_gate_v3": _prison_exit_gate_v3,
     "boss_decor_cave_gate_v1": _cave_gate_v1,
     "boss_decor_cave_gate_v2": _cave_gate_v2,
     "boss_decor_cave_gate_v3": _cave_gate_v3,
@@ -702,18 +622,6 @@ BOSS_DECOR_PROP_BUILDERS = {
 
 #: kulcs -> (elem, régió/szoba, SPD-forrás, variáns leírás)
 BOSS_DECOR_PROP_INFO = {
-    "boss_decor_prison_exit_gate_v1": (
-        "börtön-boss kijárat", "10. szint - PrisonBossLevel (ExitVisual 14x11)",
-        "PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd()",
-        "Vaskapus kőpillérekkel, hét hegyes rácsrúddal, zárlemezzel és lánccal."),
-    "boss_decor_prison_exit_gate_v2": (
-        "börtön-boss kijárat", "10. szint - PrisonBossLevel (ExitVisual 14x11)",
-        "PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd()",
-        "Kétszárnyú nehéz kapu vasabroncsokkal, szegélyszögekkel és koponyával."),
-    "boss_decor_prison_exit_gate_v3": (
-        "börtön-boss kijárat", "10. szint - PrisonBossLevel (ExitVisual 14x11)",
-        "PrisonBossLevel.ExitVisual + ExitVisualWalls (prison_exit.png), setMapEnd()",
-        "Sérült kapu elgörbült rácsrudakkal, omladékkal, lánccal és koponyával."),
     "boss_decor_cave_gate_v1": (
         "barlangi boss-kapu", "15. szint - CavesBossLevel.gate (5x1 CUSTOM_DECO)",
         "CavesBossLevel.gate Rect(14,13,19,14), ArenaVisuals gate tiles 32-44",
@@ -775,23 +683,21 @@ BOSS_DECOR_PROP_INFO = {
         "LastLevel.CustomFloor CANDLES, AMULET_POS = 12*WIDTH + MID",
         "Rituális gyertyakör kőlapon rúnagyűrűvel, koponyával és viasztócsával."),
     "boss_decor_sewer_barrel_v1": (
-        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (SPD Storage barrel)",
+        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (raktárhordó)",
         "SewerLevel regionális díszlet: levels.sewerlevel.region_deco_name = Storage barrel",
         "Álló raktárhordó dongákkal, három vaspánttal, rivetekkel és csappal."),
     "boss_decor_sewer_barrel_v2": (
-        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (SPD Storage barrel)",
+        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (raktárhordó)",
         "SewerLevel regionális díszlet: levels.sewerlevel.region_deco_name = Storage barrel",
         "Nyitott hordó félrebillent fedéllel, vaspántokkal, kötéltekerccsel és csappal."),
     "boss_decor_sewer_barrel_v3": (
-        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (SPD Storage barrel)",
+        "csatorna-hordó", "Csatorna (sewers) - regionális díszlet (raktárhordó)",
         "SewerLevel regionális díszlet: levels.sewerlevel.region_deco_name = Storage barrel",
         "Törött, megdőlt hordó kifolyt tócsával, szétszórt dongákkal és pánttal."),
 }
 
 #: elem -> a három variáns kulcsa (a katalógus és a válogatás sorrendje).
 BOSS_DECOR_PROP_GROUPS = {
-    "prison_exit_gate": ("boss_decor_prison_exit_gate_v1", "boss_decor_prison_exit_gate_v2",
-                         "boss_decor_prison_exit_gate_v3"),
     "cave_gate": ("boss_decor_cave_gate_v1", "boss_decor_cave_gate_v2", "boss_decor_cave_gate_v3"),
     "pylon_conduit": ("boss_decor_pylon_conduit_v1", "boss_decor_pylon_conduit_v2",
                       "boss_decor_pylon_conduit_v3"),

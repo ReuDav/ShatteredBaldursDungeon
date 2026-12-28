@@ -11,15 +11,21 @@ Fight structure
 * Each shielded phase (HP thresholds 80 / 60 / 40 / 20 % of max HP) exposes
   exactly one crystal, in a fixed sequential order.  Breaking it ends the
   phase; after the fourth crystal falls the core is vulnerable to the end.
-* While shielded, striking a crystal makes DM-300 lock onto the hero's
-  current coordinates and pathfind straight at them.  In pursuit it smashes
-  blocking walls on a 2.5 s cooldown (permanent tile removal, debris VFX and
-  the dedicated wall-break SFX).
-* Toxic cloud: fired from DM-300 toward the hero at an 8-10 tile clamped
-  range, persists for exactly 10 s, deals 4 HP per second spent on a toxic
-  tile and widens in 2.5 s stages: 1 -> 3 -> 4 -> 6 tiles.
-* Death: dramatic zero-damage explosion, then the metal gate sinks in a
-  cutscene and the north corridor descends into darkness toward Dwarf City.
+* While shielded, DM-300 charges for three seconds and then hunts the hero
+  without a pause to keep them off the active crystal.  Whatever masonry
+  stands in the way is smashed, one block every 2.5 s (permanent removal,
+  debris VFX and the dedicated wall-break SFX).
+* The active crystal defends itself with telegraphed double bolts in a fixed
+  order: diagonal, vertical, other diagonal, horizontal.
+* Every destroyed crystal makes DM-300 10 % faster and 10 % stronger.
+* Toxic jet: when the hero stays out of reach for 5 s, DM-300 shoots a lane
+  of gas at them, one tile wide and up to ten tiles long.  It spreads to
+  2, 3, 4 and 5 tiles and deals 4 HP every 1.5 s.
+* Exposed wires and water are live during the shielded phases: 5-15 damage
+  every 1.25 s.  Their sparks drift toward the active crystal.
+* Death: a dramatic zero-damage explosion.  The gate cutscene waits until the
+  hero comes within ten tiles of the gate; then the hero walks up to it, the
+  gate sinks and the corridor descends toward the Dwarf City.
 """
 
 from __future__ import annotations
@@ -145,16 +151,33 @@ class DM300(Boss):
     CRYSTAL_COUNT = 4
     WALL_BREAK_COOLDOWN = 2.5
     TOXIC_LIFE = 10.0
-    TOXIC_STAGE_SECONDS = 2.5
-    TOXIC_WIDTHS = (1, 3, 4, 6)
-    TOXIC_RANGE_MIN = 8.0
+    TOXIC_STAGE_SECONDS = 2.0
+    TOXIC_WIDTHS = (1, 2, 3, 4, 5)
+    TOXIC_RANGE_MIN = 3.0
     TOXIC_RANGE_MAX = 10.0
     TOXIC_TICK_DAMAGE = 4
+    TOXIC_TICK_SECONDS = 1.5
     TOXIC_UNREACHABLE_SECONDS = 5.0
     # The gate cutscene unlocks the exit after the gate has sunk underground
     # and the death explosion has completed.
     defer_exit_unlock = True
-    RADIUS = 20
+    # Just under half a tile: one cleared block is a gap the machine can use.
+    RADIUS = 15
+    BASE_SPEED = 1.0
+    HUNT_SPEED = 2.0
+    # Close to the active crystal the machine throws everything into the hunt.
+    GUARD_TILES = 6.0
+    GUARD_SPEED_FACTOR = 1.25
+    CRYSTAL_POWER_STEP = 0.10
+    SHOCK_DAMAGE = (5, 15)
+    SHOCK_INTERVAL = 1.25
+    # Bolt axes of the active crystal: diagonal, vertical, diagonal, horizontal.
+    CRYSTAL_PATTERN = (math.pi / 4, math.pi / 2, -math.pi / 4, 0.0)
+    CRYSTAL_ATTACK_INTERVAL = 2.2
+    CRYSTAL_ATTACK_WINDUP = 0.9
+    CRYSTAL_ATTACK_RANGE = 8.0
+    # The gate cutscene starts once the hero is this close to the gate.
+    GATE_CUTSCENE_RANGE = 10.0
 
     def __init__(self, x: float, y: float, floor: int = 15) -> None:
         badder = bool(getattr(game_config, "BADDER_BOSSES", False))
@@ -207,8 +230,10 @@ class DM300(Boss):
         self.toxic_triggers = 0
         self.walls_cleared = 0
         self.spawn_info: dict | None = None
-        self.shock_timer = 0.6
-        self.energy_timer = 0.0
+        self._shock_cooldowns: dict[int, float] = {}
+        self.crystals_destroyed = 0
+        self.crystal_attack_timer = 0.0
+        self.crystal_pattern_index = 0
         self.break_timer = 0.0
         self.no_attack = True
         self.immobile = True
@@ -221,13 +246,6 @@ class DM300(Boss):
         self.pursuing = False
         self.pursuit_target: tuple[float, float] | None = None
         self.pursuit_locks = 0
-        # Pursuit pathfinding cache: the chase direction is recomputed only
-        # on a short timer or after the arena topology changes, never every
-        # frame.  Wall-break scans are also throttled.
-        self._pursuit_dir: tuple[float, float] | None = None
-        self._pursuit_dir_timer = 0.0
-        self._pursuit_topo = -1
-        self.path_queries = 0
         self.wall_break_attempts = 0
         # Last toxic cloud spawned (diagnostics / tests).
         self.toxic_cloud: dict | None = None
@@ -381,12 +399,13 @@ class DM300(Boss):
         self.charging = True
         self.ready_to_pursue = False
         self.charge_timer = 3.0
-        self.speed = 1.0
+        self.speed = self._scaled_speed(self.BASE_SPEED)
         self.no_attack = True
         self.immobile = True
         self.hp = min(self.hp, threshold)
-        self.shock_timer = 0.55
-        self.energy_timer = 0.0
+        self._shock_cooldowns = {}
+        self.crystal_attack_timer = self.CRYSTAL_ATTACK_INTERVAL
+        self.crystal_pattern_index = 0
         self.break_timer = 0.0
         self.pursuing = False
         self.pursuit_target = None
@@ -394,14 +413,12 @@ class DM300(Boss):
         if hasattr(crystal, "set_active"):
             crystal.set_active(True)
         self._sync_crystal_counts()
-        engine.log.add(f"DM-300 tölt a kristályból! A(z) {crystal.index + 1}. kristály sebezhető.", "boss")
+        # Nothing names the crystal: the sparks on the wires and in the water
+        # drift toward it, and following them is the hero's job.
+        engine.log.add("DM-300 egy kristályból tölt! A szikrák arra vándorolnak.", "boss")
         engine.log.add(f"[encounter] pajzsos fázis {self.supercharge_index + 1}/4, "
-                       f"aktív kristály: {crystal.tile}, maradék: "
-                       f"{self.remaining_crystals}.", "boss")
+                       f"maradék kristály: {self.remaining_crystals}.", "boss")
         engine.add_floating(self.x, self.y - 44, "TÚLTÖLTÉS", (140, 226, 255))
-        if hasattr(engine, "add_burst"):
-            engine.add_burst(crystal.x, crystal.y, (140, 226, 255),
-                             life=1.0, radius=2.4)
 
     def _end_supercharge(self, engine) -> None:
         crystal = self.active_crystal
@@ -412,7 +429,9 @@ class DM300(Boss):
         self.charging = False
         self.ready_to_pursue = False
         self.charge_timer = 0.0
-        self.speed = 1.0
+        self.crystals_destroyed += 1
+        self.damage_scale = 1.0 + self.CRYSTAL_POWER_STEP * self.crystals_destroyed
+        self.speed = self._scaled_speed(self.BASE_SPEED)
         self.attack_speed = 1.0
         self.no_attack = False
         self.immobile = False
@@ -425,15 +444,18 @@ class DM300(Boss):
         self.phase = min(len(self.STAGE_LABELS), self.supercharge_index + 1)
         self.rockfall_timer = 2.2
         self._sync_crystal_counts()
-        engine.log.add("Kristály összeomlott - DM-300 sebezhető!",
-                       "boss")
+        engine.log.add("Kristály összeomlott - DM-300 sebezhető, de 10%-kal "
+                       "gyorsabb és erősebb!", "boss")
         engine.add_floating(self.x, self.y - 44, "SEBEZHETŐ!", (255, 226, 140))
         if hasattr(engine, "add_burst"):
             engine.add_burst(self.x, self.y, (255, 226, 140), life=1.2,
                              radius=3.2)
 
+    def _scaled_speed(self, base: float) -> float:
+        return base * (1.0 + self.CRYSTAL_POWER_STEP * self.crystals_destroyed)
+
     def on_crystal_struck(self, engine, crystal, source=None) -> None:
-        """Hero hit a crystal during a shielded phase: lock on and pursue."""
+        """Hero hit a crystal during a shielded phase: hunt them at once."""
         if self.dormant or not self.supercharged:
             return
         player = getattr(engine, "player", None)
@@ -443,143 +465,161 @@ class DM300(Boss):
                 getattr(source, "is_player", False)
                 or getattr(source, "team", None) == getattr(player, "team", "player")):
             return
-        self.pursuing = True
-        self.pursuit_target = (float(player.x), float(player.y))
-        self._pursuit_dir = None
-        self._pursuit_dir_timer = 0.0
-        self._pursuit_topo = -1
         self.pursuit_locks += 1
-        self.aggro = True
-        self.provoked = True
-        self.charging = False
-        self.charge_timer = 0.0
-        self.ready_to_pursue = True
-        self.immobile = True
-        self.no_attack = True
-        self.speed = 2.0
+        if self.pursuing:
+            return
+        self._begin_hunt(engine)
         engine.log.add("DM-300 zárt rád - egyenesen feléd tör!", "boss")
         if hasattr(engine, "add_floating"):
             engine.add_floating(self.x, self.y - 44, "CÉLZÁR!", (255, 120, 90))
 
-    def _update_pursuit(self, dt: float, engine) -> None:
-        if not self.pursuing or self.pursuit_target is None:
-            return
-        level = getattr(engine, "level", None)
-        if level is None:
-            return
-        tx, ty = self.pursuit_target
-        if math.hypot(tx - self.x, ty - self.y) <= 0.6 * TILE:
-            self.pursuing = False
-            self._pursuit_dir = None
-            return
-        topology = int(getattr(level, "topology_version", 0))
-        self._pursuit_dir_timer -= dt
-        if (self._pursuit_dir is None or self._pursuit_dir_timer <= 0.0
-                or topology != self._pursuit_topo):
-            direction = None
-            chase = getattr(engine, "_chase_direction", None)
-            if callable(chase):
-                try:
-                    direction = chase(self, tx, ty)
-                    self.path_queries += 1
-                except Exception:
-                    direction = None
-            if direction is None:
-                dx, dy = tx - self.x, ty - self.y
-                length = math.hypot(dx, dy) or 1.0
-                direction = (dx / length, dy / length)
-            self._pursuit_dir = (float(direction[0]), float(direction[1]))
-            self._pursuit_dir_timer = 0.25
-            self._pursuit_topo = topology
-        if self._pursuit_dir is not None and getattr(self, "pending", None) is None:
-            self.move(level, self._pursuit_dir[0], self._pursuit_dir[1], dt)
-        # Permanent wall clearing on a 2.5 s cooldown during pursuit; a
-        # failed probe is throttled to 0.35 s instead of scanning every tick.
-        self.break_timer -= dt
-        if self.break_timer <= 0.0:
-            self.wall_break_attempts += 1
-            if self._break_walls(engine, toward=(tx, ty)):
-                self.break_timer = self.WALL_BREAK_COOLDOWN
-                self._pursuit_dir_timer = 0.0
-            else:
-                self.break_timer = 0.35
+    def _begin_hunt(self, engine) -> None:
+        """Shielded and charged: chase and strike the hero until it ends."""
+        self.charging = False
+        self.charge_timer = 0.0
+        self.ready_to_pursue = True
+        self.pursuing = True
+        self.aggro = True
+        self.provoked = True
+        self.immobile = False
+        self.no_attack = False
+        self.speed = self._scaled_speed(self.HUNT_SPEED)
 
-    def _shock_ground(self, engine) -> None:
-        """Exposed wires and water tiles hurt everyone except DM-300."""
+    def _update_pursuit(self, dt: float, engine) -> None:
+        """Keep the hunt on the hero's live position, guarding the crystal.
+
+        The engine's monster AI does the walking and the blows; this only sets
+        the pace and the target.
+        """
+        player = getattr(engine, "player", None)
+        if not self.pursuing or player is None:
+            return
+        self.pursuit_target = (float(player.x), float(player.y))
+        speed = self._scaled_speed(self.HUNT_SPEED)
+        crystal = self.active_crystal
+        if crystal is not None and math.hypot(
+                player.x - crystal.x, player.y - crystal.y) <= self.GUARD_TILES * TILE:
+            speed *= self.GUARD_SPEED_FACTOR
+        self.speed = speed
+
+    def _update_wall_breaking(self, dt: float, engine) -> None:
+        """Clear one block every 2.5 s while masonry shields the hero."""
+        self.break_timer = max(0.0, self.break_timer - dt)
+        player = getattr(engine, "player", None)
+        if self.break_timer > 0.0 or player is None or self.immobile \
+                or not getattr(player, "alive", True):
+            return
+        self.wall_break_attempts += 1
+        # A failed probe is throttled instead of scanning every tick.
+        self.break_timer = (self.WALL_BREAK_COOLDOWN
+                            if self._break_walls(engine) else 0.25)
+
+    def _update_crystal_attack(self, dt: float, engine) -> None:
+        """The active crystal fires double bolts along a turning axis."""
+        crystal, player = self.active_crystal, getattr(engine, "player", None)
+        spawn_beam = getattr(engine, "spawn_beam", None)
+        if crystal is None or player is None or not callable(spawn_beam):
+            return
+        self.crystal_attack_timer -= dt
+        if self.crystal_attack_timer > 0.0:
+            return
+        if math.hypot(player.x - crystal.x, player.y - crystal.y) \
+                > self.CRYSTAL_ATTACK_RANGE * TILE:
+            self.crystal_attack_timer = 0.25
+            return
+        self.crystal_attack_timer = self.CRYSTAL_ATTACK_INTERVAL
+        axis = self.CRYSTAL_PATTERN[self.crystal_pattern_index
+                                    % len(self.CRYSTAL_PATTERN)]
+        self.crystal_pattern_index += 1
+        for angle in (axis, axis + math.pi):
+            spawn_beam(crystal, angle, self.CRYSTAL_ATTACK_RANGE * TILE,
+                       self.CRYSTAL_ATTACK_WINDUP, Dice(2, 6, 2),
+                       label="Kristályvillám", color=(140, 226, 255), width=8,
+                       damage_type="electric", save_dc=None)
+
+    def _shock_ground(self, engine, dt: float = 0.0) -> None:
+        """Live wires and water hurt everyone except DM-300 and its crystals.
+
+        Each creature is hit the moment it touches a live tile and then every
+        1.25 seconds for as long as it stays on one.
+        """
         level = engine.level
         apply_damage = getattr(engine, "apply_damage", None)
         if not callable(apply_damage):
             return
+        for key in list(self._shock_cooldowns):
+            self._shock_cooldowns[key] -= dt
+            if self._shock_cooldowns[key] <= 0.0:
+                del self._shock_cooldowns[key]
         rng = getattr(engine, "rng", None)
-        tile_fn = getattr(level, "tile", None)
-        is_water = getattr(level, "is_water", None)
-        wires = self.exposed_wires
-        hit = False
-        for entity in list(getattr(level, "entities", ())):
-            if entity is self or not getattr(entity, "alive", False):
+        victims = list(getattr(level, "entities", ()))
+        player = getattr(engine, "player", None)
+        if player is not None and player not in victims:
+            victims.append(player)
+        for entity in victims:
+            if entity is self or not getattr(entity, "alive", False) \
+                    or getattr(entity, "is_crystal", False) \
+                    or id(entity) in self._shock_cooldowns:
                 continue
-            if getattr(entity, "is_pylon", False) or getattr(entity, "is_crystal", False):
+            statuses = getattr(entity, "statuses", None)
+            if statuses is not None and statuses.has("levitate"):
                 continue
-            tx, ty = int(entity.x // TILE), int(entity.y // TILE)
-            wet = (tx, ty) in wires
-            if not wet:
-                if callable(tile_fn):
-                    try:
-                        wet = tile_fn(tx, ty) == WATER
-                    except Exception:
-                        wet = False
-                elif callable(is_water):
-                    try:
-                        wet = bool(is_water(entity.x, entity.y))
-                    except Exception:
-                        wet = False
-            if not wet:
+            tile = (int(entity.x // TILE), int(entity.y // TILE))
+            if tile not in self.exposed_wires and level.tile(*tile) != WATER:
                 continue
-            damage = rng.randint(6, 12) if rng is not None else 9
-            apply_damage(entity, damage, "electric", self)
-            hit = True
-        if hit:
-            engine.log.add("Áramütés: vezetékek és víz (6-12 sebzés).",
-                           "boss")
+            low, high = self.SHOCK_DAMAGE
+            damage = rng.randint(low, high) if rng is not None else (low + high) // 2
+            self._shock_cooldowns[id(entity)] = self.SHOCK_INTERVAL
+            apply_damage(entity, damage, "electric", None)
+            if getattr(entity, "is_player", False):
+                engine.add_floating(entity.x, entity.y - 26, f"-{damage}",
+                                    (140, 226, 255))
+                engine.log.add(f"Áramütés: {damage} sebzés.", "boss")
+
+    def _breakable(self, level, tx: int, ty: int) -> bool:
+        """Masonry inside the arena; never the outer shell or the gate."""
+        arena = getattr(level, "arena_room", None)
+        if arena is None or level.tile(tx, ty) not in (WALL, PILLAR):
+            return False
+        if not (arena.x <= tx < arena.x + arena.w
+                and arena.y < ty < arena.y + arena.h):
+            return False
+        return all(max(abs(tx - gx), abs(ty - gy)) > 1
+                   for gx, gy in getattr(level, "boss_gate_tiles", ()) or ())
+
+    def _blocking_tile(self, level, tx: float, ty: float):
+        """First breakable block in the machine's way toward ``(tx, ty)``."""
+        dx, dy = tx - self.x, ty - self.y
+        distance = math.hypot(dx, dy)
+        if distance < 1e-6:
+            return None
+        ux, uy = dx / distance, dy / distance
+        r = float(self.radius)
+        reach = min(distance, 1.6 * TILE)
+        travelled = 0.0
+        while travelled <= reach:
+            px, py = self.x + ux * travelled, self.y + uy * travelled
+            hits = {(int((px + ox) // TILE), int((py + oy) // TILE))
+                    for ox in (-r, 0.0, r) for oy in (-r, 0.0, r)}
+            hits = [tile for tile in hits if self._breakable(level, *tile)]
+            if hits:
+                return min(hits, key=lambda tile: (
+                    math.hypot((tile[0] + 0.5) * TILE - px - ux * TILE,
+                               (tile[1] + 0.5) * TILE - py - uy * TILE), tile))
+            travelled += 6.0
+        return None
 
     def _break_walls(self, engine, toward: tuple[float, float] | None = None) -> bool:
-        """Smash a blocking wall/pillar next to DM-300, permanently."""
+        """Smash the block between DM-300 and the hero, permanently."""
         level = engine.level
         player = getattr(engine, "player", None)
-        arena = getattr(level, "arena_room", None)
-        if player is None or arena is None or not hasattr(level, "tiles"):
+        if player is None or not hasattr(level, "tiles"):
             return False
-        tx, ty = int(self.x // TILE), int(self.y // TILE)
-        aim_x, aim_y = toward if toward is not None else (player.x, player.y)
-        dx, dy = aim_x - self.x, aim_y - self.y
-        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+        aim = toward if toward is not None else (player.x, player.y)
+        block = self._blocking_tile(level, *aim)
+        if block is None:
             return False
-        gate_tiles = set(getattr(level, "boss_gate_tiles", ()) or ())
-        candidates: list[tuple[float, int, int]] = []
-        for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1),
-                       (1, 1), (1, -1), (-1, 1), (-1, -1)):
-            nx, ny = tx + ox, ty + oy
-            if not (0 <= nx < level.w and 0 <= ny < level.h):
-                continue
-            if not (arena.x + 1 <= nx <= arena.x + arena.w - 2
-                    and arena.y + 1 <= ny <= arena.y + arena.h - 2):
-                continue
-            if (nx, ny) in gate_tiles:
-                continue
-            try:
-                tile = level.tile(nx, ny)
-            except Exception:
-                continue
-            if tile not in (WALL, PILLAR):
-                continue
-            score = (ox * dx + oy * dy) / (math.hypot(ox, oy) or 1.0)
-            if score <= 0:
-                continue
-            candidates.append((score, nx, ny))
-        if not candidates:
-            return False
-        candidates.sort(reverse=True)
-        _score, nx, ny = candidates[0]
+        nx, ny = block
         level.tiles[ny][nx] = FLOOR
         solids = getattr(level, "solid_props", None)
         if solids is not None:
@@ -589,6 +629,9 @@ class DM300(Boss):
             destroyed.append((nx, ny))
         level.topology_version = int(getattr(level, "topology_version", 0)) + 1
         level._last_fov_pos = None
+        # The old route no longer fits the arena.
+        self.ai_path = None
+        self.ai_timer = 0.0
         wx, wy = (nx + 0.5) * TILE, (ny + 0.5) * TILE
         burst = getattr(engine, "add_burst", None)
         if callable(burst):
@@ -649,63 +692,66 @@ class DM300(Boss):
 
     # --- toxic cloud -----------------------------------------------------
     def _toxic_cloud(self, engine):
-        """Fire a persistent toxic cloud from DM-300 toward the hero.
+        """Shoot a lane of gas from DM-300 after the hero.
 
-        8-10 tile clamped range; 10 s lifetime; 4 HP/s on toxic tiles; width
-        stages 1 -> 3 -> 4 -> 6 tiles every 2.5 seconds.
+        One tile wide and up to ten tiles long; the engine widens it to 2, 3,
+        4 and 5 tiles.  Walls do not stop the gas, so hiding is no answer.
         """
         player = getattr(engine, "player", None)
-        if player is None:
+        clouds = getattr(engine, "ground_effects", None)
+        if player is None or clouds is None:
             return None
         dx, dy = player.x - self.x, player.y - self.y
         distance = math.hypot(dx, dy)
         if distance < 1e-6:
             dx, dy, distance = 1.0, 0.0, 1.0
-        tiles_away = distance / TILE
-        clamped = min(self.TOXIC_RANGE_MAX,
-                      max(self.TOXIC_RANGE_MIN, tiles_away))
-        cx = self.x + dx / distance * clamped * TILE
-        cy = self.y + dy / distance * clamped * TILE
-        level = getattr(engine, "level", None)
-        arena = getattr(level, "arena_room", None) if level is not None else None
-        if arena is not None:
-            cx = min((arena.x + arena.w - 0.5) * TILE,
-                     max((arena.x + 0.5) * TILE, cx))
-            cy = min((arena.y + arena.h - 0.5) * TILE,
-                     max((arena.y + 0.5) * TILE, cy))
-        snap = getattr(level, "snap_to_floor", None) if level is not None else None
-        if callable(snap):
-            try:
-                spot = snap(cx, cy, 4)
-            except TypeError:
-                spot = snap(cx, cy)
-            if spot is not None:
-                cx, cy = spot
-        clouds = getattr(engine, "ground_effects", None)
-        if clouds is None:
-            return None
+        # The jet overshoots the hero by a tile.
+        length = min(self.TOXIC_RANGE_MAX,
+                     max(self.TOXIC_RANGE_MIN, distance / TILE + 1.0))
+        cx = self.x + dx / distance * length * TILE
+        cy = self.y + dy / distance * length * TILE
         width = self.TOXIC_WIDTHS[0]
         effect = {
             "kind": "toxic_cloud", "life": self.TOXIC_LIFE, "age": 0.0,
-            "x": float(cx), "y": float(cy),
+            "x0": float(self.x), "y0": float(self.y),
+            "x": float(cx), "y": float(cy), "length_tiles": length,
             "radius": width * 0.5 * TILE, "width_tiles": width,
             "stages": self.TOXIC_WIDTHS,
             "stage_seconds": self.TOXIC_STAGE_SECONDS,
-            "stage": 0, "next_stage_age": self.TOXIC_STAGE_SECONDS,
-            "source": self,
+            "stage": 0, "source": self,
             "hero_timer": 0.0, "tick_damage": self.TOXIC_TICK_DAMAGE,
+            "tick_seconds": self.TOXIC_TICK_SECONDS,
         }
         clouds.append(effect)
         self.toxic_cloud = effect
         burst = getattr(engine, "add_burst", None)
         if callable(burst):
             burst(self.x, self.y, (132, 180, 84), life=0.5, radius=1.0)
-            burst(cx, cy, (132, 180, 84), life=0.9, radius=1.6)
-        engine.log.add("DM-300 mérgező gázfelhő! (1->3->4->6 csempe, 10 mp)", "boss")
+        engine.log.add("DM-300 mérgező gázt lő utánad! A sáv 5 csempéig "
+                       "szélesedik.", "boss")
         engine.log.add(f"[toxic] cél={int(cx // TILE), int(cy // TILE)} "
-                       f"távolság={clamped:.1f} csempe, 4 HP/mp, 10 mp.", "boss")
+                       f"hossz={length:.1f} csempe, 4 HP/1,5 mp, 10 mp.", "boss")
         verify_dm300_toxic_trigger(self, engine)
         return effect
+
+    def _update_unreachable(self, dt: float, engine) -> None:
+        """Five seconds without reaching the hero release the toxic jet."""
+        player = getattr(engine, "player", None)
+        if player is None:
+            return
+        reach = getattr(self.attack, "reach", 2.0) if self.attack else 2.0
+        reach_px = reach * TILE + self.radius + player.radius
+        near = math.hypot(player.x - self.x, player.y - self.y) <= reach_px
+        if near and engine.level.has_los((self.x, self.y), (player.x, player.y)):
+            self.unreachable_timer = 0.0
+        else:
+            self.unreachable_timer += dt
+        if self.unreachable_timer + 1e-6 >= self.TOXIC_UNREACHABLE_SECONDS:
+            self.unreachable_timer = 0.0
+            self.toxic_triggers += 1
+            engine.log.add("[toxic] DM-300 5 mp-ig nem érte el a hőst - "
+                           "mérgező gázfelhő indul.", "boss")
+            self._toxic_cloud(engine)
 
     # ------------------------------------------------------------------
     def update_boss(self, dt: float, engine) -> None:
@@ -740,41 +786,17 @@ class DM300(Boss):
             if self.charging:
                 self.charge_timer -= dt
                 if self.charge_timer <= 0.0:
-                    self.charging = False
-                    self.ready_to_pursue = True
-                    engine.log.add("DM-300 feltöltve: kristályütés és falrombolás.", "boss")
+                    self._begin_hunt(engine)
+                    engine.log.add("DM-300 feltöltve: vadászni kezd rád, és a "
+                                   "falakat is áttöri.", "boss")
                     engine.add_floating(self.x, self.y - 44, "FELTÖLTVE",
                                         (140, 226, 255))
-
-            # Electrical arcs stream from the machine into the active crystal.
-            self.energy_timer -= dt
-            if self.energy_timer <= 0.0:
-                self.energy_timer = 0.12
-                spawn_arc = getattr(engine, "spawn_energy_arc", None)
-                if callable(spawn_arc):
-                    spawn_arc(self.x, self.y, crystal.x, crystal.y,
-                              life=0.22, color=(140, 226, 255))
-                else:
-                    arcs = getattr(engine, "energy_arcs", None)
-                    if arcs is not None:
-                        arcs.append({
-                            "x": self.x, "y": self.y,
-                            "tx": crystal.x, "ty": crystal.y,
-                            "age": 0.0, "life": 0.22,
-                            "color": (140, 226, 255),
-                        })
-                        if len(arcs) > 36:
-                            del arcs[:-36]
-
-            # Wires and water stay electrified during the whole window.
-            self.shock_timer -= dt
-            if self.shock_timer <= 0.0:
-                self.shock_timer = 0.9
-                self._shock_ground(engine)
-
-            # Pursuit directly toward the locked hero coordinates.
-            if self.pursuing and not self.charging:
+            self._shock_ground(engine, dt)
+            self._update_crystal_attack(dt, engine)
+            if self.pursuing:
                 self._update_pursuit(dt, engine)
+                self._update_wall_breaking(dt, engine)
+                self._update_unreachable(dt, engine)
             return
 
         # 3) Enter the next shielded phase exactly on its HP threshold.
@@ -785,21 +807,8 @@ class DM300(Boss):
 
         if player is None:
             return
-        # Toxic cloud trigger: only after 5 consecutive seconds in which
-        # DM-300 could not land a hit or reach the hero.  A hit or reach
-        # resets both timers.
-        reach = getattr(self.attack, "reach", 2.0) if self.attack else 2.0
-        reach_px = reach * TILE + self.radius + player.radius
-        if math.hypot(player.x - self.x, player.y - self.y) <= reach_px:
-            self.unreachable_timer = 0.0
-        else:
-            self.unreachable_timer += dt
-        if self.unreachable_timer + 1e-6 >= self.TOXIC_UNREACHABLE_SECONDS:
-            self.unreachable_timer = 0.0
-            self.toxic_triggers += 1
-            engine.log.add("[toxic] DM-300 5 mp-ig nem érte el a hőst - "
-                           "mérgező gázfelhő indul.", "boss")
-            self._toxic_cloud(engine)
+        self._update_unreachable(dt, engine)
+        self._update_wall_breaking(dt, engine)
 
         if not self.sees_player(engine):
             return
@@ -826,47 +835,31 @@ class DM300(Boss):
     def begin_death_sequence(self, engine) -> None:
         """Start the ordered DM-300 ending.
 
-        Order: ALL sealing gates sink together in the cutscene -> the death
-        explosion runs at the very end of the encounter -> the engine plays
-        the one-shot Boss Slain sting after the explosion completes.
+        Order: the machine blows up -> Boss Slain -> the encounter waits until
+        the hero comes within ten tiles of the gate -> the hero walks up to it
+        while every sealing gate sinks.  The engine drives the stages.
         """
         self._clear_phase_state()
         level = getattr(engine, "level", None)
-        cutscene = None
-        begin = getattr(level, "begin_gate_cutscene", None) if level is not None else None
-        if callable(begin):
-            cutscene = begin()
-        duration = float(cutscene["duration"]) if cutscene else 0.0
-        gates = list(getattr(level, "boss_gate_tiles", ()) or ()) if level is not None else []
-        engine.boss_cutscene = {
-            "kind": "gate_sink",
-            "active": bool(cutscene),
-            "timer": 0.0,
-            "duration": duration,
-            "gate_count": len(gates),
-            "all_gates_sunk": False,
-            "done": not bool(cutscene),
-        }
+        if level is not None:
+            # A save made before the gate opens must not bring the boss back.
+            level.boss_defeated = True
+        engine.boss_cutscene = None
         engine.boss_death_explosion = None
-        engine.boss_death_order = []
+        engine.boss_death_order = ["explosion"]
         engine.boss_death_sequence = {
-            "boss": self,
-            "stage": "gate_cutscene" if cutscene else "explosion",
-            "timer": 0.0,
+            "boss": self, "stage": "explosion", "timer": 0.0,
             "explosion_duration": self.EXPLOSION_DURATION,
-            "gate_sink_done": not bool(cutscene),
-            "explosion_done": False,
-            "boss_slain": False,
-            "done": False,
+            "gate_range": self.GATE_CUTSCENE_RANGE,
+            "gate_sink_done": False, "explosion_done": False,
+            "boss_slain": False, "done": False,
         }
-        engine.log.add("DM-300 mozgása megáll - zárókapuk süllyednek.", "boss")
-        engine.log.add("[boss] DM-300 halál-sorrend: zárókapu-süllyedés -> "
-                       "robbanás -> Boss Slain.", "boss")
-        if cutscene:
-            engine.log.add("Zárókapu süllyed - út a Dwarf City felé.", "boss")
+        engine.log.add("[boss] DM-300 halál-sorrend: robbanás -> Boss Slain -> "
+                       "zárókapu, ha a hős 10 csempén belül van.", "boss")
+        self.explode(engine)
 
     def explode(self, engine) -> None:
-        """The dramatic zero-damage death explosion (end of the encounter).
+        """The dramatic zero-damage death explosion.
 
         Bounded VFX only (at most 5 bursts + 1 quake), wrapped so a missing
         or half-initialized engine can never deadlock the ending sequence.
@@ -897,8 +890,6 @@ class DM300(Boss):
         if callable(shake):
             shake(1.2, 0.45)
         engine.log.add("DM-300 felrobban!", "boss")
-        engine.log.add("[boss] DM-300 robbanás végrehajtva az ütközet végén.",
-                       "boss")
         try:
             engine.boss_death_explosion = {
                 "x": bx, "y": by, "exploded": True, "completed": False,

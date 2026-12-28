@@ -504,5 +504,5 @@ def install(models) -> None:
     models.build_player_parts = build_player_parts
     models.build_player_geared = build_player_geared
     for name in ("harcos", "gladiator", "kensai", "koborlo", "varazslo",
-                 "zsivany"):
+                 "zsivany", "bergyilkos", "szabadfuto"):
         models._BUILDERS[f"player_{name}"] = static(f"player_{name}")

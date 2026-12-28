@@ -17,6 +17,9 @@ from game.core.dew import (
     DEW_VIAL_KEY, DEW_VIAL_MAX, clamp_dew, dew_vial_sprite, dew_vial_stage,
 )
 from game.data import spd_parity as parity
+from game.data.plants import PLANTS, SEED_KEYS, plant_of, seed_name
+from game.data.wands import (BASE_VALUE as WAND_VALUE, WAND_KEYS, WANDS, split_charge,
+                             with_charge)
 
 
 @dataclass(frozen=True)
@@ -719,15 +722,14 @@ ARMORS: dict[str, Armor] = {
     "epic_armor": Armor("epic_armor", "Epikus páncél", "armor", -8, str_req=16,
                         description="Ősi rúnákkal erősített epikus vért, Védelem: 8, STR 16.",
                         color=(168, 150, 206), tier=5),
-    # Fejsisak: saját slot, nem cseréli le a testpáncélt.  A BG1 szarvas sisak
+    # Fejsisak: saját slot, nem cseréli le a testpáncélt.  A szarvas sisak
     # ezüst búrával, ívelt csontszarvakkal és sötét arcnyílással jelenik meg.
     "horned_helmet": Armor("horned_helmet", "Szarvas sisak", "helm", -1,
-                           description="Baldur's Gate-i szarvas sisak: ezüst sisakbúra, "
-                                       "ívelt csontszarvak és sötét arcnyílás. "
-                                       "Védelem: 1.",
+                           description="Ezüstösen csillogó acélbúra két ívelt csontszarvval és "
+                                       "mély árnyékot vető arcnyílással. Védelem: 1.",
                            color=(178, 182, 192), tier=2),
     "antler_guard_helm": Armor("antler_guard_helm", "Szarvas őrsisak", "helm", -1,
-                               description="3D Stackből importált szarvas őrsisak: sötét acélbúra, "
+                               description="Nehéz őrsisak ágas aganccsal: sötét acélbúra, "
                                            "csontszarvak és arany homlokpánt. Védelem: 1.",
                                color=(160, 164, 174), tier=2),
 }
@@ -959,6 +961,18 @@ def weighted_potion_key(rng) -> str:
     weights = [max(1, int(POTION_SPAWN_WEIGHTS.get(key, 1))) for key in keys]
     return rng.choices(keys, weights=weights, k=1)[0]
 
+# The thirteen wands share the consumables' table, bag and quick slots; they
+# are zapped and recharge instead of being used up (game.core.wands).
+CONSUMABLES.update({
+    wand.key: Consumable(wand.key, wand.name, "wand", None, wand.description, wand.color)
+    for wand in WANDS.values()})
+# Seeds are thrown or planted (game.core.plants), never eaten.
+CONSUMABLES.update({
+    key: Consumable(key, seed_name(plant_of(key)), "seed", None,
+                    PLANTS[plant_of(key)].description, PLANTS[plant_of(key)].color)
+    for key in SEED_KEYS})
+
+
 SCROLL_KEYS: tuple[str, ...] = (
     "identify", "upgrade_scroll", "terror", "magic_mapping", "remove_curse",
     "recharging", "challenge", "teleportation", "psionic_blast", "lullaby",
@@ -1141,7 +1155,9 @@ def item_display_name(key: str, player=None) -> str:
         return f"{find_item(base).name} ({clamp_dew(charge)}/{DEW_VIAL_MAX})"
     if base == "ankh" and player is not None \
             and getattr(player, "ankh_blessed", False):
-        return "Megáldott Ankh"
+        if player.ankhs_all_blessed:
+            return "Megáldott Ankh"
+        return f"Ankh ({player.blessed_ankhs} megáldott)"
     if player is not None and base in POTION_KEYS \
             and base not in getattr(player, "identified_potions", set()):
         return potion_unknown_name(key, player)
@@ -1206,7 +1222,7 @@ def split_curse(key: str) -> tuple[str, int]:
     curse turns that penalty into a matching positive upgrade (``-2`` ->
     ``+2``), exactly as the scroll promises.
     """
-    text = str(key or "")
+    text = split_charge(key or "")[0]      # a wand's rolled recharge time
     if CURSE_MARK in text:
         base, _, tail = text.rpartition(CURSE_MARK)
         if base and tail.isdigit():
@@ -1344,7 +1360,7 @@ def item_display_color(key: str, player=None) -> tuple[int, int, int]:
                 DEW_STAGE_HALF: (112, 206, 226),
                 DEW_STAGE_FULL: (64, 226, 220)}[dew_vial_stage(charge)]
     if base == "ankh" and player is not None \
-            and getattr(player, "ankh_blessed", False):
+            and getattr(player, "ankhs_all_blessed", False):
         return (250, 252, 255)
     entry = (WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
              or CONSUMABLES.get(base) or KEYS.get(base))
@@ -1556,6 +1572,8 @@ def upgraded_key(key: str, level: int) -> str:
     level = max(0, min(MAX_UPGRADE, int(level)))
     result = f"{base}+{level}" if level else base
     result = with_enchantment(result, enchant_key) if enchant_key else result
+    if base in WANDS:
+        return with_charge(result, split_charge(key)[1])
     return with_curse(result, curse) if curse else result
 
 
@@ -1647,6 +1665,8 @@ _CONSUMABLE_VALUES = {
     "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
     "floor_key": 0, "diamond_key": 0, "tengu_mask": 0,
+    **dict.fromkeys(WAND_KEYS, WAND_VALUE),
+    **dict.fromkeys(SEED_KEYS, 10), "seed_starflower": 30,
 }
 
 
@@ -1675,6 +1695,8 @@ def item_base_price(key: str) -> int:
             value /= 2.0
         if level > 0:
             value *= (level + 1)
+    elif base in WANDS:
+        value *= level + 1
     if value <= 0:
         return 0
     return max(1, int(round(value)))
@@ -1887,7 +1909,7 @@ def item_visual(key: str, player=None) -> str:
         charge = getattr(player, "dew_charge", 0) if player is not None else 0
         return dew_vial_sprite(charge)
     if base == "ankh" and player is not None \
-            and getattr(player, "ankh_blessed", False):
+            and getattr(player, "ankhs_all_blessed", False):
         return BLESSED_ANKH_SPRITE
     if base in SHUFFLED_POTION_KEYS:
         return "item_potion"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+from concurrent.futures import ThreadPoolExecutor
 import math
 import os
 import random
@@ -27,6 +28,11 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
+from game.core import alchemy, plants, talents, wands
+from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
+from game.data.wands import WANDS, is_wand, recharge_time
+from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
+from game.data.talents import TALENTS
 from game.core.gladiator import COMBO_DEFS, combo_ready, perform_combo
 from game.core.keybinds import Keybinds
 from game.core.pathfinding import find_path
@@ -35,6 +41,7 @@ from game.core.save_txt import (SaveError, list_slots, load_game_file, save_bloc
                                 save_game, take_save_notices)
 from game.core.status import make_effect
 from game.core.world import CHASM, FLOOR, Backpack
+from game.ui.floor_transition import FloorTransition
 from game.data.classes import DEFAULT_CLASS, hero_class
 from game.data.items import (
     ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, PROFICIENCY_NAMES,
@@ -63,7 +70,7 @@ from game.ui.sign_popup import SignPopup
 BOSS_INTROS = {
     "goo": "Goo: vízből regenerálódik. Kerüld a robbanó csapást!",
     "tengu": "Tengu teleportál és füstbombázik. 2. fázis: csontvázak.",
-    "dm300": "DM-300: ébreszd fel kék kristállyal. Törd a kristályokat, kerüld a gázt (4 HP/mp).",
+    "dm300": "DM-300: ébreszd fel kék kristállyal. Törd a kristályokat, kerüld a gázt (4 HP/1,5 mp).",
     "dwarf_king": "Törp Király: ghoulokat idéz. Semmisítsd meg a tetemeket (E).",
     "yog_dzewa": "Yog-Dzewa: lézert tölt. Oszlopok fedeznek. Öld meg a 4 öklöt!",
 }
@@ -118,6 +125,7 @@ class Game:
         # gen0 runs only after 100 000 container allocations, gen1/gen2 rarely.
         gc.set_threshold(100_000, 30, 30)
         pygame.init()
+        self._present_pool = None
         pygame.display.set_caption(GAME_TITLE)
         self.fullscreen = False
         self._windowed_size = (WINDOW_W, WINDOW_H)
@@ -240,6 +248,10 @@ class Game:
         self.toast_timer = 0.0
         # Exit cutscene state (DM-300 darkness descent toward Dwarf City).
         self.cutscene: dict | None = None
+        # The region cover shown while the hero changes floors.
+        self.transition: FloorTransition | None = None
+        # Only a running game shows it; scripted steps change floors at once.
+        self.show_covers = False
         self._fade_surface = None
         self._present_surface = None
         self._ui_scaled = None
@@ -278,6 +290,12 @@ class Game:
         self.curse_menu = False
         self.proficiency_menu = False
         self._proficiency_previous_pause = False
+        self.talent_menu = False
+        self._reset_alchemy()
+        self.talent_selected: str | None = None
+        # Right-click details: (talent key, where it was clicked).
+        self.talent_tip: tuple[str, tuple[int, int]] | None = None
+        self._talent_previous_pause = False
         self.identify_menu = False
         self.throw_menu = False
         self.throw_aim: str | None = None
@@ -502,6 +520,8 @@ class Game:
         self.toast_timer = 0.0
         self.identify_menu = False
         self.proficiency_menu = False
+        self.talent_menu = False
+        self._reset_alchemy()
         self.throw_menu = False
         self.throw_aim = None
         self._clear_path()
@@ -509,6 +529,7 @@ class Game:
         self.quit_confirm = False
         self.save_slot_menu = None
         self.load_floor(1, intro=True)
+        self._start_transition("start", True)
         self.audio.stop_menu()
         self.log.add(f"Kaszt: {chosen.name} — {chosen.title}.", "system")
         self.notify(f"Új játék: {chosen.name}")
@@ -549,6 +570,28 @@ class Game:
             if entry.get("sold_by_player"):
                 continue
             player.mark_gear_known(entry.get("key", ""))
+
+    def _floor_known(self, floor: int) -> bool:
+        return floor in self.levels or bool(self.floor_states.get(floor))
+
+    def _start_transition(self, mode: str, first: bool = False) -> None:
+        """Lay the region cover over the floor that has just been loaded.
+
+        ``first``: the hero has never been here.  The first floor of a region
+        then also tells its story, as in SPD.
+        """
+        if not self.show_covers or self.level is None or self.viewer_active \
+                or self.floor_viewer:
+            return
+        zone = self.level.zone
+        opening = first and self.floor == zone.start_floor \
+            and mode in ("start", "descend", "fall")
+        pace = ("region" if opening else
+                "normal" if first or mode in ("fall", "load") else "fast")
+        self.transition = FloorTransition(
+            mode, zone.key, zone.name, self.floor,
+            before=self.canvas.copy(), pace=pace, story=opening)
+        self._drag = None
 
     def load_floor(self, floor: int, intro: bool = True) -> None:
         from dataclasses import replace as _copy_effect
@@ -643,6 +686,7 @@ class Game:
         # the first crystal sight / toxic cast on floor 15 never stalls.
         try:
             self.renderer.prewarm_level(self.level, self.player)
+            gc.collect(1)       # the new floor's objects leave the young pool now
         except Exception:
             pass
         self._clear_path()
@@ -675,6 +719,7 @@ class Game:
     # ------------------------------------------------------------------
     def run(self, max_frames: int | None = None) -> None:
         self.running = True
+        self.show_covers = True
         frames = 0
         pacer = FramePacer(FPS)
         while self.running:
@@ -708,6 +753,9 @@ class Game:
         """Stop pooled audio/render resources; skip disk flush on menu exit."""
         self.running = False
         self.audio.shutdown()
+        if self._present_pool is not None:
+            self._present_pool.shutdown()
+            self._present_pool = None
         if getattr(self, "_exited_from_main_menu", False):
             self._shutdown_main_menu_resources()
             return
@@ -781,6 +829,12 @@ class Game:
     # ------------------------------------------------------------------
     def handle_events(self) -> None:
         for event in pygame.event.get():
+            if self.transition is not None and event.type in (
+                    pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL):
+                # The cover owns the input: a key or click only moves it on.
+                if event.type != pygame.MOUSEWHEEL:
+                    self.transition.press()
+                continue
             if event.type == pygame.QUIT:
                 # The OS close button never quits instantly: it opens the
                 # Cancel / Save / Exit confirmation instead (menu or dungeon).
@@ -874,7 +928,7 @@ class Game:
         closed, and an ended run is modal as well.
         """
         return bool(
-            self.state != "playing"
+            self.state != "playing" or self.transition is not None
             or self.save_slot_menu is not None or self.quit_confirm
             or self.show_keys or self.upgrade_menu or self.curse_menu
             or self.identify_menu or self.throw_menu
@@ -882,7 +936,7 @@ class Game:
             or self.show_menu or self.show_inventory or self.show_help
             or self.shop_open or self.quick_swap_slot is not None
             or self.sign_popup.is_open or self.examiner.is_open
-            or self.show_console
+            or self.show_console or self.talent_menu or self.alchemy_open
         )
 
     def _can_drag_camera(self) -> bool:
@@ -1117,6 +1171,14 @@ class Game:
                 self._close_identify_menu()
             return
 
+        if self.alchemy_open:
+            if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._brew()
+            elif key == pygame.K_ESCAPE or self._bound("menu", key) \
+                    or self._bound("interact", key):
+                self._close_alchemy()
+            return
+
         if self.throw_menu:
             if key == pygame.K_ESCAPE or self._bound("menu", key):
                 self._close_throw_menu()
@@ -1131,6 +1193,16 @@ class Game:
             # The proficiency window stays up until every point is spent.
             if key == pygame.K_ESCAPE or self._bound("menu", key):
                 self._close_proficiency_menu()
+            return
+
+        if self.talent_menu:
+            if self.talent_tip is not None and key == pygame.K_ESCAPE:
+                self.talent_tip = None
+            elif key == pygame.K_ESCAPE or self._bound("menu", key) \
+                    or self._bound("talents", key):
+                self._close_talent_menu()
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._learn_selected_talent()
             return
 
         if self.popup is not None:
@@ -1172,7 +1244,8 @@ class Game:
             return
 
         if key == pygame.K_r and self.state in ("dead", "victory", "escaped"):
-            self.start_new_game(self.player.hero_class if self.player else None)
+            self.start_new_game(base_class_key(self.player.hero_class)
+                                    if self.player else None)
             return
 
         if key == pygame.K_F2 and not self.show_menu:
@@ -1259,6 +1332,9 @@ class Game:
             if not self.show_inventory:
                 self._inv_ptr = None
             self.hud.bag_grid.reset()
+            return
+        if self._bound("talents", key) and not self.show_inventory:
+            self._open_talent_menu()
             return
         if self.show_inventory and self._bound("drop_item", key):
             self._drop_hovered_item()
@@ -1490,7 +1566,8 @@ class Game:
         if self.state in ("dead", "victory", "escaped"):
             action = self.hud.end_screen_button_at(pos)
             if action == "new_game":
-                self.start_new_game(self.player.hero_class if self.player else None)
+                self.start_new_game(base_class_key(self.player.hero_class)
+                                    if self.player else None)
             elif action == "exit":
                 self.to_main_menu()
             return
@@ -1507,6 +1584,9 @@ class Game:
                 else self._world_at(pos)
             if world is not None:
                 self._throw_at(world)
+            return
+        if self.alchemy_open:
+            self._click_alchemy(pos)
             return
         if self.throw_menu:
             key = self.hud.throw_row_at(pos)
@@ -1593,6 +1673,9 @@ class Game:
                 self._allocate_proficiency(category)
             elif self.hud.proficiency_close_at(pos):
                 self._close_proficiency_menu()
+            return
+        if self.talent_menu:
+            self._click_talent_menu(pos, button)
             return
         if self.popup is not None:
             action = self.hud.popup_button_at(pos)
@@ -1703,6 +1786,9 @@ class Game:
             self._use_combo(combo_slot)
             return
 
+        if self.hud.talent_badge_rect.collidepoint(pos):
+            self._open_talent_menu()
+            return
         top = self.hud.top_button_at(pos)
         if top == "camera":
             self._sfx("ui_click", 0.55)
@@ -1781,8 +1867,8 @@ class Game:
 
     def _minimap_mouse_down(self, pos, button: int) -> bool:
         """Pointer down over the minimap; True when the minimap consumed it."""
-        if self.mode != "playing" or self.level is None:
-            return False
+        if self.mode != "playing" or self.level is None or self.talent_menu:
+            return False        # the skill tree window covers the minimap
         minimap = self.minimap
         if button in (4, 5):
             if minimap.handle_wheel(pos, 1 if button == 4 else -1,
@@ -1854,12 +1940,16 @@ class Game:
             if self.paused:
                 self.queued_orders.append(("attack", target))
                 return
-            if self.engine.in_reach(self.player, target, self.player.attack_style()):
+            if self._can_strike(target, self.player.attack_style()):
                 self.engine.player_attack(target, aim=(target.x, target.y))
             else:
                 self._set_path((target.x, target.y), ("enemy", target), (target.x, target.y))
             return
 
+        pot = self._pot_at(world)
+        if pot is not None:
+            self._walk_to_pot(pot)
+            return
         for backpack in getattr(self.level, "backpacks", ()):
             if not backpack.opened and math.hypot(backpack.x - world[0],
                                                   backpack.y - world[1]) < 34:
@@ -1899,7 +1989,24 @@ class Game:
         if not shop:
             return False
         kx, ky = shop["keeper"]
-        return math.hypot(world[0] - kx, world[1] - ky) <= TILE * 1.15
+        return (math.hypot(world[0] - kx, world[1] - ky) <= TILE * 1.15
+                and self._shop_keeper_in_view())
+
+    def _shop_keeper_in_view(self) -> bool:
+        """True when no wall stands between the hero and the shopkeeper."""
+        level, player = self.level, self.player
+        shop = getattr(level, "shop", None) if level is not None else None
+        if not shop or player is None:
+            return False
+        kx, ky = shop["keeper"]
+        if not level.has_los((player.x, player.y), (kx, ky)):
+            return False
+        # A sight line may slip through the corner where two walls touch, so
+        # an outside hero also has to see the keeper's own tile.
+        room = getattr(level, "shop_room", None)
+        inside = room is not None and room.contains(int(player.x // TILE),
+                                                    int(player.y // TILE))
+        return inside or level.is_visible_px(kx, ky)
 
     def _open_shop_counter(self) -> None:
         level = self.level
@@ -1946,7 +2053,7 @@ class Game:
         hover = self.hover_target
         if (hover is not None and hover.alive
                 and self._enemy_visible(hover)
-                and self.engine.in_reach(self.player, hover, self.player.attack_style())):
+                and self._can_strike(hover, self.player.attack_style())):
             return hover
         style = self.player.attack_style()
         visible = [e for e in self.engine.all_entities()
@@ -1965,7 +2072,7 @@ class Game:
                         best, best_d = entity, dist
             return best
         in_reach = [e for e in visible
-                    if self.engine.in_reach(self.player, e, style)]
+                    if self._can_strike(e, style)]
         if not fallback:
             in_reach = [e for e in in_reach
                         if math.hypot(e.x - world[0], e.y - world[1]) <= max(
@@ -2011,6 +2118,9 @@ class Game:
         if kind == "enemy":
             if getattr(payload, "alive", False):
                 self.engine.player_attack(payload, aim=(payload.x, payload.y))
+            return
+        if kind == "pot":
+            self._open_alchemy()
             return
         if kind == "chest":
             self._open_chest(payload)
@@ -2078,8 +2188,15 @@ class Game:
         for key in chest.loot:
             self._give_item(key)
         if chest.gold:
-            self.player.gold += chest.gold
+            gold = self.player.gain_gold(chest.gold)
             self._sfx("gold", 0.85)
+        else:
+            gold = 0
+        if self.player.ration_stock > 0:
+            # Eldugott elemózsia: something to eat beside the usual loot.
+            self.player.ration_stock -= 1
+            self._give_item("ration")
+            self.log.add("Eldugott elemózsia: úti élelem a láda alján.", "loot")
         # The summary reports the real name of the loot; gear keeps its
         # identification state, consumables show their true name.
         def loot_label(item_key: str) -> str:
@@ -2088,8 +2205,8 @@ class Game:
             return item_name(item_key)
 
         contents = ", ".join(loot_label(key) for key in chest.loot) or "nincs tárgy"
-        self.log.add(f"Láda kinyitva: {contents}; +{chest.gold} arany.", "loot")
-        self.notify(f"Láda: {contents}; +{chest.gold} arany")
+        self.log.add(f"Láda kinyitva: {contents}; +{gold} arany.", "loot")
+        self.notify(f"Láda: {contents}; +{gold} arany")
         self.engine.add_floating(chest.x, chest.y - 20, "LÁDA", (232, 200, 128))
 
     def _auto_open_chests(self) -> None:
@@ -2180,7 +2297,7 @@ class Game:
         if getattr(pile, "special_key", None):
             self._give_item(pile.special_key)
         if pile.gold:
-            self.player.gold += pile.gold
+            pile.gold = self.player.gain_gold(pile.gold)
             self._sfx("gold", 0.8)
         roll = self.engine.rng.random()
         if roll < 0.18:
@@ -2521,8 +2638,9 @@ class Game:
             return
         self.mark_shop_wares_known()
         kx, ky = shop["keeper"]
-        near = math.hypot(self.player.x - kx, self.player.y - ky) <= \
-            TILE * self.SHOP_INTERACT_RANGE
+        near = (math.hypot(self.player.x - kx, self.player.y - ky)
+                <= TILE * self.SHOP_INTERACT_RANGE
+                and self._shop_keeper_in_view())
         if not near:
             # Left the counter: the shop may greet the hero again next time.
             self.shop_dismissed = False
@@ -2592,8 +2710,8 @@ class Game:
             if boss.alive:
                 return "DM-300 nem halt meg (varázspajzs?)."
             self.log.add("[debug] dm300 kill: DM-300 legyőzve; a halál-sorrend "
-                        "indul (kapu -> robbanás -> Boss Slain).", "boss")
-            return "DM-300 legyőzve - a zárókapu jelenet indul."
+                        "indul (robbanás -> Boss Slain -> kapu).", "boss")
+            return "DM-300 legyőzve - a zárókapu 10 csempén belül nyílik."
         return f"Ismeretlen dm300 parancs: {action}"
 
     def _debug_wake_dm300(self, boss, engine) -> bool:
@@ -2981,7 +3099,7 @@ class Game:
         world = (target.x, target.y)
         if self.paused:
             self.queued_orders.append(("attack", target, world))
-        elif self.engine.in_reach(self.player, target, self.player.attack_style()):
+        elif self._can_strike(target, self.player.attack_style()):
             self._order_or_attack(target, world)
         else:
             self._set_path((target.x, target.y), ("enemy", target), world)
@@ -3002,14 +3120,17 @@ class Game:
                                                  backpack.y - player.y) < 52:
                 self._open_backpack(backpack)
                 return
+        if self._pot_nearby() is not None:
+            self._open_alchemy()
+            return
         for item in list(self.level.items):
             if math.hypot(item.x - player.x, item.y - player.y) < 42:
                 self._pickup_item(item)
                 return
         if self._toggle_nearby_door():
             return
-        if not self.engine.destroy_corpse():
-            self.log.add("Nincs interaktálható tárgy a közelben.", "system")
+        if not self.engine.destroy_corpse() and not self.level.search(self.engine):
+            self.log.add("Körülnézel, de nincs itt semmi.", "system")
 
     def _toggle_nearby_door(self) -> bool:
         """Open or close the wooden door within reach (E).
@@ -3067,7 +3188,10 @@ class Game:
             if self.floor >= 26:
                 return
             self.log.add(f"Lejártál a {self.floor + 1}. szintre.", "system")
+            first = not self._floor_known(self.floor + 1)
             self.load_floor(self.floor + 1)
+            self._sfx("descend", 0.8)
+            self._start_transition("descend", first)
             return
 
         if self.floor == 1:
@@ -3087,6 +3211,7 @@ class Game:
             return
         self.log.add(f"Felmentél a {self.floor - 1}. szintre.", "system")
         self.load_floor(self.floor - 1)
+        self._start_transition("ascend")
         # Arrive beside the down-stairs, not on top of them.
         sx, sy = self.level.stairs
         for ox, oy in ((TILE, 0), (-TILE, 0), (0, TILE), (0, -TILE)):
@@ -3248,7 +3373,9 @@ class Game:
             self.log.add("A mélység feneketlen - visszadob a peremre.",
                          "system")
         else:
+            first = not self._floor_known(target_floor)
             self.load_floor(target_floor)
+            self._start_transition("fall", first)
             level = self.level
             if diamond and level.diamond_room is not None:
                 room = level.diamond_room
@@ -3309,6 +3436,7 @@ class Game:
         damage = max(low, min(high, rolled.total))
         dealt = self.engine.apply_damage(player, damage, "fall", None)
         self.engine.add_floating(player.x, player.y - 30, f"-{dealt}", (226, 96, 92))
+        self.engine.trigger_shake(0.9, 0.35)
         self.log.add(f"Zuhanás: {dealt} sebzés ({player.hp}/{player.max_hp}).", "damage")
         if player.alive and not player.godmode:
             bleed_time = self.engine.rng.uniform(5.0, 10.0)
@@ -3546,8 +3674,8 @@ class Game:
             return False
         # The blessed Ankh leaves the inventory at once; the vial is already
         # empty from the blessing.
+        player.blessed_ankhs -= 1
         player.consume("ankh")
-        player.ankh_blessed = False
         max_hp = max(1, int(player.max_hp))
         fraction = engine.rng.uniform(BLESSED_ANKH_REVIVE_MIN_FRACTION,
                                       BLESSED_ANKH_REVIVE_MAX_FRACTION)
@@ -3636,6 +3764,7 @@ class Game:
             else:
                 lost.extend([key] * max(0, int(count)))
         player.inventory = {key: 1 for key in keep if player.item_count(key) > 0}
+        player.blessed_ankhs = 0
 
         # Equipment that was lost is unequipped; the hero keeps a weapon so he
         # can never wake up unable to fight.
@@ -3750,7 +3879,7 @@ class Game:
                 if target is not None and not self._enemy_visible(target):
                     target = None
             if target is not None and not self.paused \
-                    and not self.engine.in_reach(self.player, target, self.player.attack_style()):
+                    and not self._can_strike(target, self.player.attack_style()):
                 self._set_path((target.x, target.y), ("enemy", target),
                                (target.x, target.y))
                 return
@@ -3773,7 +3902,21 @@ class Game:
             # else goes through the ordinary item use path.  A throwing weapon
             # is never equipped from the quick bar: the slot hurls it instead.
             base = split_upgrade(slot)[0]
-            if is_thrown_weapon(slot):
+            if is_wand(slot):
+                if self.paused:
+                    self.queued_orders.append(("zap", slot, world))
+                    self.log.add(f"{item_display_name(slot, self.player)} elsütése "
+                                 "rögzítve.", "system")
+                else:
+                    wands.zap(self.engine, slot, world, self.hover_target)
+            elif is_seed(slot):
+                if self.paused:
+                    self.queued_orders.append(("seed", slot, world))
+                    self.log.add(f"{item_display_name(slot, self.player)} eldobása "
+                                 "rögzítve.", "system")
+                else:
+                    plants.throw_seed(self.engine, slot, world)
+            elif is_thrown_weapon(slot):
                 if self.paused:
                     self.queued_orders.append(("throw_weapon", slot, world))
                     self.log.add(f"{item_display_name(slot, self.player)} dobása "
@@ -3946,6 +4089,10 @@ class Game:
         if not events:
             return
         for tx, ty in events:
+            if engine.rng.random() < GRASS_SEED_CHANCE:
+                seed = random_seed(engine.rng)
+                level.drop_item(seed, "consumable", (tx + 0.5) * TILE, (ty + 0.5) * TILE)
+                self.log.add(f"A fűben: {item_display_name(seed, self.player)}.", "loot")
             if not drop_chance_hit(engine.rng.random()):
                 continue
             variant = dewdrop_variant_for_roll(engine.rng.random())
@@ -3960,7 +4107,7 @@ class Game:
         if player.item_count("ankh") <= 0:
             self.notify("Nincs Ankh a hátizsákban.")
             return False
-        if getattr(player, "ankh_blessed", False):
+        if player.blessed_ankhs >= player.item_count("ankh"):
             self.notify("Az Ankh már meg van áldva.")
             return False
         charge = clamp_dew(getattr(player, "dew_charge", 0))
@@ -3970,7 +4117,8 @@ class Game:
             self.log.add(message, "system")
             self._sfx("click", 0.4)
             return False
-        player.ankh_blessed = True
+        # One full vial blesses exactly one Ankh of the stack.
+        player.blessed_ankhs += 1
         player.dew_charge = 0
         self._sfx("ankh", 0.9)
         if engine is not None:
@@ -3990,6 +4138,23 @@ class Game:
             return
         if key == "ankh":
             self.bless_ankh()
+            return
+        if is_wand(key):
+            # From the backpack the target is still to be chosen.
+            left = self.player.wand_charge.get(key, 0.0)
+            if left > 0.0:
+                self.notify(f"Még {left:.1f} mp a feltöltődésig.")
+                return
+            self.show_inventory = False
+            self.show_help = False
+            self._throw_previous_pause = self.paused
+            self._begin_throw(key)
+            return
+        if is_seed(key):
+            self.show_inventory = False
+            self.show_help = False
+            self._throw_previous_pause = self.paused
+            self._begin_throw(key)
             return
         if key in ("identify", "upgrade_scroll", "remove_curse"):
             # The three scrolls open their own menu, so the 2 second rule and
@@ -4040,26 +4205,31 @@ class Game:
         player = self.player
         if player is None or self.state != "playing":
             return
-        if player.hero_class != "harcos":
-            self.notify("A Tengu maszkja csak a Harcos sorsát fordíthatja meg.")
-            self.log.add("A Tengu maszkja csak a Harcoson segít.", "system")
+        paths = subclass_choices(player.hero_class)
+        if not paths:
+            if player.hero_class in SUBCLASSES:
+                self.notify("Az utadat már kiválasztottad.")
+            else:
+                self.notify(f"A(z) {player.class_name} útjai még készülnek - "
+                            "a maszk megmarad.")
             return
         if player.item_count("tengu_mask") <= 0:
             return
         self.show_choice_popup(
             "Tengu maszkja",
-            "A maszk feloldja a Harcos rejtett útját. Válassz: Gladiátor vagy "
-            "Kensai. A döntés végleges, és a maszk füstként eltűnik.",
-            (("gladiator", "Gladiátor"), ("kensai", "Kensai"),
-             ("cancel", "Mégse")),
+            f"A maszk feloldja a(z) {player.class_name} rejtett útját. Válassz: "
+            f"{paths[0].name} vagy {paths[1].name}. A döntés végleges, és a "
+            "maszk füstként eltűnik.",
+            (*((path.key, path.name) for path in paths), ("cancel", "Mégse")),
             handler=self._on_mask_choice,
         )
 
     def _on_mask_choice(self, action: str) -> None:
-        if action not in ("gladiator", "kensai"):
-            return
         player = self.player
-        if player is None or not player.consume("tengu_mask"):
+        if player is None or action not in {
+                path.key for path in subclass_choices(player.hero_class)}:
+            return
+        if not player.consume("tengu_mask"):
             return
         if not player.become_subclass(action):
             return
@@ -4078,6 +4248,151 @@ class Game:
         if player.proficiency_points > 0:
             player.proficiency_pending = True
             self._open_proficiency_menu()
+
+    # ------------------------------------------------------------------
+    # Skill tree window
+    # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Alchemy pot: three seeds in, one potion out
+    # ------------------------------------------------------------------
+    POT_RANGE = 1.75
+
+    def _reset_alchemy(self) -> None:
+        self.alchemy_open = False
+        self.alchemy_slots: list[str] = []
+        self.alchemy_result: str | None = None
+
+    def _pot_at(self, world):
+        """The pot under a world point; only once the hero has seen it."""
+        tile = (int(world[0] // TILE), int(world[1] // TILE))
+        return tile if tile in self.level.explored \
+            and tile in alchemy.pots(self.level) else None
+
+    def _pot_nearby(self):
+        return next((pot for pot in alchemy.pots(self.level) if self.player.distance_to(
+            ((pot[0] + 0.5) * TILE, (pot[1] + 0.5) * TILE)) <= self.POT_RANGE * TILE), None)
+
+    def _walk_to_pot(self, pot) -> None:
+        if self._pot_nearby() == pot:
+            self._open_alchemy()
+            return
+        # The pot itself is solid: go to the closest free tile beside it.
+        beside = [((pot[0] + ox + 0.5) * TILE, (pot[1] + oy + 0.5) * TILE)
+                  for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        beside = [spot for spot in beside
+                  if self.level.can_stand(*spot, self.player.radius)]
+        for spot in sorted(beside, key=self.player.distance_to):
+            self._set_path(spot, ("pot", pot))
+            if self.path:
+                return
+
+    def _open_alchemy(self) -> None:
+        if self.alchemy_open or self.player is None or self.state != "playing":
+            return
+        self._clear_path()
+        self._reset_alchemy()
+        self.alchemy_open = True
+        self._sfx("ui_click", 0.55)
+
+    def _close_alchemy(self) -> None:
+        # Seeds in the pot never left the backpack, so nothing is lost.
+        self._reset_alchemy()
+        self._sfx("ui_click", 0.45)
+
+    def _click_alchemy(self, pos) -> None:
+        action, value = next((what for rect, what in reversed(self.hud.alchemy_rects)
+                              if rect.collidepoint(pos)), (None, None))
+        slots = self.alchemy_slots
+        if action == "add":
+            if len(slots) < alchemy.SEEDS_NEEDED \
+                    and slots.count(value) < self.player.item_count(value):
+                slots.append(value)
+                self.alchemy_result = None
+                self._sfx("ui_click", 0.5)
+        elif action == "remove":
+            if value < len(slots):
+                slots.pop(value)
+                self._sfx("ui_click", 0.45)
+        elif action == "clear":
+            slots.clear()
+        elif action == "brew":
+            self._brew()
+        elif action == "close":
+            self._close_alchemy()
+
+    def _brew(self) -> None:
+        potion = alchemy.brew(self.engine, self.player, self.alchemy_slots)
+        if potion is None:
+            self.notify("Három mag kell a főzéshez.")
+            return
+        name = item_display_name(potion, self.player)
+        self.alchemy_result = potion
+        # The same mixture stays in the pot while there are seeds for it.
+        if not alchemy.can_afford(self.player, self.alchemy_slots):
+            self.alchemy_slots = []
+        self._sfx("drink", 0.7)
+        self.log.add(f"Főzés: {name}.", "loot")
+
+    def _open_talent_menu(self) -> None:
+        if self.talent_menu or self.player is None or self.state != "playing":
+            return
+        self._talent_previous_pause = self.paused
+        self.talent_menu = True
+        self.talent_selected = None
+        self.talent_tip = None
+        self.paused = True
+
+    def _close_talent_menu(self) -> None:
+        self.talent_menu = False
+        self.talent_tip = None
+        self.paused = self._talent_previous_pause
+
+    def _click_talent_menu(self, pos, button: int = 1) -> None:
+        """Left click selects or learns, right click shows the details."""
+        if button == 3:
+            key = next((name for rect, name in self.hud.talent_rects
+                        if rect.collidepoint(pos)), None)
+            shown = self.talent_tip[0] if self.talent_tip else None
+            self.talent_tip = (key, tuple(pos)) if key and key != shown else None
+            return
+        self.talent_tip = None
+        if button != 1:
+            return
+        if self.hud.talent_close_rect.collidepoint(pos):
+            self._close_talent_menu()
+        elif self.hud.talent_learn_rect.collidepoint(pos):
+            self._learn_selected_talent()
+        else:
+            for rect, key in self.hud.talent_rects:
+                if rect.collidepoint(pos):
+                    self.talent_selected = key
+                    break
+
+    def _learn_selected_talent(self) -> int:
+        """Spend a point on the selected talent (final)."""
+        key = self.talent_selected or ""
+        rank = self.player.learn_talent(key) if self.player is not None else 0
+        if not rank:
+            return 0
+        talent = TALENTS[key]
+        self.log.add(f"Képesség: {talent.name} +{rank} - {talent.ranks[rank - 1]}.",
+                     "system")
+        if talent.active and rank == 1 and key not in self.player.quick_slots:
+            self.notify(f"{talent.name}: tartsd nyomva az 1-6 gombok egyikét, "
+                        "és tedd gyorshelyre.")
+        else:
+            self.notify(f"{talent.name} +{rank}")
+        return rank
+
+    def _can_strike(self, target, style) -> bool:
+        """In weapon reach, or within a prepared Bérgyilkos' shadow blink."""
+        if self.engine.in_reach(self.player, target, style):
+            return True
+        blink = talents.blink_range(self.player)
+        return bool(blink and not style.ranged
+                    and self.player.distance_tiles(target) <= blink + style.reach
+                    and self.level.has_los((self.player.x, self.player.y),
+                                           (target.x, target.y)))
 
     def _use_combo(self, index: int) -> bool:
         if self.player is None or self.engine is None or self.state != "playing":
@@ -4183,6 +4498,7 @@ class Game:
             self.log.add("Nincs nálad átoktörő tekercs.", "system")
             return
         self.player.note_consumed()
+        talents.scroll_read(self.engine, self.player, "remove_curse")
         result = self.player.break_curse(key)
         if result is None:
             self._close_curse_menu()
@@ -4262,6 +4578,7 @@ class Game:
             self.log.add("Nincs nálad azonosítás tekercs.", "system")
             return
         player.note_consumed()
+        talents.scroll_read(self.engine, player, "identify")
         base = split_upgrade(key)[0]
         if base in POTION_KEYS:
             player.identify_potion(base)
@@ -4312,8 +4629,9 @@ class Game:
 
     def _begin_throw(self, key: str) -> None:
         """Pick the draught, then click the floor tile to shatter it on."""
-        if self.player is None or not is_throwable_potion(key) or \
-                self.player.item_count(key) <= 0:
+        if self.player is None or not (is_throwable_potion(key) or is_wand(key)
+                                          or is_seed(key)) \
+                or self.player.item_count(key) <= 0:
             self._close_throw_menu()
             return
         self.throw_menu = False
@@ -4330,6 +4648,14 @@ class Game:
         key = self.throw_aim
         if player is None or key is None or world is None:
             return False
+        if is_wand(key):
+            self._cancel_throw_aim()
+            return wands.zap(self.engine, key, world)
+        if is_seed(key):
+            thrown = plants.throw_seed(self.engine, key, world)
+            if thrown:
+                self._cancel_throw_aim()
+            return thrown
         distance = math.hypot(world[0] - player.x, world[1] - player.y)
         if distance > self.THROW_RANGE_TILES * TILE:
             self.notify("Túl messze (max 8 csempe).")
@@ -4366,7 +4692,8 @@ class Game:
         if kind != "weapon" and key not in self.player.inventory:
             self._close_upgrade_menu()
             return
-        current = (self.player.weapon_upgrade(key) if kind == "weapon"
+        current = (split_upgrade(key)[1] if kind == "wand" else
+                   self.player.weapon_upgrade(key) if kind == "weapon"
                    else self.player.armor_upgrade(key))
         if is_cursed(key):
             # The Upgrade scroll has a 33% chance to shatter the curse; on a
@@ -4377,6 +4704,7 @@ class Game:
                     self.log.add("Nincs nálad fejlesztési tekercs.", "system")
                     return
                 self.player.note_consumed()
+                talents.scroll_read(self.engine, self.player, "upgrade_scroll")
                 result = self.player.break_curse(key)
                 if result is not None:
                     new_key, curse, level = result
@@ -4400,7 +4728,13 @@ class Game:
             self.log.add("Nincs nálad fejlesztési tekercs.", "system")
             return
         self.player.note_consumed()
-        if kind == "weapon":
+        talents.scroll_read(self.engine, self.player, "upgrade_scroll")
+        if kind == "wand":
+            level = self.player.upgrade_wand(key)
+            name = WANDS[split_upgrade(key)[0]].name
+            perfect = (f"erősebb hatás, töltés "
+                       f"{recharge_time(self.player.last_upgraded_key):.2f} mp")
+        elif kind == "weapon":
             level = self.player.upgrade_weapon(key)
             name = WEAPONS[self.player.gear_base(key)].name
             perfect = "sebzés és találat javul"
@@ -4437,6 +4771,10 @@ class Game:
             self._use_item(order[1])
         elif kind == "throw_weapon":
             self._throw_weapon(order[1], order[2])
+        elif kind == "seed":
+            plants.throw_seed(self.engine, order[1], order[2])
+        elif kind == "zap":
+            wands.zap(self.engine, order[1], order[2])
         elif kind == "equip":
             # The queued equip keeps the automatic shield stow and the cursed
             # shield popup of the live path.
@@ -4483,6 +4821,7 @@ class Game:
                 self.paused = False
                 self._clear_path()
                 self.audio.stop_menu()
+                self._start_transition("load")
                 self.notify(f"Betöltve: {data.class_name}, {data.floor}. szint")
         elif action == "resume":
             self.show_menu = False
@@ -4739,6 +5078,7 @@ class Game:
         return True
 
     def to_main_menu(self) -> None:
+        self.transition = None
         self.mode = "menu"
         self.state = "menu"
         self.show_menu = False
@@ -4769,6 +5109,12 @@ class Game:
         self._transition_cooldown = max(0.0, self._transition_cooldown - dt)
         if self.mode == "menu":
             self.menu.update(dt)
+            return
+        if self.transition is not None:
+            self.mouse_pos = self._mouse_logical()
+            self.transition.update(dt)
+            if self.transition.done:
+                self.transition = None
             return
         # The star swarms keep hovering around the unread signs.
         self.sign_popup.update(dt)
@@ -4821,7 +5167,9 @@ class Game:
         # A Kensai with unspent proficiency points gets the allocation popup
         # as soon as no other panel is in the way.
         if (self.player is not None and self.player.proficiency_points > 0
-                and not self.proficiency_menu and not self.paused
+                and not self.proficiency_menu and not self.talent_menu
+                and not self.alchemy_open
+                and not self.paused
                 and not (self.show_inventory or self.show_help or self.show_menu
                          or self.upgrade_menu or self.curse_menu
                          or self.identify_menu or self.throw_menu
@@ -4831,6 +5179,7 @@ class Game:
             self._open_proficiency_menu()
         if (self.paused or self.show_inventory or self.show_help or self.show_menu
                 or self.upgrade_menu or self.curse_menu or self.proficiency_menu
+                or self.talent_menu or self.alchemy_open
                 or self.identify_menu
                 or self.throw_menu or self.throw_aim is not None
                 or self.quit_confirm or self.shop_open
@@ -4854,10 +5203,17 @@ class Game:
         self._update_well()
         self._update_shop()
         self.engine.update(dt)
+        if self.engine.hero_fall:
+            # Thrown over the rim by his own blast wave.
+            self.engine.hero_fall = False
+            if self.player.alive:
+                self._jump_into_chasm()
+                return
         self._maybe_start_boss_cutscene()
         if self.viewer_active:
             self.viewer.enforce()
-        self._update_hunger(dt)
+        if not plants.bubble_active(self.engine):
+            self._update_hunger(dt)
         self._collect_loot()
         self._check_transition()
         self._camera_manual = max(0.0, self._camera_manual - dt)
@@ -5249,12 +5605,15 @@ class Game:
         if math.hypot(self.player.x - self.level.stairs[0],
                       self.player.y - self.level.stairs[1]) < 20:
             if self.floor == 15 and not self.level.exit_locked:
-                # DM-300 exit: fade to black and hand off to floor 21.
+                # DM-300 exit: fade to black, then the dwarven city begins.
                 self._transition_cooldown = 0.6
-                self._begin_descent_cutscene(21)
+                self._begin_descent_cutscene(self.floor + 1)
                 return
             self.log.add(f"Lejártál a {self.floor + 1}. szintre.", "system")
+            first = not self._floor_known(self.floor + 1)
             self.load_floor(self.floor + 1)
+            self._sfx("descend", 0.8)
+            self._start_transition("descend", first)
         elif self.level.exit_locked and self._stairs_note_cooldown <= 0:
             self._stairs_note_cooldown = 3.0
 
@@ -5578,7 +5937,9 @@ class Game:
             if not cs.get("loaded") and cs["timer"] >= float(cs.get("load_at", 0.95)):
                 cs["loaded"] = True
                 target = int(cs.get("target", min(26, self.floor + 1)))
+                first = not self._floor_known(target)
                 self.load_floor(target)
+                self._start_transition("descend", first)
                 self.cutscene = cs
                 self._transition_cooldown = 1.2
                 self.log.add("Megérkeztél a Dwarf City kapujába.", "system")
@@ -5676,7 +6037,7 @@ class Game:
             return "arrow"
         if self._shop_keeper_at(ui_pos):
             return "pointer"
-        if self._sign_at(ui_pos) is not None:
+        if self._sign_at(ui_pos) is not None or self._pot_at(world) is not None:
             return "pointer"
         if self.level.tile_at_px(world[0], world[1]) == CHASM:
             return "pointer"
@@ -5788,6 +6149,12 @@ class Game:
             self._cursor_kind = "arrow"
             self._draw_cursor()
             return
+        if self.transition is not None and self.transition.phase != "out":
+            # The new floor stays hidden: no need to draw it underneath.
+            self.transition.draw(self.canvas, self._mouse_canvas())
+            self._cursor_kind = "arrow"
+            self._draw_cursor()
+            return
         ui = self._begin_ui_surface()
         hover = self.hover_target if self.state == "playing" else None
         if hover is not None and not self._enemy_visible(hover):
@@ -5846,8 +6213,32 @@ class Game:
                 fade = self._fade_surface = pygame.Surface(size, pygame.SRCALPHA)
             fade.fill((0, 0, 0, fade_alpha))
             self.canvas.blit(fade, (0, 0))
+        if self.transition is not None:
+            self.transition.draw(self.canvas, self._mouse_canvas())
         self._cursor_kind = self._cursor_state()
         self._draw_cursor()
+
+    def _present_in_bands(self, cw: int, ch: int, ww: int, wh: int) -> bool:
+        """Scale four bands of the picture at once on four threads.
+
+        pygame lets other threads run while it scales.  Every band also reads
+        the first row of the next one, so the bands meet without a seam.
+        """
+        bands = 4
+        if ch % bands or wh % bands or wh <= ch or (os.cpu_count() or 1) < bands:
+            return False
+        pool = self._present_pool
+        if pool is None:
+            pool = self._present_pool = ThreadPoolExecutor(bands, "present")
+        src, dst = ch // bands, wh // bands
+        jobs = []
+        for band in range(bands):
+            rows = src + (band < bands - 1)
+            jobs.append((self.canvas.subsurface((0, band * src, cw, rows)),
+                         (ww, dst),
+                         self.screen.subsurface((0, band * dst, ww, dst))))
+        list(pool.map(lambda job: pygame.transform.smoothscale(*job), jobs))
+        return True
 
     def present(self) -> None:
         ww, wh = self.screen.get_size()
@@ -5863,7 +6254,8 @@ class Game:
         # about 1.9 ms per frame at 1280x720 -> 1920x1080.  Keep the buffered
         # path as a fallback for display surfaces without a matching format.
         try:
-            pygame.transform.smoothscale(self.canvas, (ww, wh), self.screen)
+            if not self._present_in_bands(cw, ch, ww, wh):
+                pygame.transform.smoothscale(self.canvas, (ww, wh), self.screen)
             return
         except (pygame.error, TypeError, ValueError):
             pass

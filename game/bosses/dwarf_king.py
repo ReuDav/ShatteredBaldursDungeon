@@ -1,11 +1,18 @@
 """Floor 20 - A Törp Király (SPD Dwarf King inspired).
 
 * exactly 400 HP
-* starts on his throne behind a Life Link shield: invulnerable (grey HP bar),
-  cannot attack, and pink necromancer-like Life Link beams tie him to his
-  four royal guards.  The beams vanish the moment a guard dies or the king
-  changes phase; when all four guards fall the shield breaks and he becomes
-  vulnerable (red HP bar) again.
+* starts on his throne behind a shield: direct blows do nothing (grey HP bar)
+  and he cannot attack.  The shield breaks when his first four royal ghouls
+  have fallen or when Life Link damage drives him into the second phase.
+* never more than four minions at once; a corpse that will rise again and a
+  summon that is still being cast both count.
+* Life Link: at most two living minions are tied to the king by a pink beam,
+  and every blow of the hero against a linked minion wounds the king as well.
+* every summon is telegraphed on its own tile for two seconds: bones hopping
+  out of the ground (ghoul), poison-green lights (monk) or a black curse
+  (warlock).  That includes the opening wave, which rises one by one.
+* roster: 4 ghouls -> 3 ghouls + monk -> 2 ghouls + monk + warlock; in the
+  last phase one random minion every 7.5 seconds.
 * four phases, each one faster and more aggressive than the last
 * royal ghouls rise from their corpses (the engine handles the revival)
 * from the third phase on the king moves around his arena and the floor
@@ -28,6 +35,20 @@ class DwarfKing(Boss):
     GUARD_COUNT = 4
     # (health fraction, phase number) - crossed once, in order.
     PHASES = ((0.75, 2), (0.50, 3), (0.25, 4))
+    MAX_MINIONS = 4
+    MAX_LIFE_LINKS = 2
+    OMEN_SECONDS = 2.0
+    SUMMON_INTERVAL = 3.0
+    FINAL_SUMMON_INTERVAL = 7.5
+    MINION_KEYS = ("dwarf_monk", "dwarf_warlock", "royal_ghoul")
+    ROSTERS = {
+        1: {"royal_ghoul": 4},
+        2: {"dwarf_monk": 1, "royal_ghoul": 3},
+        3: {"dwarf_monk": 1, "dwarf_warlock": 1, "royal_ghoul": 2},
+    }
+    SUMMON_NAMES = {"royal_ghoul": "csontok mozdulnak a földben",
+                    "dwarf_monk": "méregzöld fények gyúlnak",
+                    "dwarf_warlock": "fekete átok gomolyog"}
 
     def __init__(self, x: float, y: float, floor: int = 20) -> None:
         super().__init__(
@@ -48,17 +69,21 @@ class DwarfKing(Boss):
             xp=20,
             traits=("humanoid", "royal"),
         )
-        self.summon_timer = 5.0
+        self.summon_timer = 1.0
+        # Telegraphed summons: {key, x, y, age, delay}, drawn by the renderer.
+        self.summon_omens: list[dict] = []
+        self.guards_summoned = 0
+        self.court_called = False
+        self._link_damage = False
         self.aura_timer = 3.0
         self.move_timer = 6.0
         self.phase_two_done = False
         self.phase_three_done = False
         self.phase_four_done = False
-        # Throne shield + Life Link to the four royal guards.
+        # Throne shield; the first four royal ghouls are its guards.
         self.guards: list = []
         self.life_links: list = []
         self.throne_shielded = True
-        self._guards_raised = False
         self.no_attack = True
         self.immobile = True
         # Throne lock: while the shield is active the king is pinned to the
@@ -78,16 +103,18 @@ class DwarfKing(Boss):
         return self.throne_shielded
 
     def damage_multiplier(self) -> float:
-        return 0.0 if self.throne_shielded else 1.0
+        return 0.0 if self.throne_shielded and not self._link_damage else 1.0
 
     def clamp_damage(self, amount: float) -> int:
         """Stop every hit exactly on the next phase threshold.
 
         This is what makes God Mode (and any huge blow) walk through the
         75 / 50 / 25 % phase breakpoints instead of killing the king in one
-        hit. While the throne shield stands, every hit is swallowed.
+        hit. While the throne shield stands, every direct hit is swallowed.
         """
-        if self.throne_shielded or self.summons_locked or not self.alive:
+        if self.summons_locked or not self.alive:
+            return 0
+        if self.throne_shielded and not self._link_damage:
             return 0
         if amount <= 0:
             return 0
@@ -121,17 +148,121 @@ class DwarfKing(Boss):
             return False
         return super().move(level, dx, dy, dt)
 
-    def _spawn_minion(self, engine, radius: float):
-        """Summon one royal ghoul unless the king is dead/locked."""
+    # --- minions ---------------------------------------------------------
+    def _minions(self, engine) -> list:
+        return [e for e in engine.level.entities
+                if e.alive and getattr(e, "template_key", "") in self.MINION_KEYS]
+
+    def _minion_counts(self, engine) -> dict[str, int]:
+        """Living, rising and still-forming minions by kind."""
+        counts = dict.fromkeys(self.MINION_KEYS, 0)
+        for minion in self._minions(engine):
+            counts[minion.template_key] += 1
+        for corpse in getattr(engine.level, "corpses", ()):
+            if getattr(corpse, "monster_key", "") in counts:
+                counts[corpse.monster_key] += 1
+        for omen in self.summon_omens:
+            counts[omen["key"]] += 1
+        return counts
+
+    def _next_minion(self, engine) -> str | None:
+        """Which kind to call now, or ``None`` while the court is complete."""
+        counts = self._minion_counts(engine)
+        if sum(counts.values()) >= self.MAX_MINIONS:
+            return None
+        if self.throne_shielded and self.guards_summoned >= self.GUARD_COUNT:
+            return None
+        if self.phase >= 4:
+            return engine.rng.choice(self.MINION_KEYS)
+        for key in self.MINION_KEYS:
+            if counts[key] < self.ROSTERS[self.phase].get(key, 0):
+                return key
+        return None
+
+    def _begin_summon(self, engine, key: str) -> dict | None:
+        """Mark a tile; the minion climbs out when the omen has run its time."""
         if not self.alive or self.summons_locked:
             self.minion_spawns_blocked += 1
             return None
-        return engine.spawn_near("royal_ghoul", self.x, self.y, radius,
-                                 force_in_fov=True)
+        spot = None
+        for _ in range(30):
+            angle = engine.rng.uniform(0.0, math.tau)
+            reach = engine.rng.uniform(1.8, 4.2) * TILE
+            px = (int((self.x + math.cos(angle) * reach) // TILE) + 0.5) * TILE
+            py = (int((self.y + math.sin(angle) * reach) // TILE) + 0.5) * TILE
+            if not engine.level.can_stand(px, py, 11):
+                continue
+            if any(math.hypot(o["x"] - px, o["y"] - py) < TILE
+                   for o in self.summon_omens):
+                continue
+            if any(e.alive and math.hypot(e.x - px, e.y - py) < 24.0
+                   for e in engine.level.entities):
+                continue
+            spot = (px, py)
+            break
+        if spot is None:
+            return None
+        omen = {"key": key, "x": spot[0], "y": spot[1], "age": 0.0,
+                "delay": self.OMEN_SECONDS}
+        self.summon_omens.append(omen)
+        engine.log.add(f"Törp Király: {self.SUMMON_NAMES[key]}.", "boss")
+        return omen
+
+    def _update_summons(self, dt: float, engine) -> None:
+        for omen in list(self.summon_omens):
+            omen["age"] += dt
+            if omen["age"] < omen["delay"]:
+                continue
+            self.summon_omens.remove(omen)
+            minion = engine.spawn_monster(omen["key"], omen["x"], omen["y"],
+                                          force_in_fov=True, validate_fov=False)
+            if minion is None:
+                continue
+            # The court always knows where the intruder is.
+            minion.aggro = True
+            minion.provoked = True
+            if self.throne_shielded:
+                self.guards.append(minion)
+                self.guards_summoned += 1
+        self.summon_timer -= dt
+        if self.summon_timer > 0.0:
+            return
+        key = self._next_minion(engine)
+        if key is None or self._begin_summon(engine, key) is None:
+            self.summon_timer = 0.5
+            return
+        self.summon_timer = (self.FINAL_SUMMON_INTERVAL if self.phase >= 4
+                             else self.SUMMON_INTERVAL)
+
+    # --- Life Link -------------------------------------------------------
+    def _update_life_links(self, engine) -> None:
+        """Keep the beams on up to two living minions."""
+        minions = self._minions(engine)
+        links = [m for m in self.life_links if m in minions]
+        for minion in minions:
+            if len(links) >= self.MAX_LIFE_LINKS:
+                break
+            if minion not in links:
+                links.append(minion)
+        self.life_links = links
+
+    def on_minion_damaged(self, engine, minion, dealt: int, source) -> None:
+        """The hero wounded a linked minion: the king bleeds with it."""
+        if dealt <= 0 or not self.alive or minion not in self.life_links \
+                or getattr(source, "team", "enemy") == self.team:
+            return
+        self._link_damage = True
+        try:
+            shared = engine.apply_damage(self, dealt, "necrotic", source, show=False)
+        finally:
+            self._link_damage = False
+        if shared > 0:
+            engine.add_floating(self.x, self.y - 34, f"-{shared}", (236, 110, 210))
+            engine.log.add(f"Life Link: a Törp Király is sérül ({shared}).", "boss")
 
     def phase_label(self) -> str:
         if self.throne_shielded:
-            return f"Trón-pajzs · {len(self.life_links)}/4 őr"
+            return f"Trón-pajzs · {self.guards_left()}/4 őr"
         return f"{self.phase}. fázis"
 
     def setup(self, engine) -> None:
@@ -153,86 +284,41 @@ class DwarfKing(Boss):
         if log is not None:
             log.add(f"[boss] Törp Király trónzár: ({self.throne_tile[0]}, "
                     f"{self.throne_tile[1]}) - pajzs alatt mozdulatlan.", "boss")
-        self._raise_guards(engine)
 
-    def _raise_guards(self, engine) -> None:
-        if self._guards_raised or not self.alive or self.summons_locked:
-            return
-        self._guards_raised = True
-        guards = []
-        # Spread the four royal ghouls on a ring around the throne so the
-        # pink Life Link beams read as real rays instead of one bright knot.
-        spawn_monster = getattr(engine, "spawn_monster", None)
-        level = getattr(engine, "level", None)
-        can_stand = getattr(level, "can_stand", None)
-        targets = []
-        if callable(spawn_monster) and callable(can_stand):
-            king_tx = int(self.x // TILE)
-            king_ty = int(self.y // TILE)
-            for ox, oy in ((2, 0), (-2, 0), (0, 2), (0, -2),
-                           (2, 2), (-2, 2), (2, -2), (-2, -2),
-                           (3, 0), (-3, 0), (0, 3), (0, -3)):
-                px, py = (king_tx + ox + 0.5) * TILE, (king_ty + oy + 0.5) * TILE
-                if can_stand(px, py, 11):
-                    targets.append((px, py))
-                    if len(targets) >= self.GUARD_COUNT:
-                        break
-        for index in range(self.GUARD_COUNT):
-            if index < len(targets):
-                guard = spawn_monster("royal_ghoul", *targets[index])
-            else:
-                guard = engine.spawn_near("royal_ghoul", self.x, self.y, 3.5,
-                                          force_in_fov=True)
-            if guard is None:
-                continue
-            guard.life_linked = True
-            guards.append(guard)
-        self.guards = guards
-        self.life_links = list(guards)
-        if guards:
-            engine.log.add("Törp Király a trónon - 4 őr, Life Link, sebezhetetlen.",
-                           "boss")
+    def guards_left(self) -> int:
+        """Guards still to beat before the throne shield breaks."""
+        return self.GUARD_COUNT - self.guards_summoned + len(self.guards)
 
     def _break_throne_shield(self, engine) -> None:
         self.throne_shielded = False
         self.no_attack = False
         self.immobile = False
-        self.life_links = []
-        engine.log.add("Négy őr elesett - a király sebezhető!", "boss")
+        self.guards = []
+        engine.log.add("A trón pajzsa összetört - a király sebezhető!", "boss")
         engine.add_floating(self.x, self.y - 40, "A KIRÁLY SEBEZHETŐ!",
                             (236, 196, 110))
         if hasattr(engine, "add_burst"):
             engine.add_burst(self.x, self.y, (236, 110, 210), life=1.0,
                              radius=3.0)
 
-    def _ghouls(self, engine) -> list:
-        return [e for e in engine.level.entities
-                if e.alive and getattr(e, "template_key", "") in ("royal_ghoul",
-                                                                  "ghoul_dwarf")]
-
     def _enter_phase(self, engine, phase: int) -> None:
         self.phase = phase
-        # Phase change immediately clears every Life Link beam.
-        self.life_links = []
         if not self.alive or self.summons_locked:
             return
+        if self.throne_shielded:
+            self._break_throne_shield(engine)
+        self.summon_timer = min(self.summon_timer, 1.0)
         if phase == 2:
-            engine.log.add("Törp Király 2. fázis.", "boss")
-            for _ in range(2):
-                self._spawn_minion(engine, 3.5)
+            engine.log.add("Törp Király 2. fázis: szerzetest hív.", "boss")
             self.speed = 2.7
         elif phase == 3:
-            engine.log.add("Törp Király 3. fázis: aura.",
+            engine.log.add("Törp Király 3. fázis: aura, szerzetes és varázsló.",
                            "boss")
-            for _ in range(3):
-                self._spawn_minion(engine, 4.0)
             self.speed = 3.0
             if self.attack is not None:
                 self.attack = dataclasses.replace(self.attack, cooldown=1.05)
         elif phase == 4:
             engine.log.add("Törp Király 4. fázis!", "boss")
-            for _ in range(4):
-                self._spawn_minion(engine, 4.5)
             self.speed = 3.35
             if self.attack is not None:
                 self.attack = dataclasses.replace(self.attack, dice=Dice(2, 10, 5),
@@ -251,37 +337,25 @@ class DwarfKing(Boss):
         if self.throne_shielded:
             self._pin_to_throne()
 
-        phase_before = self.phase
         for threshold, phase in self.PHASES:
             if self.phase < phase and self.hp <= self.max_hp * threshold:
                 self._enter_phase(engine, phase)
                 break
 
-        # Throne shield: prune dead guards at once and rebuild the Life Link
-        # list from the living ones.  A phase change above cleared the beams
-        # for this tick; while the shield stands the beams stay on the dead
-        # guard's removal the moment it falls.
-        if self.throne_shielded:
-            self.guards = [g for g in self.guards
-                           if getattr(g, "alive", False)
-                           and g in engine.level.entities]
-            if self.phase == phase_before:
-                self.life_links = list(self.guards)
-            else:
-                self.life_links = []
-            if not self.guards:
-                self._break_throne_shield(engine)
-            else:
+        # The court gathers only once the king has seen the hero.
+        if not self.court_called:
+            if self.throne_shielded and not self.sees_player(engine):
                 return
+            self.court_called = True
+        self._update_summons(dt, engine)
+        self._update_life_links(engine)
 
-        # Continually raises the dead, but the living ghouls stay capped.
-        limit = 4 + self.phase
-        self.summon_timer -= dt
-        if self.summon_timer <= 0:
-            self.summon_timer = max(4.0, 8.0 - self.phase)
-            if len(self._ghouls(engine)) < limit:
-                self._spawn_minion(engine, 4.0)
-                engine.log.add("Törp Király: új ghoul.", "boss")
+        if self.throne_shielded:
+            self.guards = [g for g in self.guards if getattr(g, "alive", False)
+                           and g in engine.level.entities]
+            if self.guards_left() > 0:
+                return
+            self._break_throne_shield(engine)
 
         # Phase 3+: arena movement.  The king closes distance with a short
         # royal charge and leaves a shockwave where he lands.
@@ -335,6 +409,7 @@ class DwarfKing(Boss):
 
     def on_death(self, engine) -> None:
         self.life_links = []
+        self.summon_omens = []
         # Post-death summon lock: cancel every timer, corpse revival and
         # spawn request. No royal ghoul may appear after the king falls.
         self.summons_locked = True

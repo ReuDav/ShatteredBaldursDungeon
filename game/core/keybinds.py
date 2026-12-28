@@ -33,6 +33,7 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("camera_zoom_out", "Kamera távolabb", pygame.K_PAGEDOWN),
     ("camera_mode", "Kamera követő/szabad váltás", pygame.K_v),
     ("inventory", "Hátizsák", pygame.K_i),
+    ("talents", "Képességfa", pygame.K_k),
     ("log_filter", "Naplószűrő", pygame.K_l),
     ("swap_weapon", "Fegyvercsere", pygame.K_q),
     ("help", "Súgó", pygame.K_F1),
@@ -56,7 +57,7 @@ KEY_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
      ("camera_left", "camera_right", "camera_zoom_in", "camera_zoom_out",
       "camera_mode")),
     ("system", "Rendszer és napló",
-     ("inventory", "log_filter", "help", "menu")),
+     ("inventory", "talents", "log_filter", "help", "menu")),
 )
 
 

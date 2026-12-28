@@ -103,7 +103,7 @@ ITEM_LORE.update({
     "plate": "A nehéz lemezvért kiváló védelmet nyújt, de komoly erő kell a viseléséhez.",
     "full_plate": "A fejtől térdig érő, domborított lemezvért a csatatér ura, ha a hős bírja a súlyát.",
     "epic_armor": "Az ősi rúnákkal erősített epikus vért fénye a vándor erejét is növeli.",
-    "horned_helmet": "A Szarvas sisak ezüst búrája és ívelt csontszarvai a Baldur's Gate-i hősöket idézik, és a fej védelmét szolgálják.",
+    "horned_helmet": "Az északi zsoldosok viseltek ilyet, akik szerint a szarvak elijesztik a rossz szellemeket. A kardcsapást mindenesetre félrevezetik, és aki alatta áll, egy fejjel magasabbnak látszik.",
 })
 
 ITEM_LORE.update({
@@ -152,6 +152,34 @@ ITEM_LORE.update({
     "diamond_key": "A gyémántkulcs hideg, metszett fogazata a gyémántzárba simul, és a titkos szobát nyitja.",
     "ankh": "Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy. 20/20 Harmatfoliával megáldva fehér fénnyel villog, és halálkor az egész szint érintetlen marad, 70-100% életerővel és 5 mp halhatatlansággal.",
     "dew_vial": "A Harmatfiola a magas fűben összegyűlt harmatcseppeket őrzi. Minden letaposott fűcsomó 10% eséllyel ad egy Harmatcseppet, legfeljebb 20/20-ig. Megivása a töltet arányában gyógyít, 20/20-nál pedig megáld egy Ankhot.",
+})
+
+
+ITEM_LORE.update({
+    "seed_sungrass": "A kérge meleg, mintha délutáni nap sütné.",
+    "seed_fadeleaf": "Ha nem figyelsz rá, mindig a zsebed másik sarkában bukkan fel.",
+    "seed_icecap": "Zúzmara lepi, és a kesztyűdhöz fagy, ha sokáig fogod.",
+    "seed_firebloom": "Parázslik belül, ezért ne tartsd a tekercseid mellett.",
+    "seed_sorrowmoss": "Keserű illata van, és a rágcsálók messze elkerülik.",
+    "seed_swiftthistle": "Olyan gyorsan pörög a tenyereden, hogy alig látni.",
+    "seed_blindweed": "Fehér, mint a hó, és hosszan nézve könnyezni kezd tőle a szem.",
+    "seed_stormvine": "Elengedve nem esik le, csak lassan lebeg a padló felé.",
+    "seed_earthroot": "Nehezebb, mint amilyennek látszik, és földszaga van.",
+    "seed_mageroyal": "A gyógyítók aranyat adtak érte, mert minden méreg fél tőle.",
+    "seed_starflower": "Fekete héján apró fénypontok gyúlnak, ha éjfél közeleg.",
+    "wand_magic_missile": "Az ezüst villába fogott csillag halkan zúg, ha közel a célpont.",
+    "wand_fireblast": "A bronzcsészében sosem alszik ki a láng, a nyele mégis hűvös marad.",
+    "wand_frost": "A hópehely alakú kristályon a lehelet is zúzmarává dermed.",
+    "wand_lightning": "Két rézrúd között ugrál a szikra, ezért esőben nem ajánlott lengetni.",
+    "wand_disintegration": "A fekete karmok közti szem mögött nincs semmi, és ez a semmi éhes.",
+    "wand_prismatic_light": "Az üvegprizma a mélység sötétjében is őrzi a nappal minden színét.",
+    "wand_corrosion": "A bura alján bugyogó savtól a foglalat is zöldre mart.",
+    "wand_living_earth": "A mohos kő lassan lélegzik, mintha a hegy szíve dobogna benne.",
+    "wand_blast_wave": "Az acélgyűrűk között megfeszül a levegő, és csak a parancsra vár.",
+    "wand_corruption": "Az apró koponya suttog, és mindig tudja, kinek mi a gyengéje.",
+    "wand_warding": "A lebegő szem sosem pislog, és mindig a gazdája hátát figyeli.",
+    "wand_regrowth": "A levágott ágon évszázadok óta minden reggel új bimbó nyílik.",
+    "wand_transfusion": "Az aranytövisek között egy szív ver, és mindig valaki másért.",
 })
 
 

@@ -304,6 +304,8 @@ class TestCameraModes(unittest.TestCase):
         self.assertAlmostEqual(self.camera.target[1], target[1], places=3)
 
     def test_follow_mode_glides_back_to_the_hero(self):
+        # A creature nearby would draw the camera a little towards itself.
+        self.game.level.entities = [self.game.player]
         self._toggle()
         self.camera.pan(3.0, 2.0)
         free_target = tuple(self.camera.target)

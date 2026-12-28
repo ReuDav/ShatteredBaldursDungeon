@@ -22,7 +22,7 @@ class BossDetailsTest(unittest.TestCase):
                     self.assertAlmostEqual(x*math.sin(yaw)+y*math.cos(yaw),facing[1])
 
     def test_organic_boss_legacy_geometry(self):
-        for sprite, builder, count in (('goo', _original_build_goo, 16),
+        for sprite, builder, count in (('goo', _original_build_goo, 12),
                                         ('yog', _original_build_yog, 156)):
             with self.subTest(sprite=sprite):
                 color=(160,48,54)
@@ -39,12 +39,22 @@ class BossDetailsTest(unittest.TestCase):
                 self.assertEqual(len(full.faces),len(full.face_parts))
                 self.assertIs(enemy_lod.select_enemy_mesh(sprite,color,None,full,100),full)
 
+    def test_goo_stands_on_the_floor(self):
+        mesh = build_model('goo', (60, 60, 70))
+        heights = [v[2] for v in mesh.vertices]
+        self.assertGreaterEqual(min(heights), -0.01)
+        self.assertGreater(max(heights), 0.35)
+
+    def test_goo_has_no_eyes(self):
+        mesh = build_model('goo', (60, 60, 70))
+        pale = [face for face in mesh.faces if min(face.color) > 200]
+        self.assertEqual(pale, [])
+
     def test_legacy_parts_and_mid_distance_meshes(self):
         color = (161, 143, 119)
-        originals = {'dwarf_king':44, 'dm300':27, 'crystal':10,
+        originals = {'dwarf_king':44, 'crystal':10,
                      'fist_earth':7, 'fist_fire':7, 'fist_dark':7, 'fist_hunger':7}
-        boss_original = {'dwarf_king':enemy_lod._legacy_dwarf_king,
-                         'dm300':enemy_lod._legacy_dm300}
+        boss_original = {'dwarf_king':enemy_lod._legacy_dwarf_king}
         for sprite, count in originals.items():
             with self.subTest(sprite=sprite):
                 full = build_model(sprite, color)

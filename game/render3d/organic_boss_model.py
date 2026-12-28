@@ -1,15 +1,16 @@
-"""Editable Goo and Yog drafts, extending the original game meshes.
+"""Goo and Yog-Dzewa, the two organic bosses.
 
-Original part numbering and face data are deliberately kept unchanged. New
-parts are appended; no registry, animation, entity, alpha or sink changes.
-The game uses +Y for Goo's eyes; Yog's eye and maw remain at -Y.
+Yog's original part numbering and face data are kept unchanged; its new parts
+are appended.  Goo has its own body, built to stand clear of the floor.
+The game uses +Y for Goo's front; Yog's eye and maw remain at -Y.
 """
 from __future__ import annotations
 import math
+from game.render3d.detail_kit import ball, loft, tube
 from game.render3d.geometry import Color, Face, Mesh, box, cone, cylinder, shade, sphere
 
 def _original_build_goo(color: Color, accent: Color | None = None) -> Mesh:
-    """Black, faintly translucent ooze: uneven lobes, silver rim, pale eyes.
+    """Black, faintly translucent ooze: uneven lobes, silver rim, no eyes.
 
     The boss passes its own near-black colour; the renderer draws the faces
     with alpha (``body_alpha``) so the mass stays slightly see-through.
@@ -33,11 +34,6 @@ def _original_build_goo(color: Color, accent: Color | None = None) -> Mesh:
                            (0.50, 0.34, 0.07), (-0.10, -0.52, 0.07)):
         mesh.add(sphere(radius, radius, radius * 0.70, (150, 138, 164),
                         segments=6, rings=4, z0=0.38), offset=(ox, oy, 0.0))
-    for ox in (-0.24, 0.24):
-        mesh.add(sphere(0.090, 0.090, 0.090, (238, 234, 240), segments=6, rings=4,
-                        z0=0.40), offset=(ox, 0.58, 0.0))
-        mesh.add(sphere(0.034, 0.034, 0.030, (18, 16, 22), segments=5, rings=3,
-                        z0=0.43), offset=(ox, 0.65, 0.0))
     # A dark mist skirt grounds the blob on its tile.
     mesh.add(cone(0.92, 0.12, (18, 17, 22), segments=14, z0=0.0))
     return mesh

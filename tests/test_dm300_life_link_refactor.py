@@ -4,7 +4,7 @@ Life Link / invulnerability rules.
 Covers:
 * the fixed 33x42 floor-15 arena (octagonal hall, symmetric pillars and
   statues, no rotated hook/pinwheel mask, gate, pylons, vents),
-* per-seed water blocks / iron X wires / gold ore on valid floor tiles,
+* per-seed water blocks / iron X wires on valid floor tiles, no gold nuggets,
 * the metal gate blocking until DM-300 dies and the one-tile red carpet strip,
 * DM-300's HP bar grey -> red rule and wall breaking,
 * the Dwarf King's Life Link beams, guard shield and grey -> red HP bar rule.
@@ -41,6 +41,18 @@ def _engine(floor: int, seed: int = 4242):
     player = Player(level.start[0], level.start[1], "harcos")
     engine = CombatEngine(level, player, CombatLog(), seed=seed)
     return level, player, engine
+
+
+def _gather_court(engine):
+    """Let the shielded king call his four guards, one omen after another."""
+    king = engine.level.boss
+    engine.update(0.05)
+    king.court_called = True
+    for _ in range(400):
+        if king.guards_summoned >= king.GUARD_COUNT:
+            break
+        king.update_boss(0.05, engine)
+    return king
 
 
 class TestDM300ReferenceArena(unittest.TestCase):
@@ -94,7 +106,7 @@ class TestDM300ReferenceArena(unittest.TestCase):
                     self.assertEqual(level.tile(*spot), FLOOR, spot)
                     self.assertNotIn(spot, level.solid_props)
 
-    def test_water_wires_and_gold_ore_vary_by_seed_on_valid_tiles(self):
+    def test_water_and_many_wires_vary_by_seed_on_valid_tiles(self):
         levels = [DungeonGenerator(seed).generate(15) for seed in self.SEEDS]
         water_sets = [
             frozenset((tx, ty) for ty in range(level.h)
@@ -102,12 +114,11 @@ class TestDM300ReferenceArena(unittest.TestCase):
             for level in levels
         ]
         wire_sets = [frozenset(level.exposed_wires) for level in levels]
-        ore_sets = [frozenset(level.gold_ore) for level in levels]
         self.assertGreater(len(set(water_sets)), 1, "water must vary by seed")
         self.assertGreater(len(set(wire_sets)), 1, "wires must vary by seed")
-        self.assertGreater(len(set(ore_sets)), 1, "gold ore must vary by seed")
 
-        for level, water, wires, ore in zip(levels, water_sets, wire_sets, ore_sets):
+        for level, water, wires in zip(levels, water_sets, wire_sets):
+            self.assertFalse(getattr(level, "gold_ore", ()))
             arena = level.arena_room
             pinned = set(level.crystal_tiles) | set(level.vents)
             pinned.update(level.boss_gate_tiles)
@@ -118,21 +129,17 @@ class TestDM300ReferenceArena(unittest.TestCase):
             pinned.add((int(level.stairs[0] // TILE), int(level.stairs[1] // TILE)))
             pinned.update(level.boss_carpet_tiles)
             pinned.update(level.torch_tiles)
-            for tile in water | wires | ore:
+            for tile in water | wires:
                 self.assertTrue(arena.contains(*tile), tile)
                 self.assertNotIn(tile, pinned)
             self.assertFalse(water & wires)
-            self.assertFalse(water & ore)
-            self.assertFalse(wires & ore)
             self.assertGreaterEqual(len(water), 12)
             self.assertLessEqual(len(water), 28)
-            self.assertGreaterEqual(len(wires), 6)
-            self.assertLessEqual(len(wires), 8)
-            self.assertGreaterEqual(len(ore), 9)
-            self.assertLessEqual(len(ore), 13)
+            self.assertGreaterEqual(len(wires), 30)
+            self.assertLessEqual(len(wires), 38)
             for tx, ty in water:
                 self.assertEqual(level.tile(tx, ty), WATER)
-            for tx, ty in wires | ore:
+            for tx, ty in wires:
                 self.assertEqual(level.tile(tx, ty), FLOOR, (tx, ty))
 
     def test_dry_routes_reach_crystals_the_gate_and_stairs(self):
@@ -210,7 +217,9 @@ class TestDM300ReferenceArena(unittest.TestCase):
         fresh = DungeonGenerator(4242).generate(15)
         fresh.apply_state(state)
         self.assertFalse(fresh.exit_locked)
-        gx, gy = fresh.boss_gate_tiles[2]
+        # The opened gate is gone for good, not standing there unlocked.
+        self.assertEqual(fresh.boss_gate_tiles, [])
+        gx, gy = level.boss_gate_tiles[2]
         self.assertTrue(fresh.can_stand((gx + 0.5) * TILE, (gy + 0.5) * TILE, 10))
         for tile in fresh.boss_carpet_tiles:
             self.assertEqual(fresh.carpets.get(tile), "hall")
@@ -254,8 +263,9 @@ class TestDM300Mechanics(unittest.TestCase):
         boss.charging = False
         boss.break_timer = 0.0
         self.assertTrue(boss.pursuing)
-        self.assertEqual(boss.pursuit_target, (player.x, player.y))
         boss._update_pursuit(0.05, engine)
+        self.assertEqual(boss.pursuit_target, (player.x, player.y))
+        boss._update_wall_breaking(0.05, engine)
         self.assertEqual(level.tile(16, 20), FLOOR)
         self.assertGreater(level.topology_version, version)
         self.assertEqual(boss.WALL_BREAK_COOLDOWN, 2.5)
@@ -270,43 +280,37 @@ class TestDM300Mechanics(unittest.TestCase):
 
 
 class TestDwarfKingLifeLink(unittest.TestCase):
-    def test_four_guards_shield_the_king_and_links_prune_on_death(self):
+    def test_four_guards_shield_the_king_and_only_two_are_linked(self):
         level, player, engine = _engine(20)
         king = level.boss
         self.assertIsInstance(king, DwarfKing)
-        engine.update(0.05)     # setup raises the four guards
-        self.assertEqual(len(king.guards), 4)
-        self.assertEqual(len(king.life_links), 4)
+        engine.update(0.05)
+        self.assertEqual(king.guards, [], "no instant court at the start")
         self.assertTrue(king.throne_shielded)
+        _gather_court(engine)
+        self.assertEqual(len(king.guards), 4)
+        self.assertEqual(len(king.life_links), 2)
         self.assertTrue(king.invulnerable)
         self.assertEqual(HUD.boss_bar_color(king), T.INVULN_GREY)
         self.assertEqual(engine.apply_damage(king, 50, "physical", player), 0)
         self.assertEqual(king.hp, king.max_hp)
-
-        for remaining in (3, 2, 1):
-            guard = king.guards[0]
+        for guard in list(king.guards):
             engine.apply_damage(guard, 999, "physical", player)
-            engine.update(0.05)
-            self.assertEqual(len(king.life_links), remaining)
-        # Last guard falls -> shield breaks, beams vanish, bar turns red.
-        guard = king.guards[0]
-        engine.apply_damage(guard, 999, "physical", player)
-        engine.update(0.05)
+        king.update_boss(0.05, engine)
         self.assertFalse(king.throne_shielded)
         self.assertFalse(king.invulnerable)
-        self.assertEqual(king.life_links, [])
         self.assertEqual(HUD.boss_bar_color(king), T.BLOOD)
-        self.assertGreater(engine.apply_damage(king, 20, "physical", player), 0)
 
-    def test_phase_change_clears_every_life_link_at_once(self):
+    def test_hitting_a_linked_minion_wounds_the_king_too(self):
         level, player, engine = _engine(20)
-        king = level.boss
-        engine.update(0.05)
-        self.assertEqual(len(king.life_links), 4)
-        king.hp = int(king.max_hp * 0.6)
-        king.update_boss(0.01, engine)
-        self.assertEqual(king.phase, 2)
-        self.assertEqual(king.life_links, [])
+        king = _gather_court(engine)
+        linked = king.life_links[0]
+        dealt = engine.apply_damage(linked, 6, "physical", player)
+        self.assertGreater(dealt, 0)
+        self.assertEqual(king.hp, king.max_hp - dealt)
+        free = next(g for g in king.guards if g not in king.life_links)
+        engine.apply_damage(free, 6, "physical", player)
+        self.assertEqual(king.hp, king.max_hp - dealt)
 
     def test_renderer_draws_life_links_without_errors(self):
         """Full headless draw with active beams and the reference arena."""
@@ -315,8 +319,8 @@ class TestDwarfKingLifeLink(unittest.TestCase):
         game.start_new_game("harcos", seed=20)
         game.load_floor(20)
         game.engine.update(0.05)
-        king = game.level.boss
-        self.assertEqual(len(king.life_links), 4)
+        king = _gather_court(game.engine)
+        self.assertEqual(len(king.life_links), 2)
         game.draw()             # must not raise with pink Life Link beams
         game.load_floor(15)
         game.engine.update(0.05)

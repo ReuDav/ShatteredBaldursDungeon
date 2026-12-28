@@ -68,6 +68,8 @@ class TestGeneratedFloors(unittest.TestCase):
     def monsters(self, level):
         for monster in level.entities:
             key = getattr(monster, "template_key", "")
+            if monster.name in ("Élő szobor", "Őrszem"):
+                continue        # furniture of a special room in a creature's shape
             if key and not getattr(monster, "is_boss", False):
                 yield key
 

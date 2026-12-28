@@ -43,6 +43,8 @@ class MonsterTemplate:
     # Demons of the halls are made of the same fire they throw: burning and
     # fire damage simply do not touch them.
     fire_immune: bool = False
+    # Multiplies every point of damage the creature deals.
+    damage_scale: float = 1.0
     scale: float = 1.0
 
 
@@ -167,7 +169,7 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                    60, (140, 180, 120), status_key="bleed",
                                    traits=("undead", "ghoul", "revive"), revive_delay=7.0),
     # The necromancer's summoned servant: a grey copy of the skeleton guard.
-    "bone_skeleton": MonsterTemplate("bone_skeleton", "Idézett csontváz", "skeleton",
+    "bone_skeleton": MonsterTemplate("bone_skeleton", "Idézett csontváz", "bone_skeleton",
                                      28, 8, 19, 2.4, Dice(1, 8, 1), 0.35, 1.2, 1.4,
                                      10, (156, 156, 168),
                                      traits=("undead", "skeleton", "summoned")),
@@ -201,7 +203,7 @@ _add_family_variants({
         name="Maró nyálka", hp=24, thac0=19, dice=Dice(1, 6, 1), reach=1.25,
         xp=20, color=(128, 180, 72))),
     "swarm_of_flies": ("bat", dict(
-        name="Legyek raja", hp=12, speed=4.2, dice=Dice(1, 4), windup=0.14,
+        name="Legyek raja", sprite="swarm", hp=12, speed=4.2, dice=Dice(1, 4), windup=0.14,
         cooldown=0.7, reach=0.95, xp=12, color=(96, 92, 70), status_key="bleed",
         scale=0.55)),
     "crazy_thief": ("goblin", dict(
@@ -215,12 +217,14 @@ _add_family_variants({
         windup=0.65, cooldown=1.9, reach=7.2, xp=62, color=(152, 196, 226),
         projectile_speed=330.0, traits=("undead",))),
     "gnoll_brute": ("gnoll", dict(
-        name="Gnoll vadállat", hp=40, ac=7, thac0=18, speed=2.7,
+        name="Gnoll vadállat", sprite="gnoll_brute", hp=40, ac=7, thac0=18, speed=2.7,
         dice=Dice(1, 10, 1), cooldown=1.15, xp=48, color=(158, 118, 76),
         scale=1.14)),
     "armored_brute": ("gnoll", dict(
-        name="Páncélozott vadállat", hp=52, ac=5, thac0=18, speed=2.4,
-        dice=Dice(1, 10, 2), windup=0.32, cooldown=1.2, reach=1.45, xp=58,
+        # 1.35x the HP and the damage of a plain brute, in scale mail.
+        name="Páncélozott vadállat", hp=54, ac=5, thac0=18, speed=2.4,
+        damage_scale=1.35, sprite="armored_brute",
+        dice=Dice(1, 10, 1), windup=0.32, cooldown=1.2, reach=1.45, xp=58,
         color=(140, 128, 112), flat_dr=3, scale=1.18)),
     "gnoll_shaman": ("cultist", dict(
         name="Gnoll sámán", hp=30, ac=8, thac0=19, speed=2.1, dice=Dice(2, 6),
@@ -435,6 +439,7 @@ def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = 
     monster.flat_dr = template.flat_dr
     monster.resist_pct = template.resist
     monster.fire_immune = bool(template.fire_immune)
+    monster.damage_scale = float(template.damage_scale)
     monster.template_key = key
     return monster
 

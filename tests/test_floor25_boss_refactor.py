@@ -83,6 +83,26 @@ def _kill_dm300(engine, player, boss):
     engine.apply_damage(boss, 9999, "physical", player)
 
 
+def _approach_gate(engine):
+    """Bring the hero within ten tiles of the DM-300 gate."""
+    level, player = engine.level, engine.player
+    gx, gy = level.boss_gate_tiles[len(level.boss_gate_tiles) // 2]
+    player.x, player.y = level.snap_to_floor(
+        (gx + 0.5) * TILE, (gy + 6.5) * TILE, player.radius)
+
+
+def _gather_court(engine):
+    """Let the shielded king call his four guards, one omen after another."""
+    king = engine.level.boss
+    engine.update(0.05)
+    king.court_called = True
+    for _ in range(400):
+        if king.guards_summoned >= king.GUARD_COUNT:
+            break
+        king.update_boss(0.05, engine)
+    return king
+
+
 def _run_sequence(engine, steps=300):
     for _ in range(steps):
         engine.update(0.05)
@@ -177,11 +197,12 @@ class TestFloor20ArenaRefactor(unittest.TestCase):
         boss = level.boss
         player.invulnerable_timer = 99999.0
         # Break the throne shield by killing the four royal guards.
+        _gather_court(engine)
         for guard in list(boss.guards):
             while guard.alive:
                 engine.apply_damage(guard, 999, "physical", player,
                                     show=False)
-        engine.update(0.05)
+        boss.update_boss(0.02, engine)
         self.assertFalse(boss.throne_shielded)
         # Kill the king (walking through his phase thresholds).
         for _ in range(40):
@@ -199,7 +220,7 @@ class TestFloor20ArenaRefactor(unittest.TestCase):
         # Every post-death summon entry point is hard-blocked.
         self.assertIsNone(engine.spawn_near("royal_ghoul", boss.x, boss.y, 3.0))
         self.assertIsNone(engine.spawn_monster("royal_ghoul", boss.x, boss.y))
-        self.assertIsNone(boss._spawn_minion(engine, 3.0))
+        self.assertIsNone(boss._begin_summon(engine, "royal_ghoul"))
         boss.summon_timer = 0.0
         for _ in range(200):
             engine.update(0.05)
@@ -269,9 +290,11 @@ class TestGodmodePhaseBreakpoints(unittest.TestCase):
         level, player, engine, _sfx = _engine(20, godmode=True)
         boss = level.boss
         player.invulnerable_timer = 99999.0
+        _gather_court(engine)
+        # No source: Life Link would already wound the king.
         for guard in list(boss.guards):
             while guard.alive:
-                engine.apply_damage(guard, 999, "physical", player, show=False)
+                engine.apply_damage(guard, 999, "physical", None, show=False)
         engine.update(0.05)
         self.assertFalse(boss.throne_shielded)
         stops = []
@@ -384,6 +407,7 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
         self.assertIn("legyőzve", out)
         self.assertFalse(boss.alive)
         self.assertIsNotNone(game.engine.boss_death_sequence)
+        _approach_gate(game.engine)
         for _ in range(600):
             game.update(0.05)
             if game.engine.boss_death_sequence.get("done"):
@@ -409,6 +433,7 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
         yaw_before = float(cam.desired_yaw)
         pitch_before = float(cam.base_pitch)
         _kill_dm300(game.engine, player, boss)
+        _approach_gate(game.engine)
         gate_count = len(level.boss_gate_tiles)
         self.assertGreaterEqual(gate_count, 3)
         sink_samples = []
@@ -485,8 +510,9 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
         level, player, engine, sfx = _engine(15)
         boss = level.boss
         _kill_dm300(engine, player, boss)
-        self.assertIsNone(engine.boss_death_explosion)
+        self.assertIsNotNone(engine.boss_death_explosion)
         self.assertNotIn("boss_slain", sfx.calls)
+        _approach_gate(engine)
         seq = _run_sequence(engine)
         self.assertTrue(seq["done"])
         info = boss_diag.verify_dm300_explosion_before_boss_slain(engine)
@@ -553,7 +579,7 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
         level, player, engine = game.level, game.player, game.engine
         self.assertIsNotNone(getattr(level, "dwarf_gate_tile", None))
         player.godmode = True
-        king = level.boss
+        king = _gather_court(engine)
         for guard in list(king.guards):
             while guard.alive:
                 engine.apply_damage(guard, 999, "physical", player, show=False)

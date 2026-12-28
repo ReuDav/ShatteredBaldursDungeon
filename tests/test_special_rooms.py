@@ -1,7 +1,7 @@
 """Special and hidden rooms: every type appears and decorates its room.
 
-The type window walks ``SPECIAL_ROOM_TYPES`` with depth, so one full run sees
-all nineteen types.  The checks below prove that each recorded room really
+Every run walks its own shuffled queue of ``SPECIAL_ROOM_TYPES``, so one full run
+sees all of them.  The checks below prove that each recorded room really
 carries the decoration its type promises, and that the layout is seed-driven.
 """
 
@@ -80,7 +80,7 @@ class TestSpecialRooms(unittest.TestCase):
         seen = set()
         for level in self.levels:
             seen.update(level.special_rooms)
-            self.assertLessEqual(len(level.special_rooms), 3, level.floor)
+            self.assertLessEqual(len(level.special_rooms), 7, level.floor)
         self.assertEqual(seen, set(SPECIAL_ROOM_TYPES))
         self.assertEqual(len(seen), len(SPECIAL_ROOM_TYPES))
 
@@ -94,12 +94,18 @@ class TestSpecialRooms(unittest.TestCase):
             "storage": lambda level, room: any(
                 room.contains(tx, ty) for tx, ty, *_ in level.barricades),
             "crypt": lambda level, room: bool(self._piles(level, room)),
-            "grave": lambda level, room: bool(self._piles(level, room)),
-            "burned": lambda level, room: any(
-                shelf.charred for shelf in self._shelves(level, room)) or any(
-                veg.charred and room.contains(veg.tx, veg.ty)
-                for veg in level.vegetation),
-            "minefield": lambda level, room: len(self._traps(level, room)) >= 3,
+            "pool": lambda level, room: water(level, room)
+            and bool(self._chests(level, room)),
+            "trap_run": lambda level, room: len(self._traps(level, room)) >= 5
+            and bool(self._chests(level, room)),
+            "statue": lambda level, room: any(
+                e.name == "Élő szobor" and e.loot for e in level.entities),
+            "sentry": lambda level, room: any(e.name == "Őrszem" for e in level.entities)
+            and bool(self._chests(level, room)),
+            "weak_floor": lambda level, room: sum(
+                trap.key == "pitfall" for trap in self._traps(level, room)) >= 5,
+            "island": lambda level, room: any(
+                level.tile(tx, ty) == CHASM for tx, ty in self._floor_tiles(level, room)),
             "chest_room": lambda level, room: len(self._chests(level, room)) >= 2,
             "garden": lambda level, room: water(level, room) or any(
                 room.contains(veg.tx, veg.ty) for veg in level.vegetation),
@@ -115,14 +121,6 @@ class TestSpecialRooms(unittest.TestCase):
                                                  for trap in self._traps(level, room)),
             "hoard": lambda level, room: len(self._chests(level, room)) >= 2,
             "honeypot": self._honeypot,
-            "aquarium": water,
-            "plant": lambda level, room: any(room.contains(veg.tx, veg.ty)
-                                             for veg in level.vegetation),
-            "platform": lambda level, room: any(room.contains(tx, ty)
-                                                for tx, ty, _step in level.dais),
-            "water_bridge": lambda level, room: water(level, room) and any(
-                level.tile(tx, ty) == CHASM
-                for tx, ty in self._floor_tiles(level, room)),
         }
         self.assertEqual(set(checks), set(SPECIAL_ROOM_TYPES))
         for level in self.levels:
@@ -133,7 +131,7 @@ class TestSpecialRooms(unittest.TestCase):
 
     # --- safety ------------------------------------------------------
     def test_special_rooms_have_no_random_monsters(self):
-        """Only the room's own spawns (aquarium piranhas) may live there."""
+        """Only the room's own creatures may live there."""
         for seed in (4242, 77, 991, 5):
             generator = DungeonGenerator(seed)
             for floor in range(1, 27):
@@ -148,9 +146,9 @@ class TestSpecialRooms(unittest.TestCase):
                             continue
                         with self.subTest(seed=seed, floor=floor, room=key,
                                           monster=getattr(entity, "template_key", "")):
-                            self.assertEqual(key, "aquarium")
-                            self.assertEqual(getattr(entity, "template_key", ""),
-                                             "piranha")
+                            self.assertIn((key, getattr(entity, "template_key", "")),
+                                          (("pool", "piranha"), ("sentry", "dm100"),
+                                           ("statue", "gnoll_brute")))
 
     def test_special_rooms_never_take_a_protected_room(self):
         for level in self.levels:

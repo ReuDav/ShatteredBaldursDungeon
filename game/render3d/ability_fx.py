@@ -432,7 +432,31 @@ def _flash(stage, fx, x, y, u):
                    3 * (1.0 - u) + 1)
 
 
-_DRAW = {"hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
+def _beam(stage, fx, x, y, u):
+    """A wand's ray: a thick coloured core that thins out as it fades."""
+    a = (x, y, 0.85)
+    b = (fx.get("tx", fx["x"]) / TILE, fx.get("ty", fx["y"]) / TILE, 0.55)
+    start, end = stage.at(*a), stage.at(*b)
+    if start is None or end is None:
+        return
+    fade = 1.0 - u
+    wide = float(fx.get("width", 1.0))
+    for share, color in ((1.0, _mix((24, 20, 34), fx["color"], fade * 0.7)),
+                         (0.6, fx["color"]),
+                         (0.25, _mix(fx["color"], (255, 255, 255), 0.8))):
+        pygame.draw.line(stage.surface, color, start, end,
+                         max(1, int(9 * wide * share * fade + 0.5)))
+    rng = random.Random(fx["seed"] + int(stage.time * 18))
+    for _ in range(6):
+        t = rng.random()
+        spot = [p + (q - p) * t for p, q in zip(a, b)]
+        stage.line(fx["color"], stage.at(*spot),
+                   stage.at(spot[0] + rng.uniform(-0.2, 0.2),
+                            spot[1] + rng.uniform(-0.2, 0.2),
+                            spot[2] + rng.uniform(0.0, 0.3)), 2 * fade)
+
+
+_DRAW = {"beam": _beam, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
          "nova": _nova, "bolt": _bolt, "slashx": _slashx, "smoke": _smoke, "step": _step,
          "trap": _trap, "mark": _mark, "gather": _gather, "wave": _wave, "flash": _flash}
 

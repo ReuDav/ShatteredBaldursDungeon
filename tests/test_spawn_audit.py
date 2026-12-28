@@ -61,8 +61,8 @@ class TestSpawnAudit(unittest.TestCase):
         standard = runner.run_task({
             "seed": 1, "floor": 2, "record_trail": True,
             "warmup": 2.0, "probe_window": 2.0, "probes": 1})
-        self.assertGreaterEqual(standard["actual_rooms"], 22)
-        self.assertGreaterEqual(standard["room_increase_pct"], 175.0)
+        self.assertGreaterEqual(standard["actual_rooms"], 16)
+        self.assertGreaterEqual(standard["room_increase_pct"], 75.0)
         self.assertGreater(standard["enemies_initial"], 0)
         self.assertIn("trail", standard)
         self.assertTrue(standard["pass"])

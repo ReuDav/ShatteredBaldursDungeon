@@ -1017,13 +1017,6 @@ def sewer_exit() -> Mesh:
                  {"i": IRON_LIGHT, "y": GOLD_LIGHT, "w": (84, 108, 56)}).done()
 
 
-def prison_exit_gate() -> Mesh:
-    rows = ("i.i.i.i.i.i", "iiiiiiiiiii", "i.i.i.i.i.i", "i.i.i.i.i.i", "i.iyyyyyi.i",
-            "i.iyykyyi.i", "i.iyykyyi.i", "iiiyyyyyiii", "i.i.i.i.i.i", "s.s.s.s.s.s")
-    return _gate((76, 80, 92), (110, 116, 130), IRON, rows,
-                 {"i": IRON_LIGHT, "y": GOLD, "k": (30, 22, 20), "s": IRON}).done()
-
-
 def _plinth(kit, s, z, stone, light, holes) -> None:
     kit.box(-s, s, -s, s, 0.0, z, stone, "nswe")
     kit.deck(-s, s, -s, s, z, light, holes)

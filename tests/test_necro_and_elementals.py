@@ -55,6 +55,7 @@ class TestNecromancer(unittest.TestCase):
         level.entities = [player, necro]
         skeleton = engine.spawn_monster("bone_skeleton", spot[0] + TILE, spot[1])
         necro.summoned_skeleton = skeleton
+        skeleton.x, skeleton.y = engine._summon_spot(necro)
         skeleton.hp = 1
         for _ in range(31):                        # 1.55 seconds: one ray fires
             engine.update(0.05)
@@ -64,6 +65,34 @@ class TestNecromancer(unittest.TestCase):
         for _ in range(10):                        # the ray fades on its own
             engine.update(0.05)
         self.assertEqual(engine.heal_beams, [])
+
+    def test_a_strayed_skeleton_is_recalled_not_healed_from_afar(self):
+        level, player, engine = make_engine()
+        spot = level.snap_to_floor(player.x + 3 * TILE, player.y, 8) or (player.x, player.y)
+        necro = make_monster("necromancer", spot[0], spot[1], 7)
+        level.entities = [player, necro]
+        skeleton = engine.spawn_monster("bone_skeleton", spot[0], spot[1])
+        necro.summoned_skeleton = skeleton
+        skeleton.hp = 1
+        far = max(((tx, ty) for ty in range(level.h) for tx in range(level.w)
+                   if level.can_stand((tx + 0.5) * TILE, (ty + 0.5) * TILE, 11)),
+                  key=lambda t: math.hypot(t[0] * TILE - necro.x, t[1] * TILE - necro.y))
+        skeleton.x, skeleton.y = (far[0] + 0.5) * TILE, (far[1] + 0.5) * TILE
+        necro.heal_timer = 1.5
+        engine.update(0.05)
+        self.assertEqual(skeleton.hp, 1)
+        self.assertEqual(engine.heal_beams, [])
+        self.assertLessEqual(necro.distance_tiles(skeleton), 4.2)
+
+    def test_the_skeleton_falls_with_its_necromancer(self):
+        level, player, engine = make_engine()
+        spot = level.snap_to_floor(player.x + 3 * TILE, player.y, 8) or (player.x, player.y)
+        necro = make_monster("necromancer", spot[0], spot[1], 7)
+        level.entities = [player, necro]
+        skeleton = engine.spawn_monster("bone_skeleton", spot[0], spot[1])
+        necro.summoned_skeleton = skeleton
+        engine.apply_damage(necro, 999, "physical", player)
+        self.assertFalse(skeleton.alive)
 
     def test_killing_it_during_the_cast_stops_the_summon(self):
         level, player, engine = make_engine()

@@ -154,6 +154,12 @@ def invisible(duration: float = 15.0) -> StatusEffect:
                         tags=frozenset({"buff"}), color=(206, 222, 232))
 
 
+def terrified(duration: float = 8.0) -> StatusEffect:
+    """Scroll of Terror: the creature runs from the hero and cannot attack."""
+    return StatusEffect("terror", "Rettegés", duration,
+                        tags=frozenset({"debuff"}), color=(196, 120, 210))
+
+
 def levitating(duration: float = 20.0) -> StatusEffect:
     """Potion of Levitation: walk over chasms and water."""
     return StatusEffect("levitate", "Levitáció", duration,
@@ -178,6 +184,12 @@ def charmed(duration: float = 10.0) -> StatusEffect:
                         tags=frozenset({"debuff"}), color=(236, 120, 186))
 
 
+def death_mark(duration: float = 6.0, potency: int = 25) -> StatusEffect:
+    """Rogue talent: everything hurts this creature ``potency`` % more."""
+    return StatusEffect("death_mark", "Halál jele", duration, potency=potency,
+                        tags=frozenset({"debuff"}), color=(206, 62, 92))
+
+
 def poison_ward(duration: float = 30.0) -> StatusEffect:
     """Antidote protection: poison saves are easier and poison damage is halved."""
     return StatusEffect("poison_ward", "Ellenméreg-védelem", duration,
@@ -185,7 +197,28 @@ def poison_ward(duration: float = 30.0) -> StatusEffect:
                         color=(120, 200, 110))
 
 
+def herb_healing(duration: float = 60.0) -> StatusEffect:
+    """Sungrass: slow healing while standing still (game.core.plants)."""
+    return StatusEffect("herb_heal", "Növényi gyógyulás", duration,
+                        tags=frozenset({"buff"}), color=(96, 220, 90))
+
+
+def herb_armor(duration: float = 30.0) -> StatusEffect:
+    """Earthroot: ``remaining`` counts the armour points that are left."""
+    return StatusEffect("herb_armor", "Gyökérpáncél", duration,
+                        tags=frozenset({"buff"}), color=(170, 140, 92))
+
+
+def time_bubble(duration: float = 6.0) -> StatusEffect:
+    """Swiftthistle: the world stands still around the hero."""
+    return StatusEffect("time_bubble", "Időbuborék", duration,
+                        tags=frozenset({"buff"}), color=(240, 226, 70))
+
+
 EFFECT_FACTORIES = {
+    "herb_heal": herb_healing,
+    "herb_armor": herb_armor,
+    "time_bubble": time_bubble,
     "burn": burning,
     "corrosion": corrosion,
     "poison": poison,
@@ -203,10 +236,12 @@ EFFECT_FACTORIES = {
     "battle_cry": battle_cry,
     "kai": kai,
     "marked": marked,
+    "death_mark": death_mark,
     "poison_ward": poison_ward,
     "charm": charmed,
     "haste": hasted,
     "invisible": invisible,
+    "terror": terrified,
     "levitate": levitating,
     "mind_vision": mind_vision,
     "enchant": enchanted,
@@ -225,9 +260,13 @@ class StatusSet:
 
     def __init__(self) -> None:
         self.effects: dict[str, StatusEffect] = {}
+        # Keys that never take hold (the Freerunner cannot be slowed).
+        self.immune: frozenset[str] = frozenset()
 
     def add(self, effect: StatusEffect) -> StatusEffect:
         clone = effect.clone()
+        if clone.key in self.immune:
+            return clone
         existing = self.effects.get(clone.key)
         if existing is not None:
             clone.remaining = max(existing.remaining, clone.remaining)
@@ -277,10 +316,9 @@ class StatusSet:
     # --- aggregate modifiers -------------------------------------------------
     @property
     def speed_multiplier(self) -> float:
-        value = 1.0
-        for effect in self.effects.values():
-            value = min(value, effect.speed_mult)
-        return max(0.0, value)
+        """Strongest slow times strongest boost (a haste used to be lost)."""
+        factors = [effect.speed_mult for effect in self.effects.values()]
+        return max(0.0, min([1.0, *factors]) * max([1.0, *factors]))
 
     @property
     def stunned(self) -> bool:

@@ -118,6 +118,8 @@ class Entity:
         self.last_hit_time = -99.0
         self.flat_dr = 0
         self.resist_pct = 0.0
+        # Everything this creature deals is multiplied by this factor.
+        self.damage_scale = 1.0
         # Demons (and anything else the bestiary flags) take no fire damage and
         # can never catch fire.
         self.fire_immune = False
@@ -199,7 +201,9 @@ class Entity:
         dx, dy = dx / length, dy / length
         self.facing = (dx, dy)
         speed = self.speed * self.speed_multiplier
-        if level.is_water(self.x, self.y):
+        if getattr(self, "slow_immune", False):
+            pass                   # the Szabadfutó wades and slogs at full pace
+        elif level.is_water(self.x, self.y):
             speed *= 0.78          # wading through the sewers costs time
         elif level.tile_at_px(self.x, self.y) == 10:  # SLUDGE
             from game.core.world import SLUDGE_SPEED_FACTOR
@@ -243,6 +247,8 @@ class Entity:
 class Monster(Entity):
     """A monster with simple, data-driven AI parameters."""
 
+    RAGE_DAMAGE = 1.25
+
     def __init__(self, *args, **kwargs) -> None:
         self.aggro_range = kwargs.pop("aggro_range", 7.0)
         self.preferred_range = kwargs.pop("preferred_range", 1.2)
@@ -259,7 +265,15 @@ class Monster(Entity):
         self.summon_interval = kwargs.pop("summon_interval", 0.0)
         self.summon_timer = kwargs.pop("summon_timer", 0.0)
         self.home = None
+        # Gnoll brutes: the short, bleeding second life after their first death.
+        self.raging = False
+        self.rage_drain = 0.0
         super().__init__(*args, **kwargs)
+
+    def start_rage(self) -> None:
+        if not self.raging:
+            self.raging = True
+            self.damage_scale *= self.RAGE_DAMAGE
 
     @property
     def is_undead(self) -> bool:
@@ -270,8 +284,8 @@ class MirrorImage(Entity):
     """A fleeting copy of the hero (Scroll of Mirror Image).
 
     The copy fights on the hero's side, has exactly 1 HP and dies at once
-    from any damage.  It shows up at 0.75 opacity (``body_alpha`` 191) and
-    carries a 1.25x chance to hit and a 1.25x chance to dodge.  Instances are
+    from any damage.  It shows up at 0.75 opacity (``body_alpha`` 191), hits
+    1.25x harder and carries a 1.25x chance to hit and to dodge.  Instances are
     pooled by the combat engine so summoning never keeps garbage alive.
     """
 
@@ -296,6 +310,7 @@ class MirrorImage(Entity):
         self.body_alpha = 191          # round(0.75 * 255)
         self.attack_chance_multiplier = 1.25
         self.evade_multiplier = 1.25
+        self.damage_scale = 1.25
         self.mirror_style = None
         self.accent_color = None
         self.armor_key = None
@@ -316,6 +331,7 @@ class MirrorImage(Entity):
         self.death_handled = False
         self.pending = None
         self.attack_cooldown = 0.35
+        self.expires = None            # engine time a decoy fades (or never)
         self.statuses.clear_all()
         self.ai_path = None
         self.ai_path_goal = None
@@ -333,6 +349,8 @@ class MirrorImage(Entity):
         self.weapon_key = getattr(player, "weapon_key", None)
         self.stats = dict(getattr(player, "stats", self.stats))
         self.thac0 = int(getattr(player, "thac0", 20))
+        # The hero's full defence, armour included; the dodge bonus is on top.
+        self.ac = int(getattr(player, "ac_eff", 10))
         self.speed = float(getattr(player, "speed", 3.25))
         self.radius = int(getattr(player, "radius", 11))
         style = player.attack_style()

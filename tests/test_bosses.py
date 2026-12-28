@@ -25,6 +25,12 @@ class FakeLevel:
     def is_water(self, x, y):
         return self.water
 
+    def can_stand(self, x, y, radius=8):
+        return True
+
+    def open_hall(self):
+        self.has_los = lambda a, b: True
+
     def nearest_walkable(self, x, y, attempts=200, rng=None):
         return (x, y)
 
@@ -79,6 +85,11 @@ class FakeEngine:
     def spawn_near(self, key, x, y, radius_tiles=2.0, elite=False, **kwargs):
         monster = make_monster(key, x + radius_tiles * 4, y + radius_tiles * 4,
                                self.level.floor)
+        self.level.entities.append(monster)
+        return monster
+
+    def spawn_monster(self, key, x, y, **kwargs):
+        monster = make_monster(key, x, y, self.level.floor)
         self.level.entities.append(monster)
         return monster
 
@@ -310,7 +321,7 @@ class TestDM300(unittest.TestCase):
         self.assertEqual(boss.phase, 2)
         self.assertEqual(boss.crystal_phase_index, 1)
         self.assertEqual(boss.remaining_crystals, 3)
-        self.assertAlmostEqual(boss.speed, 1.0)
+        self.assertAlmostEqual(boss.speed, 1.1)     # +10% per crystal
         # Each further threshold exposes the next crystal in sequence.
         for index in (1, 2, 3):
             boss.hp = boss.thresholds[index]
@@ -326,6 +337,7 @@ class TestDM300(unittest.TestCase):
 
     def test_charge_and_crystal_strike_lock_pursuit(self):
         engine, boss = self._awake(300, 300)
+        engine.level.open_hall()
         engine.player.x, engine.player.y = 300, 300
         boss.hp = boss.thresholds[0]
         boss.update_boss(0.01, engine)
@@ -335,14 +347,16 @@ class TestDM300(unittest.TestCase):
             boss.update_boss(0.05, engine)
         self.assertFalse(boss.charging)
         self.assertTrue(boss.ready_to_pursue)
-        # Charged, not yet struck: stays rooted at speed 1 until struck.
-        self.assertAlmostEqual(boss.speed, 1.0)
-        self.assertTrue(boss.immobile)
+        # Charged: the hunt starts by itself, shield or not.
+        self.assertTrue(boss.supercharged)
+        self.assertTrue(boss.pursuing)
+        self.assertFalse(boss.immobile)
+        self.assertGreaterEqual(boss.speed, 2.0)
         engine.player.x, engine.player.y = 420, 300
         boss.on_crystal_struck(engine, boss.active_crystal, engine.player)
+        boss.update_boss(0.05, engine)
         self.assertTrue(boss.pursuing)
         self.assertEqual(boss.pursuit_target, (420, 300))
-        self.assertAlmostEqual(boss.speed, 2.0)
 
     def test_toxic_cloud_spawns_a_ten_second_expanding_cloud(self):
         engine, boss = self._awake(300, 300)
@@ -351,8 +365,8 @@ class TestDM300(unittest.TestCase):
         self.assertIsNotNone(cloud)
         self.assertEqual(cloud["kind"], "toxic_cloud")
         self.assertAlmostEqual(cloud["life"], 10.0)
-        self.assertEqual(cloud["stages"], (1, 3, 4, 6))
-        self.assertAlmostEqual(cloud["stage_seconds"], 2.5)
+        self.assertEqual(cloud["stages"], (1, 2, 3, 4, 5))
+        self.assertAlmostEqual(cloud["stage_seconds"], 2.0)
         self.assertEqual(cloud["tick_damage"], 4)
         self.assertIn(cloud, engine.ground_effects)
 
@@ -377,33 +391,73 @@ class TestDM300(unittest.TestCase):
 
 
 class TestDwarfKing(unittest.TestCase):
-    def test_phases_and_ghoul_summons(self):
-        engine = FakeEngine()
-        engine.level.floor = 20
-        king = DwarfKing(200, 200)
-        engine.level.entities.append(king)
-        king.hp = int(king.max_hp * 0.6)
-        king.update_boss(0.01, engine)
-        self.assertEqual(king.phase, 2)
-        ghouls = [e for e in engine.level.entities
-                  if getattr(e, "template_key", "") == "royal_ghoul"]
-        self.assertGreaterEqual(len(ghouls), 2)
-        king.hp = int(king.max_hp * 0.2)
-        king.update_boss(0.01, engine)
-        self.assertEqual(king.phase, 3)
+    KINDS = ("royal_ghoul", "dwarf_monk", "dwarf_warlock")
 
-    def test_periodic_summons_are_capped(self):
+    def _court(self, hp_ratio=1.0):
         engine = FakeEngine()
         engine.level.floor = 20
         king = DwarfKing(200, 200)
         engine.level.entities.append(king)
-        king.summon_timer = 0.0
-        for _ in range(20):
-            king.summon_timer = 0.0
-            king.update_boss(0.01, engine)
-        ghouls = [e for e in engine.level.entities
-                  if getattr(e, "template_key", "") == "royal_ghoul"]
-        self.assertLessEqual(len(ghouls), 5)
+        king.hp = int(king.max_hp * hp_ratio)
+        engine.level.open_hall()
+        return engine, king
+
+    def _count(self, engine):
+        keys = [getattr(e, "template_key", "") for e in engine.level.entities]
+        return tuple(keys.count(kind) for kind in self.KINDS)
+
+    def test_rosters_change_with_the_phase(self):
+        for ratio, expected in ((1.0, (4, 0, 0)), (0.6, (3, 1, 0)),
+                                (0.4, (2, 1, 1))):
+            with self.subTest(hp=ratio):
+                engine, king = self._court(ratio)
+                for _ in range(400):
+                    king.update_boss(0.05, engine)
+                self.assertEqual(self._count(engine), expected)
+
+    def test_last_phase_calls_one_random_minion_every_7_5_seconds(self):
+        engine, king = self._court(0.2)
+        for _ in range(6):
+            king.update_boss(0.05, engine)
+        self.assertEqual(king.phase, 4)
+        kinds, times, time = set(), [], 0.0
+        for _ in range(4000):
+            before = len(king.summon_omens)
+            king.update_boss(0.05, engine)
+            time += 0.05
+            if len(king.summon_omens) > before:
+                times.append(time)
+                kinds.add(king.summon_omens[-1]["key"])
+            engine.level.entities[:] = [king]      # the hero clears the hall
+        self.assertEqual(kinds, set(self.KINDS))
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertTrue(all(abs(gap - 7.5) < 0.11 for gap in gaps), gaps)
+
+    def test_every_minion_is_announced_two_seconds_ahead(self):
+        engine, king = self._court()
+        king.update_boss(0.01, engine)
+        self.assertEqual(self._count(engine), (0, 0, 0))
+        while not king.summon_omens:
+            king.update_boss(0.05, engine)
+        omen = king.summon_omens[0]
+        for _ in range(38):
+            king.update_boss(0.05, engine)
+        self.assertEqual(self._count(engine), (0, 0, 0))
+        for _ in range(4):
+            king.update_boss(0.05, engine)
+        ghoul = engine.level.entities[-1]
+        self.assertEqual((ghoul.template_key, ghoul.x, ghoul.y),
+                         (omen["key"], omen["x"], omen["y"]))
+
+    def test_never_more_than_four_minions_including_omens(self):
+        for ratio in (1.0, 0.6, 0.4, 0.2):
+            engine, king = self._court(ratio)
+            for _ in range(800):
+                king.summon_timer = min(king.summon_timer, 0.2)
+                king.update_boss(0.05, engine)
+                self.assertLessEqual(sum(self._count(engine))
+                                     + len(king.summon_omens), 4)
+                self.assertLessEqual(len(king.life_links), 2)
 
 
 class TestYogDzewa(unittest.TestCase):

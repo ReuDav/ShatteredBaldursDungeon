@@ -534,6 +534,8 @@ class Minimap:
             else:
                 elite = getattr(entity, "elite", False) or getattr(entity, "rare_variant", False)
                 color = (246, 142, 62) if elite else (206, 74, 62)
+                if entity.team == player.team:      # wards, guardian, corrupted
+                    elite, color = False, (110, 210, 122)
                 pygame.draw.circle(surface, color, (ex, ey), 3)
                 if elite:
                     pygame.draw.circle(surface, (255, 224, 150), (ex, ey), 3, 1)
@@ -549,7 +551,9 @@ class Minimap:
             if (cx_t, cy_t) not in level.explored:
                 continue
             cx, cy = map_px(crystal.x, crystal.y)
-            active = not getattr(crystal, "shielded", True)
+            # The map never gives away which crystal is live before it is seen.
+            active = not getattr(crystal, "shielded", True) \
+                and (cx_t, cy_t) in level.visible
             color = (150, 244, 255) if active else (84, 122, 156)
             size = 6 if active else 4
             pygame.draw.polygon(surface, color,

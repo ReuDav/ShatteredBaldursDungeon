@@ -132,6 +132,10 @@ RIGS: dict[str, dict] = {
     "fist_earth": dict(style="fist"), "fist_fire": dict(style="fist"),
     "fist_dark": dict(style="fist"), "fist_hunger": dict(style="fist"),
 }
+# Variants keep the bones of the creature they were built from.
+RIGS["gnoll_brute"] = RIGS["armored_brute"] = RIGS["gnoll"]
+RIGS["bone_skeleton"] = RIGS["skeleton"]
+RIGS["swarm"] = dict(style="burst")
 
 
 class _Skeleton:
@@ -572,9 +576,9 @@ _BEAST = {"pounce": _pounce, "fish": _fish, "bat": _bat, "crab": _crab,
 _CACHE: dict[int, _Skeleton] = {}
 
 
-def pose(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
-         clock: float = 0.0, mirror: bool = False):
-    """Posed ``(vertices, face records)`` in the canonical frame, or None."""
+def pose_arrays(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
+                clock: float = 0.0, mirror: bool = False):
+    """Posed ``(vertices, normals, centres)`` arrays in the canonical frame."""
     if np is None or not mesh.vertices:
         return None
     skeleton = _CACHE.get(id(mesh))
@@ -582,7 +586,17 @@ def pose(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
         if len(_CACHE) > 160:
             _CACHE.clear()
         skeleton = _CACHE[id(mesh)] = _Skeleton(sprite, mesh, records, base_yaw)
-    points, normals, centers = skeleton.pose(w, s, clock, mirror)
+    return skeleton.pose(w, s, clock, mirror)
+
+
+def pose(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
+         clock: float = 0.0, mirror: bool = False):
+    """The same as lists: ``(vertices, face records)``, or None."""
+    posed = pose_arrays(sprite, mesh, records, base_yaw, w, s, clock, mirror)
+    if posed is None:
+        return None
+    points, normals, centers = posed
+    skeleton = _CACHE[id(mesh)]
     faces = [(indices, normal, center, color, glow)
              for (indices, color, glow), normal, center in
              zip(skeleton.static, normals.tolist(), centers.tolist())]

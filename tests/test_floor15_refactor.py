@@ -5,11 +5,11 @@ Covers the six verification points:
 2. Floor 15 full-scale 33x42 arena, stairs/spawn at the arena centre.
 3. Exactly four blue corner crystals, zero sand pylon props/meshes.
 4. Sight-gated dormant aggro until a crystal enters the hero's FOV/LOS.
-5. Toxic cloud 8-10 tile clamp, 10 s lifetime, 1->3->4->6 expansion and
-   4 DMG per second (40 HP over 10 s on a toxic tile).
-6. Inanimate non-evading sequential crystals, 2.5 s pursuit wall-break with
-   permanent tile removal, zero-damage death explosion, gate-sink cutscene
-   and progressive darkness descent handing off to floor 21.
+5. Toxic lane: up to 10 tiles, 10 s lifetime, 1->2->3->4->5 expansion and
+   4 HP per 1.5 s.
+6. Inanimate non-evading sequential crystals, one wall block per 2.5 s while
+   shielded, zero-damage death explosion, gate-sink cutscene once the hero is
+   near the gate and a darkness descent handing off to floor 16.
 """
 import math
 import unittest
@@ -279,106 +279,74 @@ class TestToxicCloud(unittest.TestCase):
         boss.rockfall_timer = 999.0
         return level, player, engine, sfx, boss
 
-    def test_range_clamp_toward_hero_and_ten_second_lifetime(self):
+    def test_lane_reaches_past_the_hero_up_to_ten_tiles(self):
         level, player, engine, _sfx, boss = self._ready()
-        for dist in (2.0, 14.0):
-            boss.x, boss.y = (16 + 0.5) * TILE, (18 + 0.5) * TILE
+        boss.x, boss.y = (16 + 0.5) * TILE, (18 + 0.5) * TILE
+        for dist, expected in ((1.0, 3.0), (6.0, 7.0), (14.0, 10.0)):
             player.x, player.y = boss.x, boss.y + dist * TILE
             cloud = boss._toxic_cloud(engine)
-            self.assertIsNotNone(cloud)
-            clamped = math.hypot(cloud["x"] - boss.x, cloud["y"] - boss.y) / TILE
-            self.assertGreaterEqual(clamped, 8.0 - 0.55, dist)
-            self.assertLessEqual(clamped, 10.0 + 0.55, dist)
+            self.assertEqual((cloud["x0"], cloud["y0"]), (boss.x, boss.y))
+            length = math.hypot(cloud["x"] - boss.x, cloud["y"] - boss.y) / TILE
+            self.assertAlmostEqual(length, expected, places=3)
             engine.ground_effects.clear()
-        boss.x, boss.y = (16 + 0.5) * TILE, (18 + 0.5) * TILE
-        player.x, player.y = (16 + 0.5) * TILE, (25 + 0.5) * TILE
         cloud = boss._toxic_cloud(engine)
         self.assertEqual(cloud["life"], 10.0)
-        self.assertEqual(cloud["stages"], (1, 3, 4, 6))
-        self.assertEqual(cloud["stage_seconds"], 2.5)
+        self.assertEqual(cloud["stages"], (1, 2, 3, 4, 5))
         self.assertEqual(cloud["tick_damage"], 4)
-        ages = []
+        self.assertEqual(cloud["tick_seconds"], 1.5)
         for _ in range(260):
             engine._update_ground_effects(0.05)
-            ages.append(cloud["age"])
             if not engine.ground_effects:
                 break
-        self.assertEqual(engine.ground_effects, [], "cloud must expire at 10 s")
-        self.assertAlmostEqual(ages[-1], 10.0, delta=0.06)
-        self.assertEqual(engine.ground_effects, [])
+        self.assertEqual(engine.ground_effects, [], "cloud must expire")
+        self.assertAlmostEqual(cloud["age"], 10.0, delta=0.06)
 
-    def test_expansion_1_3_4_6_and_four_dmg_per_second(self):
+    def test_expansion_1_to_5_and_four_hp_per_one_and_a_half_seconds(self):
         level, player, engine, _sfx, boss = self._ready()
         boss.x, boss.y = (16 + 0.5) * TILE, (18 + 0.5) * TILE
         player.x, player.y = (16 + 0.5) * TILE, (25 + 0.5) * TILE
         cloud = boss._toxic_cloud(engine)
-        # Stand on a toxic tile for the whole 10 s.
-        player.x, player.y = cloud["x"], cloud["y"]
         player.hp = player.max_hp = 500
-        hp_trace = []
-        width_trace = []
-        for step in range(200):
+        hp_trace, width_trace, tile_counts = [], [], []
+        for _ in range(200):
             engine._update_ground_effects(0.05)
             hp_trace.append(player.hp)
             width_trace.append(cloud["width_tiles"])
-        self.assertEqual(sorted(set(width_trace)), [1, 3, 4, 6])
-        # Width stage boundaries: 2.5 s per stage.
-        self.assertEqual(width_trace[0], 1)
-        self.assertEqual(width_trace[49], 1)   # t = 2.50 -> stage 0
-        self.assertEqual(width_trace[50], 3)   # t = 2.55 -> stage 1
-        self.assertEqual(width_trace[99], 3)
-        self.assertEqual(width_trace[100], 4)  # t = 5.05 -> stage 2
-        self.assertEqual(width_trace[149], 4)
-        self.assertEqual(width_trace[150], 6)  # t = 7.55 -> stage 3
-        self.assertEqual(width_trace[199], 6)
-        # 4 HP per 1 s => 40 HP over 10 s, one tick per second, no double ticks.
+            tile_counts.append(len(cloud["tiles"]))
+        self.assertEqual(width_trace, sorted(width_trace))
+        self.assertEqual([width_trace[i] for i in (10, 50, 90, 130, 170)],
+                         [1, 2, 3, 4, 5])
+        self.assertLess(tile_counts[0], tile_counts[-1])
         drops = [a - b for a, b in zip([500] + hp_trace, hp_trace) if a != b]
-        self.assertEqual(drops, [4] * 10)
-        self.assertEqual(player.hp, 460)
+        self.assertEqual(drops, [4] * 6)      # 10 s hold six full 1.5 s ticks
 
     def test_brief_graze_accumulates_cleanly_without_double_ticks(self):
         level, player, engine, _sfx, boss = self._ready()
         boss.x, boss.y = (16 + 0.5) * TILE, (18 + 0.5) * TILE
-        player.x, player.y = (16 + 0.5) * TILE, (25 + 0.5) * TILE
+        inside = ((16 + 0.5) * TILE, (22 + 0.5) * TILE)
+        player.x, player.y = inside
         cloud = boss._toxic_cloud(engine)
         player.hp = player.max_hp = 500
-        safe_x, safe_y = cloud["x"] + 4 * TILE, cloud["y"]
-        # 0.6 s on the toxic tile: no tick yet, timer resets when leaving.
-        player.x, player.y = cloud["x"], cloud["y"]
-        for _ in range(12):
+        for _ in range(24):                   # 1.2 s: no tick yet
             engine._update_ground_effects(0.05)
         self.assertEqual(player.hp, 500)
-        player.x, player.y = safe_x, safe_y
+        player.x = inside[0] + 5 * TILE       # leaving resets the timer
         engine._update_ground_effects(0.05)
         self.assertEqual(cloud["hero_timer"], 0.0)
-        # 1.2 s on the tile: exactly one tick of 4 HP.
-        player.x, player.y = cloud["x"], cloud["y"]
-        for _ in range(24):
+        player.x = inside[0]
+        for _ in range(34):                   # 1.7 s: exactly one tick
             engine._update_ground_effects(0.05)
         self.assertEqual(player.hp, 496)
-        self.assertAlmostEqual(cloud["hero_timer"], 0.2, delta=0.06)
 
-    def test_cloud_clamps_to_walkable_arena_bounds(self):
+    def test_gas_only_lies_on_open_tiles(self):
         level, player, engine, _sfx, boss = self._ready()
-        # Boss near a corner aiming outside the arena: the cloud stays on
-        # walkable floor tiles inside the arena bounds.
         boss.x, boss.y = (7 + 0.5) * TILE, (16 + 0.5) * TILE
         player.x, player.y = (1 + 0.5) * TILE, (13 + 0.5) * TILE
         cloud = boss._toxic_cloud(engine)
-        arena = level.arena_room
-        self.assertTrue(arena.contains(int(cloud["x"] // TILE),
-                                       int(cloud["y"] // TILE)))
         for _ in range(200):
             engine._update_ground_effects(0.05)
-            radius = cloud["radius"]
-            self.assertGreater(radius, 0.0)
-            # Never spills past the walkable arena bounds.
-            self.assertGreaterEqual(cloud["x"] - radius, arena.x * TILE - 1.0)
-            self.assertLessEqual(cloud["x"] + radius,
-                                 (arena.x + arena.w) * TILE + 1.0)
-            self.assertGreaterEqual(cloud["y"] - radius, arena.y * TILE - 1.0)
-            self.assertLessEqual(cloud["y"] + radius,
-                                 (arena.y + arena.h) * TILE + 1.0)
+            self.assertFalse([tile for tile in cloud["tiles"]
+                              if level.is_solid_tile(*tile)])
 
 
 class TestSequentialCrystalsAndPursuit(unittest.TestCase):
@@ -434,65 +402,97 @@ class TestSequentialCrystalsAndPursuit(unittest.TestCase):
         self.assertFalse(crystal.displace())
         self.assertEqual((crystal.x, crystal.y), origin)
 
-    def test_striking_crystal_locks_hero_coordinates_and_breaks_walls(self):
+    def test_shielded_boss_hunts_and_breaks_one_wall_per_cooldown(self):
         level, player, engine, sfx = _make_floor15()
         boss = _spawn(engine, level)
         _wake(engine, boss)
         boss.hp = boss.thresholds[0]
         engine.update(0.05)
+        self.assertTrue(boss.shielded)
         crystal = boss.active_crystal
         player.x, player.y = crystal.x - 2 * TILE, crystal.y
         engine.apply_damage(crystal, 15, "physical", player)
         self.assertTrue(boss.pursuing)
+        self.assertFalse(boss.immobile)
+        boss._update_pursuit(0.05, engine)
         self.assertEqual(boss.pursuit_target, (player.x, player.y))
-        self.assertAlmostEqual(boss.speed, 2.0)
-        # Park DM-300 just above the inner wall at (16, 20); target below it.
+        # Guarding the crystal is faster than the plain hunt.
+        self.assertAlmostEqual(boss.speed, 2.0 * boss.GUARD_SPEED_FACTOR)
+        # Park DM-300 just above the inner wall at (16, 20); hero below it.
         self.assertEqual(level.tile(16, 20), WALL)
         boss.x, boss.y = (16 + 0.5) * TILE, (19 + 0.5) * TILE
         player.x, player.y = (16 + 0.5) * TILE, (24 + 0.5) * TILE
-        boss.pursuit_target = (player.x, player.y)
         boss.break_timer = 0.0
         version = level.topology_version
-        boss._update_pursuit(0.05, engine)
+        boss._update_wall_breaking(0.05, engine)
+        self.assertTrue(boss.shielded, "the shield must not stop it")
         self.assertEqual(level.tile(16, 20), FLOOR)
         self.assertGreater(level.topology_version, version)
-        self.assertEqual(boss.break_timer, boss.WALL_BREAK_COOLDOWN)
         self.assertAlmostEqual(boss.WALL_BREAK_COOLDOWN, 2.5)
+        self.assertEqual(boss.break_timer, 2.5)
         self.assertEqual(engine.last_wall_break["tile"], (16, 20))
-        self.assertAlmostEqual(engine.last_wall_break["cooldown"], 2.5)
         self.assertIn("wall_break", sfx.calls)
-        self.assertTrue(
-            any(abs(b.x - 528.0) <= TILE and abs(b.y - (20.5 * TILE)) <= TILE
-                for b in engine.visuals),
-            "debris VFX must spawn on wall break")
-        # Permanently gone from collision + sight + navigation.
-        self.assertTrue(level.can_stand((16.5) * TILE, (20.5) * TILE, 10))
+        self.assertTrue(level.can_stand(16.5 * TILE, 20.5 * TILE, 10))
         self.assertFalse(level.blocks_sight(16, 20))
-        self.assertIn((16, 20), level.destroyed_walls)
-        # Cooldown: a second wall cannot break during the 2.5 s window.
         self.assertEqual(level.tile(16, 21), WALL)
-        boss.x, boss.y = (16 + 0.5) * TILE, (20 + 0.5) * TILE
-        for _ in range(49):  # 2.45 s
-            boss.pursuit_target = ((16 + 0.5) * TILE, (24 + 0.5) * TILE)
-            boss.pursuing = True
-            boss.x, boss.y = (16 + 0.5) * TILE, (20 + 0.5) * TILE
-            boss._update_pursuit(0.05, engine)
-            if level.tile(16, 21) == FLOOR:
-                break
+        boss.y = (20 + 0.5) * TILE
+        for _ in range(49):                   # 2.45 s: still on cooldown
+            boss._update_wall_breaking(0.05, engine)
         self.assertEqual(level.tile(16, 21), WALL, "cooldown must gate breaks")
-        boss.break_timer = 0.0
-        boss.x, boss.y = (16 + 0.5) * TILE, (20 + 0.5) * TILE
-        boss.pursuit_target = ((16 + 0.5) * TILE, (24 + 0.5) * TILE)
-        boss.pursuing = True
-        boss._update_pursuit(0.05, engine)
+        for _ in range(2):
+            boss._update_wall_breaking(0.05, engine)
         self.assertEqual(level.tile(16, 21), FLOOR)
-        # Persistence across save/load (snapshot/apply).
         state = level.snapshot_state()
         fresh = DungeonGenerator(4242).generate(15)
         fresh.apply_state(state)
         self.assertEqual(fresh.tile(16, 20), FLOOR)
         self.assertEqual(fresh.tile(16, 21), FLOOR)
         self.assertTrue({(16, 20), (16, 21)} <= set(fresh.destroyed_walls))
+
+    def test_crystal_bolts_turn_diagonal_vertical_diagonal_horizontal(self):
+        level, player, engine, _sfx = _make_floor15()
+        boss = _spawn(engine, level)
+        _wake(engine, boss)
+        boss.hp = boss.thresholds[0]
+        engine.update(0.05)
+        crystal = boss.active_crystal
+        player.x, player.y = crystal.x - 2 * TILE, crystal.y
+        axes = []
+        engine.spawn_beam = lambda source, angle, *a, **k: axes.append(
+            round(math.degrees(angle)) % 180)
+        for _ in range(4):
+            boss.crystal_attack_timer = 0.0
+            boss._update_crystal_attack(0.05, engine)
+        self.assertEqual(axes[::2], axes[1::2], "both ends share one axis")
+        self.assertEqual(axes[::2], [45, 90, 135, 0])
+
+    def test_every_crystal_adds_ten_percent_speed_and_damage(self):
+        level, player, engine, _sfx = _make_floor15()
+        boss = _spawn(engine, level)
+        _wake(engine, boss)
+        for count, threshold in enumerate(boss.thresholds, 1):
+            boss.hp = threshold
+            engine.update(0.05)
+            _clear_crystal(engine, player, boss.active_crystal)
+            self.assertAlmostEqual(boss.damage_scale, 1.0 + 0.1 * count)
+            self.assertAlmostEqual(boss._scaled_speed(1.0), 1.0 + 0.1 * count)
+
+    def test_live_ground_shocks_five_to_fifteen_every_1_25_seconds(self):
+        level, player, engine, _sfx = _make_floor15()
+        boss = _spawn(engine, level)
+        _wake(engine, boss)
+        self.assertGreaterEqual(len(boss.exposed_wires), 30)
+        tx, ty = sorted(boss.exposed_wires)[0]
+        player.x, player.y = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+        player.hp = player.max_hp = 1000
+        hits, last = [], player.hp
+        for _ in range(100):                  # 5 s: at 0, 1.25, 2.5, 3.75
+            boss._shock_ground(engine, 0.05)
+            if player.hp != last:
+                hits.append(last - player.hp)
+                last = player.hp
+        self.assertEqual(len(hits), 4)
+        self.assertTrue(all(5 <= hit <= 15 for hit in hits), hits)
 
 
 class TestDeathGateCutsceneAndDescent(unittest.TestCase):
@@ -505,6 +505,15 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
             engine.update(0.05)
             _clear_crystal(engine, player, boss.active_crystal)
         engine.apply_damage(boss, 9999, "physical", player)
+
+    def _approach_gate(self, engine):
+        """Blow the machine up, then bring the hero within ten tiles."""
+        for _ in range(40):
+            engine.update(0.05)
+        level, player = engine.level, engine.player
+        gx, gy = level.boss_gate_tiles[len(level.boss_gate_tiles) // 2]
+        player.x, player.y = level.snap_to_floor(
+            (gx + 0.5) * TILE, (gy + 5.5) * TILE, player.radius)
 
     def _finish_sequence(self, engine, steps=240):
         for _ in range(steps):
@@ -523,12 +532,12 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         statuses_before = set(player.statuses.effects.keys())
         self._kill(engine, player, boss)
         self.assertFalse(boss.alive)
-        # The explosion runs at the very end: the gate cutscene comes first.
-        self.assertIsNone(engine.boss_death_explosion,
-                          "explosion must wait for the gate cutscene")
-        self.assertNotIn("boss_explosion", sfx.calls)
+        # The machine blows up at once; Boss Slain waits for the blast.
+        self.assertIsNotNone(engine.boss_death_explosion)
+        self.assertIn("boss_explosion", sfx.calls)
         self.assertNotIn("boss_slain", sfx.calls)
         shake_peak = engine.shake_timer
+        self._approach_gate(engine)
         for _ in range(240):
             engine.update(0.05)
             shake_peak = max(shake_peak, engine.shake_timer)
@@ -550,10 +559,6 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         self.assertEqual(engine.damage_taken, taken_before)
         self.assertGreaterEqual(player.hp, player.max_hp)
         self.assertEqual(set(player.statuses.effects.keys()), statuses_before)
-        # Burst VFX spawned at the boss position.
-        self.assertTrue(any(abs(b.x - explosion["x"]) <= 1.0 and
-                            abs(b.y - explosion["y"]) <= 1.0
-                            for b in engine.visuals))
 
     def test_gate_sink_cutscene_unlocks_exit_and_builds_darkness(self):
         level, player, engine, sfx = _make_floor15()
@@ -561,8 +566,18 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         gate = level.boss_gate_tiles[2]
         self.assertTrue(level.exit_locked)
         self._kill(engine, player, boss)
-        self.assertTrue(level.exit_locked, "exit stays locked during cutscene")
+        self.assertTrue(level.exit_locked, "exit stays locked until the gate")
+        # Far from the gate nothing happens, however long the hero waits.
+        player.x, player.y = level.snap_to_floor(
+            (gate[0] + 0.5) * TILE, (gate[1] + 13.5) * TILE, player.radius)
+        for _ in range(100):
+            engine.update(0.05)
+        self.assertIsNone(engine.boss_cutscene)
+        self.assertEqual(engine.boss_death_sequence["stage"], "await_gate")
+        self._approach_gate(engine)
+        engine.update(0.05)
         self.assertEqual(engine.boss_cutscene["kind"], "gate_sink")
+        self.assertTrue(level.exit_locked, "exit stays locked during cutscene")
         sink_trace = [level.gate_sink]
         for _ in range(240):
             engine.update(0.05)
@@ -591,7 +606,7 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         self.assertLess(values[0], values[-1])
         self.assertEqual(level.descent_opacity(2, 25), 0.0)
 
-    def test_game_descent_cutscene_hands_off_to_floor_21(self):
+    def test_game_descent_cutscene_hands_off_to_floor_16(self):
         from game.game import Game
         game = Game(seed=4242)
         game.start_new_game("harcos", seed=4242)
@@ -599,6 +614,7 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         game.engine.update(0.05)
         boss = _spawn(game.engine, game.level)
         self._kill(game.engine, game.player, boss)
+        self._approach_gate(game.engine)
         for _ in range(240):
             game.engine.update(0.05)
             seq = game.engine.boss_death_sequence
@@ -613,7 +629,7 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
         game._check_transition()
         self.assertIsNotNone(game.cutscene)
         self.assertEqual(game.cutscene["kind"], "descent")
-        self.assertEqual(game.cutscene["target"], 21)
+        self.assertEqual(game.cutscene["target"], 16)
         alphas = []
         for _ in range(60):
             game.update(0.05)
@@ -621,7 +637,7 @@ class TestDeathGateCutsceneAndDescent(unittest.TestCase):
             game.draw()
             if game.cutscene is None:
                 break
-        self.assertEqual(game.floor, 21)
+        self.assertEqual(game.floor, 16)
         self.assertIsNone(game.cutscene)
         self.assertGreaterEqual(max(alphas), 200, "must fade to black")
         self.assertLess(alphas[0], max(alphas))
@@ -713,7 +729,7 @@ class TestRefactorRequirements(unittest.TestCase):
         clouds = [e for e in engine.ground_effects if e.get("kind") == "toxic_cloud"]
         self.assertEqual(len(clouds), 1, "cloud must fire at exactly 5 s")
         cloud = clouds[0]
-        self.assertEqual(tuple(cloud["stages"]), (1, 3, 4, 6))
+        self.assertEqual(tuple(cloud["stages"]), (1, 2, 3, 4, 5))
         self.assertEqual(cloud["life"], 10.0)
         self.assertEqual(cloud["tick_damage"], 4)
         self.assertEqual(cloud["width_tiles"], 1)
@@ -737,7 +753,7 @@ class TestRefactorRequirements(unittest.TestCase):
         engine.apply_damage(player, 1, "physical", boss, show=False)
         self.assertEqual(boss.unreachable_timer, 0.0)
         self.assertEqual(boss.no_attack_timer, 0.0)
-        # Away again for 5 s -> second cloud; then check 1->3->4->6 and 4 HP/s.
+        # Away again for 5 s -> second cloud; then check 1->5 and 4 HP/1.5 s.
         for _ in range(100):
             boss.update_boss(0.05, engine)
         cloud = boss.toxic_cloud
@@ -751,10 +767,9 @@ class TestRefactorRequirements(unittest.TestCase):
             engine._update_ground_effects(0.05)
             widths.append(cloud["width_tiles"])
             hp_trace.append(player.hp)
-        self.assertEqual(sorted(set(widths)), [1, 3, 4, 6])
+        self.assertEqual(sorted(set(widths)), [1, 2, 3, 4, 5])
         drops = [a - b for a, b in zip([500] + hp_trace, hp_trace) if a != b]
-        self.assertEqual(drops, [4] * 10)
-        self.assertEqual(player.hp, 460)
+        self.assertEqual(drops, [4] * 6)
 
     def test_stone_break_sfx_only_on_dm300_wall_clear(self):
         from game.core import boss_diag
@@ -788,9 +803,9 @@ class TestRefactorRequirements(unittest.TestCase):
         # Actual DM-300 wall clearing passes and logs the diagnostic.
         boss.x, boss.y = (16 + 0.5) * TILE, (19 + 0.5) * TILE
         player.x, player.y = (16 + 0.5) * TILE, (24 + 0.5) * TILE
-        boss.pursuit_target = (player.x, player.y)
+        boss.immobile = False
         boss.break_timer = 0.0
-        boss._update_pursuit(0.05, engine)
+        boss._update_wall_breaking(0.05, engine)
         self.assertEqual(level.tile(16, 20), FLOOR)
         self.assertEqual(sfx.calls.count("wall_break"), before + 1)
         self.assertEqual(engine.stone_break_sfx_allowed, 1)
@@ -814,6 +829,7 @@ class TestRefactorRequirements(unittest.TestCase):
                 engine.apply_damage(boss.active_crystal, 15, "physical", player)
             engine.update(0.05)
         engine.apply_damage(boss, 9999, "physical", player)
+        TestDeathGateCutsceneAndDescent._approach_gate(self, engine)
         self.assertEqual(level.gate_cutscene_explosions, 0)
         for _ in range(240):
             engine.update(0.05)

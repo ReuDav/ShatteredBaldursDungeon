@@ -20,6 +20,8 @@ Source references (SPD 3.3.8):
 
 from __future__ import annotations
 
+from game.core.map_profiles import RESPAWN_MULTIPLIER
+
 # ---------------------------------------------------------------------------
 # Regional limited drops (SPD LimitedDrops mapped onto 5-floor chapters)
 # ---------------------------------------------------------------------------
@@ -65,13 +67,16 @@ SPD_MIMIC_CHANCE = 0.05          # 1/20 base chance
 #:   potion = POTION (8 / 8), scroll = SCROLL (8 / 8),
 #:   food   = SEED 1 + STONE 1 (both decks),
 #:   gear   = WEAPON 2 + ARMOR 2/1 + MISSILE 1/2 + RING 1 / ARTIFACT 1.
+#:   wand   = WAND 1 (both decks), one item in 25 without SPD's gold piles.
 #: After folding the two decks have the same totals; the deck still switches
 #: on every reset, exactly like SPD's ``usingFirstDeck = !usingFirstDeck``.
 CATEGORY_DECK_FIRST: dict[str, float] = {
-    "potion": 8.0, "scroll": 8.0, "food": 2.0, "gear": 6.0,
+    "potion": 8.0, "scroll": 8.0, "food": 1.0, "seed": 1.0, "gear": 6.0,
+    "wand": 1.0,
 }
 CATEGORY_DECK_SECOND: dict[str, float] = {
-    "potion": 8.0, "scroll": 8.0, "food": 2.0, "gear": 6.0,
+    "potion": 8.0, "scroll": 8.0, "food": 1.0, "seed": 1.0, "gear": 6.0,
+    "wand": 1.0,
 }
 
 
@@ -234,6 +239,8 @@ HIGH_GRASS_AGGRO_FACTOR = 0.60
 #: hero reaches the region boss level + 3 (sewers 8, prison 13, caves 18,
 #: dwarven 23, hell 28).
 SPD_RESPAWN_COOLDOWN = 50.0
+#: The game brings creatures back 1.5 times as fast.
+RESPAWN_COOLDOWN = SPD_RESPAWN_COOLDOWN / RESPAWN_MULTIPLIER
 SPD_RESPAWN_MIN_DISTANCE = 12
 SPD_RESPAWN_MIN_ROOM_HOPS = 2
 SPD_MOB_LIMIT_BASE = 3
@@ -285,11 +292,10 @@ SCROLL_DECK_WEIGHTS: dict[str, int] = {
 #: guaranteed on the same floor.
 SPECIAL_ROOM_SOLVER: dict[str, str] = {
     "storage": "liquid_flame",   # wooden barricade -> Liquid Flame
-    "burned": "frost",           # burning shelves -> Frost
-    "minefield": "purity",       # gas / fire traps -> Purity
     "summoning": "purity",       # trap ring -> Purity
-    "aquarium": "invisibility",  # piranha pool -> Invisibility
-    "platform": "levitation",    # chasm-gated dais -> Levitation
+    "pool": "invisibility",      # piranhas -> Invisibility
+    "trap_run": "levitation",    # carpet of plates -> Levitation
+    "sentry": "haste",           # turret -> Haste
     "hoard": "levitation",       # chasm guarded vault -> Levitation
 }
 

@@ -262,7 +262,7 @@ def verify_dm300_explosion_before_boss_slain(engine) -> dict:
         "explosion_before_slain": explosion_t >= 0 and slain_t >= explosion_t,
     }
     info["ok"] = (order == ["explosion", "boss_slain"] and exploded
-                  and completed and info["gate_sink_done"]
+                  and completed
                   and info["explosion_before_slain"])
     _log(engine, f"DM-300 sorrend: {order}, robbanás={exploded}/"
                  f"{completed} t={explosion_t:.2f}, Boss Slain t={slain_t:.2f}"
@@ -318,7 +318,7 @@ def verify_dm300_toxic_trigger(boss, engine=None) -> dict:
     life = float(cloud.get("life", 0.0) or 0.0)
     tick_damage = int(cloud.get("tick_damage", 0) or 0)
     fired = triggers > 0 and bool(cloud)
-    ok = (abs(threshold - 5.0) < 1e-6 and fired and stages == (1, 3, 4, 6)
+    ok = (abs(threshold - 5.0) < 1e-6 and fired and stages == (1, 2, 3, 4, 5)
           and first_width == 1 and abs(life - 10.0) < 1e-6 and tick_damage == 4)
     out = {"ok": ok, "threshold": threshold, "triggers": triggers,
            "fired": fired, "stages": stages, "first_width": first_width,
@@ -326,7 +326,7 @@ def verify_dm300_toxic_trigger(boss, engine=None) -> dict:
     _log(engine, f"DM-300 mérgező gáz: küszöb={threshold:.1f} mp elérhetetlen, "
                  f"kiváltva={fired}, szakaszok={stages}, kezdeti "
                  f"szélesség={first_width} csempe, élettartam={life:.0f} mp, "
-                 f"sebzés={tick_damage} HP/mp -> {'OK' if ok else 'HIBA'}")
+                 f"sebzés={tick_damage} HP/1,5 mp -> {'OK' if ok else 'HIBA'}")
     return out
 
 
@@ -431,7 +431,7 @@ def verify_message_style(entries=None, engine=None) -> dict:
     bad = message_style_violations(entries)
     info = {"checked": len(entries), "violations": len(bad),
             "samples": bad[:6], "ok": not bad}
-    _log(engine, f"Üzenetstílus (SPD rövid): ellenőrizve={info['checked']}, "
+    _log(engine, f"Üzenetstílus (rövid): ellenőrizve={info['checked']}, "
                  f"hibás={info['violations']} -> {'OK' if info['ok'] else 'HIBA'}")
     return info
 

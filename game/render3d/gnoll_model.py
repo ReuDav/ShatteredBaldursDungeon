@@ -2,10 +2,15 @@
 from __future__ import annotations
 import math
 from game.render3d.geometry import Color, Mesh, shade
-from game.render3d.detail_kit import ball, combine, fringe, hand, hloft, loft, panel, spike, tube
+from game.render3d.detail_kit import ball, combine, fringe, glowing, hand, hloft, loft, panel, spike, tube
 
 
-def build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
+# Molten red, shared by the gnoll brutes and the necromancer's skeleton.
+RAGE_EYE: Color = (255, 46, 34)
+
+
+def build_gnoll(color: Color, accent: Color | None = None,
+                rage_eyes: bool = False) -> Mesh:
     fur = color
     dark = accent or shade(fur, .66)
     bone = (222, 208, 186)
@@ -63,6 +68,13 @@ def build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
         mesh.add(combine(panel(ear,shade(fur,.90),thickness=.014),
                          panel([(sign*.106,.052,1.103),(sign*.158,.05,1.095),
                                 (sign*.145,.035,1.19)],shade(dark,1.05))))
+        if rage_eyes:
+            # Bigger, burning eyes under a heavy brow ridge.
+            mesh.add(combine(glowing(ball((sign*.097,.182,1.03),.034,RAGE_EYE,ry=.018,
+                                          rz=.027,segments=6,rings=3),1.0),
+                             tube([(sign*.045,.185,1.052),(sign*.145,.165,1.078)],
+                                  .019,shade(dark,.8),sides=4)))
+            continue
         mesh.add(combine(ball((sign*.097,.177,1.03),.026,(242,206,92),ry=.016,
                               rz=.022,segments=6,rings=3),
                          ball((sign*.098,.192,1.03),.011,(34,30,28),ry=.005,
@@ -84,4 +96,54 @@ def build_gnoll(color: Color, accent: Color | None = None) -> Mesh:
                        for x,y,z in ((-.12,.140,.64),(.095,.160,.68),(-.065,.152,.56),
                                      (.11,.125,.54),(-.15,-.06,.69),(.13,-.06,.72))]))
     mesh.add(fringe(.445,.174,.12,.095,shade(dark,1.0),count=8,seed=21))
+    return mesh
+
+
+def build_gnoll_brute(color: Color, accent: Color | None = None) -> Mesh:
+    """The common gnoll's bigger cousin with burning red eyes."""
+    return build_gnoll(color, accent, rage_eyes=True)
+
+
+def build_armored_brute(color: Color, accent: Color | None = None) -> Mesh:
+    """A gnoll brute in scale mail: overlapping steel scales, straps, pauldrons."""
+    mesh = build_gnoll((158, 118, 76), accent, rage_eyes=True)
+    steel = (134, 142, 154)
+    leather = (84, 58, 38)
+    # Torso ellipses of build_gnoll, swollen just enough to sit over the fur.
+    rows = ((.455,.205,.150,.0), (.525,.212,.160,.012), (.595,.226,.168,.026),
+            (.665,.246,.172,.044), (.735,.250,.170,.058))
+    parts = [loft([(.40,.200,.145,0,-.008),(.52,.198,.143,0,.01),(.66,.232,.155,0,.042),
+                   (.775,.215,.145,0,.062)],shade(steel,.62),sides=10,
+                  cap_bottom=False,cap_top=False)]
+    count = 14
+    for row, (z, rx, ry, cy) in enumerate(rows):
+        for index in range(count):
+            a = math.tau*(index + .5*(row % 2))/count
+            half = math.pi/count*1.06
+            def at(angle, height, swell):
+                return (math.cos(angle)*rx*swell, cy+math.sin(angle)*ry*swell, height)
+            tone = shade(steel, (.86,1.0,1.14)[(index*5+row*3) % 3])
+            # A rounded scale: wide at the top, pointed at its free lower edge.
+            parts.append(panel([at(a-half,z+.045,1.0),at(a-half*.8,z-.022,1.05),
+                                at(a,z-.052,1.08),at(a+half*.8,z-.022,1.05),
+                                at(a+half,z+.045,1.0)][::1],tone))
+    mesh.add(combine(*parts))
+    pads = []
+    for sign in (-1,1):
+        for step in range(3):
+            pads.append(ball((sign*(.215+.030*step),.036,.775-.052*step),
+                             .098-.006*step,shade(steel,1.12-.13*step),ry=.105,rz=.046,
+                             segments=8,rings=3))
+        pads.append(tube([(sign*.10,.19,.80),(sign*.155,.215,.60),(sign*.14,.17,.47)],
+                         .016,leather,sides=4))
+    mesh.add(combine(*pads))
+    mesh.add(combine(loft([(.425,.212,.156,0,-.003),(.468,.214,.158,0,.002)],leather,
+                          sides=10,cap_bottom=False,cap_top=False),
+                     panel([(-.045,.166,.425),(.045,.166,.425),(.045,.168,.475),
+                            (-.045,.168,.475)],(206,170,92),thickness=.012)))
+    # Mail skirt of hanging splints below the belt.
+    mesh.add(fringe(.425,.205,.150,.13,shade(steel,.9),count=12,seed=5))
+    # Bracers.
+    mesh.add(combine(*[tube([(sign*.283,.062,.535),(sign*.297,.12,.455 if sign>0 else .40)],
+                            [.062,.052],shade(steel,.95),sides=7) for sign in (-1,1)]))
     return mesh

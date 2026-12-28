@@ -129,7 +129,7 @@ Hosszú nyelű szúrófegyver. Sebzés: 2–11, 2,55 csempe hatótáv. STR 11 al
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–11
 - Támadás bónusz: +1 · hatótáv: 2.5 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Vasököl (`knuckleduster`)
@@ -189,7 +189,7 @@ Hosszú markolatú, robusztus penge – sebzés: 2–11, egy vagy két kézzel i
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–11
 - Támadás bónusz: +1 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Buzogány (`mace`)
@@ -201,7 +201,7 @@ Lassú, de nagyot üt. Sebzés: 3–9.
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–9
 - Támadás bónusz: +0 · hatótáv: 1.9 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajnalcsillag (`morning_star`)
@@ -213,7 +213,7 @@ Tüskés vaskosár a nyélen – sebzés: 4–10, nehéz, de mélyre hatol. A l�
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 4–10
 - Támadás bónusz: +0 · hatótáv: 1.9 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Csákány (`pickaxe`)
@@ -225,7 +225,7 @@ Bányászcsákány – sebzés: 4–9, páncélt repeszt, és a kőfalat is tisz
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 4–9
 - Támadás bónusz: +0 · hatótáv: 1.7 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Szablya (`scimitar`)
@@ -237,7 +237,7 @@ Bányászcsákány – sebzés: 4–9, páncélt repeszt, és a kőfalat is tisz
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 3–10
 - Támadás bónusz: +1 · hatótáv: 1.9 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Sarló (`sickle`)
@@ -285,7 +285,7 @@ Nemesi pengéje. Sebzés: 3–9, 2,0 csempe hatótáv. STR 13 alatt -3 találat 
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 3–9
 - Támadás bónusz: +1 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Csatabárd (`battle_axe`)
@@ -297,7 +297,7 @@ Nehéz csatabárd – sebzés: 3–12, mély sebek. A csatabárd nehéz feje mé
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–12
 - Támadás bónusz: +0 · hatótáv: 1.9 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Láncos buzogány (`flail`)
@@ -309,7 +309,7 @@ Láncon forgó golyó – sebzés: 3–13, de -1 találat (nehéz irányítani).
 - THAC0: 20 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: -1 · hatótáv: 2.1 csempe
-- Erőszint-követelmény (STR): 14
+- Erőszint-követelmény (STR): 14 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Rúnapenge (`runic_blade`)
@@ -321,7 +321,7 @@ Rúnákkal ékelt penge – sebzés: 3–12 tűz, +1 találat. A pengébe véset
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 3–12
 - Támadás bónusz: +1 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Orgyilkos penge (`assassins_blade`)
@@ -333,7 +333,7 @@ Hullámos, sötét penge – sebzés: 3–10, +4 találat, orvul üt a legjobban
 - THAC0: 15 (alacsonyabb a jobb)
 - Sebzés: 3–10
 - Támadás bónusz: +4 · hatótáv: 1.6 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Számszeríj (`crossbow`)
@@ -345,7 +345,7 @@ Távoli, páncéltörő vessző – sebzés: 2–13, 10 csempe, lassú újratöl
 - THAC0: 17 (alacsonyabb a jobb)
 - Sebzés: 2–13
 - Támadás bónusz: +2 · hatótáv: 10.0 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
@@ -371,7 +371,7 @@ Vaskos, nehéz számszeríj – sebzés: 6–20, 11 csempe, 2,75 mp újratölté
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 6–20
 - Támadás bónusz: +1 · hatótáv: 11.0 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
@@ -384,7 +384,7 @@ Vaskos, nehéz számszeríj – sebzés: 6–20, 11 csempe, 2,75 mp újratölté
 - THAC0: 17 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: +2 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Pallos (`broadsword`)
@@ -396,7 +396,7 @@ Széles, nehéz pallos. Sebzés: 3–13, lassú, de nagyot sebez. STR 15 alatt -
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: +0 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 15
+- Erőszint-követelmény (STR): 15 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Nagykard (`greatsword`)
@@ -408,7 +408,7 @@ Kétkezes nagykard – sebzés: 4–18, hatalmas csapások. A kétkezes nagykard
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 4–18
 - Támadás bónusz: +0 · hatótáv: 2.3 csempe
-- Erőszint-követelmény (STR): 16
+- Erőszint-követelmény (STR): 16 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Hadikalapács (`war_hammer`)
@@ -420,7 +420,7 @@ Páncéltörő hadikalapács – sebzés: 3–17, -1 találat, de brutális sebz
 - THAC0: 20 (alacsonyabb a jobb)
 - Sebzés: 3–17
 - Támadás bónusz: -1 · hatótáv: 1.9 csempe
-- Erőszint-követelmény (STR): 16
+- Erőszint-követelmény (STR): 16 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Alabárd (`glaive`)
@@ -432,7 +432,7 @@ Rúdra szerelt alárdpenge – sebzés: 4–14, 3,0 csempe hatótáv. A rúdra s
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 4–14
 - Támadás bónusz: +1 · hatótáv: 3.0 csempe
-- Erőszint-követelmény (STR): 14
+- Erőszint-követelmény (STR): 14 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Nagy csatabárd (`greataxe`)
@@ -444,7 +444,7 @@ Kétkezes óriásbárd – sebzés: 4–19, -1 találat, de lesújtó. A kétkez
 - THAC0: 20 (alacsonyabb a jobb)
 - Sebzés: 4–19
 - Támadás bónusz: -1 · hatótáv: 2.0 csempe
-- Erőszint-követelmény (STR): 17
+- Erőszint-követelmény (STR): 17 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Kőkesztyű (`stone_gauntlet`)
@@ -456,7 +456,7 @@ Kőlemezes kesztyű – sebzés: 3–8, villámgyors, +2 találat. Pajzs mellé 
 - THAC0: 17 (alacsonyabb a jobb)
 - Sebzés: 3–8
 - Támadás bónusz: +2 · hatótáv: 1.2 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Háborús kasza (`war_scythe`)
@@ -468,7 +468,7 @@ Halálos kasza – sebzés: 3–17 nekrotikus, széles ívben arat. A háborús 
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–17
 - Támadás bónusz: +0 · hatótáv: 2.9 csempe
-- Erőszint-követelmény (STR): 15
+- Erőszint-követelmény (STR): 15 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
 ### Dárda (`dart`)
@@ -482,7 +482,7 @@ Könnyű dobódárda – sebzés: 2–5, gyors, 6,5 csempe, 6 találatig bírja.
 - Támadás bónusz: +2 · hatótáv: 6.5 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 6 találat
+- Tartósság: 6/6 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Gyújtódárda (`incendiary_dart`)
@@ -496,7 +496,7 @@ Olajba mártott dárda – sebzés: 3–6 tűz, találatkor égés, 4 találatig
 - Támadás bónusz: +1 · hatótáv: 7.0 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 4 találat
+- Tartósság: 4/4 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Shuriken (`shuriken`)
@@ -510,7 +510,7 @@ Csillag alakú dobóvas – sebzés: 3–6, +3 találat, villámgyors, 5 talála
 - Támadás bónusz: +3 · hatótáv: 7.5 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 5 találat
+- Tartósság: 5/5 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Curare dárda (`curare_dart`)
@@ -524,7 +524,7 @@ Bénító méreggel bevont dárda – sebzés: 2–5, találatkor méreg, 4 tal�
 - Támadás bónusz: +2 · hatótáv: 7.0 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 4 találat
+- Tartósság: 4/4 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítólándzsa (`javelin`)
@@ -536,9 +536,9 @@ Nehéz hajítólándzsa – sebzés: 2–9, 8 csempe, áthatol a sorokon, 3 tal�
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–9
 - Támadás bónusz: +1 · hatótáv: 8.0 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 3 találat
+- Tartósság: 3/3 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítóbalta (`tomahawk`)
@@ -552,7 +552,7 @@ Forgó hajítóbalta – sebzés: 3–8, 7,5 csempe, széles ívben repül, 3 ta
 - Támadás bónusz: +1 · hatótáv: 7.5 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 3 találat
+- Tartósság: 3/3 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Bumeráng (`boomerang`)
@@ -566,7 +566,7 @@ Visszatérő dobófa – sebzés: 2–7, +2 találat, kiszámíthatatlan ív, 4 
 - Támadás bónusz: +2 · hatótáv: 7.0 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 4 találat
+- Tartósság: 4/4 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítókés (`throwing_knife`)
@@ -580,7 +580,7 @@ Kiegyensúlyozott dobókés – sebzés: 2–5, +2 találat, 6 csempe, 4 dobási
 - Támadás bónusz: +2 · hatótáv: 6.0 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 4 találat
+- Tartósság: 4/4 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítókő (`throwing_stone`)
@@ -594,7 +594,7 @@ Lecsiszolt kő – sebzés: 1–4, 5,5 csempe, 6 dobásig bírja. A lecsiszolt k
 - Támadás bónusz: +1 · hatótáv: 5.5 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 6 találat
+- Tartósság: 6/6 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Horgászlándzsa (`fishing_spear`)
@@ -608,7 +608,7 @@ Könnyű horgászlándzsa – sebzés: 3–8, 6,6 csempe, 5 dobásig bírja. A k
 - Támadás bónusz: +0 · hatótáv: 6.6 csempe
 - Erőszint-követelmény (STR): 10
 - Típus: távolsági / dobó fegyver
-- Tartósság: 5 találat
+- Tartósság: 5/5 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítófütykös (`throwing_club`)
@@ -622,7 +622,7 @@ Kőfejű hajítófütykös – sebzés: 2–7, 6 csempe, 8 dobásig bírja. A k�
 - Támadás bónusz: +0 · hatótáv: 6.0 csempe
 - Erőszint-követelmény (STR): 10
 - Típus: távolsági / dobó fegyver
-- Tartósság: 8 találat
+- Tartósság: 8/8 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Bevont dárda (`tipped_dart`)
@@ -636,7 +636,7 @@ Mérgezett hegyű dárda – sebzés: 2–5, találatkor méreg, 2 dobásig bír
 - Támadás bónusz: +2 · hatótáv: 7.0 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 2 találat
+- Tartósság: 2/2 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Dobólándzsa (`throwing_spear`)
@@ -648,9 +648,9 @@ Dobólándzsa – sebzés: 2–9, 7,2 csempe, 6 dobásig bírja. A dobólándzsa
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–9
 - Támadás bónusz: +1 · hatótáv: 7.2 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 6 találat
+- Tartósság: 6/6 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Kunai (`kunai`)
@@ -662,9 +662,9 @@ Kisméretű szúrópenge – sebzés: 3–8, +3 találat, 6,4 csempe, 4 dobásig
 - THAC0: 16 (alacsonyabb a jobb)
 - Sebzés: 3–8
 - Támadás bónusz: +3 · hatótáv: 6.4 csempe
-- Erőszint-követelmény (STR): 11
+- Erőszint-követelmény (STR): 11 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 4 találat
+- Tartósság: 4/4 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Bolasz (`bolas`)
@@ -678,7 +678,7 @@ Kisméretű szúrópenge – sebzés: 3–8, +3 találat, 6,4 csempe, 4 dobásig
 - Támadás bónusz: +0 · hatótáv: 6.8 csempe
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
-- Tartósság: 5 találat
+- Tartósság: 5/5 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Nehéz bumeráng (`heavy_boomerang`)
@@ -690,9 +690,9 @@ Nehéz bumeráng – sebzés: 2–9, 6,5 csempe, 8 dobásig bírja. A nehéz bum
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–9
 - Támadás bónusz: +1 · hatótáv: 6.5 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 8 találat
+- Tartósság: 8/8 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Szigony (`trident`)
@@ -704,9 +704,9 @@ Háromágú szigony – sebzés: 3–13, 7,5 csempe, 8 dobásig bírja. A három
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: +0 · hatótáv: 7.5 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 8 találat
+- Tartósság: 8/8 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítókalapács (`throwing_hammer`)
@@ -718,9 +718,9 @@ Hajítókalapács – sebzés: 3–13, -1 találat, 6,5 csempe, 10 dobásig bír
 - THAC0: 20 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: -1 · hatótáv: 6.5 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 10 találat
+- Tartósság: 10/10 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Erőkocka (`force_cube`)
@@ -732,9 +732,9 @@ Erőkocka – sebzés: 3–13, 6 csempe, 5 dobásig bírja. Súlya miatt lassan 
 - THAC0: 19 (alacsonyabb a jobb)
 - Sebzés: 3–13
 - Támadás bónusz: +0 · hatótáv: 6.0 csempe
-- Erőszint-követelmény (STR): 14
+- Erőszint-követelmény (STR): 14 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
-- Tartósság: 5 találat
+- Tartósság: 5/5 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Vadász íj (`bow`)
@@ -746,7 +746,7 @@ Távoli nyílvessző – sebzés: 2–9, 9,5 csempe. STR 12 alatt -3 találat / 
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–9
 - Támadás bónusz: +1 · hatótáv: 9.5 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
@@ -772,7 +772,7 @@ Magas, messzehordó íj – sebzés: 2–9, 10 csempe. A magas, messzehordó íj
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 2–9
 - Támadás bónusz: +1 · hatótáv: 10.0 csempe
-- Erőszint-követelmény (STR): 12
+- Erőszint-követelmény (STR): 12 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
@@ -785,7 +785,7 @@ Szaruval és inakkal erősített összetett íj – sebzés: 2–11, 10,5 csempe
 - THAC0: 17 (alacsonyabb a jobb)
 - Sebzés: 2–11
 - Támadás bónusz: +2 · hatótáv: 10.5 csempe
-- Erőszint-követelmény (STR): 13
+- Erőszint-követelmény (STR): 13 (hiányzó erőpontonként -3 találat)
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
@@ -815,7 +815,7 @@ Távoli mágikus lövedék. Sebzés: 3–13 tűz. A szikra-pálca tűzgolyót l�
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
-## Páncélok és sisakok (12 tárgy)
+## Páncélok és sisakok (13 tárgy)
 
 ### Vándor köpeny (`robes`)
 
@@ -942,7 +942,18 @@ Fejtől térdig érő, domborított lemezvért, Védelem: 7, STR 16. A fejtől t
 
 ![Szarvas sisak](item_examiner_screens/horned_helmet.png)
 
-Baldur's Gate-i szarvas sisak: ezüst sisakbúra, ívelt csontszarvak és sötét arcnyílás. Védelem: 1. A Szarvas sisak ezüst búrája és ívelt csontszarvai a Baldur's Gate-i hősöket idézik, és a fej védelmét szolgálják.
+Ezüstösen csillogó acélbúra két ívelt csontszarvval és mély árnyékot vető arcnyílással. Védelem: 1. Az északi zsoldosok viseltek ilyet, akik szerint a szarvak elijesztik a rossz szellemeket. A kardcsapást mindenesetre félrevezetik, és aki alatta áll, egy fejjel magasabbnak látszik.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Szarvas őrsisak (`antler_guard_helm`)
+
+![Szarvas őrsisak](item_examiner_screens/antler_guard_helm.png)
+
+Nehéz őrsisak ágas aganccsal: sötét acélbúra, csontszarvak és arany homlokpánt. Védelem: 1.
 
 - AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
 - Erőszint-követelmény (STR): nincs
@@ -1241,7 +1252,7 @@ Egyszer használatos gyűrű: Védelem: 3 12 mp-re. Az oltalom gyűrűje egyszer
 - Típus: strength
 - Kaszt-megkötés: Minden kaszt
 
-## Tekercsek (14 tárgy)
+## Tekercsek (15 tárgy)
 
 ### Azonosítás tekercse (`identify`)
 
@@ -1347,10 +1358,20 @@ Halk dallam: a közeli ellenfelek mély álomba merülnek. Az altatódal tekercs
 
 ![Tükörkép tekercse](item_examiner_screens/mirror_image.png)
 
-Három tükörképed lép elő: a támadások egy részét ők vonják el. A tükörkép tekercse három másolatot hív elő, amelyek elvonják a támadásokat.
+Két tükörképed lép elő (szintenként legfeljebb 2): 1 HP-juk van, 1,25-szeres találati és kitérési esélyük, és minden sebzés azonnal eloszlatja őket. A tükörkép tekercse két halvány másolatot hív elő, amelyek a hős oldalán harcolnak, és minden ütéstől azonnal szertefoszlanak.
 
 - Készlet: 0
 - Típus: mirror_image
+- Kaszt-megkötés: Minden kaszt
+
+### Düh tekercse (`rage`)
+
+![Düh tekercse](item_examiner_screens/rage.png)
+
+Dühödt üvöltésedre a szint összes ellenfele a felolvasás helyére rohan, jobban kóborolnak, és a szint utánpótlása 1,2-szeres. A düh tekercse üvöltéssé válik: vörös hullám söpör szét, és minden ellenfél a felolvasás helyére ront.
+
+- Készlet: 0
+- Típus: rage
 - Kaszt-megkötés: Minden kaszt
 
 ### Bűbáj tekercse (`enchantment`)
@@ -1383,7 +1404,7 @@ A szint összes közönséges ellenfelét porrá égeti. Ritka és drága. A kii
 - Típus: heal
 - Kaszt-megkötés: Minden kaszt
 
-## Egyéb fogyóeszközök (5 tárgy)
+## Egyéb fogyóeszközök (30 tárgy)
 
 ### Úti élelem (`ration`)
 
@@ -1435,6 +1456,339 @@ Fémes, arcra illeszkedő maszk. A szemeknél fekete vízszintes vonal fut, köz
 - Típus: mask
 - Kaszt-megkötés: Minden kaszt
 
+### Harmatfiola (0/20) (`dew_vial`)
+
+![Harmatfiola (0/20)](item_examiner_screens/dew_vial.png)
+
+Húsz Harmatcseppig tölthető fiola. Magas fű taposásakor 10% eséllyel egy Harmatcsepp kerül bele. Megivása a töltés arányában gyógyít: max HP × (töltet / 20). 20/20-nál a hátizsákból az Ankh-ra kattintva megáldhatod az Ankhot, és a fiola kiürül. A Harmatfiola a magas fűben összegyűlt harmatcseppeket őrzi. Minden letaposott fűcsomó 10% eséllyel ad egy Harmatcseppet, legfeljebb 20/20-ig. Megivása a töltet arányában gyógyít, 20/20-nál pedig megáld egy Ankhot.
+
+- Készlet: 1
+- Töltet: 0/20 (empty)
+- Gyógyítás iváskor: +0 HP (max HP × töltet / 20)
+- Típus: dew
+- Kaszt-megkötés: Minden kaszt
+- Minden letaposott magas fű 10% eséllyel ad egy Harmatcseppet (max 20/20). 20/20-nál az Ankh megáldható a hátizsákból.
+
+### Varázslövedék pálcája (`wand_magic_missile`)
+
+![Varázslövedék pálcája](item_examiner_screens/wand_magic_missile.png)
+
+Biztosan találó mágikus lövedék. Utána 4 mp-ig egy másik pálcád ennek a pálcának a szintjén süthető el, ha ez az erősebb. Az ezüst villába fogott csillag halkan zúg, ha közel a célpont.
+
+- Készlet: 0
+- Sebzés: 4–16
+- Átadott szint: 4 mp-ig
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Tűzcsapás pálcája (`wand_fireblast`)
+
+![Tűzcsapás pálcája](item_examiner_screens/wand_fireblast.png)
+
+Tűzkúp, amely felgyújtja az ellenfeleket. A füvet, polcot, hordót, torlaszt, zászlót és szőnyeget parázzsá égeti. A bronzcsészében sosem alszik ki a láng, a nyele mégis hűvös marad.
+
+- Készlet: 0
+- Sebzés: 2–4
+- Kúp: 5 csempe, 50°
+- Égés: 4 mp
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Fagy pálcája (`wand_frost`)
+
+![Fagy pálcája](item_examiner_screens/wand_frost.png)
+
+Jeges sugár: sebez és lelassít, vízben tovább. Az átfagyott célpontot kevésbé sebzi, a tüzet eloltja. A hópehely alakú kristályon a lehelet is zúzmarává dermed.
+
+- Készlet: 0
+- Sebzés: 4–16
+- Lassulás: 2 mp (vízben 4)
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Villám pálcája (`wand_lightning`)
+
+![Villám pálcája](item_examiner_screens/wand_lightning.png)
+
+Villám, amely a közel álló ellenfelekre is átugrik, vízben messzebbre. Ha te is vízben állsz mellettük, téged is megráz. Két rézrúd között ugrál a szikra, ezért esőben nem ajánlott lengetni.
+
+- Készlet: 0
+- Sebzés: 10–20
+- Átugrás: 1,6 csempe (vízben 2,6)
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Szétbontás pálcája (`wand_disintegration`)
+
+![Szétbontás pálcája](item_examiner_screens/wand_disintegration.png)
+
+Sugár, amely falon és ellenfélen is áthatol. Minden további célpont egy szinttel erősíti. Az útjába eső éghető díszt elpusztítja. A fekete karmok közti szem mögött nincs semmi, és ez a semmi éhes.
+
+- Készlet: 0
+- Sebzés: 4–16
+- Hatótáv: 6 csempe, falon át
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Prizmafény pálcája (`wand_prismatic_light`)
+
+![Prizmafény pálcája](item_examiner_screens/wand_prismatic_light.png)
+
+Fénysugár: vakít, feltárja a térképet és a csapdákat az útján. Élőholtat és démont harmadával jobban sebez. Az üvegprizma a mélység sötétjében is őrzi a nappal minden színét.
+
+- Készlet: 0
+- Sebzés: 2–10
+- Vakítás: 40%, 2 mp
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Korrózió pálcája (`wand_corrosion`)
+
+![Korrózió pálcája](item_examiner_screens/wand_corrosion.png)
+
+Maró gázfelhőt lő a célpontra. A gázban állók folyamatosan sebződnek, és romlik a védelmük. A bura alján bugyogó savtól a foglalat is zöldre mart.
+
+- Készlet: 0
+- Sebzés: 2 másodpercenként
+- Felhő: 1,6 csempe, 6 mp
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Élő föld pálcája (`wand_living_earth`)
+
+![Élő föld pálcája](item_examiner_screens/wand_living_earth.png)
+
+Kőszilánkok: a sebzés pajzsponttá is válik rajtad. Ha elég kő gyűlt össze, Kőőrző kel fel, és melletted harcol. A mohos kő lassan lélegzik, mintha a hegy szíve dobogna benne.
+
+- Készlet: 0
+- Sebzés: 8–12
+- Kőőrző ennyi kőnél: 16
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Lökéshullám pálcája (`wand_blast_wave`)
+
+![Lökéshullám pálcája](item_examiner_screens/wand_blast_wave.png)
+
+Robbanás, amely elkábítja és szétlöki az ellenfeleket. Falnak csapódva sebződnek, szakadékba lökve lezuhannak. Vigyázz: közelről téged is hátralök, akár a szakadékba. Az acélgyűrűk között megfeszül a levegő, és csak a parancsra vár.
+
+- Készlet: 0
+- Sebzés: 2–6
+- Lökés: 3 csempe (mellette 1,5)
+- Kábulás: 1,5 mp, falnak csapódva több
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Megrontás pálcája (`wand_corruption`)
+
+![Megrontás pálcája](item_examiner_screens/wand_corruption.png)
+
+Megronthatja az ellenfelet, aki ettől melletted harcol. Minél sebesültebb, annál könnyebb. Ha ellenáll, legyengül. Az apró koponya suttog, és mindig tudja, kinek mi a gyengéje.
+
+- Készlet: 0
+- Megrontó erő: 6
+- Gyengítés: 3 mp
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Őrszem pálcája (`wand_warding`)
+
+![Őrszem pálcája](item_examiner_screens/wand_warding.png)
+
+Őrszemet idéz, amely rálő a közeli ellenfelekre. Meglévő őrszemre sütve fejleszti azt. A lebegő szem sosem pislog, és mindig a gazdája hátát figyeli.
+
+- Készlet: 0
+- Őrszem sebzése: 2–8
+- Őrszem-energia: 2
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Újranövés pálcája (`wand_regrowth`)
+
+![Újranövés pálcája](item_examiner_screens/wand_regrowth.png)
+
+Magas füvet növeszt kúp alakban, a benne állókat legyökerezteti. Növényt is teremhet, +9-től Lótuszt, amely megőrzi a magokat. A levágott ágon évszázadok óta minden reggel új bimbó nyílik.
+
+- Készlet: 0
+- Fű: 4 csempe
+- Gyökér: 2,5 mp
+- Növény: 33%
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Vérátömlesztés pálcája (`wand_transfusion`)
+
+![Vérátömlesztés pálcája](item_examiner_screens/wand_transfusion.png)
+
+Ellenfélen: elbűvöli, az élőholtat megsebzi, téged pajzsponttal véd. Szövetségesen: saját életerődből gyógyítja. Az aranytövisek között egy szív ver, és mindig valaki másért.
+
+- Készlet: 0
+- Sebzés élőholton: 6–12
+- Pajzspont: 10
+- Elbűvölés: 2,5 mp
+- Újratöltés: 25,00 mp
+- Állapot: töltve
+- Típus: wand
+- Kaszt-megkötés: Minden kaszt
+- Gyorshelyről a kurzor felé süthető el, a hátizsákból előbb célozni kell. Fejlesztési tekercs erősíti, és 0,75 mp-cel rövidíti a töltést.
+
+### Napfű magja (`seed_sungrass`)
+
+![Napfű magja](item_examiner_screens/seed_sungrass.png)
+
+Lassan gyógyítja azt, aki rálép és rajta marad. Ha ellép róla, a gyógyulás megszűnik. A kérge meleg, mintha délutáni nap sütné.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Illólevél magja (`seed_fadeleaf`)
+
+![Illólevél magja](item_examiner_screens/seed_fadeleaf.png)
+
+A szint egy véletlen pontjára teleportálja azt, aki rálép. Ha nem figyelsz rá, mindig a zsebed másik sarkában bukkan fel.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Jégsüveg magja (`seed_icecap`)
+
+![Jégsüveg magja](item_examiner_screens/seed_icecap.png)
+
+Fagyos virágport pöffent: maga körül 1 csempén belül mindenkit 10 mp-re megfagyaszt, vízben 30-ra. Ütésre a jég megtörik. Zúzmara lepi, és a kesztyűdhöz fagy, ha sokáig fogod.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Tűzvirág magja (`seed_firebloom`)
+
+![Tűzvirág magja](item_examiner_screens/seed_firebloom.png)
+
+Lángra lobbantja azt, aki rálép, és a környező füvet is. Parázslik belül, ezért ne tartsd a tekercseid mellett.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Szomorúmoha magja (`seed_sorrowmoss`)
+
+![Szomorúmoha magja](item_examiner_screens/seed_sorrowmoss.png)
+
+Szirmai megmérgezik azt, aki rálép. Minél mélyebb a szint, annál tovább hat. Keserű illata van, és a rágcsálók messze elkerülik.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Gyorsbogáncs magja (`seed_swiftthistle`)
+
+![Gyorsbogáncs magja](item_examiner_screens/seed_swiftthistle.png)
+
+6 mp-re megállítja az időt a hős körül: szabadon mozoghat, amíg nem támad. Más lényt rövid időre felgyorsít. Olyan gyorsan pörög a tenyereden, hogy alig látni.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Vakgyom magja (`seed_blindweed`)
+
+![Vakgyom magja](item_examiner_screens/seed_blindweed.png)
+
+Vakító villanás: 10 mp vakság és sántulás. Az ellenfél közben szem elől téveszti a hőst. Fehér, mint a hó, és hosszan nézve könnyezni kezd tőle a szem.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Vihartő magja (`seed_stormvine`)
+
+![Vihartő magja](item_examiner_screens/seed_stormvine.png)
+
+Megkavarja a gravitációt: aki rálép, 10 mp-ig zavartan tántorog. Elengedve nem esik le, csak lassan lebeg a padló felé.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Földgyökér magja (`seed_earthroot`)
+
+![Földgyökér magja](item_examiner_screens/seed_earthroot.png)
+
+Gyökérpáncélt növeszt, amely a fizikai ütések egy részét elnyeli. Aki elmozdul a helyéről, elveszíti. Nehezebb, mint amilyennek látszik, és földszaga van.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Mágusrózsa magja (`seed_mageroyal`)
+
+![Mágusrózsa magja](item_examiner_screens/seed_mageroyal.png)
+
+Megtisztít a méregtől, vérzéstől, vakságtól, sántulástól, gyengüléstől, lassulástól és zavartságtól. A gyógyítók aranyat adtak érte, mert minden méreg fél tőle.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
+### Csillagvirág magja (`seed_starflower`)
+
+![Csillagvirág magja](item_examiner_screens/seed_starflower.png)
+
+Ritka virág: 30 mp-re megáldja azt, aki rálép. Fekete héján apró fénypontok gyúlnak, ha éjfél közeleg.
+
+- Készlet: 0
+- Típus: seed
+- Kaszt-megkötés: Minden kaszt
+- Dobd el, vagy ültesd magad alá: a növény azonnal kinő. Arra hat, aki legközelebb rálép, legyen az barát vagy ellenség, és egy használat után elfogy.
+
 ## Kulcsok és egyéb tárgyak (3 tárgy)
 
 ### Szintkulcs (`floor_key`)
@@ -1461,7 +1815,7 @@ Hideg, metszett gyémántból faragott kulcs. A gyémántzár ismeri a formájá
 
 ![Ankh](item_examiner_screens/ankh.png)
 
-Egyiptomi arany kereszt. Ha meghalsz, elég: 35-50% életerővel, 3-5 mp halhatatlansággal éledsz fel, két tárggyal. A többi holmid egy zöld hátizsákban marad a szinten. Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy.
+Egyiptomi arany kereszt. Ha meghalsz, elég: 35-50% életerővel, 3-5 mp halhatatlansággal éledsz fel, két tárggyal. A többi holmid egy zöld hátizsákban marad a szinten. 20/20 Harmatfoliával megáldható: megáldva fehér fénnyel villog, és halálkor az egész szint érintetlen marad, 70-100% HP-val és 5 mp halhatatlansággal. Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy. 20/20 Harmatfoliával megáldva fehér fénnyel villog, és halálkor az egész szint érintetlen marad, 70-100% életerővel és 5 mp halhatatlansággal.
 
 - Készlet: 0
 - Típus: ankh

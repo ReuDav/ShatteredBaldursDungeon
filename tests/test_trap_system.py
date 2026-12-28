@@ -230,8 +230,15 @@ class TestDepthSpawning(unittest.TestCase):
                 self.assertEqual(level.traps, [], floor)
                 continue
             self.assertTrue(level.traps, f"{floor}. szint: nincs csapda")
+            # SPD's minefields, burnt rooms and weak floors bring their own.
+            themed = [room for room in (*level.rooms, *level.secret_rooms)
+                      if room.shape in ("minefield", "burned", "secret_summoning")
+                      or room is level.special_rooms.get("weak_floor")]
             for trap in level.traps:
                 self.assertIn(trap.key, TRAP_TYPES, (floor, trap.key))
+                if any(room.contains(int(trap.x // 32), int(trap.y // 32))
+                       for room in themed):
+                    continue
                 data = TRAP_TYPES[trap.key]
                 self.assertGreaterEqual(floor, data.min_depth, (floor, trap.key))
                 self.assertGreater(data.weight_at(floor), 0.0, (floor, trap.key))
@@ -239,8 +246,10 @@ class TestDepthSpawning(unittest.TestCase):
     def test_floor_one_only_uses_starting_traps(self):
         level = DungeonGenerator(seed=42).generate(1)
         self.assertTrue(level.traps)
+        weak = level.special_rooms.get("weak_floor")
         for trap in level.traps:
-            self.assertEqual(TRAP_TYPES[trap.key].min_depth, 1, trap.key)
+            if weak is None or not weak.contains(int(trap.x // 32), int(trap.y // 32)):
+                self.assertEqual(TRAP_TYPES[trap.key].min_depth, 1, trap.key)
 
 
 class TestTrapStates(unittest.TestCase):

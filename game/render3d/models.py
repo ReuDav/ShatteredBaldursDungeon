@@ -37,6 +37,8 @@ from game.render3d.creature_models import (  # stage 10 detailed humanoids
     build_slime as _build_slime,
     build_crawler as _build_crawler,
     build_bat as _build_bat,
+    build_bone_skeleton as _build_bone_skeleton,
+    build_swarm as _build_swarm,
     build_spider as _build_spider,
     build_hellhound as _build_hellhound,
     build_piranha as _build_piranha,
@@ -1652,94 +1654,97 @@ def _build_item_levitation(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_scroll(color: Color, accent: Color | None = None) -> Mesh:
-    """A standing parchment sheet with a rolled cylinder at both ends.
+    """An unrolled parchment between two thick paper rolls on wooden rods.
 
-    A scroll never borrows a creature or character model: the flat page and
-    its two rollers are the whole item, both in the world and in the tooltip
-    preview.
+    A scroll never borrows a creature or character model; the same mesh is
+    used in the world and in the tooltip preview.
     """
     return _add_scroll_rolls(_scroll_page())
 
 
+_SCROLL_TOP, _SCROLL_BOTTOM = 0.445, 0.085
+
+
+def _scroll_bow(z: float) -> float:
+    """How far the hanging sheet curls out of its plane at height ``z``."""
+    ratio = (z - _SCROLL_BOTTOM) / (_SCROLL_TOP - _SCROLL_BOTTOM)
+    return 0.030 * math.sin(ratio * math.tau)
+
+
 def _scroll_page(glyph: tuple[str, ...] | None = None,
                  ink: Color = (92, 54, 32)) -> Mesh:
-    """The parchment sheet, its faces split into the rune's own cells.
+    """The curling parchment sheet, its faces split into the rune's own cells.
 
-    A scroll is a sheet only 0.020 thick, and the software renderer sorts
-    whole faces by their average depth: one large paper face would let the
-    rune on the far side show straight through the sheet.  Splitting the
-    front and back into matching cells keeps the far rune exactly behind
-    the near paper, so only the rune facing the camera is visible.  The
-    rune is painted flush on both faces, the back one mirrored, so it also
-    reads the right way round from behind.
+    The software renderer sorts whole faces by their average depth: one large
+    paper face would let the rune on the far side show straight through the
+    thin sheet.  Matching cells on both sides keep the far rune exactly behind
+    the near paper.  The rune is flush on both faces, the back one mirrored,
+    so it reads the right way round from behind too.
     """
-    paper = (228, 213, 173)
-    edge = shade(paper, 0.84)
-    wax = (150, 52, 44)
-    front_y, back_y = -0.010, 0.010
-    xs = (-0.15, -0.093, -0.031, 0.031, 0.093, 0.15)
-    zs = (0.400, 0.348, 0.308, 0.268, 0.228, 0.188, 0.148, 0.080)
+    paper = (232, 214, 166)
+    half = 0.010
+    # Three wide rune columns, an aged margin and an unevenly torn edge.
+    inner = (-0.128, -0.096, -0.032, 0.032, 0.096, 0.128)
+    zs = (_SCROLL_TOP, 0.405, 0.357, 0.309, 0.261, 0.213, 0.165, 0.125, _SCROLL_BOTTOM)
+    torn = (0.166, 0.158, 0.169, 0.160, 0.166, 0.156, 0.168, 0.160, 0.166)
     mesh = Mesh()
 
-    def sheet_quad(x0: float, z0: float, x1: float, z1: float, y: float,
-                   color: Color, flip: bool = False) -> Mesh:
-        """A flat piece of the sheet in the x/z plane at height ``y``."""
-        verts = [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
-        if flip:
-            verts.reverse()
-        return Mesh(verts, [Face((0, 1, 2, 3), color)])
+    def quad(points, color: Color) -> None:
+        mesh.add(Mesh(points, [Face((0, 1, 2, 3), color)]))
 
     for row in range(len(zs) - 1):
-        for col in range(len(xs) - 1):
-            x0, x1 = xs[col], xs[col + 1]
-            z1, z0 = zs[row], zs[row + 1]
-            base = edge if col in (0, len(xs) - 2) else paper
-            # The wax stamp sits in the sheet's lower corner on both sides.
-            corner = col == len(xs) - 2 and row == len(zs) - 2
-            tone = wax if corner else base
-            front = back = tone
-            if glyph is not None and 1 <= col <= 3 and 1 <= row <= 5:
-                gcol, grow = col - 1, row - 1
+        z1, z0 = zs[row], zs[row + 1]
+        y1, y0 = _scroll_bow(z1), _scroll_bow(z0)
+        top = (-torn[row], *inner, torn[row])
+        low = (-torn[row + 1], *inner, torn[row + 1])
+        for col in range(len(top) - 1):
+            margin = col in (0, len(top) - 2)
+            base = shade(paper, 0.80 if margin else
+                         0.93 if row in (0, len(zs) - 2) else 1.0)
+            front = back = base
+            if glyph is not None and 2 <= col <= 4 and 1 <= row <= 5:
+                gcol, grow = col - 2, row - 1
                 front = ink if glyph[grow][gcol] == "1" else base
                 back = ink if glyph[grow][2 - gcol] == "1" else base
-            mesh.add(sheet_quad(x0, z0, x1, z1, front_y, front))
-            mesh.add(sheet_quad(x0, z0, x1, z1, back_y, back, flip=True))
-    # Close the sheet's rim so it stays a solid slab from every angle.
-    rim = shade(paper, 0.78)
-    mesh.add(Mesh([(-0.15, front_y, 0.080), (-0.15, front_y, 0.400),
-                    (-0.15, back_y, 0.400), (-0.15, back_y, 0.080)],
-                   [Face((0, 1, 2, 3), rim)]))
-    mesh.add(Mesh([(0.15, front_y, 0.400), (0.15, front_y, 0.080),
-                    (0.15, back_y, 0.080), (0.15, back_y, 0.400)],
-                   [Face((0, 1, 2, 3), rim)]))
-    mesh.add(Mesh([(0.15, front_y, 0.080), (-0.15, front_y, 0.080),
-                    (-0.15, back_y, 0.080), (0.15, back_y, 0.080)],
-                   [Face((0, 1, 2, 3), rim)]))
-    mesh.add(Mesh([(-0.15, front_y, 0.400), (0.15, front_y, 0.400),
-                    (0.15, back_y, 0.400), (-0.15, back_y, 0.400)],
-                   [Face((0, 1, 2, 3), rim)]))
+            face = [(low[col], y0 - half, z0), (low[col + 1], y0 - half, z0),
+                    (top[col + 1], y1 - half, z1), (top[col], y1 - half, z1)]
+            quad(face, front)
+            quad([(x, y + 2 * half, z) for x, y, z in reversed(face)], back)
+        # The torn rim closes the sheet on both sides.
+        rim = shade(paper, 0.62)
+        for sign in (-1, 1):
+            edge = [(sign * torn[row + 1], y0 - half, z0), (sign * torn[row + 1], y0 + half, z0),
+                    (sign * torn[row], y1 + half, z1), (sign * torn[row], y1 - half, z1)]
+            quad(edge if sign > 0 else edge[::-1], rim)
     return mesh
 
 
 def _add_scroll_rolls(mesh: Mesh) -> Mesh:
-    """Clamp a rolled cylinder and brass caps on the sheet's top and bottom."""
-    roller = (150, 112, 68)
-    brass = (198, 168, 112)
-    roll_radius = 0.038
-    roll_length = 0.34
-    # ``cylinder`` grows along +z, and ``rotated_y`` turns that +z into +x,
-    # so the roll must start at -length/2 or it would hang off to one side
-    # of the sheet instead of spanning its whole width.
-    roll = cylinder(roll_radius, roll_length, roller, segments=12,
-                    z0=-roll_length / 2.0).rotated_y(math.pi / 2)
-    for z in (0.045, 0.400):
-        mesh.add(roll, offset=(0.0, 0.0, z))
-    # Brass end caps, aligned with the roll ends (one capped outward each way).
+    """Rolled-up paper, wooden rods with gold knobs and a sealed ribbon."""
+    paper = (222, 200, 148)
+    wood = (112, 70, 40)
+    seal = (170, 38, 36)
+
+    def bar(radius: float, length: float, color: Color, segments: int = 10) -> Mesh:
+        # ``cylinder`` grows along +z and ``rotated_y`` turns that into +x.
+        return cylinder(radius, length, color, segments=segments,
+                        z0=-length / 2.0).rotated_y(math.pi / 2)
+
+    for z, radius in ((_SCROLL_BOTTOM - 0.032, 0.050), (_SCROLL_TOP + 0.030, 0.044)):
+        mesh.add(bar(radius, 0.330, paper), offset=(0.0, 0.0, z))
+        for sign in (-1, 1):
+            # Dark and light rings at the ends show the wound layers.
+            mesh.add(bar(radius * 0.70, 0.006, shade(paper, 0.62)),
+                     offset=(sign * 0.166, 0.0, z))
+            mesh.add(bar(0.017, 0.056, wood, 8), offset=(sign * 0.194, 0.0, z))
+            mesh.add(sphere(0.026, 0.026, 0.026, GOLD, segments=7, rings=4,
+                            z0=-0.026), offset=(sign * 0.232, 0.0, z))
+    # A red ribbon around the lower roll, closed with a wax seal on each side.
+    roll_z = _SCROLL_BOTTOM - 0.032
+    mesh.add(bar(0.053, 0.034, shade(seal, 0.80)), offset=(0.095, 0.0, roll_z))
     for sign in (-1, 1):
-        cap = cylinder(roll_radius + 0.003, 0.026, brass, segments=12,
-                       z0=-0.013).rotated_y(sign * math.pi / 2)
-        for z in (0.045, 0.400):
-            mesh.add(cap, offset=(sign * 0.177, 0.0, z))
+        disc = cylinder(0.030, 0.014, seal, segments=8).rotated_x(sign * math.pi / 2)
+        mesh.add(disc, offset=(0.095, -sign * 0.050, roll_z))
     return mesh
 
 
@@ -4195,7 +4200,10 @@ def _build_item_stone_gauntlet(color: Color, accent: Color | None = None) -> Mes
 
 
 
-from game.render3d.gnoll_model import build_gnoll as _build_gnoll
+from game.render3d.gnoll_model import (
+    build_armored_brute as _build_armored_brute, build_gnoll as _build_gnoll,
+    build_gnoll_brute as _build_gnoll_brute,
+)
 
 
 from game.render3d.elemental_model import build_elemental as _build_elemental
@@ -4307,6 +4315,8 @@ _BUILDERS = {
     # Tengu-mask subclasses borrow the Warrior rig and keep editor overrides.
     "player_gladiator": lambda c, a=None: _build_player_class(c, a, "harcos"),
     "player_kensai": lambda c, a=None: _build_player_class(c, a, "harcos"),
+    "player_bergyilkos": lambda c, a=None: _build_player_class(c, a, "zsivany"),
+    "player_szabadfuto": lambda c, a=None: _build_player_class(c, a, "zsivany"),
     "player_koborlo": lambda c, a=None: _build_player_class(c, a, "koborlo"),
     "player_varazslo": lambda c, a=None: _build_player_class(c, a, "varazslo"),
     "player_zsivany": lambda c, a=None: _build_player_class(c, a, "zsivany"),
@@ -4328,6 +4338,10 @@ _BUILDERS = {
     "spider": _build_spider,
     "crawler": _build_crawler,
     "gnoll": _build_gnoll,
+    "gnoll_brute": _build_gnoll_brute,
+    "armored_brute": _build_armored_brute,
+    "swarm": _build_swarm,
+    "bone_skeleton": _build_bone_skeleton,
     "crab": _build_crab,
     "necromancer": _build_necromancer,
     "elemental_fire": lambda c, a=None: _build_elemental(c, a, "fire"),
@@ -4679,6 +4693,10 @@ def build_mirror_copy(sprite: str, color: Color, accent: Color | None,
     return mesh
 
 
+BAT_MODEL_SCALE = 0.42
+DM300_MODEL_SCALE = 1.30
+
+
 def model_for_entity(entity) -> tuple[Mesh, float]:
     """Return the mesh and a world scale for an entity."""
     sprite = getattr(entity, "sprite", "humanoid")
@@ -4711,6 +4729,12 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
         scale *= 1.35
     elif sprite == "slime":
         scale *= 0.9
+    elif sprite == "bat":
+        # Its wings span 1.6 model units: one tile is plenty for a cave bat.
+        scale *= BAT_MODEL_SCALE
+    elif sprite == "dm300":
+        # Bigger than its hitbox, which has to fit a one-tile gap.
+        scale = DM300_MODEL_SCALE
     return mesh, scale
 
 
@@ -4993,7 +5017,9 @@ del _install_ranged
 # Voxel weapons; registered last so no older fitting wraps them.
 from game.render3d import (voxel_weapons_t1, voxel_weapons_t5,
                            voxel_weapons_rest)
-for _voxel_set in (voxel_weapons_t1, voxel_weapons_t5, voxel_weapons_rest):
+from game.render3d import plant_models, wand_models  # noqa: E402
+for _voxel_set in (voxel_weapons_t1, voxel_weapons_t5, voxel_weapons_rest, wand_models,
+                   plant_models):
     _voxel_set.install(sys.modules[__name__])
 del _voxel_set
 

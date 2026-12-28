@@ -123,6 +123,11 @@ class TestThrownWeaponFlight(unittest.TestCase):
         game.start_new_game("harcos", seed=43)
         player = game.player
         game.level.entities = [e for e in game.level.entities if e is player]
+        tx, ty = int(player.x // TILE), int(player.y // TILE)
+        for x in range(tx - 1, tx + 6):         # a clear lane on any layout
+            for y in range(ty - 1, ty + 2):
+                game.level.tiles[y][x] = FLOOR
+        game.level.solid_props.clear()
         start = (player.x, player.y)
         dummy = stationary_dummy(game.engine, player.x + 3 * TILE, player.y)
         durability = WEAPONS["dart"].durability

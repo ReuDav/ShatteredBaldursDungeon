@@ -20,6 +20,8 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
                              enchantment_of, gear_fully_identified, is_helm,
                              is_potion, is_scroll, item_display_color,
                              item_display_name, split_upgrade, thrown_durability)
+from game.data.plants import is_seed
+from game.data.wands import is_wand, recharge_time, wand_lines
 from game.ui import theme as T
 from game.ui.item_illustrations import fallback_illustration, load_illustration
 
@@ -111,6 +113,18 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         entry = CONSUMABLES.get(base) or KEYS.get(base)
         count = player.item_count(key) if player is not None else 0
         stats.append(f"Készlet: {count}")
+        if is_wand(key):
+            stats += wand_lines(key)
+            left = (player.wand_charge.get(key, 0.0) if player is not None else 0.0)
+            stats.append(f"Újratöltés: {recharge_time(key):.2f} mp".replace(".", ","))
+            stats.append(f"Állapot: még {left:.1f} mp" if left > 0.0 else "Állapot: töltve")
+            notes.append("Gyorshelyről a kurzor felé süthető el, a hátizsákból "
+                         "előbb célozni kell. Fejlesztési tekercs erősíti, és "
+                         "0,75 mp-cel rövidíti a töltést.")
+        if is_seed(key):
+            notes.append("Dobd el, vagy ültesd magad alá: a növény azonnal kinő. "
+                         "Arra hat, aki legközelebb rálép, legyen az barát vagy "
+                         "ellenség, és egy használat után elfogy.")
         if base == "dew_vial" and player is not None:
             from game.core.dew import (DEW_VIAL_MAX, clamp_dew,
                                        dew_vial_heal_amount, dew_vial_stage)
@@ -125,7 +139,8 @@ def examine_details(game, kind: str | None, key: str) -> dict:
                          "megáldható a hátizsákból.")
         if base == "ankh" and player is not None \
                 and getattr(player, "ankh_blessed", False):
-            stats.append("Állapot: MEGÁLDOTT (fehér fénnyel villog)")
+            stats.append(f"Megáldva: {player.blessed_ankhs}/"
+                         f"{player.item_count('ankh')} (fehér fénnyel villog)")
             notes.append("Megáldott Ankh: halálkor az egész szint érintetlen "
                          "marad, 70-100% max HP-val éledsz fel, 5 mp "
                          "halhatatlansággal; az Ankh eltűnik.")

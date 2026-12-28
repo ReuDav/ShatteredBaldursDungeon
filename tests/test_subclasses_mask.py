@@ -78,7 +78,8 @@ class TestTenguMask(unittest.TestCase):
     def test_exactly_four_base_classes_and_mask_subclasses(self):
         self.assertEqual(len(HERO_CLASSES), 4)
         self.assertEqual(set(CLASS_ORDER), set(HERO_CLASSES))
-        self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai"})
+        self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai",
+                                           "bergyilkos", "szabadfuto"})
         self.assertNotIn("gladiator", HERO_CLASSES)
         self.assertNotIn("kensai", HERO_CLASSES)
         self.assertEqual(hero_class("gladiator").parent, "harcos")

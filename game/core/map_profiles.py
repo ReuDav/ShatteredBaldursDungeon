@@ -22,23 +22,46 @@ from game.data.zones import zone_for
 # ---------------------------------------------------------------------------
 # Named generation multipliers (SPD reference tuned, 2026-12-25)
 # ---------------------------------------------------------------------------
-#: Target room count on an ordinary floor: 2.75x the region's base
-#: ``zone.room_count`` (the SPD reference value, +175% room count).  The
-#: target is ``ceil(baseline * 2.75)`` and is a hard minimum: extra rooms
-#: carved after the base layout (merchant chamber, diamond vault) only add
-#: to it.  Loot and enemies are delimited by their own multipliers below,
-#: independent of how many rooms a floor has.
-ROOM_MULTIPLIER = 2.75
-#: Retired compensation knob (kept for import compatibility): the room rule is
-#: a strict ``ceil(baseline * ROOM_MULTIPLIER)`` minimum now, so nothing is
-#: subtracted for the appended shop/vault rooms.
+# Every multiplier is relative to what SPD 3.3.8 itself generates, measured on
+# 120 seeds (``spd_analysis_output``): the average of depth 1-4, 6-9, 11-14,
+# 16-19 and 21-24.  Boss floors have fixed layouts and use none of it.
+#: Rooms without the connecting tunnels.
+SPD_ROOMS: dict[int, float] = {
+    1: 7.66, 2: 8.85, 3: 8.93, 4: 8.78, 6: 10.41, 7: 10.02, 8: 9.94, 9: 9.95,
+    11: 10.81, 12: 10.43, 13: 10.14, 14: 10.48, 16: 11.62, 17: 11.13, 18: 11.23,
+    19: 11.18, 21: 12.87, 22: 12.82, 23: 12.66, 24: 13.25,
+}
+#: Creatures standing on the finished floor.
+SPD_MOBS: dict[int, float] = {
+    1: 8.3, 2: 7.6, 3: 8.4, 4: 9.6, 6: 7.4, 7: 8.3, 8: 9.3, 9: 10.3, 11: 7.0,
+    12: 7.4, 13: 8.7, 14: 9.9, 16: 7.3, 17: 7.6, 18: 8.6, 19: 9.5, 21: 7.3,
+    22: 8.2, 23: 9.2, 24: 10.6,
+}
+#: Items and gold piles; keys, guide pages and shop wares are not counted.
+SPD_ITEMS: dict[int, float] = {
+    1: 10.8, 2: 12.9, 3: 13.8, 4: 12.4, 6: 12.6, 7: 14.2, 8: 14.0, 9: 14.9,
+    11: 13.5, 12: 14.0, 13: 14.1, 14: 14.5, 16: 13.3, 17: 13.4, 18: 14.4, 19: 14.3,
+    21: 16.0, 22: 17.1, 23: 17.0, 24: 18.1,
+}
+
+
+def spd_reference(table: dict[int, float], floor: int) -> float:
+    """The SPD value of a floor; boss floors fall back to the floor before."""
+    return table[max(depth for depth in table if depth <= max(1, floor))]
+
+
+#: Rooms per floor: between these two multiples of SPD, rolled per seed.
+ROOM_MULTIPLIER_RANGE = (1.75, 2.0)
+#: Their middle, for code and telemetry that want one number.
+ROOM_MULTIPLIER = 1.875
+#: Retired compensation knob (kept for import compatibility).
 ROOM_EXTRA_COMPENSATION = 0.0
-#: Loot multiplier (loose items, chest/bone-pile quota, chest contents).
-#: Standard floors only: every boss floor hard-clears chests and ground loot.
-LOOT_MULTIPLIER = 1.35
-#: Enemy multiplier: scales the non-boss enemy count of an ordinary floor
-#: (room spawns + corridor patrols) above the baseline budget.
-ENEMY_MULTIPLIER = 1.55
+#: Loot of an ordinary floor: loose items, chest contents and bone heaps.
+LOOT_MULTIPLIER = 1.25
+#: Creatures of an ordinary floor.
+ENEMY_MULTIPLIER = 1.35
+#: Creatures come back this much faster than in SPD.
+RESPAWN_MULTIPLIER = 1.5
 #: Special enemy multiplier: applies to the elite roll and the rare-variant
 #: roll of the generated monsters.
 SPECIAL_ENEMY_MULTIPLIER = 1.25
@@ -139,8 +162,8 @@ _REGION_TUNING: dict[str, dict] = {
         chasm_blobs=(18, 24), chasm_size=(7, 14),
         water_pools=(9, 11), water_size=(38, 68), water_chance=0.75,
         grass_budget=44, barricade_chance=0.45,
-        room_w=(6, 9), room_h=(5, 7),
-        special_budget=3, extra_loops=0,
+        room_w=(6, 9), room_h=(5, 7), nearest_links=True,
+        special_budget=3, extra_loops=3,
     ),
     "caves": dict(
         # The caves stay the most broken region: larger contiguous chasm
@@ -148,22 +171,22 @@ _REGION_TUNING: dict[str, dict] = {
         chasm_blobs=(20, 26), chasm_size=(8, 15),
         water_pools=(8, 10), water_size=(30, 56), water_chance=0.75,
         grass_budget=30, barricade_chance=0.60,
-        room_w=(6, 8), room_h=(5, 7),
-        mushroom_corners=(3, 4), special_budget=3, extra_loops=2,
+        room_w=(6, 8), room_h=(5, 7), nearest_links=True,
+        mushroom_corners=(3, 4), special_budget=3, extra_loops=3,
     ),
     "dwarven": dict(
         chasm_blobs=(18, 26), chasm_size=(6, 13),
         water_pools=(6, 8), water_size=(26, 50), water_chance=0.70,
         grass_budget=32, barricade_chance=0.30,
-        room_w=(6, 9), room_h=(5, 7),
-        special_budget=3, extra_loops=1,
+        room_w=(6, 9), room_h=(5, 7), nearest_links=True,
+        special_budget=3, extra_loops=3,
     ),
     "hell": dict(
         chasm_blobs=(22, 30), chasm_size=(8, 15),
         water_pools=(5, 7), water_size=(24, 46), water_chance=0.65,
         grass_budget=26, barricade_chance=0.55,
-        room_w=(5, 7), room_h=(5, 6),
-        special_budget=3, extra_loops=2,
+        room_w=(5, 7), room_h=(5, 6), nearest_links=True,
+        special_budget=3, extra_loops=3,
     ),
     "final": dict(
         chasm_blobs=(0, 0), water_pools=(0, 0),

@@ -30,6 +30,10 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
+from game.core import plants, talents, wands
+from game.core.map_profiles import ENEMY_MULTIPLIER
+from game.data.plants import BUBBLE_KEY
+from game.data.wands import is_wand
 from game.core.status import make_effect
 from game.core.world import (
     CHASM, CHASM_TILES, DOOR, FLOOR, SLUDGE, SLUDGE_AGGRO_FACTOR, SOLID, Corpse,
@@ -39,7 +43,7 @@ from game.data import spd_parity as parity
 from game.data.bestiary import TEMPLATES, make_monster
 from game.data.items import (
     ARMORS, CONSUMABLES, POTION_KEYS, SCROLL_KEYS, SHIELDS, WEAPONS, ZONE_LOOT,
-    enchantment_of, find_item, is_cursed, is_throwable_potion,
+    enchantment_of, find_item, gear_drop, is_cursed, is_throwable_potion,
     is_thrown_weapon, item_category, item_display_color, item_display_name,
     item_name, ranged_ammo_model, split_upgrade,
 )
@@ -67,9 +71,22 @@ SUCCUBUS_CHARM_DURATION = 10.0
 MIRROR_IMAGE_LIMIT = 2
 MIRROR_IMAGE_OPACITY = 0.75
 MIRROR_IMAGE_CHANCE_MULT = 1.25
+MIRROR_SIGHT_TILES = 8.0
+MIRROR_LEASH_TILES = 12.0
 # Scroll of Rage: shout length, wander boost and the floor's spawn multiplier.
 RAGE_DURATION = 12.0
 RAGE_SPAWN_MULTIPLIER = 1.2
+
+# A necromancer mends its skeleton only this close and in plain sight.
+NECRO_HEAL_TILES = 6.0
+# Gnoll brutes refuse their first death: half the HP back, 5% lost a second,
+# 1.25x damage, and gold for the hero who finishes the job.
+BRUTE_KEYS = frozenset(("gnoll_brute", "armored_brute"))
+BRUTE_RAGE_HP = 0.50
+BRUTE_RAGE_DRAIN = 0.05
+BRUTE_RAGE_GOLD = (100, 400)
+# Living parts of one swarm; keeps a long fight from flooding the room.
+SWARM_MAX_PARTS = 6
 
 # Player-facing names for saving throws.  The log says what the hero resisted
 # (poison, fire, corrosive slime, death...) instead of exposing the rules term.
@@ -117,6 +134,7 @@ class Projectile:
     travel: float = 0.0
     limit: float = 0.0
     thrown_hit: bool = False
+    power: float = 1.0              # damage factor (talents)
 
 
 @dataclass
@@ -246,9 +264,6 @@ class CombatEngine:
         # pending summon.  Both are visuals only; the log carries the numbers.
         self.heal_beams: list[dict] = []
         self.bone_rituals: list[dict] = []
-        # DM-300 supercharge: short-lived electric arcs from the machine to
-        # its active pylon (visual only, capped at 36).
-        self.energy_arcs: list[dict] = []
         # Curse smoke: black puffs drawn into the hero, white puffs rising
         # after the curse is broken.  Purely visual, ticked with the engine.
         self.curse_fx: list[dict] = []
@@ -280,6 +295,8 @@ class CombatEngine:
         self.last_godmode_breakpoint: dict | None = None
         # Screen shake: short camera jitter driven by game._sync_camera.
         self.shake_timer = 0.0
+        self.bubble_presses: list[tuple[int, int]] = []
+        self.hero_fall = False      # a push sent the hero over a rim
         self.shake_strength = 0.0
         self.shake_time = 0.0
         # Golden rain around an Ankh revival (pure visual).
@@ -406,12 +423,21 @@ class CombatEngine:
     # --- main loop -----------------------------------------------------------
     def update(self, dt: float) -> None:
         dt = min(0.05, max(0.0, float(dt)))   # clamp long frames / alt-tab
+        now = self.time
         self.time += dt
         if self.shake_timer > 0.0:
             self.shake_timer = max(0.0, self.shake_timer - dt)
             self.shake_time += dt
             if self.shake_timer <= 0.0:
                 self.shake_strength = 0.0
+        if plants.bubble_tick(self, dt):
+            # Swiftthistle: only the hero (moved by the game) is in motion.
+            self.time = now
+            self._update_floating(dt)
+            self._update_visuals(dt)
+            self.level.update_fov(self.player.x, self.player.y,
+                                  radius=2 if self.player.statuses.has("blind") else 10)
+            return
         self.level.update_environment(dt, self)
         self._update_boss_death_sequence(dt)
         if getattr(self.level, "deferred_boss_key", None) == "dm300":
@@ -420,6 +446,7 @@ class CombatEngine:
         self._update_circles(dt)
         self._update_beams(dt)
         self._update_entity_timers(dt)
+        talents.update(self, dt)
         self._maintain_floor_contact()
         self._update_projectiles(dt)
         self._refuge = self._player_in_refuge()
@@ -427,11 +454,13 @@ class CombatEngine:
         self._update_rage(dt)
         self._update_monster_ai(dt)
         self._update_mirror_images(dt)
+        wands.update(self, dt)
+        plants.update(self, dt)
         self._update_specials(dt)
         self._update_succubi(dt)
         self._update_necromancers(dt)
+        self._update_raging_brutes(dt)
         self._update_necro_visuals(dt)
-        self._update_energy_fx(dt)
         self._update_demon_spawner(dt)
         self._update_respawns(dt)
         self._update_floating(dt)
@@ -542,18 +571,6 @@ class CombatEngine:
         if len(self.quakes) > 24:
             self.quakes.pop(0)
 
-    def spawn_energy_arc(self, x: float, y: float, tx: float, ty: float,
-                         life: float = 0.22,
-                         color: tuple[int, int, int] = (140, 226, 255)) -> dict:
-        """DM-300 electric arc (capped at 36 live arcs)."""
-        arc = {"x": float(x), "y": float(y),
-               "tx": float(tx), "ty": float(ty),
-               "age": 0.0, "life": float(life), "color": color}
-        self.energy_arcs.append(arc)
-        if len(self.energy_arcs) > 36:
-            self.energy_arcs.pop(0)
-        return arc
-
     def start_ankh_rain(self, x: float, y: float, duration: float = 3.0) -> None:
         self.ankh_rain_timer = float(duration)
         self.ankh_rain_pos = (float(x), float(y))
@@ -660,6 +677,11 @@ class CombatEngine:
         leveled = self.player.gain_xp(amount, self.roller, self.log)
         if leveled:
             self.spawn_level_up_star(self.player)
+            points = self.player.usable_talent_points()
+            if points:
+                self.log.add(f"Képességfa: {points} elkölthető pont.", "system")
+                self.add_floating(self.player.x, self.player.y - 52,
+                                  "+1 KÉPESSÉGPONT", (248, 214, 92))
         return leveled
 
     def spawn_curse_smoke(self, entity, mode: str = "in",
@@ -796,6 +818,7 @@ class CombatEngine:
                 self._sfx("hit_parry", 0.45)
             self.log.add(f"{name}: {remaining} találat.", "system")
         spot = self.level.snap_to_floor(x, y, 8) or (x, y)
+        plants.press(self, (int(spot[0] // TILE), int(spot[1] // TILE)))
         self.level.drop_item(key, "weapon", spot[0], spot[1], dropped=True)
         self.add_floating(spot[0], spot[1] - 22, "FÖLDÖN", (204, 194, 166))
         self.log.add(f"{name} a földre hullott (F: felvétel).", "loot")
@@ -861,62 +884,60 @@ class CombatEngine:
         self.log.add(f"{item_display_name(key, player)}: becsapódik ({effect['life']:.0f} mp).", "magic")
         return True
 
-    def _update_toxic_cloud(self, effect: dict, dt: float) -> None:
-        """DM-300's toxic cloud: throttled stage expansion + 4 HP/s ticks.
+    def _toxic_cloud_tiles(self, effect: dict) -> list[tuple[int, int]]:
+        """Open tiles under a gas lane; the renderer draws its puffs there."""
+        x0, y0 = float(effect["x0"]), float(effect["y0"])
+        x1, y1 = float(effect["x"]), float(effect["y"])
+        reach = float(effect["radius"]) + 0.15 * TILE
+        tiles = []
+        for ty in range(int((min(y0, y1) - reach) // TILE),
+                        int((max(y0, y1) + reach) // TILE) + 1):
+            for tx in range(int((min(x0, x1) - reach) // TILE),
+                            int((max(x0, x1) + reach) // TILE) + 1):
+                if self.level.is_solid_tile(tx, ty):
+                    continue
+                if self._point_segment_distance((tx + 0.5) * TILE, (ty + 0.5) * TILE,
+                                                x0, y0, x1, y1) <= reach:
+                    tiles.append((tx, ty))
+        return tiles
 
-        The 1 -> 3 -> 4 -> 6 tile width is recomputed only when the age
-        crosses a 2.5 s stage boundary, never on every tick.
+    def _update_toxic_cloud(self, effect: dict, dt: float) -> None:
+        """DM-300's gas lane: it widens in stages and ticks 4 HP / 1.5 s.
+
+        The width is recomputed only when the age crosses a stage boundary,
+        never on every tick.
         """
-        age = float(effect.get("age", 0.0))
-        stages = effect.get("stages") or (1, 3, 4, 6)
-        stage_seconds = max(0.1, float(effect.get("stage_seconds", 2.5)))
-        stage = int(effect.get("stage", 0) or 0)
-        next_age = float(effect.get("next_stage_age", (stage + 1) * stage_seconds))
-        if age + 1e-9 >= next_age and stage < len(stages) - 1:
-            new_stage = min(len(stages) - 1,
-                            int(max(0.0, age - 1e-9) / stage_seconds))
-            stage = max(stage, new_stage)
+        stages = effect["stages"]
+        stage = min(len(stages) - 1, int(
+            (float(effect["age"]) + 1e-9) / max(0.1, float(effect["stage_seconds"]))))
+        if stage != effect["stage"] or "tiles" not in effect:
+            if stage != effect["stage"]:
+                self.toxic_stage_updates += 1
             effect["stage"] = stage
-            effect["next_stage_age"] = min(
-                float(effect.get("life", 10.0)),
-                (stage + 1) * stage_seconds)
-            width = float(stages[stage])
-            radius = width * 0.5 * TILE
-            ex, ey = float(effect["x"]), float(effect["y"])
-            # Clamp the cloud to the arena bounds while keeping a readable size.
-            arena = getattr(self.level, "arena_room", None)
-            if arena is not None:
-                limit = min(ex - arena.x * TILE,
-                            (arena.x + arena.w) * TILE - ex,
-                            ey - arena.y * TILE,
-                            (arena.y + arena.h) * TILE - ey)
-                if limit > 0.0:
-                    radius = min(radius, max(0.5 * TILE, limit))
-            effect["width_tiles"] = int(width)
-            effect["radius"] = radius
-            self.toxic_stage_updates += 1
-        radius = float(effect.get("radius", stages[0] * 0.5 * TILE))
-        ex, ey = float(effect["x"]), float(effect["y"])
+            effect["width_tiles"] = int(stages[stage])
+            effect["radius"] = float(stages[stage]) * 0.5 * TILE
+            effect["tiles"] = self._toxic_cloud_tiles(effect)
         player = self.player
         if player is None or not getattr(player, "alive", True):
             return
-        inside = (math.hypot(player.x - ex, player.y - ey)
-                  <= radius + player.radius * 0.5)
+        inside = self._point_segment_distance(
+            player.x, player.y, float(effect["x0"]), float(effect["y0"]),
+            float(effect["x"]), float(effect["y"])
+        ) <= float(effect["radius"]) + player.radius * 0.5
         if not inside:
             effect["hero_timer"] = 0.0
             return
+        # One 4 HP tick per full 1.5 seconds in the gas; a brief graze never
+        # deals partial damage.
+        tick = float(effect["tick_seconds"])
         timer = float(effect.get("hero_timer", 0.0)) + dt
-        # Clean accumulation: exactly one 4 HP tick per full second spent on
-        # a toxic tile; a brief graze (< 1 s) never deals partial damage.
-        if timer >= 1.0:
-            ticks = int(timer // 1.0)
-            timer -= ticks * 1.0
-            damage = int(effect.get("tick_damage", 4)) * ticks
-            self.apply_damage(player, damage, "toxic", effect.get("source"),
-                              show=False)
+        while timer + 1e-9 >= tick:
+            timer -= tick
+            damage = int(effect["tick_damage"])
+            self.apply_damage(player, damage, "toxic", None, show=False)
             self.add_floating(player.x, player.y - 26, f"-{damage}",
                               (164, 208, 104))
-        effect["hero_timer"] = timer
+        effect["hero_timer"] = max(0.0, timer)
 
     def _update_ground_effects(self, dt: float) -> None:
         """Tick every lingering thrown potion and hurt whoever stands in it."""
@@ -924,6 +945,10 @@ class CombatEngine:
             effect = self.ground_effects[index]
             effect["age"] += dt
             kind = effect["kind"]
+            if kind == "wand_gas":
+                if not wands.update_gas(self, effect, dt):
+                    self.ground_effects.pop(index)
+                continue
             if kind == "toxic_cloud":
                 self._update_toxic_cloud(effect, dt)
                 if float(effect["age"]) >= float(effect.get("life", 10.0)):
@@ -1135,7 +1160,8 @@ class CombatEngine:
             return False
         if target is not None and target.alive and not style.ranged:
             dist = player.distance_tiles(target)
-            if not self.in_reach(player, target, style):
+            if not self.in_reach(player, target, style) \
+                    and not talents.blink_to(self, player, target, style):
                 # Walk-up is intentionally manual: show the range instead.
                 self.log.add(f"Célpont túl messze ({dist:.1f} csempe, max {style.reach:.1f}).", "combat")
                 return False
@@ -1177,6 +1203,9 @@ class CombatEngine:
             return False
         if target is not None and getattr(target, "alive", False):
             aim = (target.x, target.y)
+            if ability.kind == "strike" and \
+                    player.distance_tiles(target) > ability.reach + target.radius / TILE:
+                talents.blink_to(self, player, target, player.attack_style())
             if ability.kind in ("strike", "projectile", "mark"):
                 if not self.level.has_los((player.x, player.y), (target.x, target.y)):
                     self.log.add(f"{ability.name}: nincs rálátás a célpontra.", "combat")
@@ -1192,6 +1221,9 @@ class CombatEngine:
         if ability.kind in ("projectile", "trap", "mark", "strike") \
                 and not self.aim_in_front(player, aim):
             self._reject_backward_shot(player)
+            return False
+        if ability.kind in talents.ABILITY_KINDS \
+                and not talents.can_begin(self, player, ability):
             return False
         style = AttackStyle(
             ability.name, Dice(*ability.dice), ability.windup, ability.cooldown,
@@ -1272,12 +1304,31 @@ class CombatEngine:
             self.add_burst(player.x, player.y, (150, 196, 118), life=1.0,
                            radius=2.0)
 
+    def _scroll_status(self, enemy: Entity, key: str, duration: float) -> bool:
+        """A scroll or a draught never fizzles on ordinary creatures.
+
+        Only bosses may still resist with a saving throw.
+        """
+        if getattr(enemy, "is_boss", False):
+            if key == "terror":
+                return False
+            return self.try_status(enemy, key, dc=13, stat="WIS",
+                                   duration=duration)
+        effect = make_effect(key, duration=duration)
+        enemy.statuses.add(effect)
+        self.add_floating(enemy.x, enemy.y - 32, effect.name, effect.color)
+        return True
+
+    def _log_area(self, item, effect: str, hits: int) -> None:
+        reached = f"{hits} ellenfél" if hits else "nincs ellenfél a közelben"
+        self.log.add(f"{item.name}: {effect} ({reached}).", "magic")
+
     def use_item(self, key: str, target: Entity | None = None) -> bool:
         player = self.player
         if player.pending is not None:
             self.log.add("Támadás közben nincs tárgyhasználat.", "system")
             return False
-        item = CONSUMABLES.get(key)
+        item = CONSUMABLES.get(split_upgrade(key)[0] if is_wand(key) else key)
         if item is None:
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
@@ -1286,6 +1337,12 @@ class CombatEngine:
                 self.log.add("Nincs nálad Harmatfiola.", "system")
                 return False
             return self._drink_dew_vial(player)
+        if item.kind == "wand":
+            return wands.zap(self, key, None)
+        if item.kind == "seed":
+            return plants.throw_seed(self, key, (player.x, player.y))
+        if key in SCROLL_KEYS:
+            player.statuses.remove(BUBBLE_KEY)      # reading breaks the bubble
         harmful = is_throwable_potion(key)
         was_unknown_harmful = harmful and key not in player.identified_potions
         if harmful and not was_unknown_harmful:
@@ -1314,6 +1371,10 @@ class CombatEngine:
             return False
         if uses_cooldown:
             player.note_consumed()
+            if key in SCROLL_KEYS:
+                talents.scroll_read(self, player, key)
+            elif item.kind == "food":
+                talents.meal_eaten(self, player)
         # The first use reveals the type for the rest of the run.  Until then
         # the inventory only shows the potion's colour or the scroll's rune.
         revealed = False
@@ -1412,6 +1473,8 @@ class CombatEngine:
         elif item.kind == "holy":
             rolled = self.roller.roll_dice(item.dice)
             self.log.add(f"{item.name}: szent fény ({rolled.detail()}).", "magic")
+            self.add_burst(player.x, player.y, (240, 232, 170), life=0.9,
+                           radius=3.2)
             for entity in self.all_entities():
                 if entity.team == "enemy" and entity.distance_tiles(player) <= 3.2:
                     duration = 0
@@ -1459,11 +1522,10 @@ class CombatEngine:
                     self.apply_damage(enemy, 6 + self.level.floor,
                                       "cold", player)
                     if enemy.alive:
-                        self.try_status(enemy, "slow", dc=13, stat="CON",
-                                        duration=6.0)
+                        self._scroll_status(enemy, "stun", 2.5)
+                        self._scroll_status(enemy, "slow", 8.0)
                     hits += 1
-            self.log.add(f"{item.name}: fagyos pára.",
-                         "magic")
+            self._log_area(item, "fagyos pára", hits)
             self.add_burst(player.x, player.y, (176, 224, 246), life=0.9,
                            radius=4.0)
         elif item.kind == "haste":
@@ -1507,18 +1569,22 @@ class CombatEngine:
             for enemy in self.all_entities():
                 if enemy.team == "enemy" and enemy.alive and \
                         math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
-                    enemy.aggro = False
-                    self.try_status(enemy, "slow", dc=13, stat="WIS",
-                                    duration=6.0)
-                    self.try_status(enemy, "weaken", dc=13, stat="WIS",
-                                    duration=6.0)
+                    enemy.pending = None
+                    enemy.ai_timer = 0.0
+                    self._scroll_status(enemy, "terror", 8.0)
+                    self._scroll_status(enemy, "weaken", 8.0)
                     hits += 1
-            self.log.add(f"{item.name}: rettegés a folyosón.",
-                         "magic")
+            self._log_area(item, "rettegés", hits)
+            self.add_burst(player.x, player.y, (196, 120, 210), life=1.0,
+                           radius=5.0)
         elif item.kind == "magic_mapping":
             for ty in range(len(self.level.tiles)):
                 for tx in range(len(self.level.tiles[ty])):
                     self.level.explored.add((tx, ty))
+            # The renderer and the minimap only redraw on a version change.
+            self.level.explored_version += 1
+            if self.level.open_secrets(list(self.level.secret_doors), self):
+                self.log.add("A térkép titkos ajtót is mutat.", "magic")
             self.log.add(f"{item.name}: szinttérkép feltárva.", "magic")
         elif item.kind == "remove_curse":
             removed = player.purge_debuffs()
@@ -1539,8 +1605,9 @@ class CombatEngine:
                          "magic")
         elif item.kind == "recharging":
             player.cooldowns.clear()
+            player.wand_charge.clear()
             player.attack_cooldown = 0.0
-            self.log.add(f"{item.name}: képességek készen.", "magic")
+            self.log.add(f"{item.name}: képességek és varázspálcák készen.", "magic")
         elif item.kind == "challenge":
             player.statuses.add(make_effect("battle_cry", duration=15.0))
             for enemy in self.all_entities():
@@ -1573,11 +1640,9 @@ class CombatEngine:
                     self.apply_damage(enemy, 14 + self.level.floor * 2,
                                       "psychic", player)
                     if enemy.alive:
-                        self.try_status(enemy, "stun", dc=12, stat="WIS",
-                                        duration=2.0)
+                        self._scroll_status(enemy, "stun", 2.0)
                     hits += 1
-            self.log.add(f"{item.name}: pszionikus hullám.",
-                         "magic")
+            self._log_area(item, "pszionikus hullám", hits)
             self.add_burst(player.x, player.y, (206, 120, 224), life=1.0,
                            radius=4.5)
         elif item.kind == "wipe_out":
@@ -1595,15 +1660,16 @@ class CombatEngine:
             for enemy in self.all_entities():
                 if enemy.team == "enemy" and enemy.alive and \
                         math.hypot(enemy.x - player.x, enemy.y - player.y) <= radius:
-                    if self.try_status(enemy, "stun", dc=12, stat="WIS",
-                                       duration=8.0):
-                        hits += 1
-            self.log.add(f"{item.name}: álomba ringatás.",
-                         "magic")
+                    enemy.pending = None
+                    self._scroll_status(enemy, "stun", 8.0)
+                    hits += 1
+            self._log_area(item, "álomba ringatás", hits)
+            self.add_burst(player.x, player.y, (150, 160, 226), life=1.0,
+                           radius=4.5)
         elif item.kind == "mirror_image":
             created = self.summon_mirror_images(MIRROR_IMAGE_LIMIT)
             self._sfx("mirror_image", 0.9)
-            self.log.add(f"{item.name}: {created} tükörkép (1 HP, 1,25x támadás).", "magic")
+            self.log.add(f"{item.name}: {created} tükörkép (1 HP, 1,25x sebzés és kitérés).", "magic")
             self.add_floating(player.x, player.y - 34, "TÜKÖRKÉPEK",
                               (196, 212, 236))
         elif item.kind == "rage":
@@ -1637,6 +1703,10 @@ class CombatEngine:
             ability = getattr(attacker, "abilities", {}).get(pending.ability)
         if ability is not None:
             self._resolve_ability(attacker, pending, ability)
+            return
+        if pending.kind == "wand":
+            wands.resolve(self, attacker, pending)
+            talents.break_stealth(self, attacker)
             return
         if pending.kind == "weapon":
             if pending.style.ranged:
@@ -1712,6 +1782,8 @@ class CombatEngine:
             self._ability_smoke(attacker, ability)
         elif kind == "dash":
             self._ability_dash(attacker, pending, ability)
+        elif kind in talents.ABILITY_KINDS:
+            talents.resolve(self, attacker, pending, ability)
 
     def _ability_picture(self, attacker, pending, ability) -> None:
         """The visible side of an ability at the moment it takes effect."""
@@ -1934,10 +2006,23 @@ class CombatEngine:
         else:
             self.log.add("Hasítás: nem ért el senkit.", "combat")
 
+    @staticmethod
+    def _scaled_damage(source: Entity | None, amount: int) -> int:
+        """Apply the attacker's own strength factor (rage, crystals, copies)."""
+        scale = float(getattr(source, "damage_scale", 1.0))
+        return int(amount) if scale == 1.0 else max(0, int(round(amount * scale)))
+
     def _melee_attack(self, attacker: Entity, target: Entity, style: AttackStyle,
                       label: str = "", bonus_damage: int = 0,
                       force_crit: bool = False, status_key: str | None = None,
-                      status_duration: float = 0.0, status_dc: int = 13) -> None:
+                      status_duration: float = 0.0, status_dc: int = 13,
+                      power: float = 1.0) -> None:
+        if target.is_player and talents.dodges(self, target):
+            return
+        strike = None
+        if getattr(attacker, "is_player", False):
+            strike = talents.before_melee(self, attacker, target)
+            bonus_damage += strike.flat
         str_mod, prof, misc = attacker.hit_mods()
         effective_thac0 = getattr(attacker, "effective_thac0", None)
         thac0 = effective_thac0() if callable(effective_thac0) else attacker.thac0
@@ -1958,8 +2043,9 @@ class CombatEngine:
         prefix = f"{label}: " if label else ""
         self.log.add(prefix + result.describe(attacker.name, target.name), "combat")
         # God Mode: a hero blow always lands, so no enemy can dodge it.
+        # Nor can it see a prepared Bérgyilkos coming.
         forced_hit = bool(getattr(attacker, "is_player", False)
-                          and getattr(attacker, "godmode", False))
+                          and (getattr(attacker, "godmode", False) or strike.prep))
         if result.hit or forced_hit:
             if attacker.is_player:
                 weapon_key = getattr(self.player, "weapon_key", None)
@@ -1967,6 +2053,8 @@ class CombatEngine:
             elif not getattr(attacker, "is_mirror_image", False):
                 self._enemy_sfx(attacker, "attack", 0.6)
         if not result.hit and not forced_hit:
+            if strike is not None:
+                talents.break_stealth(self, attacker)
             if target.is_player and getattr(target, "active_shield_key", None):
                 # A raised shield turns the blow: name the save the player sees.
                 self.add_floating(target.x, target.y - 20, "KIVÉDVE",
@@ -2016,6 +2104,19 @@ class CombatEngine:
                 flat_dr=target.flat_dr,
                 resist_pct=target.resist_pct,
             )
+            if strike is not None:
+                for _ in range(strike.rolls - 1):       # keep the best roll
+                    again = roll_damage(
+                        self.roller, style.dice, str_mod=attacker.damage_bonus(),
+                        buff_mod=bonus_damage + marked_bonus, crit=crit,
+                        crit_multiplier=self._crit_multiplier(attacker),
+                        flat_dr=target.flat_dr, resist_pct=target.resist_pct)
+                    if again.final > damage.final:
+                        damage = again
+                power *= strike.mult
+            damage.final = self._scaled_damage(attacker, damage.final)
+            if power != 1.0:
+                damage.final = max(1, int(round(damage.final * power)))
             self.log.add(damage.describe() + ".", "damage")
             self.apply_damage(target, damage.final, style.damage_type, attacker,
                               crit=crit, show=True)
@@ -2034,6 +2135,8 @@ class CombatEngine:
             self._apply_weapon_status(target, effect_key, status_dc, status_duration)
         if getattr(attacker, "is_player", False):
             self._proc_enchantment(attacker, target, final_damage)
+            talents.after_melee(self, attacker, target, final_damage, strike)
+            talents.break_stealth(self, attacker)
 
     def _proc_enchantment(self, attacker, target, dealt: int) -> None:
         """Trigger the hero's weapon enchantment after a landed hit."""
@@ -2094,6 +2197,9 @@ class CombatEngine:
         if "undead" in getattr(target, "traits", set()) and key in ("poison", "bleed"):
             self.log.add(f"{target.name} élőholt - a {key} nem hat rá.", "magic")
             return False
+        if key in target.statuses.immune:
+            self.log.add(f"{target.name}: a(z) {save_danger(key)} nem hat rá.", "magic")
+            return False
         bonus = 5 if key == "poison" and target.statuses.has_tag("poison_ward") else 0
         save = saving_throw(self.roller, dc=dc, save_bonus=bonus,
                             stat_mod=target.stat_mod("CON"))
@@ -2143,6 +2249,9 @@ class CombatEngine:
             ammo_key=ammo_key,
         )
         self.projectiles.append(projectile)
+        if getattr(attacker, "is_player", False):
+            talents.tune_projectile(attacker, projectile)
+            talents.break_stealth(self, attacker)
         if model_key is None:
             self.add_fx("flash", attacker.x, attacker.y, 0.16, projectile.color,
                         dx=math.cos(angle), dy=math.sin(angle))
@@ -2194,6 +2303,14 @@ class CombatEngine:
                 self.projectiles.remove(projectile)
 
     def _hit_with_projectile(self, projectile: Projectile, target: Entity) -> None:
+        evade = float(getattr(target, "evade_multiplier", 1.0))
+        if getattr(target, "is_mirror_image", False) \
+                and self.rng.random() < 1.0 - 1.0 / max(1.0, evade):
+            # A mirror copy also slips past every fifth shot.
+            self.add_floating(target.x, target.y - 20, "KITÉRÉS", (190, 220, 240))
+            return
+        if target.is_player and talents.dodges(self, target):
+            return
         marked_bonus = 4 if target.statuses.has("marked") else 0
         damage = roll_damage(
             self.roller, projectile.dice,
@@ -2201,6 +2318,9 @@ class CombatEngine:
             flat_dr=target.flat_dr,
             resist_pct=target.resist_pct,
         )
+        damage.final = self._scaled_damage(projectile.source, damage.final)
+        if projectile.power != 1.0:
+            damage.final = max(1, int(round(damage.final * projectile.power)))
         self.log.add(f"{projectile.label}: {damage.describe()} ({target.name}).", "damage")
         if getattr(projectile.source, "is_player", False):
             self._player_weapon_sfx("hit", volume=0.9)
@@ -2300,7 +2420,7 @@ class CombatEngine:
             if math.hypot(entity.x - circle.x, entity.y - circle.y) <= circle.radius + entity.radius:
                 damage = roll_damage(self.roller, circle.dice, flat_dr=entity.flat_dr,
                                      resist_pct=entity.resist_pct)
-                amount = damage.final
+                amount = self._scaled_damage(circle.source, damage.final)
                 if circle.save_dc is not None:
                     stat = "DEX" if circle.save_stat == "DEX" else circle.save_stat
                     save = saving_throw(self.roller, dc=circle.save_dc,
@@ -2351,7 +2471,7 @@ class CombatEngine:
                     continue  # hiding behind a pillar works
                 damage = roll_damage(self.roller, beam.dice, flat_dr=entity.flat_dr,
                                      resist_pct=entity.resist_pct)
-                amount = damage.final
+                amount = self._scaled_damage(beam.source, damage.final)
                 if beam.save_dc is not None:
                     save = saving_throw(self.roller, dc=beam.save_dc,
                                         stat_mod=entity.stat_mod(beam.save_stat))
@@ -2404,6 +2524,10 @@ class CombatEngine:
                 self.add_floating(target.x, target.y - 38, "HALHATATLAN",
                                   (244, 214, 120))
             return 0
+        if target.is_player and getattr(target, "dodge_timer", 0.0) > 0.0:
+            if show:
+                self.add_floating(target.x, target.y - 30, "KITÉRÉS", (190, 220, 240))
+            return 0
         godmode_blow = False
         if (source is not None and getattr(source, "godmode", False)
                 and not target.is_player
@@ -2421,7 +2545,7 @@ class CombatEngine:
                     self.add_floating(target.x, target.y - 40, "999",
                                       (255, 236, 150))
                 self._enemy_sfx(target, "hurt", 0.9)
-                if not target.alive:
+                if not target.alive and not self._enrage_brute(target):
                     self._on_death(target, source)
                 return 999
             amount = max(float(amount), 999.0)
@@ -2431,11 +2555,15 @@ class CombatEngine:
             if show:
                 self.add_floating(target.x, target.y - 34, "TŰZ-IMMUN", (250, 180, 90))
             return 0
-        if target.is_player and target.statuses.has("freeze"):
+        if target.statuses.has("freeze"):
             # Any new blow shatters the ice and the hero's own colours return.
             target.statuses.remove("freeze")
             self.add_floating(target.x, target.y - 34, "JÉG TÖRIK",
                               (176, 224, 246))
+        if not target.is_player:
+            mark = target.statuses.get("death_mark")
+            if mark is not None:
+                amount *= 1.0 + mark.potency / 100.0
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         if getattr(target, "is_mirror_image", False):
@@ -2465,8 +2593,21 @@ class CombatEngine:
                 final = max(0, min(final, int(clamp(final))))
             except Exception:
                 pass
+        if damage_type == "physical" and target.statuses.has("herb_armor"):
+            final = plants.absorb(self, target, final)
+            if final <= 0:
+                return 0
+        if target.is_player and final > 0 and getattr(target, "barrier", 0.0) >= 1.0:
+            left = target.absorb(final)
+            self.add_floating(target.x, target.y - 42, f"PAJZS -{final - left}",
+                              (150, 206, 240))
+            if left <= 0:
+                return 0
+            final = left
         dealt = target.take_damage(final)
         if target.is_player:
+            if dealt > 0 and hasattr(target, "talents"):
+                talents.hero_hurt(self, target)
             self.damage_taken += dealt
         else:
             self.damage_dealt += dealt
@@ -2511,9 +2652,85 @@ class CombatEngine:
             target.hurt_time = self.time    # the renderer lets it flinch
         if dealt > 0 and not target.is_player:
             self._enemy_sfx(target, "hurt", 0.85)
+        if dealt > 0 and not target.is_player:
+            linked = getattr(self.level.boss, "on_minion_damaged", None)
+            if callable(linked) and target is not self.level.boss:
+                linked(self, target, dealt, source)
+            if target.alive:
+                self._split_swarm(target, damage_type, source)
+            else:
+                self._enrage_brute(target)
         if not target.alive:
             self._on_death(target, source)
         return dealt
+
+    # --- swarms and brutes ---------------------------------------------------
+    def _split_swarm(self, swarm: Entity, damage_type: str,
+                     source: Entity | None) -> None:
+        """A blow scatters a swarm of flies: half of what is left breaks off."""
+        if getattr(swarm, "template_key", "") != "swarm_of_flies" \
+                or damage_type != "physical" or swarm.hp < 2 \
+                or getattr(source, "team", "enemy") == swarm.team:
+            return
+        cluster = getattr(swarm, "swarm_cluster", None)
+        if cluster is None:
+            cluster = swarm.swarm_cluster = [swarm]
+        cluster[:] = [part for part in cluster if part.alive]
+        if len(cluster) >= SWARM_MAX_PARTS:
+            return
+        for index in self.rng.sample(range(8), 8):
+            angle = math.tau * index / 8
+            px = swarm.x + math.cos(angle) * TILE
+            py = swarm.y + math.sin(angle) * TILE
+            if self.level.can_stand(px, py, swarm.radius) \
+                    and not self._spawn_overlaps(px, py, 20.0):
+                break
+        else:
+            return
+        part = make_monster("swarm_of_flies", px, py, self.level.floor)
+        part.max_hp = swarm.max_hp
+        part.hp = swarm.hp // 2
+        swarm.hp -= part.hp
+        part.xp = 0
+        part.summoned = True
+        part.aggro = part.provoked = True
+        part.attack_cooldown = 0.6
+        part.swarm_cluster = cluster
+        for effect in swarm.statuses.effects.values():
+            if effect.key in ("burn", "poison"):
+                part.statuses.add(replace(effect))
+        cluster.append(part)
+        self.level.entities.append(part)
+        self.add_floating(swarm.x, swarm.y - 34, "OSZTÓDIK", (206, 200, 120))
+
+    def _enrage_brute(self, brute: Entity) -> bool:
+        """A gnoll brute refuses its first death and bleeds out in a rage."""
+        if getattr(brute, "template_key", "") not in BRUTE_KEYS \
+                or getattr(brute, "raging", False):
+            return False
+        brute.alive = True
+        brute.hp = max(1, int(brute.max_hp * BRUTE_RAGE_HP))
+        brute.start_rage()
+        brute.pending = None
+        brute.statuses.clear_all()
+        self.add_floating(brute.x, brute.y - 40, "ŐRJÖNGÉS", (236, 70, 52))
+        self.add_burst(brute.x, brute.y, (214, 48, 40), life=0.9, radius=1.8)
+        self.log.add(f"{brute.name} nem hajlandó meghalni!", "combat")
+        return True
+
+    def _update_raging_brutes(self, dt: float) -> None:
+        """The second life drains away by 5% of the maximum HP per second."""
+        for brute in list(self.level.entities):
+            if not brute.alive or not getattr(brute, "raging", False):
+                continue
+            brute.rage_drain += brute.max_hp * BRUTE_RAGE_DRAIN * dt
+            loss = int(brute.rage_drain + 1e-6)
+            if loss <= 0:
+                continue
+            brute.rage_drain -= loss
+            brute.take_damage(loss)
+            if not brute.alive:
+                self._on_death(brute, None)
 
     # --- ordered boss ending and one-shot Boss Slain SFX ---------------------
     def play_boss_slain(self, boss) -> bool:
@@ -2536,35 +2753,13 @@ class CombatEngine:
         return True
 
     def _update_boss_death_sequence(self, dt: float) -> None:
+        """DM-300: explosion -> Boss Slain -> hero near the gate -> gate sinks."""
         seq = self.boss_death_sequence
         if not seq or seq.get("done"):
             return
-        boss = seq.get("boss")
         level = self.level
-        if seq.get("stage") == "gate_cutscene":
-            cs = getattr(level, "gate_cutscene", None)
-            gate_locked = bool(getattr(level, "exit_locked", False))
-            if cs is not None and not cs.get("done"):
-                return
-            if cs is None and gate_locked:
-                return
-            seq["gate_sink_done"] = True
-            if self.boss_cutscene is not None:
-                self.boss_cutscene["all_gates_sunk"] = True
-                self.boss_cutscene["active"] = False
-                self.boss_cutscene["done"] = True
-            seq["stage"] = "explosion"
-            seq["timer"] = 0.0
-            self.boss_death_order.append("explosion")
-            explode = getattr(boss, "explode", None)
-            if callable(explode):
-                explode(self)
-            else:
-                unlock = getattr(level, "unlock_exit", None)
-                if callable(unlock):
-                    unlock()
-            return
-        if seq.get("stage") == "explosion":
+        stage = seq.get("stage")
+        if stage == "explosion":
             seq["timer"] = float(seq.get("timer", 0.0)) + dt
             if seq["timer"] < float(seq.get("explosion_duration", 1.4)):
                 return
@@ -2572,19 +2767,48 @@ class CombatEngine:
             if self.boss_death_explosion is not None:
                 self.boss_death_explosion["completed"] = True
                 self.boss_death_explosion["completion_time"] = float(self.time)
-            unlock = getattr(level, "unlock_exit", None)
-            if callable(unlock):
-                unlock()
             self.boss_death_order.append("boss_slain")
             seq["boss_slain"] = True
-            self.play_boss_slain(boss)
-            seq["stage"] = "done"
-            seq["done"] = True
+            self.play_boss_slain(seq.get("boss"))
             from game.core import boss_diag
             boss_diag.verify_dm300_explosion_before_boss_slain(self)
             boss_diag.verify_boss_slain_once(self, "dm300")
-            self.log.add("[boss] DM-300 ütközet vége: robbanás kész, "
-                         "Boss Slain lejátszva, irányítás visszaadva.", "boss")
+            if getattr(level, "boss_gate_tiles", None):
+                seq["stage"] = "await_gate"
+                self.log.add("A robaj megrepesztette a zárókaput - menj oda!",
+                             "boss")
+            else:
+                level.unlock_exit()
+                seq["gate_sink_done"] = True
+                seq["stage"], seq["done"] = "done", True
+            return
+        if stage == "await_gate":
+            gates = level.boss_gate_tiles
+            gx = (sum(t[0] for t in gates) / len(gates) + 0.5) * TILE
+            gy = (sum(t[1] for t in gates) / len(gates) + 0.5) * TILE
+            if math.hypot(self.player.x - gx, self.player.y - gy) \
+                    > float(seq.get("gate_range", 10.0)) * TILE:
+                return
+            cutscene = level.begin_gate_cutscene()
+            self.boss_cutscene = {
+                "kind": "gate_sink", "active": True, "timer": 0.0,
+                "duration": float(cutscene["duration"]),
+                "gate_count": len(gates), "all_gates_sunk": False, "done": False,
+            }
+            seq["stage"] = "gate_cutscene"
+            self.log.add("Zárókapu süllyed - út a Dwarf City felé.", "boss")
+            return
+        if stage == "gate_cutscene":
+            cs = getattr(level, "gate_cutscene", None)
+            if cs is not None and not cs.get("done"):
+                return
+            seq["gate_sink_done"] = True
+            if self.boss_cutscene is not None:
+                self.boss_cutscene["all_gates_sunk"] = True
+                self.boss_cutscene["active"] = False
+                self.boss_cutscene["done"] = True
+            level.unlock_exit()
+            seq["stage"], seq["done"] = "done", True
 
     def _on_death(self, target: Entity, source: Entity | None) -> None:
         if getattr(target, "death_handled", False):
@@ -2604,9 +2828,13 @@ class CombatEngine:
             self.log.add("Tükörkép szertefoszlott.", "magic")
             self._release_mirror(target)
             return
+        if target.team == self.player.team:
+            wands.ally_fell(self, target)
+            return
 
         # Every enemy defeat adds exactly one, whatever caused the death.
         self.kills += 1
+        talents.enemy_died(self.player, target)
         if getattr(target, "uid", None) is not None:
             # Cleanup removes the entity; the level keeps the uid so a
             # revisited floor (or a loaded save) never respawns it.
@@ -2618,9 +2846,9 @@ class CombatEngine:
         if target.is_boss:
             handler = getattr(target, "on_death", None)
             if getattr(target, "defer_exit_unlock", False):
-                # DM-300: ordered ending (gate cutscene -> explosion -> Boss
-                # Slain) runs in _update_boss_death_sequence; the exit unlocks
-                # only after the explosion has completed.
+                # DM-300: ordered ending (explosion -> Boss Slain -> gate
+                # cutscene once the hero is near) runs in
+                # _update_boss_death_sequence, which also unlocks the exit.
                 self.log.add(f"{target.name} legyőzve!", "boss")
                 begin = getattr(target, "begin_death_sequence", None)
                 if callable(begin):
@@ -2661,11 +2889,13 @@ class CombatEngine:
                              "combat")
                 self.add_floating(target.x, target.y - 30, "VÉGLEGES", (210, 190, 140))
 
+        self._special_death(target, source)
+
         # Loot
         if target.gold:
-            self.player.gold += target.gold
+            gold = self.player.gain_gold(target.gold)
             self._sfx("gold", 0.85)
-            self.log.add(f"+{target.gold} arany.", "loot")
+            self.log.add(f"+{gold} arany.", "loot")
         drop = self.level.snap_to_floor(target.x, target.y, 8) or (target.x, target.y)
         # Elementals leave a draught of their own element half the time.
         elemental = getattr(target, "template_key", "")
@@ -2701,10 +2931,46 @@ class CombatEngine:
             self.level.drop_item("meat", item_category("meat"), drop[0], drop[1])
             self.log.add(f"{target.name} elejtette: "
                          f"{item_display_name('meat', self.player)}.", "loot")
-        if self.roller.chance(0.16):
+        if any(part.alive for part in getattr(target, "swarm_cluster", ())):
+            return          # splitting a swarm must not multiply its loot
+        if self.roller.chance(0.16 + float(getattr(target, "loot_bonus", 0.0))):
             key = self.rng.choice(ZONE_LOOT[zone_for(self.level.floor).key])
             self.level.drop_item(key, item_category(key), drop[0], drop[1])
             self.log.add(f"Zsákmány: {item_display_name(key, self.player)}.", "loot")
+
+    def _special_death(self, target: Entity, source: Entity | None) -> None:
+        """Species rules at the final death of an ordinary monster."""
+        key = getattr(target, "template_key", "")
+        skeleton = getattr(target, "summoned_skeleton", None)
+        if skeleton is not None and skeleton.alive:
+            # The servant falls apart with the will that held it together.
+            skeleton.hp = 0
+            skeleton.alive = False
+            skeleton.death_handled = True
+            self.add_burst(skeleton.x, skeleton.y, (196, 178, 236), life=0.7,
+                           radius=1.4)
+            self.log.add(f"{skeleton.name} a nekromantával együtt szétesik.",
+                         "combat")
+        target.summoned_skeleton = None
+        drops = []
+        if key == "armored_brute":
+            drops.append(gear_drop(self.rng.choice(("scale", "splint")),
+                                   self.rng, self.level.floor))
+        elif key == "swarm_of_flies":
+            cluster = getattr(target, "swarm_cluster", ())
+            if not any(part.alive for part in cluster) and self.rng.random() < 0.5:
+                drops.append("small_heal")
+        spot = self.level.snap_to_floor(target.x, target.y, 8) or (target.x, target.y)
+        for drop in drops:
+            self.level.drop_item(drop, item_category(drop), spot[0], spot[1])
+            self.log.add(f"{target.name} elejtette: "
+                         f"{item_display_name(drop, self.player)}.", "loot")
+        if key in BRUTE_KEYS and getattr(source, "team", "") == self.player.team:
+            gold = self.player.gain_gold(self.rng.randint(*BRUTE_RAGE_GOLD))
+            self._sfx("gold", 0.85)
+            self.log.add(f"+{gold} arany.", "loot")
+            self.add_floating(target.x, target.y - 30, f"+{gold} ARANY",
+                              (236, 204, 104))
 
     def _cleanup(self) -> None:
         dead = [e for e in self.level.entities if not e.alive and e is not self.player]
@@ -2724,6 +2990,13 @@ class CombatEngine:
         if "undead" in getattr(target, "traits", set()) and key in ("poison", "bleed"):
             if not quiet:
                 self.log.add(f"{target.name} élőholt - a {key} nem hat rá.", "magic")
+            return False
+        if key in target.statuses.immune:
+            if not quiet:
+                self.log.add(f"{target.name}: a(z) {save_danger(key)} nem hat rá.",
+                             "magic")
+                self.add_floating(target.x, target.y - 32, "SZABAD LÉLEK",
+                                  (126, 206, 170))
             return False
         bonus = 5 if key == "poison" and target.statuses.has_tag("poison_ward") else 0
         save = saving_throw(self.roller, dc=dc, save_bonus=bonus,
@@ -3204,7 +3477,8 @@ class CombatEngine:
             return
         refuge = self._refuge
         for monster in list(self.level.entities):
-            if not monster.alive or monster is player or monster.is_player:
+            if not monster.alive or monster is player or monster.is_player \
+                    or monster.team == player.team:
                 continue
             style = monster.attack
             if style is None or getattr(monster, "no_ai", False):
@@ -3230,6 +3504,12 @@ class CombatEngine:
                 interval = 0.12 if dist <= 9.0 else 0.26
                 monster.ai_timer = interval * self.rng.uniform(0.85, 1.18)
                 self._monster_decide(monster, style, dist)
+            if monster.statuses.has("confusion") and monster.pending is None:
+                # Vertigo: it staggers about instead of following its plan.
+                if self.rng.random() < dt * 3.0 or not getattr(monster, "stagger", None):
+                    angle = self.rng.uniform(0.0, math.tau)
+                    monster.stagger = (math.cos(angle), math.sin(angle))
+                monster.ai_dir = self._safe_direction(monster, *monster.stagger)
             # Steering is applied every frame so nobody moves in bursts.
             direction = getattr(monster, "ai_dir", None)
             if direction is not None and monster.pending is None:
@@ -3271,7 +3551,8 @@ class CombatEngine:
             return hero
         target = hero
         best = monster.distance_to(hero)
-        for copy in getattr(self.level, "mirror_images", ()):
+        for copy in (*getattr(self.level, "mirror_images", ()),
+                     *getattr(self.level, "allies", ())):
             if not copy.alive or copy not in self.level.entities:
                 continue
             gap = monster.distance_to(copy)
@@ -3291,6 +3572,11 @@ class CombatEngine:
         if getattr(monster, "immobile", False):
             # Throne-bound king / charging DM-300: rooted in place.
             return
+        if monster.statuses.has("terror"):
+            self._monster_doors(monster)
+            monster.ai_dir = self._safe_direction(
+                monster, monster.x - player.x, monster.y - player.y)
+            return
         # Scroll of Rage: every enemy first runs to the reading point.
         rage_point = getattr(self.level, "rage_point", None)
         if (rage_point is not None
@@ -3304,6 +3590,9 @@ class CombatEngine:
                 return
             monster.rage_target = None
         provoked = bool(getattr(monster, "provoked", False))
+        if monster.statuses.has("blind") and not provoked and dist > 1.6 \
+                and not getattr(monster, "is_boss", False):
+            return                          # blinded and not hit: it gropes about
         # Invisibility: nothing can track the hero beyond arm's reach.
         if target is player and player.statuses.has("invisible") and dist > 1.6 \
                 and not getattr(monster, "is_boss", False):
@@ -3338,7 +3627,10 @@ class CombatEngine:
         if in_sludge and not provoked and \
                 dist > monster.aggro_range * SLUDGE_AGGRO_FACTOR:
             return
-        if not provoked and dist > monster.aggro_range:
+        if not provoked and dist > monster.aggro_range * (
+                1.0 if is_boss or not hero_target
+                or getattr(monster, "_detect_played", False)
+                else talents.detection_factor(player)):
             return
         # SPD high grass: 55% concealment, beaten by sharing the exact tile.
         hidden_in_grass = hero_target and (not is_boss) and \
@@ -3616,8 +3908,11 @@ class CombatEngine:
                 self._release_mirror(copy)
                 continue
             style = copy.mirror_style
-            if style is None or copy.pending is not None \
-                    or copy.attack_cooldown > 0 or copy.statuses.stunned:
+            copy.moving = False
+            if style is None or copy.pending is not None or copy.statuses.stunned:
+                continue
+            self._move_mirror(copy, style, dt)
+            if copy.attack_cooldown > 0:
                 continue
             reach = max(1.4, float(style.reach)) * TILE + 24.0
             best = None
@@ -3636,6 +3931,34 @@ class CombatEngine:
                 copy.facing = ((best.x - copy.x) / max(1.0, best_dist),
                                (best.y - copy.y) / max(1.0, best_dist))
                 self.begin_attack(copy, best, style)
+
+    def _move_mirror(self, copy: MirrorImage, style: AttackStyle, dt: float) -> None:
+        """Run at the nearest enemy in sight, otherwise keep near the hero."""
+        foe, best = None, MIRROR_SIGHT_TILES * TILE
+        for enemy in self.level.entities:
+            if not enemy.alive or getattr(enemy, "team", "") != "enemy" \
+                    or getattr(enemy, "dormant", False):
+                continue
+            gap = copy.distance_to(enemy)
+            if gap < best and self.level.has_los((copy.x, copy.y),
+                                                 (enemy.x, enemy.y)):
+                foe, best = enemy, gap
+        if foe is not None:
+            goal, stop = foe, max(1.0, float(style.reach) * 0.8) * TILE
+        else:
+            goal, stop = self.player, 1.8 * TILE
+            best = copy.distance_to(goal)
+            if best > MIRROR_LEASH_TILES * TILE:
+                # The hero teleported away or jumped a chasm: catch up at once.
+                spot = self._mirror_spot(self.rng.uniform(0.0, math.tau))
+                if spot is not None:
+                    copy.x, copy.y = spot
+                return
+        if best <= stop:
+            return
+        direction = self._chase_direction(copy, goal.x, goal.y)
+        if direction is not None:
+            copy.moving = bool(copy.move(self.level, direction[0], direction[1], dt))
 
     def _cast_rage(self, player: Entity, item=None) -> None:
         """Scroll of Rage: shout, red wave, enemies run to the reading point."""
@@ -3712,7 +4035,9 @@ class CombatEngine:
         The necromancer never strikes the hero.  It spends 3.5 seconds
         preparing a summon on a nearby tile (bone sparks mark the spot), and
         only starts a new one after its previous skeleton has died.  While the
-        skeleton lives, a purple ray restores 5-10 HP every 1.5 seconds.
+        skeleton lives, a purple ray restores 5-10 HP every 1.5 seconds, but
+        only nearby and in plain sight: a wounded skeleton that strayed off is
+        teleported back to its master instead.
         """
         for monster in list(self.level.entities):
             if not monster.alive or getattr(monster, "template_key", "") != "necromancer":
@@ -3754,6 +4079,13 @@ class CombatEngine:
             monster.heal_timer = 0.0
             if not skeleton.alive:
                 continue
+            if skeleton.hp >= skeleton.max_hp:
+                continue
+            if monster.distance_tiles(skeleton) > NECRO_HEAL_TILES \
+                    or not self.level.has_los((monster.x, monster.y),
+                                              (skeleton.x, skeleton.y)):
+                self._recall_skeleton(monster, skeleton)
+                continue
             amount = self.rng.randint(5, 10)
             healed = min(skeleton.max_hp, skeleton.hp + amount) - skeleton.hp
             skeleton.hp += max(0, healed)
@@ -3768,6 +4100,20 @@ class CombatEngine:
                 self.spawn_heal_effect(skeleton, healed)
                 self.add_floating(skeleton.x, skeleton.y - 30, f"+{healed}",
                                   (206, 168, 246))
+
+    def _recall_skeleton(self, monster: Entity, skeleton: Entity) -> None:
+        """Teleport a strayed skeleton beside its necromancer."""
+        spot = self._summon_spot(monster)
+        if spot is None:
+            return
+        violet = (196, 178, 236)
+        self.add_burst(skeleton.x, skeleton.y, violet, life=0.6, radius=1.4)
+        skeleton.x, skeleton.y = spot
+        skeleton.pending = None
+        skeleton.ai_dir = None
+        skeleton.ai_path = None
+        self.add_burst(spot[0], spot[1], violet, life=0.9, radius=1.8)
+        self.log.add(f"{monster.name} magához rántja a csontvázát.", "magic")
 
     def _summon_spot(self, monster: Entity) -> tuple[float, float] | None:
         """A walkable tile 1-4 tiles from the necromancer, nearest first."""
@@ -3790,13 +4136,6 @@ class CombatEngine:
         candidates.sort()
         _dist, px, py = candidates[0]
         return px, py
-
-    def _update_energy_fx(self, dt: float) -> None:
-        for index in range(len(self.energy_arcs) - 1, -1, -1):
-            arc = self.energy_arcs[index]
-            arc["age"] = float(arc.get("age", 0.0)) + dt
-            if arc["age"] >= float(arc.get("life", 0.22)):
-                self.energy_arcs.pop(index)
 
     def _update_necro_visuals(self, dt: float) -> None:
         for beam in list(self.heal_beams):
@@ -3979,10 +4318,11 @@ class CombatEngine:
     def _update_respawns(self, dt: float) -> None:
         """SPD MobSpawner: slow replenishment until boss level + 3.
 
-        * cooldown = SPD ``TIME_TO_RESPAWN`` = 50 turns;
+        * cooldown = SPD ``TIME_TO_RESPAWN`` (50 turns) at 1.5 times the rate;
         * only while the hero is below the region boss level + 3 (sewers 8,
           prison 13, caves 18, dwarven 23, hell 28);
-        * at most ``mobLimit() = 3 + depth%5 + Random.Int(3)`` living enemies;
+        * at most ``mobLimit() = 3 + depth%5 + Random.Int(3)`` living enemies,
+          times the 1.35 that also scales the floor's first population;
         * the new monster spawns at least 2 rooms / 12 tiles away, outside the
           hero's sight, so it only appears on the minimap once seen.
         """
@@ -3992,15 +4332,15 @@ class CombatEngine:
         if self.player.level >= parity.respawn_max_hero_level(level.floor):
             return
         self.respawn_timer += dt
-        if self.respawn_timer < parity.SPD_RESPAWN_COOLDOWN:
+        if self.respawn_timer < parity.RESPAWN_COOLDOWN:
             return
         self.respawn_timer = 0.0
         living = sum(1 for entity in level.entities
                      if entity.alive and entity is not self.player
                      and getattr(entity, "team", None) == "enemy"
                      and not getattr(entity, "is_boss", False))
-        limit = level.scaled_spawn_budget(
-            parity.spd_mob_limit(level.floor, self.rng.randint(0, 2)))
+        limit = level.scaled_spawn_budget(ENEMY_MULTIPLIER * parity.spd_mob_limit(
+            level.floor, self.rng.randint(0, 2)))
         if living >= limit:
             return
         spot = self._respawn_spot()
@@ -4021,8 +4361,8 @@ class CombatEngine:
 
     # --- spawning helpers ----------------------------------------------------
     def _summons_hard_blocked(self, key: str) -> bool:
-        """Post-death summon lock: no royal ghoul after the Dwarf King dies."""
-        if key != "royal_ghoul":
+        """Post-death summon lock: no royal minion after the Dwarf King dies."""
+        if key not in ("royal_ghoul", "dwarf_monk", "dwarf_warlock"):
             return False
         boss = getattr(self.level, "boss", None)
         if boss is None or getattr(boss, "boss_key", "") != "dwarf_king":
@@ -4345,11 +4685,9 @@ class CombatEngine:
             player.statuses.add(make_effect("corrosion", duration=8.0))
             player.statuses.add(make_effect("slow", duration=4.0))
         elif effect == "pitfall":
-            extra = roll_damage(self.roller, Dice(1, 6))
-            player.take_damage(extra.final)
-            self.damage_taken += extra.final
-            player.statuses.add(make_effect("cripple", duration=12.0))
-            self.log.add("Padló beszakad: sántulás.", "damage")
+            # SPD: the hero drops to the next floor (the game does the falling).
+            self.hero_fall = True
+            self.log.add("Beszakad alattad a padló!", "damage")
         elif effect == "rockfall":
             if not saved:
                 player.statuses.add(make_effect("stun", duration=2.0))

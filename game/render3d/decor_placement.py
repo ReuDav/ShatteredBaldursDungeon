@@ -24,7 +24,6 @@ from game.core.world import DOOR, FLOOR, SOLID, WALL
 
 #: Selected SPD 3.3.8 boss-room decoration variants (one per element).
 BOSS_ROOM_DECOR_KEYS = {
-    "tengu": "boss_decor_prison_exit_gate_v1",
     "dm300": "boss_decor_pylon_conduit_v1",
     "dwarf_king": "boss_decor_summoning_pedestal_v2",
     "yog_dzewa": "boss_decor_yog_shrine_v2",
@@ -194,9 +193,8 @@ def _pick_tiles(level, rooms, count: int, salt: int, avoid,
 def place_boss_room_decor(renderer, faces, level) -> None:
     """Chosen SPD 3.3.8 boss-room decorations (see ``BOSS_ROOM_DECOR_KEYS``).
 
-    The prison exit gate stands at the down-stairs (the exit edge of the
-    hall), never in the middle next to the boss.  The Yog-Dzewa shrine skips
-    the skull pillars, the dais and every other arena prop.
+    The Yog-Dzewa shrine skips the skull pillars, the dais and every other
+    arena prop.
     """
     from game.data.zones import boss_for
     from game.render3d.boss_decor_props import build_boss_decor_prop
@@ -215,12 +213,7 @@ def place_boss_room_decor(renderer, faces, level) -> None:
             renderer._append_mesh(faces, mesh, (tx, ty),
                                   (tx + 0.5, ty + 0.5, 0.0), kind, glow=glow)
 
-    if boss_key == "tengu":
-        gate = _free_tile(level, *_tile_of(*level.stairs), avoid, 3)
-        if gate is not None:
-            put(keys["tengu"], [gate], "prison_exit_gate", glow=0.04)
-            avoid.add(gate)
-    elif boss_key == "dm300":
+    if boss_key == "dm300":
         # Floor 15 has no sand-coloured crystal props or pylon conduits: the
         # four corner sockets carry only the blue Crystal entities.
         pass
@@ -258,13 +251,15 @@ def place_boss_room_decor(renderer, faces, level) -> None:
 # ---------------------------------------------------------------------------
 # Floor decor plan: sewer barrels + region decorations (solid props)
 # ---------------------------------------------------------------------------
-def plan_floor_decor(level) -> list[tuple[int, int, str, str, float]]:
+def plan_floor_decor(level, needs_pot: bool = False) -> list[tuple[int, int, str, str, float]]:
     """Deterministic solid decor plan: (tx, ty, mesh_key, kind, glow).
 
     Barrels stand on plain floor tiles against a room wall in the sewers;
     the seven SPD region decorations follow the biome.  Both share one
     ``avoid`` set, so two props never claim the same tile.  The generator
     stores this plan on the level and marks every tile as a solid prop.
+    ``needs_pot``: the working alchemy pot of this region stands here, in the
+    laboratory or, when no room could become one, in any ordinary room.
     """
     props: list[tuple[int, int, str, str, float]] = []
     avoid = occupied_tiles(level)
@@ -276,6 +271,17 @@ def plan_floor_decor(level) -> list[tuple[int, int, str, str, float]]:
         for tx, ty in tiles:
             props.append((tx, ty, mesh_key, kind, glow))
             avoid.add((tx, ty))
+
+    if needs_pot:
+        lab = getattr(level, "special_rooms", {}).get("laboratory")
+        rooms = [room for room in level.rooms if room not in (
+            getattr(level, "start_room", None), getattr(level, "stairs_room", None),
+            getattr(level, "diamond_room", None))]
+        spot = (_pick_tiles(level, (lab,), 1, 21, avoid, require_wall=True)
+                or _pick_tiles(level, (lab,), 1, 21, avoid)
+                or _pick_tiles(level, rooms, 1, 21, avoid, require_wall=True)
+                or _pick_tiles(level, level.rooms, 1, 21, avoid))
+        add("alchemy_pot", spot, "alchemy_pot", glow=0.10)
 
     if zone == "sewers":
         picked = _pick_tiles(level, level.rooms, 4, 11, avoid,
@@ -292,10 +298,6 @@ def plan_floor_decor(level) -> list[tuple[int, int, str, str, float]]:
 
     if getattr(level, "boss_floor", False):
         return props
-    lab = getattr(level, "special_rooms", {}).get("laboratory")
-    if lab is not None:
-        add("alchemy_pot", _pick_tiles(level, (lab,), 2, 21, avoid),
-            "alchemy_pot", glow=0.10)
     if zone == "caves":
         add("stalagmite", _pick_tiles(level, level.rooms, 3, 23, avoid),
             "stalagmite")

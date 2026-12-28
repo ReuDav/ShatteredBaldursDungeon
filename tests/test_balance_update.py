@@ -307,7 +307,12 @@ class TestDoorsAndPrison(unittest.TestCase):
             self.assertGreaterEqual(len(level.hanging_skeletons), 1, floor)
         sewer = DungeonGenerator(seed=4242).generate(2)
         self.assertFalse(sewer.small_torches)
-        self.assertEqual(sewer.hanging_skeletons, [])
+        # Outside the prison only a crypt has shackled dead on its walls.
+        crypt = sewer.special_rooms.get("crypt")
+        for tx, ty in sewer.hanging_skeletons:
+            self.assertIsNotNone(crypt)
+            self.assertTrue(crypt.x - 1 <= tx <= crypt.x + crypt.w
+                            and crypt.y - 1 <= ty <= crypt.y + crypt.h, (tx, ty))
 
 
 class TestSpecialLevels(unittest.TestCase):

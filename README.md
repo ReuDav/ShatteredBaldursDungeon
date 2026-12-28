@@ -3,9 +3,9 @@
 Natív, cross-platform (Linux + Windows) valós idejű 3D akció-RPG / dungeon
 crawler 26 szinttel, öt főellenséggel, aktív szünettel (RTwP) és D&D / AD&D 2e
 ihletésű kockadobásos harccal. A játék **valódi 3D térben** fut: perspektív,
-Baldur's Gate-szerű követő kamera, részletes low-poly modellek, dinamikus
+felülnézetes követő kamera, részletes low-poly modellek, dinamikus
 fáklyafény, vetett árnyékok és köd – GPU/OpenGL és külső motor nélkül. A
-BG1-stílusú főmenü kasztválasztást, 3 mentési slotot és átállítható
+kőkeretes főmenü kasztválasztást, 3 mentési slotot és átállítható
 billentyűkiosztást kínál. A játékban kattintásos mozgás (zöld kereszttel),
 kattintásos loot/láda/csontkupac, felfelé és lefelé vezető 3D lépcsők,
 valamint HUD- és játékmenü-mentés van.
@@ -306,10 +306,11 @@ tölthető be.
 | `Q` | fegyvercsere (a hátizsákban lévő fegyverek között) |
 | `E` | ghoul-tetem végleges megsemmisítése / közeli interakció |
 | `I` | felszerelés / hátizsák ablak: forgatható hősmodell, 7 felszerelési slot, jobb oldali 5×6-os (5×30-as) rács drag-and-drop-pal; `G` eldobás |
+| `K` | képességfa: szintlépésenként 1 pont (a Zsiványnál kész, lásd `docs/kepessegek/`) |
 | `L` | harci napló szűrője (Mind / Harc / Sebzés / Mágia / Boss / Zsákmány / Rendszer) |
 | egérgörgő | 3D kamera sima zoom (min/max között) |
 | `Ctrl` + egérgörgő | harci napló görgetése |
-| kurzor a képernyő szélén | **BG1-es képernyőtolás**: bal/jobb a kamera jobb vektorán, fel/le az előre vektorán, pályahatáron belül |
+| kurzor a képernyő szélén | **képernyőszéli tolás**: bal/jobb a kamera jobb vektorán, fel/le az előre vektorán, pályahatáron belül |
 | `F1` | súgó (képletekkel) |
 | `F2` | debug overlay |
 | `,` / `.` | 3D kamera forgatása balra (CCW) / jobbra (CW) — a `WASD`/nyilak a kamera nézetéhez igazodnak |
@@ -634,11 +635,18 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
 - **Mélység-specifikus seed:** minden `(seed, szint)` pár saját, kevert
   véletlen szekvenciát kap (`derive_seed`), így a 4242-es és a 4243-as futás
   minden szinten más elrendezést ad, ugyanaz a pár viszont mindig ugyanazt.
-- **Szobaszám:** a régió alap-szobaszáma **1,25–1,50×** szorzót kap (seed
-  szerint). Ha a normál szobaméret mellett nem fér be a cél, a generátor
-  kisebb, sűrűbb szobákkal (6×5 a dolgozó minimum) pakolja tele a szintet,
-  amíg a szobaszám meg nem lesz; így a csatorna 8–14, a börtön 10–18, a
-  barlang 11–21, a törp város 14–24, a démoni csarnok 16–27 szobás.
+- **Szobaszám:** a mélységenként kimért alap **1,75–2×**-e (seed szerint).
+  Ha a normál szobaméret mellett nem fér be a cél, a generátor kisebb szobákkal
+  tölti ki a 72×54 csempés térképet.
+- **Szobaformák:** 34 forma, régiónként öt saját és tíz bárhol előforduló
+  (csatornacső, cellablokk, barlangszoba, könyvtárcsarnok, romok …), továbbá
+  öt folyosó-csomópont. A formák a `game/core/room_shapes.py` fájlban vannak.
+- **Zsákmány 1,25×, ellenfél 1,35×, visszatérés 1,5×** a kimért alaphoz képest;
+  mindhárom a `game/core/map_profiles.py` elején állítható.
+- **Titkos szobák:** a 2. szinttől szintenként átlag 0,72. Az ajtó falnak
+  látszik; a közelben sétálva, `E`-vel keresve vagy a Varázslatos térképezés
+  tekercsével kerül elő.
+- Részletes leírás: [docs/PALYAGENERALAS.md](docs/PALYAGENERALAS.md).
 - **Közös foglaltsági nyilvántartás:** a `Level.prop_grid` csempénként
   megmondja, mi áll ott (`TORCH`, `STATUE`, `PYLON`, `BOOKSHELF`, …). A fáklya
   mindig utolsóként íródik a nyilvántartásba, és minden későbbi dekorációs
@@ -656,15 +664,13 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
 
 ### A 18 különleges szobatípus
 
-- Normál szinten legfeljebb **3**, boss-szinten **1** különleges szoba épül; a
-  26. szinten (a végső teremben) egy sem. A kezdőszoba, a feljáró szobája, a
-  boltos, a gyémántkamra, a törp könyvtár és a démoni spawner kimarad a
-  jelöltek közül; csak legalább 5×5-ös, 6 járható csempés szoba jöhet szóba.
-  Egy szobát a generátor csak akkor fogad el, ha a díszítése elfér benne.
-- **A mélység választja a típust.** A 18 típus egy rögzített listában áll, és
-  az adott szint a `(szint - 1) * 3` indexnél kezd. Ezért minden szint a lista
-  három egymás utáni elemét kínálja, és egy 26 szintes végigjátszás mind a 18
-  típust látja.
+- A szobák kb. **22%-a** különleges; boss-szinten legfeljebb egy, a 26. szinten
+  egy sem. A kezdőszoba, a feljáró szobája, a boltos, a gyémántkamra, a törp
+  könyvtár és a démoni spawner kimarad a jelöltek közül. Egy szobát a generátor
+  csak akkor fogad el, ha a díszítése elfér benne.
+- **A sorrendet a seed keveri meg.** A 18 típus sorban fogy, ezért egy
+  végigjátszásban mindegyik előkerül. A labor régiónként pontosan egy, a régió
+  3. vagy 4. szintjén.
 - **A seed dönt a részletekről.** A szint seedje keveri meg a szabad szobákat,
   és ugyanabból a seedből jön minden láda, csapda, fáklya, növény, bútor és
   ellenfél. Ugyanaz a `(seed, szint)` pár mindig ugyanazt a szobát adja, két
@@ -673,24 +679,32 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   1. **library (könyvtár)** – falra szerelt könyvespolcok, néha egy már ég.
   2. **storage (raktár)** – ládák, barikádok és egy készletláda.
   3. **crypt (kripta)** – csonthalmok és falon lógó, megbilincselt csontvázak.
-  4. **grave (sírkert)** – csonthalmok rácsban és egy ajándékláda.
-  5. **burned (leégett)** – megégett polcok, hamu és egy-egy parázs.
-  6. **minefield (aknamező)** – 6–10 rejtett csapda, zsákmány nélkül.
-  7. **chest_room (kincses szoba)** – 2–4 láda egy helyen.
+  4. **pool (medence)** – piráják úsznak a bejárat és a láda között.
+  5. **trap_run (csapdafolyosó)** – csapdasor vagy verem a láda előtt.
+  6. **statue (élő szobor)** – megelevenedik, legyőzve fegyvert hagy.
+  7. **chest_room (kincses szoba)** – 2–3 láda egy helyen.
   8. **garden (kert)** – kis tó és magas növényzet.
   9. **wells (kút)** – gyógyító kút és két lámpa.
-  10. **altar (oltár)** – 3×3 emelt szentély, izzó oltárkővel.
-  11. **laboratory (labor)** – polcok, kőasztalok és szétszórt italok.
+  10. **altar (oltár)** – emelt szentély, izzó oltárkővel.
+  11. **laboratory (labor)** – alkímiai üst, polcok, kőasztalok és italok.
   12. **larder (éléskamra)** – ládák és 3–5 étel a padlón.
   13. **summoning (idézőkör)** – idézőcsapda és koponyaoszlopok (6. szinttől).
-  14. **hoard (kincseshalom)** – 3–5 gazdag láda.
-  15. **honeypot (mézesbödön)** – szőnyeg, 2–3 láda és egy rejtett csapda.
-  16. **aquarium (akvárium)** – sekély tó pirájákkal.
-  17. **plant (növényterem)** – sűrű fű és gombafoltok.
-  18. **platform (emelvény)** – 5×5 lépcsős kőemelvény sarokoszlopokkal.
-- Az **oltár**, az **emelvény** és az **akvárium** szobában a generátor a
-  szakadékokat és a láva repedéseit padlóvá alakítja, az útban álló oszlopokat
-  pedig eltávolítja, hogy a szoba olvasható és biztonságos legyen.
+  14. **hoard (kincseshalom)** – 2–3 gazdag láda.
+  15. **honeypot (mézesbödön)** – 2–3 láda és egy rejtett csapda.
+  16. **sentry (őrszem)** – lövő őrszem figyeli az utat a kincsig.
+  17. **weak_floor (gyenge padló)** – beszakad, az alsó szintre zuhansz.
+  18. **island (sziget)** – tekercsek szakadék közepén, egy pallóval.
+- A medencéhez, a csapdafolyosóhoz és az őrszemhez segítő ital is kerül a
+  szintre.
+
+### Varázspálcák, növények, alkímia
+
+- **13 varázspálca** saját modellel és hatással:
+  [docs/VARAZSPALCAK.md](docs/VARAZSPALCAK.md).
+- **13 növény, 11 mag**; rálépve vagy eldobva hatnak:
+  [docs/NOVENYEK.md](docs/NOVENYEK.md).
+- **Alkímiai üst:** három magból ital főzhető, a labor szobában áll.
+- **Képességfák és specializációk:** [docs/kepessegek](docs/kepessegek/).
 
 ### Törp Város (16–20. szint): szőnyegek, szobrok, könyvtár és tűz
 
@@ -793,7 +807,7 @@ game/
 │   └── renderer3d.py      szoftveres depth-sort renderer, dinamikus fények, árnyékok
 │
 └── ui/
-    ├── theme.py           BG1 paletta, fontok, panelek, HP-bar, kőháttér
+    ├── theme.py           kőszínű paletta, fontok, panelek, HP-bar, kőháttér
     ├── main_menu.py       főmenü: kasztválasztás, 3 slot, beállítások/keybinding, kilépés
     ├── portraits.py       4 festett portré betöltése/cropping, procedurális fallback
     ├── renderer.py        korábbi 2D renderer (referencia/visszaesés)
@@ -856,7 +870,7 @@ ezért már egy 0,4 pixeles elmozdulás, csúszás, lökés vagy fordulás után
 azonnal követi; **szabad módban** a húzott célponton marad, és a hős mozgása
 nem rántja vissza.
 `Shift`+húzással és a képernyő szélére vitt kurzorral
-eltolható (BG1 edge panning), a pálya határain belül maradva. A `WASD` mindig a
+eltolható , a pálya határain belül maradva. A `WASD` mindig a
 kamera aktuális irányához igazodik (a kamera vízszintes előre/jobbra vektorából
 számolt `wish_dir`), ezért elforgatás után is `W` = távolabb, `A` = balra.
 Az egér pozícióját a renderer a földsíkra vetített sugárral (`screen_to_world`)
@@ -1017,6 +1031,16 @@ középső klikk vizsgálat.*
 **mérgezett tőr**, buzogány, pálca, **vadász íj**, **lándzsa, hosszúkard, pallos**),
 páncélok (köpeny, bőr, lánc, lemez), pajzsok (kis pajzs, sárkánypajzs),
 gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-szín.
+* **Varázspálcák:** 13 fajta, földön, gyémántládában és ritkán a boltosnál.
+  Nem fogynak el: sütés után 15–35 mp alatt töltődnek, fejlesztésenként
+  0,75 mp-cel gyorsabban. Számok +0-tól +15-ig: `docs/VARAZSPALCAK.md`.
+* **Növények és magok:** 11 mag, 13 növény kidolgozott szabályokkal. A mag eldobva
+  vagy alád ültetve azonnal kinő, és arra hat, aki rálép: `docs/NOVENYEK.md`.
+* **Alkímia:** régiónként egy üst áll a laborban (a régió 3. vagy 4. szintjén).
+  Három magból egy ital főzhető, a receptek: `docs/NOVENYEK.md`.
+* **Szintváltás:** lépcsőnél, zuhanáskor és betöltéskor a régió borítóképe
+  jelenik meg; új régió elején rövid történet is. Bármely gomb továbblép.
+  A képeket a `helper/render_region_covers.py` készíti a játék modelljeiből.
 * **Mérgezett tőr halmozása:** minden további megtalált példány `qty += 1`, a
   hátizsákban `x2`, `x3`… jelenik meg, a tooltip és a `.txt` mentés
   (`ITEM=poisoned_dagger|QTY=N`) is a pontos darabszámot mutatja.
@@ -1240,8 +1264,8 @@ XP-küszöbök: 0 / 150 / 400 / 900 / 1800 / 3200 / 5200 / 8000 / 12000 / 17000 
 |---|---|---|---|
 | 1–5 | Csatornarendszer | **Goo** (5., **100 HP**) | maró csapás; **Pump up**: felfújódó fekete test, `!!!`, 2 csempés veszélyzóna, ami kilépéssel vagy rálátás megszakításával megszakítható; vízben **pontosan 1,25 mp-enként** regenerál (2 HP/lépés), a víz lemossa a maró nyálkát |
 | 6–10 | Börtön Katakombák | **Tengu** (10., **200 HP**) | csak rálátással, látótávolságon belül ébred (falon át nem támad); teleport, suriken, 2. fázisban füstbombák + csontváz-idézés |
-| 11–15 | Barlangok / Bányák | **DM-300** (15.) | 4 sorrendben törhető kristály (a minimap az aktívat jelöli), a többi kristály és a mag 0 sebzést kap; sok kis, jól olvasható omláskör földrengés-porttal, találatnál 2–5 mp kábultság (Space: szünet) |
-| 16–20 | Törp Metropolisz | **Törp Király** (20., **400 HP**) | ghoul-idézés, a tetemek 8–9 mp után egyszer felkelnek (E / szentelt víz véglegesít), **4 fázis** (75/50/25% HP-nál), arénamozgás és gyorsuló csapások |
+| 11–15 | Barlangok / Bányák | **DM-300** (15.) | 4 sorrendben törhető kristály: az aktív felé a drótokon és a vízen vándorló szikrák mutatnak, az átlós–függőleges–átlós–vízszintes villámokkal védekezik, elpusztítása után a gép 10%-kal gyorsabb és erősebb; pajzs alatt is üldöz és 2,5 mp-ként áttör egy falat; 5 mp elérhetetlenség után 1→5 csempe széles gázsávot lő (4 HP/1,5 mp); áramütés 5–15 HP/1,25 mp; halál: robbanás, majd a kapu a hős 10 csempés közelében süllyed el; sok kis, jól olvasható omláskör földrengés-porttal, találatnál 2–5 mp kábultság (Space: szünet) |
+| 16–20 | Törp Metropolisz | **Törp Király** (20., **400 HP**) | egyszerre legfeljebb 4 csatlós, mindegyik idézést talajjel előz meg (csontok: ghoul, méregzöld fény: szerzetes, fekete átok: varázsló); legfeljebb 2 életkapocs, amelyen át a király is sérül; 2. fázistól szerzetes, 3.-tól varázsló is, a 4.-ben 7,5 mp-ként véletlen csatlós; a tetemek 8–9 mp után egyszer felkelnek (E / szentelt víz véglegesít), **4 fázis** (75/50/25% HP-nál), arénamozgás és gyorsuló csapások |
 | 21–25 | Démoni Csarnokok | — | láva, pit fiendek, mágusok, rune-csapdák |
 | 26 | A Szem Trónterme | **Yog-Dzewa** | lézer telegraph fedezékkel, 4 ököl a 75/50/25/15% HP-nál, amíg ököl él: a szem csak 15% sebzést kap |
 
@@ -1282,7 +1306,7 @@ szinten. A napló figyelmeztet, amikor a tetem remegni kezd.
 python -m unittest discover -s tests -t .
 ```
 
-280 teszt, többek között:
+Több mint 1200 teszt, többek között:
 
 * kockajelölés parse/határok/seed-determinizmus,
 * `mod(S)`, AC-képlet, THAC0 találat/mellé, nat 20 kritikus, nat 1,
@@ -1438,39 +1462,8 @@ dummy SDL driverrel).
 
 ## 8. Ismert korlátok / következő lépések
 
-* A 3D szoftveresen renderelt. A falak csak a látható külső lapokat generálják,
-  a statikus/játékos-fényezés 10 Hz-en cache-elt, a köd és a fáklyahaló felület
-  újrahasznosított, az AI/FOV/pathfinding throttle-olt, a távoli szörnyek
-  26 lapos LOD-sziluettet kapnak (a lapok hátoldala kimarad), a díszítés
-  (növény/inda/vízesés) 2–7 csempén túl nem rajzolódik. A távolság
-  **adaptív**: ha egy képkocka 48 FPS alá esik, a finom dísz (gomba/érc/
-  csempe/indák) közelebb vágódik, ha 56 FPS fölé megy, visszanő; a hero közelében
-  a teljes kapát/részt, egy csomóban csak a sziluettjét rajzolja. A hero és a
-  szörnyek forgatható, tagolt modellek maradnak, a szörnyek 165 pixel alatt
-  26 lapos sziluettet kapnak. A statikus lapok floor-buildkor **draw-rekorddá**
-  tömörülnek (lapos tuple + egész flag-ek), így a frame nem olvas dataclass
-  mezőket és nem hasonlít kind-stringeket; a köd- és látótér-teszt csempénként
-  egyszer fut. A hero és a szörnyek face-rekordjai, valamint a tárgyak
-  világ-geometriája szintén cache-elt, a minimap explored-rétege külön
-  felületre rasterizálódik, a fáklyahaló csak a tényleges glow-területet
-  komponálja, a vignetta pedig a 16 px-es keretcsíkokat bliteli. A HUD
-  szövegmérése és tördelése cache-elt (`theme.text_width`, `wrap_text`).
-  Headless mérésen (SDL dummy, 1280×720 logikai vászon, 240 képkocka
-  bemelegítés után, alap kamera, update+3D+minimap+HUD+present):
-  **13,9–18,9 ms/frame** (~53–72 FPS) szintenként: 5. szint ~18,9 ms,
-  10. ~14,2, 11. ~14,8, 15. ~16,2, 26. ~14,0 ms; p95 19–26 ms. A korábbi
-  mérés 20,0–25,6 ms volt ugyanezen a úton. A 16,7 ms-os (60 FPS) keret a
-  könnyebb szinteken teljesül, a legzsúfoltabb 5. szinten nem; a maradék idő
-  nagy része a `pygame.draw.polygon` C kitöltése és a kb. 1000 lapos
-  vetítés, ezért a stabil 60-hoz látható változtatás (render_scale/dekor-
-  távolság) vagy fordíttatott hot path (Cython/Nuitka) kell. A mérés
-  hosztterheléstől függően ±10–20%-ot ingadozik.
-  A renderelés frame-enként nem allokál új mesh-t és a látótéren kívüli
-  geometriát már a vetítés előtt kiszűri.
-  A statikus geometria csempénkénti bucketben van, a kamera a **teljes
-  csempét** a frustumon kívül még a lapok bejárása előtt kiszűri, a közelebbi
-  zoom kevesebb csempét rajzol, a távoli tárgyak
-  és szörnyek LOD-sziluettet kapnak.
+* A 3D szoftveresen, egy processzormagon renderelt; a mérések és a gyorsítások
+  leírása: [docs/SEBESSEG.md](docs/SEBESSEG.md).
 * A modellek procedurális low-poly mesh-ek; `.glb`/`.gltf` betöltő nincs
   beépítve (a `.obj`-hoz hasonló loader a `models.py` registry mögé tehető).
 * A főmenü zenéjén kívül nincs játékbeli hangeffekt; nincs multi-class; a kasztok a kezdő statokat/felszerelést, a

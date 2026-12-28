@@ -35,6 +35,7 @@ from game.data.items import (  # noqa: E402
     ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS, is_helm, item_display_color,
     item_visual,
 )
+from game.data.plants import is_seed, plant_of  # noqa: E402
 from game.render3d.models import build_model  # noqa: E402
 from game.render3d.preview import _render_item_preview  # noqa: E402
 from game.ui.item_illustrations import illustration_dir  # noqa: E402
@@ -77,7 +78,9 @@ def _render_shaded(key: str, kind: str) -> pygame.Surface:
     """Render the real 3D item model at supersampled size on transparency."""
     size = (W * SUPERSAMPLE, H * SUPERSAMPLE)
     surface = pygame.Surface(size, pygame.SRCALPHA)
-    mesh = build_model(item_visual(key), tuple(item_display_color(key, None)))
+    # A seed is pictured as the plant it grows into: that is what tells it apart.
+    sprite = f"plant_{plant_of(key)}" if is_seed(key) else item_visual(key)
+    mesh = build_model(sprite, tuple(item_display_color(key, None)))
     if mesh.vertices and mesh.faces:
         _render_item_preview(surface, pygame.Rect(0, 0, *size), mesh,
                              POSE_BY_KIND.get(kind, 0.35), False, None)

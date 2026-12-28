@@ -43,8 +43,10 @@ from game.core.dice_and_rules import BASE_AC, STAT_KEYS
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.player import Player
 from game.core.status import make_effect
-from game.data.classes import hero_class
+from game.data.wands import is_wand, split_charge, with_charge
+from game.data.classes import HERO_CLASSES, SUBCLASSES, base_class_key, hero_class
 from game.data.items import (
+    CONSUMABLES,
     ARMORS,
     LEGACY_PROFICIENCY_KEYS,
     PROFICIENCY_MAX,
@@ -74,6 +76,8 @@ _MASTER_KEY = b"ShatteredBaldursDungeon::save::v2::<do-not-share>"
 
 def _preserve_enchant(source_key: str, normalised: str) -> str:
     """Re-attach the enchantment and curse suffixes stripped by ``upgraded_key``."""
+    if is_wand(source_key):             # keeps its rolled recharge time
+        return with_charge(normalised, split_charge(source_key)[1])
     enchant = enchantment_of(source_key)
     result = f"{normalised}~{enchant.key}" if enchant is not None else normalised
     curse = curse_level(source_key)
@@ -315,10 +319,17 @@ class SaveData:
     equipped_helm: str | None = None
     # Dew Vial fill (0..20) and whether the carried Ankh is blessed.
     dew_charge: int = 0
-    ankh_blessed: bool = False
+    ankh_blessed: int = 0        # number of blessed Ankhs in the stack
     # Tengu-mask Harcos path: unspent proficiency points and category levels.
     proficiency_points: int = 0
     weapon_proficiency: dict[str, int] = field(default_factory=dict)
+    # Skill tree ranks, chests with hidden rations, shield points, quick bar.
+    talents: dict[str, int] = field(default_factory=dict)
+    ration_stock: int = 0
+    barrier: int = 0
+    quick_slots: tuple[str, ...] = ()
+    wand_charge: dict[str, float] = field(default_factory=dict)
+    brewed_healing: int = 0
     # Total enemies defeated in the run (kept in sync with the HUD).
     kills: int = 0
     # Per-floor paused buffs/debuffs: floor -> key -> effect fields.
@@ -386,7 +397,7 @@ def serialize_game(game) -> str:
                            sorted(getattr(player, "keys", set()))),
         f"FINAL_BOSS_DEFEATED={1 if getattr(game, 'final_boss_defeated', False) else 0}",
         f"DEW_CHARGE={max(0, min(20, int(getattr(player, 'dew_charge', 0))))}",
-        f"ANKH_BLESSED={1 if getattr(player, 'ankh_blessed', False) else 0}",
+        f"ANKH_BLESSED={int(getattr(player, 'blessed_ankhs', 0))}",
         "IDENTIFIED_POTIONS=" + ",".join(
             sorted(getattr(player, "identified_potions", set()))),
         "IDENTIFIED_SCROLLS=" + ",".join(
@@ -402,6 +413,17 @@ def serialize_game(game) -> str:
             f"{cat}:{int(level)}" for cat, level in sorted(
                 (getattr(player, "weapon_proficiency", {}) or {}).items())
             if int(level) > 0),
+        "TALENTS=" + ",".join(
+            f"{key}:{int(rank)}" for key, rank in sorted(
+                (getattr(player, "talents", {}) or {}).items())),
+        f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
+        f"BARRIER={int(getattr(player, 'barrier', 0))}",
+        "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
+        f"BREWED_HEALING={int(getattr(player, 'brewed_healing', 0))}",
+        # Seconds until each wand is ready again.
+        "WAND_CHARGE=" + ",".join(
+            f"{key}:{left:.1f}" for key, left in
+            sorted((getattr(player, "wand_charge", {}) or {}).items()) if left > 0.0),
         f"POS_X={player.x:.2f}",
         f"POS_Y={player.y:.2f}",
         "POS_Z=0.00",
@@ -537,6 +559,19 @@ def _encode_floor_state(state: dict) -> str:
         ",".join(
             f"{int(row[0])}@{row[1]}@{int(row[2])}@{1 if row[3] else 0}@{1 if row[4] else 0}"
             for row in state.get("shop_resales", ()) if len(row) >= 5),
+        # Field 20: gnoll brutes in their bleeding second life.
+        ",".join(str(int(uid)) for uid in state.get("raging", ())),
+        # Field 21: walls DM-300 has knocked down for good.
+        ",".join(f"{int(tx)}:{int(ty)}"
+                 for tx, ty in state.get("destroyed_walls", ())),
+        # Fields 22-23: furniture burnt away (tx:ty:ember) and grown grass.
+        ",".join(f"{int(tx)}:{int(ty)}:{int(ember)}"
+                 for tx, ty, ember in state.get("burned_decor", ())),
+        ",".join(f"{int(tx)}:{int(ty)}" for tx, ty in state.get("grown", ())),
+        # Fields 24-25: living plants and Lotuses.
+        ",".join(f"{int(tx)}:{int(ty)}:{key}" for tx, ty, key in state.get("plants") or ()),
+        ",".join(f"{int(tx)}:{int(ty)}:{int(level)}:{life:.1f}"
+                 for tx, ty, level, life in state.get("lotuses", ())),
     )
     return "FLOOR_STATE=" + ";".join(fields)
 
@@ -649,6 +684,23 @@ def _decode_floor_state(payload: str) -> dict | None:
                 1 if fields_r[3] == "1" else 0,
                 1 if fields_r[4] == "1" else 0,
             ))
+        raging = [int(uid) for uid in
+                  (parts[20] if len(parts) > 20 else "").split(",") if uid]
+        destroyed_walls = []
+        for chunk in (parts[21] if len(parts) > 21 else "").split(","):
+            if chunk:
+                tx, ty = chunk.split(":")
+                destroyed_walls.append((int(tx), int(ty)))
+        burned_decor = [tuple(int(part) for part in chunk.split(":")) for chunk in
+                        (parts[22] if len(parts) > 22 else "").split(",") if chunk]
+        grown = [tuple(int(part) for part in chunk.split(":")) for chunk in
+                 (parts[23] if len(parts) > 23 else "").split(",") if chunk]
+        plants = None if len(parts) <= 24 else [
+            (int(tx), int(ty), key) for tx, ty, key in
+            (chunk.split(":") for chunk in parts[24].split(",") if chunk)]
+        lotuses = [(int(tx), int(ty), int(level), float(life)) for tx, ty, level, life in
+                   (chunk.split(":") for chunk in
+                    (parts[25] if len(parts) > 25 else "").split(",") if chunk)]
         backpacks = []
         for chunk in (parts[15] if len(parts) > 15 else "").split("|"):
             if "@" not in chunk:
@@ -671,10 +723,13 @@ def _decode_floor_state(payload: str) -> dict | None:
         "trap_states": trap_states,
         "items": items, "corpses": corpses, "opened_doors": opened_doors,
         "shop_sold": shop_sold,
+        "burned_decor": burned_decor, "grown": grown,
+        "plants": plants, "lotuses": lotuses,
         "well_used": well_used, "backpacks": backpacks,
         **({"bookshelves": bookshelves} if len(parts) > 17 else {}),
         **({"vegetation": vegetation} if len(parts) > 18 else {}),
         **({"shop_resales": shop_resales} if len(parts) > 19 else {}),
+        "raging": raging, "destroyed_walls": destroyed_walls,
     }
 
 
@@ -760,8 +815,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         raise SaveError(f"Nem támogatott mentésverzió: {version} (elvárt: {SAVE_VERSION})")
 
     cls_key = raw.get("CLASS", "harcos").strip().lower()
-    if cls_key not in ("harcos", "koborlo", "varazslo", "zsivany",
-                       "gladiator", "kensai"):
+    if cls_key not in HERO_CLASSES and cls_key not in SUBCLASSES:
         warnings.append(f"Ismeretlen kaszt ({cls_key}), Harcosként töltjük be.")
         cls_key = "harcos"
     cls = hero_class(cls_key)
@@ -885,7 +939,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
     hero_level = max(1, _int(raw["LEVEL"], "LEVEL"))
     # Saves written before stamina existed get the class base plus the per-level
     # growth, so an old hero loads with a correctly sized bar.
-    default_stamina = ((75 if cls_key == "zsivany" else 50)
+    default_stamina = ((75 if base_class_key(cls_key) == "zsivany" else 50)
                        + 10 * (hero_level - 1))
     max_stamina = max(1, _int(raw.get("MAX_STAMINA", str(default_stamina)),
                               "MAX_STAMINA"))
@@ -952,8 +1006,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
                                  "FINAL_BOSS_DEFEATED") != 0,
         dew_charge=max(0, min(20, _int(raw.get("DEW_CHARGE", "0"),
                                         "DEW_CHARGE"))),
-        ankh_blessed=_int(raw.get("ANKH_BLESSED", "0"),
-                          "ANKH_BLESSED") != 0,
+        ankh_blessed=max(0, _int(raw.get("ANKH_BLESSED", "0"),
+                                 "ANKH_BLESSED")),
         weapon_upgrades=weapon_upgrades,
         floor_states={},
         identified_potions=tuple(sorted({
@@ -980,6 +1034,19 @@ def parse_save(text: str, source: str = "") -> SaveData:
         equipped_helm=equipped_helm,
         proficiency_points=proficiency_points,
         weapon_proficiency=weapon_proficiency,
+        talents={chunk.split(":", 1)[0].strip():
+                 _int(chunk.split(":", 1)[1], "TALENTS")
+                 for chunk in raw.get("TALENTS", "").split(",") if ":" in chunk},
+        ration_stock=max(0, min(3, _int(raw.get("RATION_STOCK", "0"),
+                                        "RATION_STOCK"))),
+        barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
+        quick_slots=tuple(chunk.strip() for chunk in
+                          raw.get("QUICK_SLOTS", "").split(",") if chunk.strip()),
+        brewed_healing=max(0, _int(raw.get("BREWED_HEALING", "0"), "BREWED_HEALING")),
+        wand_charge={chunk.split(":", 1)[0]: max(0.0, _float(chunk.split(":", 1)[1],
+                                                             "WAND_CHARGE"))
+                     for chunk in raw.get("WAND_CHARGE", "").split(",")
+                     if ":" in chunk},
         kills=max(0, _int(raw.get("KILLS", "0"), "KILLS")),
         floor_effects=floor_effects,
     )
@@ -1011,6 +1078,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "IDENTIFIED_POTIONS", "IDENTIFIED_SCROLLS",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
+                "TALENTS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
         data.warnings.append(f"Ismeretlen mező figyelmen kívül hagyva: {extra}")
@@ -1089,7 +1158,7 @@ def apply_save(game, data: SaveData) -> None:
         getattr(data, "identified_potions", ()))
     # Dew Vial charge and blessed Ankh survive a save/load round trip.
     player.dew_charge = max(0, min(20, int(getattr(data, "dew_charge", 0))))
-    player.ankh_blessed = bool(getattr(data, "ankh_blessed", False))
+    player.blessed_ankhs = int(getattr(data, "ankh_blessed", 0))
     player.identified_scrolls = set(getattr(data, "identified_scrolls", ()))
     player.weapon_upgrades = {key: split_upgrade(key)[1] for key in player.weapons}
     for key, upgrade_level in data.weapon_upgrades.items():
@@ -1112,6 +1181,11 @@ def apply_save(game, data: SaveData) -> None:
         if cat in PROFICIENCY_NAMES and int(level) > 0
     }
     player.proficiency_pending = player.is_kensai and player.proficiency_points > 0
+    player.restore_talents(getattr(data, "talents", {}) or {})
+    player.ration_stock = (int(getattr(data, "ration_stock", 0))
+                           if player.talent("cached_rations") else 0)
+    if getattr(data, "barrier", 0):
+        player.grant_barrier(min(player.max_hp, data.barrier))
     # Worn gear counts as identified: its enchantment is already revealed.
     player.known_enchantments = {
         split_upgrade(key)[0] for key in
@@ -1135,6 +1209,15 @@ def apply_save(game, data: SaveData) -> None:
         if gear and (not player.is_kensai or gear not in (player.armor_key,
                                                           player.helm_key)):
             player.inventory.setdefault(gear, 1)
+    player.brewed_healing = getattr(data, "brewed_healing", 0)
+    player.wand_charge = {key: left for key, left in
+                          (getattr(data, "wand_charge", {}) or {}).items()
+                          if player.item_count(key) > 0}
+    slots = [key for key in getattr(data, "quick_slots", ())
+             if key == "attack" or key in player.abilities
+             or split_upgrade(key)[0] in CONSUMABLES or player.item_count(key) > 0]
+    if len(slots) == len(player.quick_slots):
+        player.quick_slots = slots
     player.attack_cooldown = 0.2
     player.pending = None
     player.statuses.clear_all()
@@ -1144,7 +1227,8 @@ def apply_save(game, data: SaveData) -> None:
         except KeyError:
             continue
         effect.remaining = max(0.05, remaining)
-        player.statuses.effects[key] = effect
+        if key not in player.statuses.immune:
+            player.statuses.effects[key] = effect
     for floor, entries in (getattr(data, "floor_effects", {}) or {}).items():
         table = {}
         for key, info in entries.items():

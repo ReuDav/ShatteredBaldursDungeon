@@ -146,8 +146,7 @@ def install(renderer) -> None:
             self._np_view_key = self._np_view = None
             self._np_light_sig = self._np_lit = None
             self._np_proj = self._bg_cache = self._scene_cache = None
-            self._static = [face for bucket in self._static_faces_by_tile.values()
-                            for face in bucket]
+            self._static = None
             self._static_version += 1
             self._static_proj_key = None
         old_sync(self, level)
@@ -235,10 +234,12 @@ def install(renderer) -> None:
     def plain_surfaces(self, tile):
         """Ground (height, colour) and wall sides of a tile, cached per level."""
         cache = self._scenery_plain
-        if tile in cache:
-            return cache[tile]
+        bucket = self._static_faces_by_tile.get(tile, ())
+        known = cache.get(tile)
+        if known is not None and known[0] is bucket:
+            return known[1]             # a changed tile always gets a new list
         ground, sides = {}, set()
-        for face in self._static_faces_by_tile.get(tile, ()):
+        for face in bucket:
             nx, ny, nz = face.normal
             if face.kind == "wall":
                 if nz < 0.5:
@@ -259,8 +260,8 @@ def install(renderer) -> None:
             (kind, z), e = max(full, key=lambda item: item[0][1] + (item[0][0] != "floor"))
             tone = tuple(int(c / e[0]) for c in e[1:])
             best = (z, self._scenery_tones.setdefault((kind, z), tone))
-        cache[tile] = best, sides
-        return cache[tile]
+        cache[tile] = bucket, (best, sides)
+        return best, sides
 
     def undercoat(self, tiles):
         """Large quads: (points, normal, colour)."""
@@ -301,23 +302,37 @@ def install(renderer) -> None:
                             (float(nx), float(ny), 0.0), tone))
         return out
 
+    def blocks(self, tiles):
+        """Undercoat in fixed blocks: a step only works out the changed ones."""
+        parts, out, cache = {}, [], self._scenery_blocks
+        for tile in tiles:
+            parts.setdefault((tile[0] // reach, tile[1] // reach), []).append(tile)
+        for part in parts.values():
+            key = frozenset(part)
+            surfaces = [plain_surfaces(self, tile) for tile in key]
+            known = cache.get(key)
+            if known is None or known[0] != surfaces:
+                known = cache[key] = surfaces, undercoat(self, part)
+            out += known[1]
+        return out
+
     def _np_prepare_view(self, visible_tiles, key, focus=None, active_tiles=None,
                          render_tiles=None, far_beyond=None):
         if self._np_view_key == key and self._np_view is not None:
             return self._np_view
-        if self._scenery_plain_for != self._static_version:
-            self._scenery_plain, self._scenery_tones = {}, {}
-            self._scenery_plain_for = self._static_version
+        if self._scenery_plain_for is not self._static_level:
+            self._scenery_plain, self._scenery_tones, self._scenery_blocks = {}, {}, {}
+            self._scenery_plain_for = self._static_level
         view = old_prepare(self, visible_tiles, key, focus, active_tiles,
                            render_tiles, far_beyond)
         base, count = len(view["V"]), len(view["I"])
         view["UNDER"] = count
         lit = frozenset(visible_tiles or ()) if active_tiles is None else active_tiles
         rest = frozenset(render_tiles or ()) - lit
-        areas = undercoat(self, lit) if count else []
+        areas = blocks(self, lit) if count else []
         clear = len(areas)
         if count and rest:              # remembered rooms are drawn muted
-            areas += undercoat(self, rest)
+            areas += blocks(self, rest)
         if not areas:
             return view
         n, width = len(areas), view["I"].shape[1]
@@ -334,14 +349,22 @@ def install(renderer) -> None:
             "TWO": np.zeros(n, dtype=bool), "GLOW": np.zeros(n),
             "COL": np.array([area[2] for area in areas], dtype=np.float64),
             "FLG": np.zeros(n, dtype=np.int32), "TID": np.full(n, -1, dtype=np.int32),
-            "MUTE": np.arange(n) >= clear,
+            "MUTE": np.arange(n) >= clear, "GROUND": np.zeros(n, dtype=bool),
         }
         for name, rows in extra.items():
             view[name] = np.concatenate((view[name], rows))
-        view["I_list"] += index.tolist()
-        view["L_list"] += [4] * n
         view["I_cols4"] = [view["I"][:, i] for i in range(4)]
         return view
 
+    old_prewarm = world.prewarm_level
+
+    def prewarm_level(self, level, player=None):
+        spent = old_prewarm(self, level, player)
+        if self._scenery_plain_for is self._static_level:
+            for tile in self._static_faces_by_tile:
+                plain_surfaces(self, tile)
+        return spent
+
+    world.prewarm_level = prewarm_level
     world._scenery_plain_for = None
     world._np_prepare_view = _np_prepare_view

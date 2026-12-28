@@ -16,6 +16,9 @@ Kinds
 ``buff``        self buff (attack/damage/AC)
 ``smoke``       blind nearby enemies, short self evasion buff
 ``dash``        short teleport towards the aimed point
+
+Rogue talents and subclasses (resolved in :mod:`game.core.talents`):
+``roll``, ``knives``, ``decoy``, ``death_mark``, ``rush``, ``cloak``, ``freerun``
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ class Ability:
     damage_type: str = "physical"
     color: tuple[int, int, int] = (226, 200, 140)
     max_targets: int = 1
+    power: float = 1.0              # weapon damage share or bonus of a talent
 
 
 ABILITIES: dict[str, Ability] = {
@@ -156,6 +160,49 @@ ABILITIES: dict[str, Ability] = {
         description="Árnyéklépés: legfeljebb 6 csempét lép át a kijelölt irányba. 9 mp cooldown.",
         cooldown=9.0, windup=0.12, reach=6.0, color=(132, 108, 168),
     ),
+    # ---------------------------------------- Zsivány talents (skill tree)
+    "roll": Ability(
+        key="roll", name="Gurulás", icon="roll", kind="roll",
+        description="Gurulás a mozgás irányába, közben nem sebezhető.",
+        cooldown=9.0, windup=0.02, reach=2.5, duration=0.35,
+        color=(170, 196, 214),
+    ),
+    "knife_fan": Ability(
+        key="knife_fan", name="Késlegyező", icon="knives", kind="knives",
+        description="Pengét dob több ellenfélre.",
+        cooldown=12.0, windup=0.22, reach=6.0, scale="DEX", projectile_speed=720.0,
+        max_targets=2, power=0.8, color=(210, 214, 226),
+    ),
+    "decoy": Ability(
+        key="decoy", name="Hasonmás", icon="decoy", kind="decoy",
+        description="Tükörképet idéz.",
+        cooldown=40.0, windup=0.15, duration=10.0, color=(196, 212, 236),
+    ),
+    "death_mark": Ability(
+        key="death_mark", name="Halál jele", icon="mark", kind="death_mark",
+        description="A megjelölt ellenfél több sebzést kap.",
+        cooldown=35.0, windup=0.15, reach=8.0, status_key="death_mark",
+        status_duration=6.0, power=0.25, color=(206, 62, 92),
+    ),
+    # --------------------------------------------- Bérgyilkos / Szabadfutó
+    "shadow_cloak": Ability(
+        key="shadow_cloak", name="Árnyékköpeny", icon="cloak", kind="cloak",
+        description=("Árnyékköpeny: legfeljebb 10 mp láthatatlanság, támadásra "
+                     "megszakad. Közben készülsz a halálos csapásra. "
+                     "30 mp várakozás a végétől."),
+        cooldown=30.0, windup=0.10, duration=10.0, color=(110, 96, 150),
+    ),
+    "freerun": Ability(
+        key="freerun", name="Szabadfutás", icon="freerun", kind="freerun",
+        description=("Szabadfutás: elkölti a lendületet, pontonként 2 mp-ig 2x "
+                     "sebesség és kitérés. Utána 10 + 4 x lendület mp várakozás."),
+        cooldown=50.0, windup=0.02, color=(126, 206, 170),
+    ),
+    "blade_rush": Ability(
+        key="blade_rush", name="Átsuhanás", icon="rush", kind="rush",
+        description="Átfut az ellenfeleken, és megvágja őket.",
+        cooldown=12.0, windup=0.10, reach=3.0, power=0.6, color=(226, 206, 150),
+    ),
 }
 
 CLASS_ABILITIES: dict[str, tuple[str, ...]] = {
@@ -166,6 +213,9 @@ CLASS_ABILITIES: dict[str, tuple[str, ...]] = {
     # Tengu-maszkból lett Harcos utak (a 4 alapkaszt változatlan marad).
     "gladiator": ("power_strike", "shield_bash", "battle_cry"),
     "kensai": ("kai", "shield_bash", "battle_cry"),
+    # Tengu-maszkból lett Zsivány utak.
+    "bergyilkos": ("backstab", "shadow_cloak", "shadow_step"),
+    "szabadfuto": ("backstab", "smoke_bomb", "freerun"),
 }
 
 
@@ -179,7 +229,8 @@ def ability_damage_range(ability: Ability, stats: dict[str, int]) -> tuple[int, 
 
 
 def ability_damage_text(ability: Ability, stats: dict[str, int]) -> str:
-    if ability.kind in ("buff", "smoke", "dash", "mark"):
+    if ability.kind in ("buff", "smoke", "dash", "mark", "roll", "knives", "decoy",
+                        "death_mark", "rush", "cloak", "freerun"):
         return ""
     low, high = ability_damage_range(ability, stats)
     return f"Sebzés: {low}–{high}"

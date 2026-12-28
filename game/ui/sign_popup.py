@@ -413,9 +413,8 @@ class SignPopup:
             self._star_restore = pygame.Surface(size, pygame.SRCALPHA)
         mask = self._star_mask
         restore = self._star_restore
-        mask.fill((0, 0, 0, 0))
         zone_key = getattr(level.zone, "key", "")
-        drawn = 0
+        outlines = []
         white = (255, 255, 255, 255)
         for sign in signs:
             vertices, faces = self._sign_board_faces(zone_key, sign)
@@ -433,13 +432,22 @@ class SignPopup:
                         break
                     points.append((int(point[0]), int(point[1])))
                 if ok and len(points) >= 3:
+                    outlines.append(points)
+        if outlines:
+            # Only the part of the picture the boards cover is restored.
+            xs = [x for points in outlines for x, _y in points]
+            ys = [y for points in outlines for _x, y in points]
+            area = pygame.Rect(min(xs), min(ys), max(xs) - min(xs) + 1,
+                               max(ys) - min(ys) + 1).clip(surface.get_rect())
+            if area.width and area.height:
+                mask.fill((0, 0, 0, 0), area)
+                for points in outlines:
                     pygame.draw.polygon(mask, white, points)
-                    drawn += 1
-        if drawn:
-            restore.blit(self._star_snapshot, (0, 0))
-            restore.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-            surface.blit(restore, (0, 0))
-        return drawn
+                restore.blit(self._star_snapshot, area.topleft, area)
+                restore.blit(mask, area.topleft, area,
+                             special_flags=pygame.BLEND_RGBA_MULT)
+                surface.blit(restore, area.topleft, area)
+        return len(outlines)
 
     def draw_stars(self, surface, camera, level, canvas_to_ui=None) -> dict:
         """Draw star swarms on the world layer, behind sign boards.

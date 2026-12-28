@@ -12,6 +12,12 @@ from game.core.dew import (
     DEW_VIAL_MAX, clamp_dew, dew_vial_heal_amount, dew_vial_stage,
 )
 from game.core.dice_and_rules import ability_mod
+from game.core.talents import prep_level
+from game.data.plants import is_seed
+from game.data.wands import is_wand, recharge_time, wand_lines, wand_summary
+from game.ui.alchemy_panel import draw_alchemy_panel
+from game.ui.talent_icons import draw_talent_icon
+from game.ui.talent_panel import draw_talent_panel
 from game.core.keybinds import ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS, key_name
 from game.core.save_txt import list_slots, save_block_reason
 from game.core.gladiator import (COMBO_DEFS, COMBO_TIMEOUT, unlocked_combos)
@@ -285,6 +291,10 @@ class HUD:
         self.kensai_slots: list[tuple[pygame.Rect, str]] = []
         self.proficiency_rows: list[tuple[pygame.Rect, str]] = []
         self.proficiency_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.talent_rects: list[tuple[pygame.Rect, str]] = []
+        self.talent_badge_rect = pygame.Rect(0, 0, 0, 0)
+        self.talent_learn_rect = pygame.Rect(0, 0, 0, 0)
+        self.talent_close_rect = pygame.Rect(0, 0, 0, 0)
         self.proficiency_page = 0
 
     # ------------------------------------------------------------------
@@ -659,6 +669,10 @@ class HUD:
         self.kensai_slots = []
         self.proficiency_rows = []
         self.proficiency_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.alchemy_rects = []
+        self.talent_rects = []
+        self.talent_badge_rect = self.talent_learn_rect = \
+            self.talent_close_rect = pygame.Rect(0, 0, 0, 0)
         self._draw_viewport_overlays(surface, game, mouse_pos)
         self._draw_bottom_bar(surface, game, mouse_pos)
         if game.state == "playing" and getattr(game.player, "is_gladiator", False):
@@ -692,6 +706,10 @@ class HUD:
             self._draw_throw_menu(surface, game, mouse_pos)
         if getattr(game, "proficiency_menu", False):
             self._draw_proficiency_menu(surface, game, mouse_pos)
+        if getattr(game, "alchemy_open", False):
+            draw_alchemy_panel(self, surface, game, mouse_pos)
+        if getattr(game, "talent_menu", False):
+            draw_talent_panel(self, surface, game, mouse_pos)
         if getattr(game, "throw_aim", None) is not None:
             self._draw_throw_aim(surface, game)
         if getattr(game, "save_slot_menu", None):
@@ -885,6 +903,12 @@ class HUD:
         T.text(surface, hunger_label, (rect.centerx, rect.y + 3), 12, hunger_color,
                align="center")
         x += width + 6
+        for label, color in self._talent_chips(player):
+            width = T.text_width(label, 12) + 14
+            rect = pygame.Rect(x, y, width, 20)
+            T.panel(surface, rect, (30, 26, 22), color, 1, inner=False)
+            T.text(surface, label, (rect.centerx, rect.y + 3), 12, color, align="center")
+            x += width + 6
         for effect in list(player.statuses.effects.values())[:6]:
             label = f"{effect.name} {effect.remaining:.0f}s"
             width = T.text_width(label, 12) + 14
@@ -892,6 +916,23 @@ class HUD:
             T.panel(surface, rect, (30, 26, 22), effect.color, 1, inner=False)
             T.text(surface, label, (rect.centerx, rect.y + 3), 12, effect.color, align="center")
             x += width + 6
+
+    @staticmethod
+    def _talent_chips(player) -> list[tuple[str, tuple[int, int, int]]]:
+        """Shield points, preparation and momentum beside the status effects."""
+        chips = []
+        if getattr(player, "barrier", 0.0) >= 1.0:
+            chips.append((f"Pajzspont {int(player.barrier)}", (150, 206, 240)))
+        level = prep_level(player)
+        if level:
+            chips.append((f"Felkészülés {level}/4", (178, 164, 224)))
+        if getattr(player, "hero_class", "") == "szabadfuto":
+            if player.freerun_left > 0.0:
+                chips.append((f"Szabadfutás {player.freerun_left:.0f}s",
+                              (126, 206, 170)))
+            elif player.momentum >= 1.0:
+                chips.append((f"Lendület {int(player.momentum)}/10", (126, 206, 170)))
+        return chips
 
     # ------------------------------------------------------------------
     def _draw_bottom_bar(self, surface, game, mouse_pos) -> None:
@@ -901,6 +942,20 @@ class HUD:
         pygame.draw.line(surface, T.PANEL_DARK, (0, VIEW_H + 3), (LOGICAL_W, VIEW_H + 3), 1)
 
         self._draw_portrait(surface, player)
+        points = player.usable_talent_points()
+        if points:
+            # Unspent talent points: a gold badge on the portrait, clickable.
+            badge = pygame.Rect(18, 564, 46, 22)
+            hover = badge.collidepoint(mouse_pos)
+            T.panel(surface, badge, (92, 68, 24) if hover else (66, 48, 18),
+                    T.GOLD_BRIGHT, 2, inner=False)
+            T.text(surface, f"+{points}", (badge.centerx, badge.y + 3), 14,
+                   (255, 236, 150), bold=True, align="center")
+            self.talent_badge_rect = badge
+            if hover:
+                self._tooltip(surface, mouse_pos, "Képességpont",
+                              f"{points} elkölthető pont. Kattints, vagy nyomd meg a "
+                              f"{key_name(game.keybinds.key('talents'))} gombot.", True)
         self._draw_stats(surface, player)
         self._draw_slots(surface, game, mouse_pos)
         self._draw_log(surface, game, mouse_pos)
@@ -1043,7 +1098,8 @@ class HUD:
             elif base in CONSUMABLES or base in KEYS:
                 entry = CONSUMABLES.get(base) or KEYS[base]
                 defs.append((key, item_display_name(key, player), hotkey,
-                             entry.description))
+                             wand_summary(key) if is_wand(key)
+                             else entry.description))
             else:
                 defs.append((key, key, hotkey, "Üres gyorshely."))
         return defs
@@ -1060,6 +1116,10 @@ class HUD:
             total = max(0.01, ability.cooldown)
             return cooldown <= 0, cooldown / total, f"{cooldown:.1f}s" if cooldown else ""
         count = player.item_count(key)
+        if is_wand(key) and count:
+            left = player.wand_charge.get(key, 0.0)
+            return (left <= 0.0, left / recharge_time(key),
+                    f"{left:.1f}s" if left > 0.0 else "")
         return count > 0, 0.0, str(count) if count else "0"
 
     def _draw_slots(self, surface, game, mouse_pos) -> None:
@@ -1123,6 +1183,8 @@ class HUD:
     def _draw_icon(self, surface, key, rect, ready, icon=None, player=None) -> None:
         color = T.GOLD_BRIGHT if ready else (120, 106, 84)
         cx, cy = rect.center
+        if draw_talent_icon(surface, key, rect, ready, frame=False):
+            return
         if key == "attack":
             pygame.draw.line(surface, (220, 220, 226), (cx - 12, cy + 12), (cx + 10, cy - 12), 3)
             pygame.draw.line(surface, T.GOLD, (cx - 16, cy + 4), (cx - 4, cy + 14), 3)
@@ -1816,6 +1878,8 @@ class HUD:
             color = item_display_color(key, player)
             title = item_display_name(key, player)
             description = item_description(key)
+            if is_wand(key):
+                description = f"{wand_summary(key)} {description}"
             if is_potion(key) and not player.knows_item(key):
                 description = unknown_potion_description(key, player)
             elif is_scroll(key) and not player.knows_item(key):
@@ -1825,7 +1889,7 @@ class HUD:
             blessed_ankh = (base == "ankh"
                             and getattr(player, "ankh_blessed", False))
             if blessed_ankh:
-                stat_line = (f"MEGÁLDOTT · fehér fénnyel villog · "
+                stat_line = (f"MEGÁLDOTT: {player.blessed_ankhs} · "
                              f"készlet {player.item_count(key)}")
             elif base == "dew_vial":
                 charge = clamp_dew(getattr(player, "dew_charge", 0))
@@ -1925,7 +1989,10 @@ class HUD:
         T.text(surface, "Fegyver vagy páncél: +1 szint, jobb sebzés/védelem, "
                         "kisebb erőigény, helyreállított állapot.",
                (panel.centerx, panel.y + 45), 12, T.PARCHMENT_DIM, align="center")
-        columns = (("Fegyverek", [(key, "weapon") for key in player.weapons]),
+        columns = (("Fegyverek és varázspálcák",
+                    [(key, "weapon") for key in player.weapons]
+                    + [(key, "wand") for key in sorted(player.inventory)
+                       if is_wand(key)]),
                    ("Páncélok és pajzsok", []))
         for key in sorted(player.inventory):
             base = player.gear_base(key)
@@ -1972,7 +2039,10 @@ class HUD:
                            T.GOLD_BRIGHT, bold=True, align="right")
                 base = player.gear_base(key)
                 curse = curse_level(key) if gear_curse_visible(key, player) else 0
-                if kind == "weapon":
+                if kind == "wand":
+                    detail = (f"{wand_lines(key)[0]} · töltés "
+                              f"{recharge_time(key):.2f} mp")
+                elif kind == "weapon":
                     weapon = WEAPONS[base]
                     detail = (f"{damage_range_text(weapon.dice, level, curse=curse)} · "
                               f"támadás +{weapon.hit_bonus + level - curse}")
@@ -2210,7 +2280,8 @@ class HUD:
         camera = game.renderer.camera
         color = (240, 186, 96)
         # The fire pool is a little tighter than the two gas clouds.
-        radius = 2.5 if game.throw_aim == "liquid_flame" else 2.8
+        wand, seed = is_wand(game.throw_aim), is_seed(game.throw_aim)
+        radius = 0.45 if wand or seed else (2.5 if game.throw_aim == "liquid_flame" else 2.8)
         points = []
         for index in range(32):
             angle = math.tau * index / 32
@@ -2223,8 +2294,11 @@ class HUD:
             points.append((int(projected[0]), int(projected[1])))
         if len(points) >= 3:
             pygame.draw.lines(surface, color, True, points, 2)
-        T.text(surface, "Kattints a célmezőre: az ital a földhöz csapódik · "
-                        "Esc: mégse", (VIEW_W // 2, VIEW_H - 96), 14,
+        T.text(surface, ("Kattints a célra: a pálca oda sül el · Esc: mégse" if wand
+                         else "Kattints a célmezőre: ott nő ki a növény. Magadra "
+                              "kattintva alád ülteted · Esc: mégse" if seed
+                         else "Kattints a célmezőre: az ital a földhöz csapódik · "
+                              "Esc: mégse"), (VIEW_W // 2, VIEW_H - 96), 14,
                (246, 214, 150), align="center")
 
     # ------------------------------------------------------------------
@@ -2715,13 +2789,13 @@ class HUD:
             ("F — eldobott tárgy felvétele (csak ez veszi fel)", T.PARCHMENT),
             ("Minimap: ▼ lejárat · ▲ feljárat", T.PARCHMENT),
             ("Minimap kattintás: séta a járható pontra", T.PARCHMENT),
-            ("Space — aktív szünet (BG stílus)", T.PARCHMENT),
+            ("Space — aktív szünet", T.PARCHMENT),
             ("Szünetben a parancsok sorba állnak", T.PARCHMENT_DIM),
             ("Q — fegyvercsere · E — ghoul-tetem", T.PARCHMENT),
-            ("I — hátizsák · L — naplószűrő", T.PARCHMENT),
+            ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
             ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
-            ("Egér a képernyő szélén — BG1 kamera tolás", T.PARCHMENT),
+            ("Egér a képernyő szélén — kamera tolása", T.PARCHMENT),
             ("Esc — játékmenü (mentés, főmenü)", T.PARCHMENT),
             ("Bal/jobb kattintás — mozgás, zöld kereszt", T.PARCHMENT),
             ("Kattints tárgyra/ládára/csontra — odamegy", T.PARCHMENT),

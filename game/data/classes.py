@@ -7,7 +7,7 @@ the AD&D style rules (THAC0, AC, saves, criticals) remain shared.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 #: Every hero starts with the same base Strength and the same cloth armour.
 #: The Wizard keeps his travelling robe as an extra piece in the backpack.
@@ -137,7 +137,15 @@ DEFAULT_CLASS = "harcos"
 CLASS_ORDER = ("harcos", "koborlo", "varazslo", "zsivany")
 
 
-# A Tengu maszkjával választható Harcos-alkasztok.  A kasztválasztó menüben
+def _rogue_path(key: str, name: str, title: str, description: str,
+                abilities: tuple[str, ...], accent: tuple[int, int, int]) -> HeroClass:
+    """A Zsivány alkasztja: ugyanaz a hős, új névvel és képességekkel."""
+    return replace(HERO_CLASSES["zsivany"], key=key, name=name, title=title,
+                   description=description, abilities=abilities, accent=accent,
+                   parent="zsivany")
+
+
+# A Tengu maszkjával választható alkasztok.  A kasztválasztó menüben
 # nem jelennek meg: az alaprendszer pontosan 4 kasztot tart.
 SUBCLASSES: dict[str, HeroClass] = {
     "gladiator": HeroClass(
@@ -189,6 +197,16 @@ SUBCLASSES: dict[str, HeroClass] = {
         portrait=(48, 36, 34),
         parent="harcos",
     ),
+    "bergyilkos": _rogue_path(
+        "bergyilkos", "Bérgyilkos", "A Néma Halál",
+        "A Zsivány árnyékútja. Láthatatlanul készül fel egyetlen csapásra: minél "
+        "tovább vár, annál nagyobbat üt, és a meggyengült ellenfelet kivégzi.",
+        ("backstab", "shadow_cloak", "shadow_step"), (70, 56, 96)),
+    "szabadfuto": _rogue_path(
+        "szabadfuto", "Szabadfutó", "A Megállíthatatlan",
+        "A Zsivány szélútja. Semmi nem gyökerezteti le és nem lassítja; futás "
+        "közben lendületet gyűjt, amelyből szabadfutásra vált.",
+        ("backstab", "smoke_bomb", "freerun"), (58, 112, 92)),
 }
 
 SUBCLASS_KEYS = tuple(SUBCLASSES)
@@ -201,6 +219,11 @@ def hero_class(key: str | None) -> HeroClass:
     if key and key in SUBCLASSES:
         return SUBCLASSES[key]
     return HERO_CLASSES[DEFAULT_CLASS]
+
+
+def subclass_choices(key: str | None) -> tuple[HeroClass, ...]:
+    """The two Tengu-mask paths of a base class (empty: none yet)."""
+    return tuple(entry for entry in SUBCLASSES.values() if entry.parent == key)
 
 
 def is_subclass(key: str | None) -> bool:

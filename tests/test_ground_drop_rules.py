@@ -10,6 +10,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from game.config import TILE  # noqa: E402
 from game.core.dungeon_generator import DungeonGenerator  # noqa: E402
+from game.core.map_profiles import SPD_ROOMS, spd_reference  # noqa: E402
 from game.core.world import (  # noqa: E402
     CHASM, FLOOR, WALL, Level, Room, WALKABLE,
 )
@@ -104,8 +105,9 @@ class TestTelemetryNames(unittest.TestCase):
         generator = DungeonGenerator(seed=11)
         for floor in (1, 5, 10, 12, 15, 20, 25, 26):
             level = generator.generate(floor)
-            zone = zone_for(floor)
-            self.assertEqual(level.BaselineRoomCount, zone.room_count)
+            measured = round(spd_reference(SPD_ROOMS, floor)) if floor in (1, 12) \
+                else zone_for(floor).room_count         # boss floors keep their own
+            self.assertEqual(level.BaselineRoomCount, measured)
             self.assertEqual(level.TargetMinRoomCount,
                              level.target_min_room_count)
             self.assertEqual(level.ActualRoomCount, len(level.rooms))

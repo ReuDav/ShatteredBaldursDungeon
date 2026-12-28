@@ -22,6 +22,7 @@ from __future__ import annotations
 from functools import lru_cache
 import math
 
+from game.data.wands import WAND_KEYS
 from game.data.items import split_upgrade, weapon_is_two_handed
 
 # Held-space conventions (see module docstring).
@@ -57,7 +58,9 @@ _FAMILY_MEMBERS: dict[str, tuple[str, ...]] = {
 }
 
 _WEAPON_FAMILY: dict[str, str] = {
-    key: family for family, keys in _FAMILY_MEMBERS.items() for key in keys
+    # The zapped wands are items, not weapons, but are held the same way.
+    **dict.fromkeys(WAND_KEYS, "staff"),
+    **{key: family for family, keys in _FAMILY_MEMBERS.items() for key in keys},
 }
 
 #: Old coarse animation categories still accepted by ``attack_pose``.
