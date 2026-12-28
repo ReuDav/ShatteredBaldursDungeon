@@ -92,7 +92,7 @@ DOJO_GROUP_COLORS = {
 DOJO_SHOP_PRICE = 0
 DOJO_INVENTORY_CAPACITY = 150  # 5 backpack pages x 30 grid cells
 DOJO_SHOP_COLUMNS = 9
-DOJO_SHOP_ROWS = 7
+DOJO_SHOP_ROWS = 8
 DOJO_SHOP_PANEL = pygame.Rect(100, 36, 1080, 648)
 DOJO_SHOP_CLOSE = pygame.Rect(DOJO_SHOP_PANEL.right - 172,
                               DOJO_SHOP_PANEL.y + 18, 148, 32)
@@ -1419,10 +1419,10 @@ class DojoGame(Game):
             self.loot_controller.draw_hover(canvas, self.renderer.camera)
 
     # ------------------------------------------------------------------
-    # Free Dojo weapon shop panel (BG1-style frame, all 63 wares on one page)
+    # Free Dojo weapon shop panel (BG1-style frame, every ware on one page)
     # ------------------------------------------------------------------
     def _dojo_shop_layout(self) -> list[tuple[pygame.Rect, dict]]:
-        """Build the 9x7 cell layout once and reuse the cached rect list."""
+        """Build the cell layout once and reuse the cached rect list."""
         if self._dojo_shop_layout_cache is not None:
             return self._dojo_shop_layout_cache
         panel = DOJO_SHOP_PANEL

@@ -20,7 +20,7 @@ from game.render3d.models import two_handed_grip_delta  # noqa: E402
 
 class TestGripAnnotation(unittest.TestCase):
     def test_every_weapon_has_explicit_grip_bounds_and_hilt_segments(self):
-        self.assertEqual(len(WEAPONS), 63)
+        self.assertEqual(len(WEAPONS), 67)
         for key in WEAPONS:
             with self.subTest(weapon=key):
                 spec = wp.grip_spec(key)
@@ -91,11 +91,11 @@ class TestCutDetector(unittest.TestCase):
     def test_current_calibration_has_zero_self_hits_for_all_weapons(self):
         report = harness.analyze_all()
         s = report["summary"]
-        self.assertEqual(s["weapons"], 63)
-        self.assertEqual(s["pass"], 63)
+        self.assertEqual(s["weapons"], 67)
+        self.assertEqual(s["pass"], 67)
         self.assertEqual(s["needs_offset"], 0)
         self.assertEqual(s["total_collisions"], 0)
-        self.assertEqual(s["variant_checks"], 63 * 7)
+        self.assertEqual(s["variant_checks"], 67 * 7)
         self.assertEqual({row["weapon_id"] for row in report["weapons"]},
                          set(WEAPONS))
         for row in report["weapons"]:
@@ -135,7 +135,7 @@ class TestCutDetector(unittest.TestCase):
 
     def test_baseline_before_has_failures_and_after_is_clean(self):
         before = harness.BASELINE_BEFORE
-        self.assertEqual(len(before), 63)
+        self.assertEqual(len(before), 67)
         failing = [k for k, v in before.items() if v["status"] != "PASS"]
         self.assertGreater(len(failing), 0)
         self.assertIn("sword", failing)
@@ -159,7 +159,7 @@ class TestReportsAndView(unittest.TestCase):
             json_path, csv_path, txt_path = harness.write_reports(
                 report, Path(tmp))
             data = json.loads(json_path.read_text(encoding="utf-8"))
-            self.assertEqual(data["summary"]["pass"], 63)
+            self.assertEqual(data["summary"]["pass"], 67)
             self.assertIn("weapons", data)
             self.assertIn("collisions", data)
             lines = csv_path.read_text(encoding="utf-8").splitlines()
@@ -169,8 +169,8 @@ class TestReportsAndView(unittest.TestCase):
                            "max_penetration_mm",
                            "before_max_penetration_mm", "family"):
                 self.assertIn(column, header)
-            self.assertEqual(len(lines), 64)
-            self.assertIn("PASS: 63", txt_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(lines), len(WEAPONS) + 1)
+            self.assertIn("PASS: 67", txt_path.read_text(encoding="utf-8"))
 
     def test_visual_debug_frame_captures_headless(self):
         from helper.weapon_fit_view import render_still

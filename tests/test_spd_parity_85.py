@@ -387,6 +387,19 @@ class TestSPDRoomKeysAndGoldenMimic(unittest.TestCase):
                 self.assertIsNotNone(level.key_rooms.get(key), (floor, key))
                 self.assertIsNot(level.key_rooms[key], chest_room, (floor, key))
 
+    def test_late_passes_cannot_bring_a_key_back_to_its_lock(self):
+        gen = DungeonGenerator(seed=4242)
+        level = gen.generate(6)
+        chest = next(c for c in level.chests if getattr(c, "locked", False))
+        room = self._room_at(level, chest.x, chest.y)
+        key = next(i for i in level.items if i.key == "floor_key")
+        key.x, key.y = chest.x, chest.y
+        level.altars.clear()
+        level.special_rooms["altar"] = room
+        gen._settle_keys_and_altars(level, 6)
+        self.assertIsNot(self._room_at(level, key.x, key.y), room)
+        self.assertNotIn("altar", level.special_rooms)
+
     def test_locked_and_diamond_chests_follow_the_golden_mimic_rule(self):
         gen = DungeonGenerator(seed=991)
         for floor in (1, 2, 10, 19, 25):

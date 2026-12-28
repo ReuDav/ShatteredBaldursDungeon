@@ -17,10 +17,7 @@ import sys
 from game.config import YOG_MODEL_SCALE
 from game.data.items import (SCROLL_RUNES, THROWN_WEAPONS, item_visual,
                              split_upgrade)
-from game.render3d.horned_helmet_model import (
-    build_ground_horned_helmet as _build_item_horned_helmet,
-    build_horned_helmet as _horned_helmet_local,
-)
+from game.render3d.helmet_models import HELMETS, ground_model
 from game.render3d.geometry import (
     Color, Face, Mesh, assign_uv, box, closed_revolve, closed_torus, cone,
     cylinder, octahedron, ring, shade, sphere, wedge,
@@ -266,7 +263,7 @@ def _antler_guard_helm_overlay() -> Mesh:
     from game.render3d import asset_registry
     stem = asset_registry.asset_mesh_by_id("antler_guard_helm")
     if stem is None:
-        return _horned_helmet_local()
+        return HELMETS["horned_helmet"]()
     return stem.scaled(0.62).translated((0.0, 0.0, 0.04))
 
 
@@ -276,13 +273,13 @@ def _build_item_antler_guard_helm(color=None, accent=None) -> Mesh:
     stem = asset_registry.asset_mesh_by_id("antler_guard_helm")
     if stem is not None:
         return stem
-    return _build_item_horned_helmet(color or (160, 164, 174), accent)
+    return ground_model("horned_helmet")()
 
 
 # BG1 Horned Helmet geometry lives in its own module; this registry maps the
 # slot key (upgrades reuse the base mesh) to the head-space builder.
 _HELM_BUILDERS = {
-    "horned_helmet": _horned_helmet_local,
+    **HELMETS,
     "antler_guard_helm": _antler_guard_helm_overlay,
 }
 
@@ -4348,7 +4345,7 @@ _BUILDERS = {
     "item_scroll": _build_item_scroll,
     "item_weapon": _build_item_weapon,
     "item_armor": _build_item_armor,
-    "item_horned_helmet": _build_item_horned_helmet,
+    **{f"item_{key}": ground_model(key) for key in HELMETS},
     "item_antler_guard_helm": _build_item_antler_guard_helm,
     "item_tengu_mask": _build_item_tengu_mask,
     "item_shield": _build_item_shield,
@@ -4497,9 +4494,10 @@ BLADE_MODELS = (
     "dagger", "poisoned_dagger", "dirk", "sai", "assassins_blade",
     "worn_shortsword", "shortsword", "sword", "bastard_sword", "longsword",
     "broadsword", "greatsword", "scimitar", "rapier", "katana", "runic_blade",
+    "wakizashi", "ninjato",
     "hand_axe", "battle_axe", "greataxe",
 )
-HAFTED_MODELS = ("mace", "flail", "club", "morning_star")
+HAFTED_MODELS = ("mace", "flail", "club", "morning_star", "light_hammer")
 BOW_MODELS = ("shortbow", "longbow", "composite_longbow", "sling")
 POLE_MODELS = ("mage_staff", "spear", "quarterstaff", "sickle", "whip",
                "war_hammer", "glaive", "war_scythe")
@@ -4510,6 +4508,7 @@ _CRAFTED_WEAPONS = {
     **_BLADE_BUILDERS,
     **_AXE_BUILDERS,
     **_THROWN_BUILDERS,
+    "poisoned_throwing_knife": _THROWN_BUILDERS["throwing_knife"],
     "mace": _build_item_mace,
     "flail": _build_item_flail,
     "club": _build_item_club,
@@ -4760,6 +4759,37 @@ _TWO_HAND_GRIPS = {
 }
 
 
+# Long weapons reach at least two thirds of the hero's height in the hand.
+# Each entry maps heights along the held weapon (0 = the palm) to new ones.
+# Only the shaft or the blade between two marks grows: heads, guards and the
+# lower grip keep their shape and place.
+_LONG_HELD = {
+    "quarterstaff": ((-0.351, -0.450), (-0.240, -0.240), (0.0, 0.0), (0.413, 0.650)),
+    "spear": ((-0.186, -0.300), (0.0, 0.0), (0.290, 0.560), (0.434, 0.710)),
+    "glaive": ((-0.328, -0.380), (-0.240, -0.240), (0.0, 0.0), (0.150, 0.470), (0.452, 0.780)),
+    "war_scythe": ((-0.312, -0.380), (-0.240, -0.240), (0.0, 0.0), (0.185, 0.430), (0.431, 0.680)),
+    "trident": ((-0.149, -0.260), (0.0, 0.0), (0.275, 0.510), (0.422, 0.660)),
+    "mage_staff": ((-0.124, -0.240), (0.0, 0.0), (0.300, 0.450), (0.484, 0.640)),
+    "greatsword": ((-0.176, -0.195), (-0.160, -0.160), (0.085, 0.085), (0.605, 0.760)),
+    "broadsword": ((-0.125, -0.135), (-0.110, -0.110), (0.050, 0.050), (0.562, 0.725)),
+    "greataxe": ((-0.222, -0.260), (-0.200, -0.200), (0.0, 0.0), (0.232, 0.350), (0.573, 0.695)),
+    "battle_axe": ((-0.191, -0.225), (-0.175, -0.175), (0.0, 0.0), (0.180, 0.330), (0.480, 0.630)),
+    "war_hammer": ((-0.207, -0.260), (-0.185, -0.185), (0.0, 0.0), (0.240, 0.390), (0.449, 0.600)),
+}
+
+
+def _lengthened(mesh: Mesh, marks) -> Mesh:
+    """Move every height of ``mesh`` along the piecewise linear ``marks``."""
+    def moved(z: float) -> float:
+        for (a, na), (b, nb) in zip(marks, marks[1:]):
+            if z <= b or (b, nb) == marks[-1]:
+                return na + (z - a) * (nb - na) / (b - a)
+        return z
+    out = Mesh([(x, y, moved(z)) for x, y, z in mesh.vertices], list(mesh.faces))
+    out.face_parts = list(mesh.face_parts)
+    return out
+
+
 def two_handed_grip_delta(weapon_key: str | None) -> float | None:
     """Local z of the second hand on a held two-handed weapon, or None.
 
@@ -4787,6 +4817,7 @@ _GRIP_HEIGHTS = {
     "mage_staff": 0.200, "spear": 0.300, "quarterstaff": 0.320,
     "sickle": 0.090, "whip": 0.100, "war_hammer": 0.140,
     "glaive": 0.320, "war_scythe": 0.300,
+    "wakizashi": 0.085, "ninjato": 0.105, "light_hammer": 0.080,
 }
 _GRIP_HEIGHTS.update({key: _blade_grip(spec)
                       for key, spec in _BLADE_SPECS.items()})
@@ -4797,6 +4828,7 @@ _GRIP_HEIGHTS.update({key: spec["grip"]
 _GRIP_HEIGHTS.update({
     "dart": 0.030, "incendiary_dart": 0.030, "curare_dart": 0.030,
     "tipped_dart": 0.030, "throwing_knife": 0.034, "kunai": 0.040,
+    "poisoned_throwing_knife": 0.034,
     "fishing_spear": 0.220, "throwing_spear": 0.220, "javelin": 0.220,
     "trident": 0.240, "throwing_club": 0.075, "throwing_hammer": 0.085,
 })
@@ -4972,6 +5004,8 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
                     _GRIP_HEIGHTS.get(stem, 0.075)
                 mesh = mesh.translated(
                     (0.0, 0.0, -grip * _ONE_HANDED_HELD_SCALE))
+        if stem in _LONG_HELD:
+            mesh = _lengthened(mesh, _LONG_HELD[stem])
     _HAND_CACHE[key] = mesh
     return mesh
 

@@ -215,7 +215,8 @@ def _load_asset(asset_id: str) -> Mesh | None:
         _ERRORS[asset_id] = f"missing file: {rel}"
         return None
     try:
-        raw = path.read_bytes()
+        # Git may check the text out with Windows line ends; the sum is over LF.
+        raw = path.read_bytes().replace(b"\r\n", b"\n")
         expected_sha = entry.get("sha256")
         if expected_sha and hashlib.sha256(raw).hexdigest() != expected_sha:
             _ERRORS[asset_id] = "sha256 differs from index.json"

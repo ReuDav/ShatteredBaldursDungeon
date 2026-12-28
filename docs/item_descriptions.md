@@ -10,7 +10,7 @@ Ismert színnevek: Arany, Aranysárga, Barna, Borostyán, Bíbor, Ezüstfehér, 
 
 Az azonosítatlan tekercsek leírása: *Ismeretlen tekercs. A felirata még nem olvasható, a hatása az első felolvasásig rejtve marad.*
 
-## Fegyverek (63 tárgy)
+## Fegyverek (67 tárgy)
 
 ### Kopott rövidkard (`worn_shortsword`)
 
@@ -423,11 +423,47 @@ Páncéltörő hadikalapács – sebzés: 3–17, -1 találat, de brutális sebz
 - Erőszint-követelmény (STR): 16 (hiányzó erőpontonként -3 találat)
 - Kaszt-megkötés: Minden kaszt
 
+### Harci kalapács (`light_hammer`)
+
+![Harci kalapács](item_examiner_screens/light_hammer.png)
+
+Könnyű, egykezes kalapács lapos ütőfejjel és hátsó csőrrel – sebzés: 3–8, +1 találat, pajzs mellé is jó. Ahol a kard lecsúszik a páncélról, ott ez a kis kalapács behorpasztja. A csőrével a sisakrostélyt is fel lehet feszíteni.
+
+- THAC0: 18 (alacsonyabb a jobb)
+- Sebzés: 3–8
+- Támadás bónusz: +1 · hatótáv: 1.6 csempe
+- Erőszint-követelmény (STR): 9
+- Kaszt-megkötés: Minden kaszt
+
+### Vakizasi (`wakizashi`)
+
+![Vakizasi](item_examiner_screens/wakizashi.png)
+
+Rövid, ívelt szúrópenge – sebzés: 2–9, gyors, +2 találat. A hosszú kard kisebbik párja. Szűk folyosón és szobában ez kerül elő először.
+
+- THAC0: 17 (alacsonyabb a jobb)
+- Sebzés: 2–9
+- Támadás bónusz: +2 · hatótáv: 1.6 csempe
+- Erőszint-követelmény (STR): 9
+- Kaszt-megkötés: Minden kaszt
+
+### Nindzsató (`ninjato`)
+
+![Nindzsató](item_examiner_screens/ninjato.png)
+
+Egyenes, ferdére vágott végű kard – sebzés: 3–10, +1 találat. Egyenes pengéje könnyen készül és gyorsan előkerül. Gazdái ritkán mutatkoznak be, mielőtt használják.
+
+- THAC0: 18 (alacsonyabb a jobb)
+- Sebzés: 3–10
+- Támadás bónusz: +1 · hatótáv: 1.8 csempe
+- Erőszint-követelmény (STR): 10
+- Kaszt-megkötés: Minden kaszt
+
 ### Alabárd (`glaive`)
 
 ![Alabárd](item_examiner_screens/glaive.png)
 
-Rúdra szerelt alárdpenge – sebzés: 4–14, 3,0 csempe hatótáv. A rúdra szerelt hosszú penge messzire elér, és széles ívben kaszál.
+Bárdfej, döfőhegy és hátsó kampó egy hosszú rúdon – sebzés: 4–14, 3,0 csempe hatótáv. A bárdfej lesújt, a hegy távol tart, a kampó leránt a lóról. A városi őrségek kedvence, mert egyetlen fegyverrel három mesterséget tud.
 
 - THAC0: 18 (alacsonyabb a jobb)
 - Sebzés: 4–14
@@ -581,6 +617,20 @@ Kiegyensúlyozott dobókés – sebzés: 2–5, +2 találat, 6 csempe, 4 dobási
 - Erőszint-követelmény (STR): nincs
 - Típus: távolsági / dobó fegyver
 - Tartósság: 4/4 találat
+- Kaszt-megkötés: Minden kaszt
+
+### Mérgezett hajítókés (`poisoned_throwing_knife`)
+
+![Mérgezett hajítókés](item_examiner_screens/poisoned_throwing_knife.png)
+
+Zöld méreggel bekent dobókés – sebzés: 2–5, találatkor méreg, 6 csempe, 2 találatig bírja. A kovács kesztyűben adja át, és azt tanácsolja, hogy kesztyűben is dobd el.
+
+- THAC0: 18 (alacsonyabb a jobb)
+- Sebzés: 2–5
+- Támadás bónusz: +1 · hatótáv: 6.0 csempe
+- Erőszint-követelmény (STR): nincs
+- Típus: távolsági / dobó fegyver
+- Tartósság: 2/2 találat
 - Kaszt-megkötés: Minden kaszt
 
 ### Hajítókő (`throwing_stone`)
@@ -815,7 +865,7 @@ Távoli mágikus lövedék. Sebzés: 3–13 tűz. A szikra-pálca tűzgolyót l�
 - Típus: távolsági / dobó fegyver
 - Kaszt-megkötés: Minden kaszt
 
-## Páncélok és sisakok (13 tárgy)
+## Páncélok és sisakok (23 tárgy)
 
 ### Vándor köpeny (`robes`)
 
@@ -943,6 +993,116 @@ Fejtől térdig érő, domborított lemezvért, Védelem: 7, STR 16. A fejtől t
 ![Szarvas sisak](item_examiner_screens/horned_helmet.png)
 
 Ezüstösen csillogó acélbúra két ívelt csontszarvval és mély árnyékot vető arcnyílással. Védelem: 1. Az északi zsoldosok viseltek ilyet, akik szerint a szarvak elijesztik a rossz szellemeket. A kardcsapást mindenesetre félrevezetik, és aki alatta áll, egy fejjel magasabbnak látszik.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Egyszerű acélsisak (`steel_cap`)
+
+![Egyszerű acélsisak](item_examiner_screens/steel_cap.png)
+
+Sima acélbúra rövid orrvédővel és arclemezekkel. Védelem: 1. Minden fegyverraktárban áll belőle egy tucat. Nem szép, de számtalan koponyát tartott már egyben.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Nyitott acélsisak (`open_helm`)
+
+![Nyitott acélsisak](item_examiner_screens/open_helm.png)
+
+Szögletes sisak, amely az orrot és a nyakat is védi. Védelem: 1. Szögletes élein lecsúszik a kard. Aki viseli, még levegőt is kap benne.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Taréjos sisak (`crested_helm`)
+
+![Taréjos sisak](item_examiner_screens/crested_helm.png)
+
+T-nyílású sisak magas, rozsdavörös lószőrtaréjjal. Védelem: 1. A magas taréj messziről nagyobbnak mutatja a gazdáját, és a csatasorban azt is megmondja, kit kell követni.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Taréjos őrsisak (`watch_helm`)
+
+![Taréjos őrsisak](item_examiner_screens/watch_helm.png)
+
+Kis szarvú, orrvédős őrsisak vörös tollbokrétával. Védelem: 1. Egy régi könyvtárvár őrei viselték. A bokréta sosem volt poros, az őrök sosem voltak vidámak.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Szárnyas katonasisak (`winged_helm`)
+
+![Szárnyas katonasisak](item_examiner_screens/winged_helm.png)
+
+Nyitott, kúpos búra kétoldalt rétegzett fémtollakkal. Védelem: 1. Déli katonák egyensisakja. A fémtollak minden lépésnél halkan csörrennek.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Vörös szárnyú sisak (`bat_helm`)
+
+![Vörös szárnyú sisak](item_examiner_screens/bat_helm.png)
+
+Nyitott búra feszülő, vörös bőrszárnyakkal. Védelem: 1. A szárnyakat denevérbőrből szabták és vörösre festették. Állítólag a fejesek is jobban sikerülnek benne.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Törp szárnyas sisak (`dwarven_helm`)
+
+![Törp szárnyas sisak](item_examiner_screens/dwarven_helm.png)
+
+Mély, vastag falú törpmunka két felfelé álló fémszárnnyal. Védelem: 1. A törpök szerint a sisaknak ki kell bírnia egy beomlást. Ez már kettőt kibírt.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Csöbörsisak (`great_helm`)
+
+![Csöbörsisak](item_examiner_screens/great_helm.png)
+
+Teljesen zárt lovagi sisak keskeny szemréssel. Védelem: 1. Kívülről félelmetes, belülről sötét és meleg. A zsoldosok szerint a kilátás úgyis csak elriaszt.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Tollforgós zárt sisak (`plumed_helm`)
+
+![Tollforgós zárt sisak](item_examiner_screens/plumed_helm.png)
+
+Aranyszegélyes, zárt sisak kerek, vörös tollforgóval. Védelem: 1. Díszszemlére készült, de az acélja valódi. A vörös tollforgót évente cserélik.
+
+- AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
+- Erőszint-követelmény (STR): nincs
+- Típus: fejsisak
+- Kaszt-megkötés: Minden kaszt (a Kensai nem viselhet páncélt és sisakot)
+
+### Szárnyas díszsisak (`royal_helm`)
+
+![Szárnyas díszsisak](item_examiner_screens/royal_helm.png)
+
+Zárt díszsisak vörös szárnyakkal, tollforgóval és aranyszegéllyel. Védelem: 1. Szárny, toll és arany egyetlen sisakon. Aki ezt hordja, azt mindenki először nézi meg, és először is támadja.
 
 - AC: -1 (alacsonyabb a jobb) · védelem: 1 pont
 - Erőszint-követelmény (STR): nincs
@@ -1625,11 +1785,11 @@ Megronthatja az ellenfelet, aki ettől melletted harcol. Minél sebesültebb, an
 
 ![Őrszem pálcája](item_examiner_screens/wand_warding.png)
 
-Őrszemet idéz, amely rálő a közeli ellenfelekre. Meglévő őrszemre sütve fejleszti azt. A lebegő szem sosem pislog, és mindig a gazdája hátát figyeli.
+Őrszemet idéz, amely másodpercenként rálő a közeli ellenfelekre. Újra rásütve fokozatot lép: az első három fokozat 1, 3 és 5 lövés után elhalványul, a 4–6. fokozat a saját életerejéből lő. A lebegő szem sosem pislog, és mindig a gazdája hátát figyeli.
 
 - Készlet: 0
 - Őrszem sebzése: 2–8
-- Őrszem-energia: 2
+- Őrszem-energia: 2 (a fokozatok összege)
 - Újratöltés: 25,00 mp
 - Állapot: töltve
 - Típus: wand

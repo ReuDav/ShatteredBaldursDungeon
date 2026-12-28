@@ -131,6 +131,11 @@ BASELINE_BEFORE: dict[str, dict] = {
     'war_hammer': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
     'war_scythe': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
     'whip': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
+    # Added after the calibration: clean from their first measured run.
+    'light_hammer': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
+    'ninjato': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
+    'poisoned_throwing_knife': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
+    'wakizashi': {"self_hit_hp": 0.0, "max_penetration_mm": 0.0, "status": 'PASS'},
     'worn_shortsword': {"self_hit_hp": 23.32, "max_penetration_mm": 26.15, "status": 'NEEDS_OFFSET'},
 }
 

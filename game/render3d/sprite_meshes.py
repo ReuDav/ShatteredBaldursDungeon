@@ -71,7 +71,7 @@ SPRITE_LENGTHS: dict[str, float] = {
     # tiny thrown things
     "dart": 0.34, "tipped_dart": 0.34, "incendiary_dart": 0.34,
     "curare_dart": 0.34, "shuriken": 0.36, "throwing_stone": 0.32,
-    "throwing_knife": 0.36, "kunai": 0.38,
+    "throwing_knife": 0.36, "kunai": 0.38, "poisoned_throwing_knife": 0.36,
     # short blades and fists
     "dagger": 0.46, "dirk": 0.46, "poisoned_dagger": 0.46,
     "knuckleduster": 0.42, "sai": 0.48, "sickle": 0.50,
@@ -83,6 +83,7 @@ SPRITE_LENGTHS: dict[str, float] = {
     # one-handed melee
     "worn_shortsword": 0.52, "shortsword": 0.55, "hand_axe": 0.58,
     "mace": 0.60, "scimitar": 0.68, "rapier": 0.74, "katana": 0.86,
+    "wakizashi": 0.58, "ninjato": 0.72, "light_hammer": 0.58,
     "crossbow": 0.72, "whip": 0.80, "pickaxe": 0.78,
     # long and two-handed
     "sword": 0.80, "longsword": 0.88, "broadsword": 0.88,
@@ -149,6 +150,7 @@ SPRITE_WEAPONS: dict[str, str] = {
     "broadsword": "melee/longsword.png",
     "incendiary_dart": "thrown/dart.png",
     "curare_dart": "thrown/dart.png",
+    "poisoned_throwing_knife": "thrown/throwing_knife.png",
     "boomerang": "thrown/heavy_boomerang.png",
 }
 

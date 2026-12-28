@@ -197,7 +197,7 @@ class TestDojoScene(unittest.TestCase):
             self.assertIsNone(game.buy_dojo_weapon(bad))
         self.assertIsNone(game.dojo_last_purchase)
 
-    def test_shop_open_ui_lists_all_63_cells_and_click_buys(self):
+    def test_shop_open_ui_lists_every_weapon_and_click_buys(self):
         game = _dojo()
         keeper = game.level.dojo_shopkeeper
         self.assertTrue(game.open_dojo_shop())

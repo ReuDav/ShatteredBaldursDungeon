@@ -421,7 +421,8 @@ class HUD:
                     signature = visual_signature(key, player)
                     if signature is not None:
                         coat = signature[0]
-            draw_item_preview(surface, inner, sprite, color, 0.55,
+            draw_item_preview(surface, inner, sprite, color,
+                              -0.2 if kind == "helm" else 0.55,
                               enchant=coat, slant=(kind == "weapon"))
         except Exception:
             pygame.draw.circle(surface, color, inner.center,

@@ -214,7 +214,9 @@ class TestArsenal(unittest.TestCase):
         "dart": "Dárda", "incendiary_dart": "Gyújtódárda",
         "shuriken": "Shuriken", "curare_dart": "Curare dárda",
         "javelin": "Hajítólándzsa", "tomahawk": "Hajítóbalta",
-        "boomerang": "Bumeráng",
+        "boomerang": "Bumeráng", "light_hammer": "Harci kalapács",
+        "wakizashi": "Vakizasi", "ninjato": "Nindzsató",
+        "poisoned_throwing_knife": "Mérgezett hajítókés",
     }
 
     def test_every_requested_weapon_exists(self):
