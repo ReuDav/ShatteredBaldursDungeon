@@ -1,6 +1,6 @@
 # Zene: az SPD zenéinek sötét remixei
 
-> **Állapot:** a számok egyenként készülnek. Kész: Törp Király (`city_boss_a.ogg`, 5 perc, `tools/zene/torp_kiraly.py`). A többi helyen a régi zónazene szól. Az alábbi `remixek.py` első eredményei nem váltak be.
+> **Állapot:** új zene még nincs a játékban, a régi zónazenék szólnak. Az elkészült zenéket az `assets/audio/zene/` mappába kell tenni a lenti nevekkel, a kód már kezeli őket.
 
 16 remix a Shattered Pixel Dungeon zenéiből (szerző: Lumine Thomas Haaristo). A főcímdal kimaradt, a főmenü zenéje változatlan.
 

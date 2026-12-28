@@ -2,7 +2,7 @@
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Az új munka a **`feature/spd-remix-zene`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek és leírás. **Az új zenékből egy van kész, a Törp Király bossé** (`assets/audio/zene/city_boss_a.ogg`). A többi helyen a régi zónazene szól, ne pótold őket.
+Az új munka a **`feature/spd-remix-zene`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek és leírás. **Új zene még nincs benne**, mindenhol a régi zónazene szól. Ne pótold.
 
 **A `feature/zene-remixek` és a `feature/eredeti-zene` ágat ne használd.** Ezek korábbi, elvetett zenei változatok. A `feature/spd-szobak-parazs-zene` ág tartalma már benne van ebben.
 
@@ -62,7 +62,7 @@ Kézzel nézd meg, és írd le, mit láttál:
 2. **Parázs:** a csatornában és még két régióban a padló illik-e a környezethez.
 3. **Portrék:** mind a négy hőssel állva, harcban, kritikus találatnál, mérgezve, lángolva, vízzel eloltva, fagyottan, 50% és 25% élet alatt.
 4. **Halál:** mind a négy hőssel, nyílt téren és szűk folyosón is. A „Meghaltál” képernyő kb. 5 másodperc után jön, kattintásra azonnal. Új játéknál visszaáll a nagyítás.
-5. **Zene:** szólnak-e a régi zónazenék, és a Törp Király harcánál az új zene. Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
+5. **Zene:** szólnak-e a régi zónazenék (új zene még nincs). Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
 6. **FPS és memória** az 1. pont szintjein, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
 
 ## 4. Feltöltés
