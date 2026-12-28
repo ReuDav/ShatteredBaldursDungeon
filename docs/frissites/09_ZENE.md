@@ -1,5 +1,7 @@
 # Zene: az SPD zenéinek sötét remixei
 
+> **Állapot:** a 16 remix első változata nem vált be, a hangfájlok kikerültek. A játék a régi zónazenéket játssza, amíg az új zenék el nem készülnek.
+
 16 remix a Shattered Pixel Dungeon zenéiből (szerző: Lumine Thomas Haaristo). A főcímdal kimaradt, a főmenü zenéje változatlan.
 
 ## Hogyan készültek
