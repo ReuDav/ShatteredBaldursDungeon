@@ -1,48 +1,50 @@
-# Zene: remixek és a készítésük
+# Zene: a játék saját zenéje
+
+A 15 darab **eredeti szerzemény**. Egyik sem használ felvételt, dallamot vagy feldolgozást más játék zenéjéből. A kotta a `tools/zene/darabok.py` fájlban van, kézzel írva: akkordok, dallamok, pengetések, dobok, felépítés.
+
+## A darabok
+
+| Régió | Felfedezés | Feszült | Boss |
+|---|---|---|---|
+| Csatorna (d dór) | Zöld víz a boltív alatt | Valami mozog a vízben | A Nyálka ébredése |
+| Börtön (e-moll) | Rozsda és imádság | Lánccsörgés | Az árnyék pengéje |
+| Barlang (a-moll, 6/8) | Kristályok éneke | Léptek a sötétben | A gép szíve |
+| Törp város (g-moll) | Üres trónok csarnoka | Gépek a falban | A Törp Király utolsó udvara |
+| Démoni csarnok (c-moll) | Hamu hull a trónra | A falak suttognak | Ezer szem az örvényben |
+
+Minden régiónak saját dallama van. A felfedező zene elénekli, a feszült darabokra töri, a boss-zene rézfúvókkal szólaltatja meg.
 
 ## A játékban
 
-- A remixek helye: `assets/audio/remix/<név>_<a|b>.ogg`. Ha a mappa hiányzik, minden a régi zenékkel szól.
-- Nevek: `sewers`, `prison`, `caves`, `city` (törp város), `halls` (démoni csarnok), és mindháromféle hangulatban: sima, `_tense`, `_boss`.
-- Mikor melyik szól:
-  - **sima:** felfedezés,
-  - **`_tense`:** a boss előtti szinten és a boss-szinten, amíg nem kezdődik el a harc,
-  - **`_boss`:** amíg a boss életcsíkja látszik.
-- A változatot a szint száma és a seed választja. Új változat hozzáadásához elég egy `_c.ogg` fájl.
-- A remixeket a játék lemezről folyamatosan olvassa (`pygame.mixer.music`), nem tölti be egészben. Egy 6 perces szám betöltve kb. 65 MB memória lenne.
-- A főmenü zenéje változatlan. A két menüremix (`menu_a.ogg`, `menu_b.ogg`) csak meghallgatásra van, nincs bekötve.
+- Hely: `assets/audio/zene/<név>_a.ogg`. A nevek: `sewers`, `prison`, `caves`, `city`, `halls`, utánuk semmi, `_tense` vagy `_boss`.
+- Változat hozzáadásához elég egy `_b.ogg` fájl, a játék a szint és a seed alapján választ.
+- **Felfedezés:** rendes szinteken. **Feszült:** a boss előtti szinten és a boss-szinten a harc kezdetéig. **Boss:** amíg a boss életcsíkja látszik.
+- A játék lemezről olvassa a zenét, nem tölti be egészben a memóriába.
+- Ha a `zene` mappa hiányzik, a régi zónazenék szólnak. A főmenü zenéje változatlan.
 
-## Remixelés videokártya nélkül
+## Hangszerek
 
-Kell hozzá Python, `numpy` és az `ffmpeg`. A `scipy` nem kötelező, de gyorsít.
+Valódi, felvett hangszerek két közkincs (CC0) könyvtárból:
 
 ```powershell
-python tools/zene/remix.py --src "D:\zene\SPD OST Deluxe" --out zene_kimenet
+mkdir hangok; cd hangok
+git clone https://github.com/sgossner/VSCO-2-CE vsco
+git clone https://github.com/sgossner/VCSL vcsl
 ```
 
-A program lelassítja és mélyebbre hangolja a felvételt, ütemenként kiolvassa belőle az akkordokat, és ezekre új szólamokat játszik: vonósok, kórus, mély alaphang, hárfa, rézfúvók, háborús dobok. A hangszerek számítógéppel előállítottak. A darab végén túlnyúló hangok a darab elején szólnak tovább, ezért a hurok illesztése nem hallatszik.
+Lantregiszteres csembaló, strumstick, népi hárfa, pszaltérium, barokk furulyák, okarina, reneszánsz orgona, vonósok, kürt, harsona, tuba, keretdob, darbuka, nagydob, üllő, gong. A hangminták nem kerülnek a repóba.
 
-| Kapcsoló | Mire jó |
-|---|---|
-| `--style ambient/tense/boss/menu` | hangulat; alapból a fájlnév dönti el |
-| `--variant a` vagy `b` | csak az egyik változat |
-| `--loop fajl.mp3` | kész zenét vág ütemre és hurokba |
-| `--plan spd_terv.json` | a 15 szám és a menü terve az SPD nyílt forráskódjában lévő zenékhez |
+## Újrakészítés vagy módosítás
 
-## Remixelés mesterséges intelligenciával
-
-Az **ACE-Step 1.5** ingyenes, MIT licencű, saját gépen fut. NVIDIA kártya ajánlott.
-
-1. Töltsd le a windowsos csomagot: <https://github.com/ace-step/ACE-Step-1.5>
-2. Indítsd el a `start_api_server.bat` fájlt.
-3. Futtasd:
+Kell hozzá Python, `numpy`, `scipy` és `ffmpeg`.
 
 ```powershell
-python tools/zene/acestep.py --src "D:\zene\SPD OST Deluxe" --minta "D:\zene\Dwarf King remix.mp3" --out zene_ai
+python tools/zene/szerzo.py --hangok hangok --out zene_kimenet --only city_boss
 ```
 
-A `--minta` a hangzás mintája. Az `--erosseg 0.4` azt adja meg, mennyire maradjon meg az eredeti: 0.2 szabadabb, 0.6 hűbb. A kész számokat a program ütemre vágja és hurokba zárja. A jól sikerülteket nevezd át a fenti nevekre, és tedd a remix mappába.
+A dallamok így néznek ki: `g4:1.5 d4:.5 | bb4:2 a4:2`, azaz hang és hossz ütésben, az ütemek között `|`. Elírt ütemhosszt a program jelez.
 
-## Jogok
+## Egyéb eszközök
 
-A mellékelt remixek az SPD nyilvános, GPLv3 licencű forráskódjában lévő zenékből készültek. A játék nyilvános terjesztése előtt nézd meg ennek és az OST-nek a feltételeit.
+- `tools/zene/remix.py --loop fajl.mp3`: kész zenét vág ütemre és hurokba.
+- `tools/zene/acestep.py`: a helyben futó ACE-Step 1.5-öt vezérli. Csak saját vagy szabadon felhasználható zenét adj neki.

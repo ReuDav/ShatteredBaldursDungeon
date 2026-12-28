@@ -1,4 +1,4 @@
-"""Streamed remixes: choice of piece, fallback, and the remixer's loop."""
+"""The streamed score: choice of piece, fallback, loops and the written scores."""
 
 import importlib.util
 import shutil
@@ -13,7 +13,8 @@ import numpy as np
 from game import audio
 from game.audio import AudioManager
 
-TOOL = Path(__file__).resolve().parents[1] / "tools" / "zene" / "remix.py"
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools" / "zene" / "remix.py"
 
 
 def load_tool():
@@ -52,14 +53,14 @@ class TestStream(unittest.TestCase):
     def setUp(self):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)
-        (folder / "remix").mkdir()
+        (folder / "zene").mkdir()
         for name in ("sewers_a", "sewers_b", "sewers_boss_a", "city_a"):
-            (folder / "remix" / f"{name}.ogg").touch()
+            (folder / "zene" / f"{name}.ogg").touch()
         for target in (patch("game.audio._audio_dir", return_value=folder),):
             target.start()
             self.addCleanup(target.stop)
-        audio.remix_paths.cache_clear()
-        self.addCleanup(audio.remix_paths.cache_clear)
+        audio.track_paths.cache_clear()
+        self.addCleanup(audio.track_paths.cache_clear)
         self.manager = AudioManager(0.5)
         if not self.manager.enabled:
             self.skipTest("no mixer")
@@ -69,7 +70,7 @@ class TestStream(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def test_variants_moods_and_regions(self):
-        names = lambda *a: [path.stem for path in audio.remix_paths(*a)]
+        names = lambda *a: [path.stem for path in audio.track_paths(*a)]
         self.assertEqual(names("sewers"), ["sewers_a", "sewers_b"])
         self.assertEqual(names("sewers", "boss"), ["sewers_boss_a"])
         self.assertEqual(names("dwarven"), ["city_a"])
@@ -131,6 +132,47 @@ class TestRemixer(unittest.TestCase):
         steps = np.abs(np.diff(out[:, 0]))
         self.assertLessEqual(abs(out[0, 0] - out[-1, 0]), steps.max())
         self.assertLess(np.abs(out).max(), 1.0)
+
+
+@unittest.skipUnless(importlib.util.find_spec("scipy"), "scipy missing")
+class TestScores(unittest.TestCase):
+    """The pieces are written by hand: bars must add up, chords must exist."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(TOOL.parent))
+        cls.addClassCleanup(sys.path.remove, str(TOOL.parent))
+        import darabok
+        import szerzo
+        cls.pieces, cls.szerzo = darabok.PIECES, szerzo
+
+    def test_every_region_has_its_three_pieces(self):
+        names = {f"{region}{mood}_a" for region in set(audio.TRACK_NAMES.values())
+                 for mood in audio.MOODS.values()}
+        self.assertEqual(set(self.pieces), names)
+
+    def test_bars_chords_and_players_are_right(self):
+        for name, piece in self.pieces.items():
+            seconds = 0.0
+            for number, part in enumerate(piece.form):
+                bars = self.szerzo._bars(part, piece.beats)
+                span = bars[-1][0] + bars[-1][1]
+                seconds += span * 60 / piece.bpm
+                for _start, _length, chord in bars:
+                    self.szerzo.chord(chord)
+                for kind, options in part.layers:
+                    if kind == "dallam":
+                        with self.subTest(piece=name, part=number, player=options["ki"]):
+                            self.assertIn(options["ki"], self.szerzo.VOICES)
+                            notes = self.szerzo.melody(options["szoveg"], piece.beats)
+                            self.assertLessEqual(max(at + n for at, n, _ in notes), span)
+            self.assertGreater(seconds, 170, name)
+
+    def test_the_game_has_all_fifteen(self):
+        folder = ROOT / "assets" / "audio" / "zene"
+        if not folder.is_dir():
+            self.skipTest("the score is not in this checkout")
+        self.assertEqual({path.stem for path in folder.glob("*.ogg")}, set(self.pieces))
 
 
 if __name__ == "__main__":

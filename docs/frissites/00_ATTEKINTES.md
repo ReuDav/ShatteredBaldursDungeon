@@ -18,7 +18,7 @@ A `main` nem változott.
 | [05_HATIZSAK_ES_BOLT.md](05_HATIZSAK_ES_BOLT.md) | görgethető listák, felszerelés-panel |
 | [06_DOJO.md](06_DOJO.md) | edzőudvar |
 | [08_PORTREK_ES_HALAL.md](08_PORTREK_ES_HALAL.md) | élő portrék, halálanimáció |
-| [09_ZENE.md](09_ZENE.md) | remixek, remixelő eszközök |
+| [09_ZENE.md](09_ZENE.md) | a játék saját zenéje, 15 eredeti darab |
 | [../PALYAGENERALAS.md](../PALYAGENERALAS.md) | SPD-szerű alaprajz, parázs |
 | [07_OSSZEOLVASZTAS.md](07_OSSZEOLVASZTAS.md) | melyik ütközésnél mi maradt |
 | [../FREEBUFF_PROMPT.md](../FREEBUFF_PROMPT.md) | feladat a Freebuffnak |
