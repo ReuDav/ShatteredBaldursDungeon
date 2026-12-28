@@ -19,7 +19,7 @@ from game.data.items import (  # noqa: E402
     ARMORS, is_helm, item_visual, split_upgrade, upgraded_key,
 )
 from game.game import Game  # noqa: E402
-from game.render3d.horned_helmet_model import build_horned_helmet  # noqa: E402
+from game.render3d.helmet_models import horned_helmet as build_horned_helmet  # noqa: E402
 from game.render3d.models import (  # noqa: E402
     build_model, build_player_geared, build_player_parts, model_for_entity,
 )
@@ -107,33 +107,29 @@ class TestHornedHelmetGeometry(unittest.TestCase):
 
     def test_mesh_is_built_from_named_geometric_parts(self):
         ids = {part.id for part in self.mesh.parts}
-        for required in ("dome", "brow_0", "brow_4", "brow_stud", "crest_0",
-                         "crest_4", "nasal_upper", "nasal_lower",
-                         "neck_lame_0", "neck_side_l", "cheek_l", "cheek_r",
-                         "face_rim_l", "jaw_l", "horn_socket_l",
-                         "horn_l_0", "horn_l_3", "horn_r_0", "horn_r_3"):
+        for required in ("dome", "brow_band", "nasal", "ridge", "lining", "neck",
+                         "horn_l", "horn_r", "socket_l", "socket_r"):
             self.assertIn(required, ids)
         self.assertNotIn("visor", ids)
         self.assertEqual(len(self.mesh.face_parts), len(self.mesh.faces))
         self.assertTrue(all(pid in ids for pid in self.mesh.face_parts))
-        # At least 200 faces, still clean and readable (no micro-voxel cloud).
-        self.assertGreaterEqual(len(self.mesh.faces), 200)
-        self.assertLessEqual(len(self.mesh.faces), 420)
+        # Clean and readable, no micro-voxel cloud.
+        self.assertGreaterEqual(len(self.mesh.faces), 120)
+        self.assertLessEqual(len(self.mesh.faces), 260)
 
     def test_horns_are_symmetric_and_smaller_than_the_dome_rise(self):
         self.assertTrue(_mirror_ok(self.mesh.vertices))
         dome_z = [v[2] for v, pid in self._vertices_by_part("dome")]
         horn_z = [v[2] for pid, verts in self._parts()
-                  if pid.startswith("horn_")
-                  and not pid.startswith("horn_socket_") for v in verts]
+                  if pid.startswith("horn_") for v in verts]
         rise = max(horn_z) - max(dome_z)
         self.assertGreater(rise, 0.05)
         self.assertLess(rise, 0.11)
         left = sorted((round(x, 6), round(y, 6), round(z, 6))
-                      for pid, verts in self._parts() if "_l_" in pid
+                      for pid, verts in self._parts() if pid.endswith("_l")
                       for x, y, z in verts)
         right = sorted((round(-x, 6), round(y, 6), round(z, 6))
-                       for pid, verts in self._parts() if "_r_" in pid
+                       for pid, verts in self._parts() if pid.endswith("_r")
                        for x, y, z in verts)
         self.assertEqual(left, right)
 
@@ -177,13 +173,13 @@ class TestHornedHelmetGeometry(unittest.TestCase):
         self.assertLess(max(v[2] for v in self.mesh.vertices), 0.80)
 
     def test_override_can_hide_one_part_with_consistent_metadata(self):
-        mocked = {item_visual(HELM): {"parts": {"horn_l_0": {"hidden": True}}}}
+        mocked = {item_visual(HELM): {"parts": {"horn_l": {"hidden": True}}}}
         with patch("game.render3d.overrides.load_overrides", return_value=mocked):
             out = apply_overrides(item_visual(HELM), self.mesh)
         self.assertEqual(len(out.face_parts), len(out.faces))
-        self.assertEqual(len(out.faces), len(self.mesh.faces) - 12)
-        self.assertNotIn("horn_l_0", {part.id for part in out.parts})
-        self.assertTrue(all(pid != "horn_l_0" for pid in out.face_parts))
+        self.assertEqual(len(out.faces), len(self.mesh.faces) - 25)
+        self.assertNotIn("horn_l", {part.id for part in out.parts})
+        self.assertTrue(all(pid != "horn_l" for pid in out.face_parts))
 
 
 class TestHornedHelmetOnWarrior(unittest.TestCase):

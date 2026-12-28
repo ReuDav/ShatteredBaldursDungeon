@@ -468,6 +468,8 @@ SPD_EQUIVALENT: dict[str, str] = {
     # tier 2 weapons
     "wand": "mage_staff", "scimitar": "shortsword", "sickle": "shortsword", "sai": "shortsword",
     "whip": "spear", "pickaxe": "battle_axe", "bastard_sword": "sword",
+    "wakizashi": "shortsword", "light_hammer": "mace", "ninjato": "sword",
+    "poisoned_throwing_knife": "throwing_knife",
     "morning_star": "mace", "katana": "sword", "broadsword": "sword",
     "bow": "shortsword", "shortbow": "shortsword",
     "light_crossbow": "crossbow", "incendiary_dart": "dagger",
@@ -487,7 +489,10 @@ SPD_EQUIVALENT: dict[str, str] = {
     # armour, shields, helm
     "studded": "leather", "hide": "leather", "splint": "scale",
     "full_plate": "plate", "epic_armor": "plate", "horned_helmet": "leather",
-    "antler_guard_helm": "leather",
+    "antler_guard_helm": "leather", "steel_cap": "leather", "open_helm": "leather",
+    "crested_helm": "leather", "watch_helm": "leather", "winged_helm": "leather",
+    "bat_helm": "leather", "dwarven_helm": "leather", "great_helm": "leather",
+    "plumed_helm": "leather", "royal_helm": "leather",
     "buckler": "cloth", "small_shield": "leather", "medium_shield": "leather",
     "round_shield": "leather", "kite": "chain", "large_shield": "scale",
     "greatshield": "plate", "epic_shield": "plate",

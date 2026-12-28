@@ -408,19 +408,29 @@ tölthető be.
   2–3), miközben az élelem bőséges (szintenként 3 garantált étel, a ládák 80%-a
   ételt is ad, a táblákban pedig a kenyér/hús/gyümölcs dominál), és minden
   szinten garantáltan található **gyógyital** és **ellenméreg ital** is.
-- **Fegyvertár (29 fegyver):** *Kopott rövidkard*, *Tőr*, *Mérgezett tőr*
+- **Fegyvertár (67 fegyver), többek között:** *Kopott rövidkard*, *Tőr*, *Mérgezett tőr*
   (stackelhető), *Tőrkard*, *Bunkó*, *Máguspálca*, *Rövidkard*, *Kézicsatak*,
   *Lándzsa*, *Tőrkés*, *Hosszúbot*, *Kard*, *Buzogány*, *Szablya*, *Ostor*,
   *Hosszúkard*, *Csatabárd*, *Láncos buzogány*, *Rúnapenge*, *Számszeríj*,
-  *Katana*, *Nagykard*, *Háborús pöröly*, *Ívelt lándzsa*, *Nagy csatabárd*,
+  *Katana*, *Nagykard*, *Hadikalapács*, *Alabárd* (bárdfej, döfőhegy, kampó),
+  *Nagy csatabárd*, *Harci kalapács* (egykezes), *Vakizasi*, *Nindzsató*,
+  *Mérgezett hajítókés*,
   *Háborús kasza*, *Vadász íj* (újratervezett 3D modell), *Szikra-pálca*,
   *Pallos*. Mindegyik saját procedurális, több alkatrészes mesh-t kapott
   (penge/hüvely/tok, fejsze-/pörölyfej, lánc, íjtest, nyílvessző).
+  A hosszú fegyverek (rúdfegyverek, kétkezesek, hosszú íjak) a hős kezében
+  legalább a magassága kétharmadát elérik.
 - **Páncélok (6 lépcső, STR-követelménnyel):** *Vászonvért* (0 AC),
   *Keményített bőrvért* (−2), *Szegecselt bőrvért* (−3, STR 11), *Láncing*
   (−4, STR 12), *Pikkelyvért* (−5, STR 13), *Törp lemezvért* (−6, STR 15).
   A hiányzó STR minden pontja +1 AC-t ront (max +4), és a karakter 3D
   modelljén a viselt páncélréteg (vászon/szegecs/pikkely) is megjelenik.
+- **Sisakok (11 féle, mind 1 védelem, erőigény nélkül):** *Szarvas sisak*,
+  *Egyszerű acélsisak*, *Nyitott acélsisak*, *Taréjos sisak*, *Taréjos őrsisak*,
+  *Szárnyas katonasisak*, *Vörös szárnyú sisak*, *Törp szárnyas sisak*,
+  *Csöbörsisak*, *Tollforgós zárt sisak*, *Szárnyas díszsisak*. Csak a kinézetük
+  és az áruk más; a szarvas a legolcsóbb. A boltos mindig legalább három félét
+  árul, köztük a szarvast. Modellek: `game/render3d/helmet_models.py`.
 - **Pajzsok:** *Kis pajzs* (−1), *Kerek pajzs* (−2, STR 10), *Sárkánypajzs*
   (−2, STR 12), *Nagy pajzs* (−4, STR 15).
 

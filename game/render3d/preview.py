@@ -30,6 +30,7 @@ PREVIEW_SPAN = 1.05
 # distinct frame instead of ~4 times per displayed frame.
 _PREVIEW_CACHE_MAX = 512
 _PREVIEW_ANGLE_STEPS = 64
+_PREVIEW_SMOOTH = 2
 
 
 @lru_cache(maxsize=_PREVIEW_CACHE_MAX)
@@ -40,10 +41,12 @@ def _preview_surface(width: int, height: int, sprite: str, color: Color,
     mesh = build_model(sprite, color, accent)
     if not mesh.vertices or not mesh.faces:
         return None
-    surface = pygame.Surface((width, height), pygame.SRCALPHA)
-    _render_item_preview(surface, pygame.Rect(0, 0, width, height),
-                         mesh, angle, relative, enchant, slant)
-    return surface
+    # Drawn larger and scaled down, so slanted edges come out smooth.
+    k = _PREVIEW_SMOOTH
+    surface = pygame.Surface((width * k, height * k), pygame.SRCALPHA)
+    _render_item_preview(surface, pygame.Rect(0, 0, width * k, height * k),
+                         mesh, angle, relative, enchant, slant, k)
+    return pygame.transform.smoothscale(surface, (width, height))
 
 
 def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
@@ -79,7 +82,8 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
 
 def _render_item_preview(surface, rect: pygame.Rect, mesh,
                          angle: float, relative: bool,
-                         enchant: Color | None, slant: bool = False) -> None:
+                         enchant: Color | None, slant: bool = False,
+                         zoom: int = 1) -> None:
     ca, sa = math.cos(angle), math.sin(angle)
     cy, sy = math.cos(YAW), math.sin(YAW)
     cp, sp = math.cos(PITCH), math.sin(PITCH)
@@ -94,14 +98,14 @@ def _render_item_preview(surface, rect: pygame.Rect, mesh,
         depth_out = depth * cp + z * sp
         projected.append((sx, sy_screen, depth_out))
 
-    pad = 8
+    pad = 8 * zoom
     if slant:
         # Up becomes up-right; the steepness follows the shape of the box.
         turn = math.atan2(rect.width, rect.height)
         ct, st = math.cos(turn), math.sin(turn)
         projected = [(x * ct - y * st, x * st + y * ct, d)
                      for x, y, d in projected]
-        pad = 3
+        pad = 3 * zoom
     min_x = min(p[0] for p in projected)
     max_x = max(p[0] for p in projected)
     min_y = min(p[1] for p in projected)
@@ -159,7 +163,7 @@ def _render_item_preview(surface, rect: pygame.Rect, mesh,
             # shimmer band travels across the faces of the model.
             cx = sum(p[0] for p in points) / len(points)
             cy = sum(p[1] for p in points) / len(points)
-            wave = 0.5 + 0.5 * math.sin((cx + cy) * 0.09 - angle * 3.0)
+            wave = 0.5 + 0.5 * math.sin((cx + cy) * 0.09 / zoom - angle * 3.0)
             rendered = mix(rendered, tuple(enchant), 0.14 + 0.20 * wave)
         pygame.draw.polygon(surface, outline, points)
         pygame.draw.polygon(surface, rendered, points)

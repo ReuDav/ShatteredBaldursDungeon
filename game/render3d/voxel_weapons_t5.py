@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from game.render3d.forged_weapons import halberd
 from game.render3d.geometry import Mesh
 from game.render3d.voxel_weapons_t1 import (_assemble, _Grid, _mesh,
                                              _sweep)
@@ -82,25 +83,6 @@ def _war_hammer() -> Mesh:
     g.part = "crown"
     g.fill((-1, 1), (-1, 1), (39, 41), GOLD)
     return _mesh(g, 0.84, 1.0)
-
-
-def _glaive() -> Mesh:
-    """Fixed bayonet: a long straight double-edged blade socketed on a pole."""
-    g = _Grid()
-    _haft(g, 41, wraps=((25, 32),))
-    g.paint((-1, 1), (-1, 1), (36, 39), (176, 38, 32))
-    g.part = "socket"
-    g.fill((-2, 2), (-2, 2), (40, 43), STEEL_DARK)
-    # Short crossbar with raised ends stops the blade from running through.
-    g.fill((-7, 7), (-1, 1), (44, 45), GOLD)
-    g.both((6, 7), (-1, 1), (46, 47), GOLD)
-    g.part = "blade"
-    g.fill((-3, 3), 0, (46, 67), EDGE)
-    g.fill((-2, 2), 0, (68, 72), EDGE)
-    g.fill((-1, 1), 0, (73, 76), EDGE)
-    g.fill(0, 0, (77, 79), EDGE)
-    g.fill((-1, 1), (-1, 1), (46, 69), (138, 164, 182))
-    return _mesh(g, 1.00, 1.0)
 
 
 def _war_scythe() -> Mesh:
@@ -182,7 +164,7 @@ def _force_cube() -> Mesh:
 
 _RECIPES = {
     "war_hammer": _war_hammer,
-    "glaive": _glaive,
+    "glaive": halberd,
     "stone_gauntlet": _stone_gauntlet,
     "trident": _trident,
     "throwing_hammer": _throwing_hammer,

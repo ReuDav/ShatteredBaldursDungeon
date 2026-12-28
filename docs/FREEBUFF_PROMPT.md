@@ -2,7 +2,7 @@
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Az új munka két ágon van. Mindkettő a jelenlegi `main`-ből (15a1c17) indul, amelyben a korábbi teljes frissítés már benne van:
+Az új munka két ágon van. Mindkettő a jelenlegi `main`-ből (ed38f4a) épül, az új sisakok és fegyverek is benne vannak:
 
 | Ág | Mi van benne |
 |---|---|

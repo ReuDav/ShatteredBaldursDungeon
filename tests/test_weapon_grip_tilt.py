@@ -104,9 +104,26 @@ class TestTwoHandedGrip(unittest.TestCase):
                 held = build_weapon_in_hand(key, color)
                 gx, _gy, gz = _bounds(ground)
                 hx, _hy, hz = _bounds(held)
-                self.assertAlmostEqual(hz, gz * TWO_HANDED_HELD_SCALE,
-                                       delta=0.03, msg=key)
+                self.assertGreater(hz, gz * TWO_HANDED_HELD_SCALE, key)
                 self.assertGreater(hx, gx * TWO_HANDED_HELD_SCALE * 1.04, key)
+
+    def test_long_weapons_reach_two_thirds_of_the_hero(self):
+        hero = max(_bounds(build_model(f"player_{kind}"))[2]
+                   for kind in ("harcos", "varazslo", "zsivany", "koborlo"))
+        for key in (*TWO_HANDED_MELEE, "spear", "trident", "mage_staff",
+                    "longbow", "composite_longbow"):
+            with self.subTest(weapon=key):
+                held = _bounds(build_weapon_in_hand(key, WEAPONS[key].color))[2]
+                self.assertGreaterEqual(held, hero * 2.0 / 3.0)
+
+    def test_lengthening_leaves_the_lower_grip_where_the_left_hand_is(self):
+        from game.render3d.models import _LONG_HELD
+        for key in TWO_HANDED_MELEE:
+            with self.subTest(weapon=key):
+                z = two_handed_grip_delta(key)
+                marks = _LONG_HELD[key]
+                (a, na), (b, nb) = next(p for p in zip(marks, marks[1:]) if z <= p[1][0])
+                self.assertAlmostEqual(na + (z - a) * (nb - na) / (b - a), z, delta=0.02)
 
     def test_two_handed_weapon_is_clearly_bigger_than_its_one_handed_kin(self):
         pairs = (("greatsword", "longsword"), ("greataxe", "hand_axe"),

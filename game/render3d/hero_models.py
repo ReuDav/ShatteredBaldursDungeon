@@ -11,6 +11,7 @@ is: the skirt, and the class's gear on the back.  Colours come from
 from __future__ import annotations
 
 from game.render3d.armor_models import _loft, _robes, _slab, _stud
+from game.render3d.helmet_models import CLOSED
 from game.render3d.geometry import Face, Mesh, shade
 
 SKIN, SKIN_DARK = (222, 180, 140), (196, 150, 114)
@@ -42,16 +43,24 @@ def _quad(points, color, tone=1.0, glow=0.0) -> Mesh:
 
 # --- head --------------------------------------------------------------------
 
-def head(kind: str, has_helm: bool = False, bulky: bool = False) -> Mesh:
+def head(kind: str, has_helm: bool = False, bulky: bool = False,
+         closed: bool = False) -> Mesh:
     """Face plus headgear, always as two editor parts.
 
-    ``bulky`` moves the sorceress's long hair out over a suit of armour.
+    ``bulky`` moves the sorceress's long hair out over a suit of armour.  Under
+    a ``closed`` helmet only the neck is drawn: a face nobody can see would
+    shine through between the plates.
     """
     look = _LOOK.get(kind, _LOOK["harcos"])
     hair = look["hair"]
     face = Mesh()
     face.add(_loft([(0.835, 0.052, 0.052), (0.915, 0.050, 0.050)], [SKIN_DARK],
                    top=False, bottom=False))
+    if closed:
+        whole = Mesh()
+        whole.add(face)
+        whole.add(Mesh())
+        return whole
     # Skull; the band with the eyes is left open in front and tiled below.
     chin = 0.050 if kind == "varazslo" else 0.066
     # Mask, beard or stubble colours the jaw itself: a second shell laid over it
@@ -127,8 +136,7 @@ def head(kind: str, has_helm: bool = False, bulky: bool = False) -> Mesh:
     nape = _loft([(0.915, 0.086, 0.020, 0.0, 0.104),
                   (1.045, 0.126, 0.034, 0.0, 0.102)], [shade(hair, 0.86)])
     if has_helm:
-        # Only what a helmet leaves visible.
-        gear.add(nape)
+        pass                            # the helmet covers the hair and the nape
     elif kind == "varazslo":
         _sorceress_hood(gear, hair)
     elif kind == "koborlo":
@@ -454,7 +462,8 @@ def install(models) -> None:
             kind = "harcos"
         accent = accent or fallback
         armored = models._armor_builder(armor_key) is not None
-        skull = head(kind, bool(helm_key), armored)
+        skull = head(kind, bool(helm_key), armored,
+                     models.split_upgrade(helm_key or "")[0] in CLOSED)
         helm = models._helm_builder(helm_key)
         if helm is not None:
             skull.add(helm(), offset=(0.0, 0.0, 0.90))
