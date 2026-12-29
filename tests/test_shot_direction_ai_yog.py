@@ -220,7 +220,7 @@ class TestRangedProvocation(unittest.TestCase):
         self.assertLess(goblin.x, start_x - TILE * 0.4)
         self.assertTrue(goblin.statuses.has("poison") or goblin.hp < goblin.max_hp)
 
-    def test_wounded_passive_boss_wakes_and_hunts_the_hero(self):
+    def test_wounded_passive_boss_wakes_up(self):
         level, player, engine = fresh_engine(seed=17)
         tengu = Tengu(player.x + 10 * TILE, player.y, floor=10)
         tengu.hp = tengu.max_hp = 900
@@ -231,9 +231,12 @@ class TestRangedProvocation(unittest.TestCase):
         self.assertTrue(tengu.aggro)
         self.assertTrue(tengu.alerted)
         self.assertFalse(tengu.no_ai)
-        start_x = tengu.x
+        # Like SPD's Tengu he never walks: the wound makes him jump once,
+        # after that he stands and throws.
+        engine.update(0.05)
+        start = (tengu.x, tengu.y)
         run_for(engine, 0.9)
-        self.assertLess(tengu.x, start_x - TILE * 0.8)
+        self.assertEqual((tengu.x, tengu.y), start)
 
 
 class TestChasmAwareAI(unittest.TestCase):

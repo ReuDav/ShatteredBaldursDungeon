@@ -1,10 +1,10 @@
-# Feladat: pályagenerálás, parázs, élő portrék, halálanimáció és zene átvétele
+# Feladat: Tengu és Yog-Dzewa, pályagenerálás, parázs, élő portrék és halálanimáció átvétele
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Az új munka a **`feature/spd-remix-zene`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek és leírás. **Új zene még nincs benne**, mindenhol a régi zónazene szól. Ne pótold.
+Az új munka a **`feature/tengu-yog-reaktor`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek és leírás. **Új zene még nincs benne**, mindenhol a régi zónazene szól. Ne pótold.
 
-**A `feature/zene-remixek` és a `feature/eredeti-zene` ágat ne használd.** Ezek korábbi, elvetett zenei változatok. A `feature/spd-szobak-parazs-zene` ág tartalma már benne van ebben.
+**A `feature/zene-remixek` és a `feature/eredeti-zene` ágat ne használd.** Ezek korábbi, elvetett zenei változatok. A `feature/spd-szobak-parazs-zene` és a `feature/spd-remix-zene` ág tartalma már benne van ebben.
 
 A dolgod: az ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR-t nyitni és minden exe-t újraépíteni.
 
@@ -22,12 +22,12 @@ A dolgod: az ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR
 ```powershell
 git status
 git fetch origin
-git switch feature/spd-remix-zene
+git switch feature/tengu-yog-reaktor
 ```
 
 Ha a gépen van nem commitolt munka, előbb commitold a **saját** ágára. Ha a saját ágadon olyan commit van, ami nincs a `main`-ben, olvaszd be ebbe az ágba.
 
-Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `docs/frissites/09_ZENE.md`.
+Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `docs/frissites/09_ZENE.md`, `docs/frissites/10_TENGU_ES_YOG.md`.
 
 ## 2. Minden a helyén van?
 
@@ -39,6 +39,9 @@ Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `d
 | Élő portré | `game/ui/living_portrait.py`, `assets/portraits/elo.npz` | `hud._draw_portrait` |
 | Vigyor és harci arc jelei | `last_strike_time`, `last_crit_time` | `combat_engine` találatkezelése |
 | Halálanimáció | `game/render3d/hero_death.py` | `game._begin_death_show`, `_update_death_show`, `renderer3d._append_player`, `hud` |
+| Tengu harca | `game/bosses/tengu.py`, `game/core/tengu_fight.py` | `dungeon_generator` (`attach`), `world.tengu_fight`, `game._follow_changing_floor`, `game._film_tengu`, `save_txt` 26. mező |
+| Yog és az öklök | `game/bosses/yog_dzewa.py` | `combat_engine.on_projectile_hit`, `world.sight_limit` |
+| Boss modellek és hatások | `game/render3d/boss_models.py`, `boss_fx.py` | `models.py`, `scenery.py`, `renderer3d.py` |
 | Zene | `game/audio.py`, `assets/audio/zene/` | `game._update_music`, `audio.update()` minden képkockában |
 | Zenei eszközök | `tools/zene/` | parancssorból |
 
@@ -63,12 +66,14 @@ Kézzel nézd meg, és írd le, mit láttál:
 3. **Portrék:** mind a négy hőssel állva, harcban, kritikus találatnál, mérgezve, lángolva, vízzel eloltva, fagyottan, 50% és 25% élet alatt.
 4. **Halál:** mind a négy hőssel, nyílt téren és szűk folyosón is. A „Meghaltál” képernyő kb. 5 másodperc után jön, kattintásra azonnal. Új játéknál visszaáll a nagyítás.
 5. **Zene:** szólnak-e a régi zónazenék (új zene még nincs). Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
-6. **FPS és memória** az 1. pont szintjein, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
+6. **Tengu:** a cellában minden sebzés után új csapdák, és mindig van szabad út hozzá. 100 életnél bomba, fehér villanás, nyitott cella, aztán a nagy tér. Mentsd és töltsd be a harcot a cellában, az arénában és a győzelem után is.
+7. **Yog:** játssz végig egy harcot. Egy harcban csak három ököl jön, ezért több maggal nézd meg mind a hatot.
+8. **FPS és memória** az 1. pont szintjein, a 10. és a 26. szinten, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
 
 ## 4. Feltöltés
 
 ```powershell
-git push origin feature/spd-remix-zene
+git push origin feature/tengu-yog-reaktor
 ```
 
 Exe, `build/`, `dist/` és napló ne kerüljön bele. Nyiss pull requestet a `main` felé, de **ne olvaszd be**, azt én döntöm el.

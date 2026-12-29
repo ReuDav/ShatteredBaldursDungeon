@@ -32,8 +32,9 @@ class TestMeshes(unittest.TestCase):
 
     def test_registry_has_all_player_classes_and_bosses(self):
         for sprite in ("player_harcos", "player_koborlo", "player_varazslo",
-                       "player_zsivany", "goo", "yog", "fist_earth", "fist_fire",
-                       "fist_dark", "fist_hunger", "ghoul_dwarf", "pylon", "dm300"):
+                       "player_zsivany", "goo", "yog", "fist_burning",
+                       "fist_soiled", "fist_rotting", "fist_rusted",
+                       "fist_bright", "fist_dark", "ghoul_dwarf", "pylon", "dm300"):
             mesh = build_model(sprite, (180, 120, 120))
             self.assertGreater(len(mesh.vertices), 0, sprite)
             self.assertGreater(len(mesh.faces), 0, sprite)

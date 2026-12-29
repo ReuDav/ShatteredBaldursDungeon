@@ -11,7 +11,7 @@ from game.bosses.dm300 import DM300, Crystal
 from game.bosses.dwarf_king import DwarfKing
 from game.bosses.goo import Goo
 from game.bosses.tengu import Tengu
-from game.bosses.yog_dzewa import FistOfEarth, YogDzewa
+from game.bosses.yog_dzewa import SoiledFist, YogDzewa
 from game.core.dice_and_rules import (
     LEVEL_XP,
     LEVEL_XP_PER_LEVEL,
@@ -123,7 +123,7 @@ class TestEnemyXpTable(unittest.TestCase):
         self.assertEqual(Crystal(0, 0).xp, 0)
         self.assertEqual(DwarfKing(0, 0).xp, 20)
         self.assertEqual(YogDzewa(0, 0).xp, 0)
-        self.assertEqual(FistOfEarth(0, 0).xp, 12)
+        self.assertEqual(SoiledFist(0, 0).xp, 12)
 
 
 class TestKillCounter(unittest.TestCase):
@@ -143,6 +143,7 @@ class TestKillCounter(unittest.TestCase):
         engine.apply_damage(rat, 999, "physical", game.player)
         self.assertEqual(engine.kills, 1)
         self.assertEqual(game.player.total_kills, 1)
+        yog.hp, yog.phase = 90, 5           # its three fists are gone
         engine.apply_damage(yog, 9999, "physical", game.player)
         self.assertEqual(engine.kills, 2)
         self.assertEqual(game.player.total_kills, 2)

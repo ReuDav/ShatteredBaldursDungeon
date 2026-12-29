@@ -598,6 +598,8 @@ def _encode_floor_state(state: dict) -> str:
         ",".join(f"{int(tx)}:{int(ty)}:{key}" for tx, ty, key in state.get("plants") or ()),
         ",".join(f"{int(tx)}:{int(ty)}:{int(level)}:{life:.1f}"
                  for tx, ty, level, life in state.get("lotuses", ())),
+        # Field 26: how far Tengu's prison has changed.
+        str(state.get("arena") or ""),
     )
     return "FLOOR_STATE=" + ";".join(fields)
 
@@ -756,6 +758,7 @@ def _decode_floor_state(payload: str) -> dict | None:
         **({"vegetation": vegetation} if len(parts) > 18 else {}),
         **({"shop_resales": shop_resales} if len(parts) > 19 else {}),
         "raging": raging, "destroyed_walls": destroyed_walls,
+        "arena": parts[26] if len(parts) > 26 else "",
     }
 
 
@@ -1293,7 +1296,10 @@ def apply_save(game, data: SaveData) -> None:
     # because a later layout changed the masonry around that tile.
     px, py = game.player.x, game.player.y
     if not (math.isfinite(px) and math.isfinite(py)) or px < 0 or py < 0 or \
-            px >= game.level.w * TILE or py >= game.level.h * TILE:
+            px >= game.level.w * TILE or py >= game.level.h * TILE or (
+                game.level.tengu_fight is not None and not game.level.can_stand(
+                    px, py, game.player.radius)):
+        # Tengu's prison is another map after a save of an older version.
         game.level.ensure_on_floor(game.player)
     game.level.update_fov(game.player.x, game.player.y, force=True)
     game.renderer.focus(game.player)

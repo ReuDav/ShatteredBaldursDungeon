@@ -597,17 +597,11 @@ class WorldRenderer:
             pygame.draw.line(surface, (120, 50, 140), (x, y), (ex, ey), 3)
             pygame.draw.circle(surface, (180, 90, 200), (int(ex), int(ey)), 3)
 
-    def _sprite_fist_earth(self, surface, entity, x, y, r) -> None:
-        self._draw_fist(surface, entity, x, y, r, (120, 95, 60))
+    def _sprite_fist(self, surface, entity, x, y, r) -> None:
+        self._draw_fist(surface, entity, x, y, r, entity.color)
 
-    def _sprite_fist_fire(self, surface, entity, x, y, r) -> None:
-        self._draw_fist(surface, entity, x, y, r, (160, 70, 30))
-
-    def _sprite_fist_dark(self, surface, entity, x, y, r) -> None:
-        self._draw_fist(surface, entity, x, y, r, (80, 60, 130))
-
-    def _sprite_fist_hunger(self, surface, entity, x, y, r) -> None:
-        self._draw_fist(surface, entity, x, y, r, (130, 45, 65))
+    _sprite_fist_burning = _sprite_fist_soiled = _sprite_fist_rotting = _sprite_fist
+    _sprite_fist_rusted = _sprite_fist_bright = _sprite_fist_dark = _sprite_fist
 
     def _draw_fist(self, surface, entity, x, y, r, base) -> None:
         pygame.draw.circle(surface, _shade(base, 0.6), (x, y), int(r * 1.05))

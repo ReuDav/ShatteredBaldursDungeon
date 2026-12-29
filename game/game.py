@@ -71,10 +71,10 @@ from game.ui.sign_popup import SignPopup
 
 BOSS_INTROS = {
     "goo": "Goo: vízből regenerálódik. Kerüld a robbanó csapást!",
-    "tengu": "Tengu teleportál és füstbombázik. 2. fázis: csontvázak.",
+    "tengu": "Tengu a börtön végében vár. A mérgező csapdák között mindig van egy szabad út.",
     "dm300": "DM-300: ébreszd fel kék kristállyal. Törd a kristályokat, kerüld a gázt (4 HP/1,5 mp).",
     "dwarf_king": "Törp Király: ghoulokat idéz. Semmisítsd meg a tetemeket (E).",
-    "yog_dzewa": "Yog-Dzewa: lézert tölt. Oszlopok fedeznek. Öld meg a 4 öklöt!",
+    "yog_dzewa": "Yog-Dzewa: a lézer elől oszlop véd. Három ököl őrzi - csald őket távol a szemtől!",
 }
 
 GC_FROZEN = False
@@ -250,6 +250,9 @@ class Game:
         self.toast_timer = 0.0
         # Exit cutscene state (DM-300 darkness descent toward Dwarf City).
         self.cutscene: dict | None = None
+        # Tengu's bomb: zoom before the scene, and the last seen floor map.
+        self._scene_zoom: float | None = None
+        self._layout_seen: dict[int, int] = {}
         # The region cover shown while the hero changes floors.
         self.transition: FloorTransition | None = None
         # Only a running game shows it; scripted steps change floors at once.
@@ -2152,7 +2155,8 @@ class Game:
                          destination[0], destination[1], self.player.radius,
                          allow_chasm=self._ignores_chasm(),
                          avoid=frozenset((int(trap.x // TILE), int(trap.y // TILE))
-                                         for trap in self.level.traps
+                                         for traps in (self.level.traps, self._tengu_traps())
+                                         for trap in traps
                                          if trap.revealed and (trap.armed or trap.waiting)))
         if not path:
             self.log.add("Nincs járható út.", "system")
@@ -5380,7 +5384,11 @@ class Game:
                 self.player.tick_use_cooldown(dt)
             return
         self.elapsed += dt
-        self._move_player(dt)
+        if self._scene_running():
+            self.player.moving = self.player.sprinting = False
+            self._clear_path()
+        else:
+            self._move_player(dt)
         self._collect_grass_tramples()
         self._collect_floor_dewdrops()
         self._track_gear_steps()
@@ -5388,6 +5396,7 @@ class Game:
         self._update_well()
         self._update_shop()
         self.engine.update(dt)
+        self._follow_changing_floor(dt)
         if self.engine.hero_fall:
             # Thrown over the rim by his own blast wave.
             self.engine.hero_fall = False
@@ -5403,7 +5412,8 @@ class Game:
         self._collect_loot()
         self._check_transition()
         self._camera_manual = max(0.0, self._camera_manual - dt)
-        self._sync_camera(dt)
+        if not self._film_tengu(dt):
+            self._sync_camera(dt)
         self._stairs_note_cooldown = max(0.0, self._stairs_note_cooldown - dt)
         self._music_timer -= dt
         if self._music_timer <= 0.0:
@@ -6170,6 +6180,74 @@ class Game:
         self.log.add("[cutscene] Minden zárókapu a mélyben van - irányítás "
                      "visszaadva.", "system")
 
+    # ------------------------------------------------------------------
+    # Tengu's changing prison (see game.core.tengu_fight)
+    # ------------------------------------------------------------------
+    def _tengu_traps(self) -> list:
+        fight = getattr(self.level, "tengu_fight", None)
+        return fight.shown_traps(self.player) if fight is not None else []
+
+    def _scene_running(self) -> bool:
+        fight = getattr(self.level, "tengu_fight", None)
+        return fight is not None and fight.scene_running and self.player.alive
+
+    def _follow_changing_floor(self, dt: float) -> None:
+        """Another map: forget every picture and way of the old one."""
+        fight = getattr(self.level, "tengu_fight", None)
+        if fight is None:
+            return
+        if fight.layout_version != self._layout_seen.get(id(fight), 0):
+            self._layout_seen = {id(fight): fight.layout_version}
+            self._clear_path()
+            self.hover_target = None
+            self.queued_orders = []
+            self.renderer.reset_level()
+            self.renderer.camera.invalidate_context()
+            self.renderer.prewarm_level(self.level, self.player)
+        if self.engine.hero_moved:
+            self.engine.hero_moved = False
+            self._clear_path()
+            self._camera_last_hero[0] = self.player.x
+            self._camera_last_hero[1] = self.player.y
+            self.renderer.camera.snap_to(self.player.x / TILE, self.player.y / TILE)
+
+    def _film_tengu(self, dt: float) -> bool:
+        """The camera leans in on the bomb and returns after the flash."""
+        cam = self.renderer.camera
+        running = self._scene_running()
+        if running and self._scene_zoom is None:
+            self._scene_zoom = float(cam.target_distance)
+        if not running or self.level.tengu_fight.scene["phase"] == "white":
+            if self._scene_zoom is not None:
+                cam.zoom_to(self._scene_zoom, immediate=True)
+                self._scene_zoom = None
+            return False
+        scene = self.level.tengu_fight.scene
+        boss = self.level.tengu_fight.boss
+        x, y = (scene["to"] if scene["phase"] in ("fly", "fuse")
+                else (boss.x, boss.y))
+        cam.zoom_to(max(3.6, self._scene_zoom * 0.62))
+        cam.set_lookahead(0.0, 0.0)
+        cam.follow(x / TILE, y / TILE, self.level, smooth=True, snap_on_jump=False)
+        cam.update(dt)
+        return True
+
+    def _draw_flash(self) -> None:
+        """Letterbox of the scene and the white of the blinding bomb."""
+        fight = getattr(self.level, "tengu_fight", None)
+        width, height = self.canvas.get_size()
+        if fight is not None and fight.scene_running and fight.scene["phase"] != "white":
+            bar = int(height * 0.09 * min(1.0, fight.scene["t"] / 0.4))
+            self.canvas.fill((0, 0, 0), (0, 0, width, bar))
+            self.canvas.fill((0, 0, 0), (0, height - bar, width, bar))
+        alpha = self.engine.flash_alpha if self.engine is not None else 0
+        if alpha > 0:
+            sheet = self._fade_surface
+            if sheet is None or sheet.get_size() != (width, height):
+                sheet = self._fade_surface = pygame.Surface((width, height), pygame.SRCALPHA)
+            sheet.fill((*self.engine.flash[0], alpha))
+            self.canvas.blit(sheet, (0, 0))
+
     def _tick_cutscene(self, dt: float) -> None:
         cs = self.cutscene
         if cs is None:
@@ -6447,6 +6525,7 @@ class Game:
         if self.viewer_active:
             self.viewer.draw(ui, self)
         self._finish_ui_surface(ui)
+        self._draw_flash()
         fade_alpha = self._cutscene_alpha()
         if fade_alpha > 0:
             size = self.canvas.get_size()

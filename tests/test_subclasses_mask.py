@@ -90,12 +90,10 @@ class TestTenguMask(unittest.TestCase):
         self.assertEqual(item_category("tengu_mask"), "consumable")
         self.assertEqual(item_visual("tengu_mask"), "item_tengu_mask")
         mesh = build_model("item_tengu_mask", (190, 194, 204))
-        # At least 150 faces and a visibly black T bar (the eye slit).
-        self.assertGreaterEqual(len(mesh.faces), 150)
-        self.assertGreater(len(mesh.vertices), 100)
-        dark_faces = [f for f in mesh.faces
-                      if sum(f.color) < 80]
-        self.assertGreaterEqual(len(dark_faces), 75)
+        # Light, hollow, and with the same black T that Tengu wears.
+        self.assertLess(len(mesh.faces), 80)
+        self.assertGreaterEqual(sum(sum(f.color) < 80 for f in mesh.faces), 6)
+        self.assertIn((222, 232, 232), {tuple(f.color) for f in mesh.faces})
 
     def test_tengu_drops_mask_on_the_exact_death_tile(self):
         level, player, engine = fresh_engine()

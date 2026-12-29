@@ -420,6 +420,12 @@ class Level:
         # Doors start closed: they block line of sight (and the room behind
         # them) until the hero steps onto the tile and opens it.
         self.opened_doors: set[tuple[int, int]] = set()
+        # Doors a boss has bolted: nobody passes and nobody sees through.
+        self.locked_doors: set[tuple[int, int]] = set()
+        # Floor 10: the prison that changes around Tengu.
+        self.tengu_fight = None
+        # Yog-Dzewa's darkness: the hero sees no farther than this.
+        self.sight_limit: int | None = None
         # Healing well (2% per floor): a small well in a separate room that
         # restores full HP and purges every debuff once.
         self.well: tuple[float, float] | None = None
@@ -659,7 +665,8 @@ class Level:
         return tile == DOOR and (tx, ty) not in self.opened_doors
 
     def open_door(self, tx: int, ty: int) -> bool:
-        if self.tile(tx, ty) != DOOR or (tx, ty) in self.opened_doors:
+        if self.tile(tx, ty) != DOOR or (tx, ty) in self.opened_doors \
+                or (tx, ty) in self.locked_doors:
             return False
         self.opened_doors.add((tx, ty))
         return True
@@ -670,6 +677,8 @@ class Level:
     def is_solid_px(self, px: float, py: float) -> bool:
         tile = int(px // TILE), int(py // TILE)
         if tile in self.boss_gate_tiles and self.exit_locked:
+            return True
+        if tile in self.locked_doors:
             return True
         return (tile in self.solid_props or tile in self._ash_solid_props
                 or self.tile(*tile) in SOLID)
@@ -689,6 +698,8 @@ class Level:
             if (tx, ty) in self.solid_props or (tx, ty) in self._ash_solid_props:
                 return False
             if (tx, ty) in self.boss_gate_tiles and self.exit_locked:
+                return False
+            if (tx, ty) in self.locked_doors:
                 return False
             tile = self.tile(tx, ty)
             if tile not in WALKABLE and not (allow_chasm and tile == CHASM):
@@ -911,6 +922,8 @@ class Level:
                 return
         self._last_fov_pos = (px, py)
         cx, cy = int(px // TILE), int(py // TILE)
+        if self.sight_limit is not None:
+            radius = min(radius, self.sight_limit)
         # Standing in living tall grass halves the hero's vision radius (SPD
         # high grass).  Trampled grass gives no cover and no halving.
         if self.tall_grass_cover(cx, cy):
@@ -958,6 +971,8 @@ class Level:
         """Tick hazards, traps, lava and ghoul corpses.  Called by the engine."""
         player = engine.player
         self.tick_cutscene(dt, engine)
+        if self.tengu_fight is not None:
+            self.tengu_fight.update(engine, dt)
 
         # Fire spread: a burning bookshelf ignites creatures that touch it,
         # nearby vegetation and (slowly) the next shelf.  Grass burns down at
@@ -1594,6 +1609,7 @@ class Level:
             "plants": sorted((tx, ty, key) for (tx, ty), key in self.plants.items()),
             "lotuses": [(l["tx"], l["ty"], l["level"], l["life"])
                         for l in self.lotuses],
+            "arena": self.tengu_fight.saved_state() if self.tengu_fight else "",
             "well_used": bool(self.well_used),
             "shop_sold": ([index for index, entry in enumerate(self.shop["stock"])
                            if entry.get("sold")] if self.shop else []),
@@ -1778,6 +1794,10 @@ class Level:
                     self.gate_cutscene_explosions = 0
                 else:
                     self.unlock_exit()
+        if self.tengu_fight is not None:
+            self.tengu_fight.restore(
+                "won" if self.boss is not None and not self.boss.alive
+                else str(state.get("arena") or ""))
         if self.deferred_boss_key == "dm300" and self.boss_defeated:
             # The machine is gone; the gate it guarded stands open.
             self.deferred_boss_key = None

@@ -94,8 +94,10 @@ RIGS: dict[str, dict] = {
     "dwarf_king": _man("chop", side=0.185, hip=0.31, neck=0.68, shoulder=(0.24, 0.60),
                        weapon=lambda x, y, z: x < -0.325, hand=-1,
                        grip=(-0.35, 0.05, 0.34)),
-    "tengu": _man("dual", weapon=lambda x, y, z: y > 0.19 and abs(x) > 0.15,
-                  grip=(0.21, 0.19, 0.49), side=0.15, hip=0.40, neck=0.74),
+    # He hurls the star of his right hand from behind the shoulder.
+    "tengu": _man("chop", hand=-1, side=0.155, hip=0.33, neck=0.685, shoulder=(0.174, 0.65),
+                  weapon=lambda x, y, z: x < -0.16 and y > 0.165 and z < 0.55,
+                  grip=(-0.192, 0.155, 0.38)),
     "ghoul": _man("claw", bent=0.55), "zombie": _man("grab"),
     "ghoul_dwarf": _man("claw", side=0.19),
     "dwarf": _man("punch", side=0.19, hip=0.38), "succubus": _man("claw", side=0.12, neck=0.78),
@@ -129,8 +131,8 @@ RIGS: dict[str, dict] = {
     "mimic": dict(style="chomp"),
     "dm100": dict(style="zap"), "dm201": dict(style="gun"),
     "dm200": dict(style="ram"), "dm300": dict(style="stomp"),
-    "fist_earth": dict(style="fist"), "fist_fire": dict(style="fist"),
-    "fist_dark": dict(style="fist"), "fist_hunger": dict(style="fist"),
+    **{f"fist_{kind}": dict(style="fist") for kind in (
+        "burning", "soiled", "rotting", "rusted", "bright", "dark")},
 }
 # Variants keep the bones of the creature they were built from.
 RIGS["gnoll_brute"] = RIGS["armored_brute"] = RIGS["gnoll"]

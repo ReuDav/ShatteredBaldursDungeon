@@ -23,7 +23,7 @@ COVER_KINDS = frozenset(("carpet", "dais", "broken", "grass", "bookshelf", "embe
 FACING_KINDS = frozenset((
     "stairs", "stairs_up", "stairs_down", "statue", "throne", "skull_pillar",
     "hanging_cage", "yog_shrine", "sewer_exit", "ritual_banner",
-    "sewer_barrel"))
+    "sewer_barrel", "tengu_bars", "tengu_rack", "tengu_junk", "halls_spire"))
 # Everything else that hangs on or stands against a wall.  One wall side never
 # carries more than one of all these (``wall_claims``).
 _SIDES = ((0, 1), (0, -1), (1, 0), (-1, 0))

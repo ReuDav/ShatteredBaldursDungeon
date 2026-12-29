@@ -295,6 +295,8 @@ class DungeonGenerator:
         # after every loot layer so collision and rendering share its tiles
         # and no barrel can cover loot, a chest, a heap or a monster.
         self._place_floor_decor(level)
+        if boss_for(floor) == "yog_dzewa":
+            self._place_halls_spires(level)
         self._sweep_solid_decor_overlaps(level)
         self._protect_door_decor(level)
         self._secure_passages(level)
@@ -4130,6 +4132,21 @@ class DungeonGenerator:
         """Remove every solid/soft floor prop from one tile (tile unchanged)."""
         DungeonGenerator._clear_floor_props(level, {(tx, ty)})
 
+    @staticmethod
+    def _place_halls_spires(level: Level) -> None:
+        """Growths of the abyss round Yog's hall: solid, so a ray stops at them."""
+        from game.render3d.decor_placement import occupied_tiles
+        busy = occupied_tiles(level)
+        cx, cy = level.arena_room.center
+        for number, (ox, oy) in enumerate(((-20, -9), (20, -9), (-20, 9), (20, 9), (-5, -13),
+                                           (5, -13), (-5, 13), (5, 13), (-13, -5), (13, 5),
+                                           (-13, 5), (13, -5))):
+            tile = (cx + ox, cy + oy)
+            if level.tile(*tile) == FLOOR and tile not in busy:
+                level.decor_props.append(
+                    (*tile, f"halls_spire_{number % 3 + 1}", "halls_spire", 0.10))
+                level.solid_props.add(tile)
+
     def _place_floor_decor(self, level: Level) -> None:
         """Plan and mark solid floor props after every other layer."""
         from game.render3d.decor_placement import plan_floor_decor
@@ -6726,6 +6743,9 @@ class DungeonGenerator:
         level.sanitize_boss_floor()
         if not self._connected(level, level.start, level.stairs):
             return None
+        if spec.boss_key == "tengu":
+            from game.core.tengu_fight import attach
+            attach(level)
         level.update_fov(level.start[0], level.start[1], radius=10, force=True)
         return level
 
@@ -6824,6 +6844,13 @@ class DungeonGenerator:
             self._paint_blob(rng, level, arena, LAVA, (sx, sy),
                              rng.randint(45, 70), keep_clear_dx=8)
 
+        # A few shallow pools: they put out flames, and rot heals in them.
+        pools = random.Random(derive_seed(self.seed, floor) ^ 0x59067)
+        for ox, oy in ((-11, -6), (11, -6), (-11, 6), (11, 6)):
+            self._paint_blob(pools, level, arena, WATER,
+                             (cx + ox + pools.randint(-1, 1), cy + oy + pools.randint(-1, 1)),
+                             pools.randint(16, 26), keep_clear_dx=7)
+
         # Tower-high skull columns around the shrine.
         for ox, oy in ((0, -12), (0, 12), (-16, -10), (16, -10),
                        (-16, 10), (16, 10), (-16, 0), (16, 0),
@@ -6864,6 +6891,8 @@ class DungeonGenerator:
 
         # Floor 26 is a boss floor: zero chests, zero loose loot, zero traps.
         self._place_boss(level, "yog_dzewa", arena, floor)
+        from game.bosses.yog_dzewa import LOOKS
+        level.boss.accent_color = LOOKS["yog"][int(level.seed) % 3]
         level.sanitize_boss_floor()
         if not self._connected(level, level.start, level.stairs):
             return None

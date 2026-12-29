@@ -85,7 +85,7 @@ def _build_catalog() -> list[tuple[str, list[dict]]]:
     for name, cls in FIST_CLASSES.items():
         fist = cls(0.0, 0.0, 26)
         parts.append(_entry(
-            f"fist_{name}", fist.display_name, fist.fist_key, fist.color,
+            fist.fist_key, fist.display_name, fist.fist_key, fist.color,
             fist.radius,
             f"BOSS RÉSZ · {fist.max_hp} HP · AC {fist.ac} szint 26"))
     crystal = Crystal(0.0, 0.0, 0, 15)

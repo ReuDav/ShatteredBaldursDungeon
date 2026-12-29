@@ -8,7 +8,6 @@ from game.bosses.dm300 import DM300, Crystal, Pylon
 from game.bosses.dwarf_king import DwarfKing
 from game.bosses.goo import Goo
 from game.bosses.tengu import Tengu
-from game.bosses.yog_dzewa import FistOfEarth, YogDzewa
 from game.core.combat_log import CombatLog
 from game.core.entities import Entity
 from game.data.bestiary import make_monster
@@ -180,40 +179,20 @@ class TestTengu(unittest.TestCase):
         tengu = Tengu(100, 100)
         engine.level.entities.append(tengu)
         engine.player.x, engine.player.y = 1400, 1400
-        tengu.bomb_timer = 0.0
-        tengu.teleport_timer = 0.0
         for _ in range(60):
             tengu.update_boss(0.05, engine)
         self.assertFalse(tengu.alerted)
         self.assertTrue(tengu.no_ai)
-        self.assertEqual(engine.circles, [])
         self.assertEqual(tengu.phase, 1)
 
-    def test_tengu_attacks_after_it_sees_the_player(self):
+    def test_tengu_wakes_when_it_sees_the_player(self):
+        # The fight itself is covered by test_tengu_fight.
         engine = FakeEngine()
         tengu = Tengu(100, 100)
         engine.level.entities.append(tengu)
-        tengu.bomb_timer = 0.0
         tengu.update_boss(0.05, engine)
         self.assertTrue(tengu.alerted)
         self.assertFalse(tengu.no_ai)
-        self.assertTrue(any("füstbomb" in circle.label.lower()
-                            for circle in engine.circles))
-
-    def test_phase_two_summons_and_bombs(self):
-        engine = FakeEngine()
-        tengu = Tengu(100, 100)
-        engine.level.entities.append(tengu)
-        tengu.hp = int(tengu.max_hp * 0.4)
-        tengu.bomb_timer = 0.0
-        tengu.teleport_timer = 0.0
-        tengu.update_boss(0.02, engine)
-        self.assertEqual(tengu.phase, 2)
-        skeletons = [e for e in engine.level.entities
-                     if getattr(e, "template_key", "") == "skeleton"]
-        self.assertEqual(len(skeletons), 2)
-        self.assertGreaterEqual(len(engine.circles), 4)
-        self.assertEqual(len(engine.level.traps), 3)
 
 
 class TestDM300(unittest.TestCase):
@@ -458,50 +437,6 @@ class TestDwarfKing(unittest.TestCase):
                 self.assertLessEqual(sum(self._count(engine))
                                      + len(king.summon_omens), 4)
                 self.assertLessEqual(len(king.life_links), 2)
-
-
-class TestYogDzewa(unittest.TestCase):
-    def test_four_thresholds_spawn_four_fists(self):
-        engine = FakeEngine()
-        engine.level.floor = 26
-        yog = YogDzewa(500, 500)
-        engine.level.entities.append(yog)
-        for ratio in (0.70, 0.45, 0.20, 0.10):
-            yog.hp = int(yog.max_hp * ratio)
-            yog.check_thresholds(engine)
-        self.assertEqual(len(yog.spawned), 4)
-        self.assertEqual(len(yog.fists), 4)
-        self.assertAlmostEqual(yog.damage_multiplier(), 0.15)
-
-    def test_shield_drops_when_fists_die(self):
-        engine = FakeEngine()
-        yog = YogDzewa(500, 500)
-        engine.level.entities.append(yog)
-        yog.hp = int(yog.max_hp * 0.7)
-        yog.update_boss(0.01, engine)
-        self.assertEqual(len(yog.fists), 1)
-        self.assertAlmostEqual(yog.damage_multiplier(), 0.15)
-        yog.fists[0].alive = False
-        yog.update_boss(0.01, engine)
-        self.assertAlmostEqual(yog.damage_multiplier(), 1.0)
-        self.assertTrue(any("védtelen" in entry.text for entry in engine.log.entries))
-
-    def test_laser_is_telegraphed(self):
-        engine = FakeEngine()
-        yog = YogDzewa(500, 500)
-        engine.level.entities.append(yog)
-        yog.laser_timer = 0.0
-        yog.update_boss(0.01, engine)
-        self.assertGreaterEqual(len(engine.beams), 1)
-        self.assertIn("lézer", engine.beams[0].label.lower())
-
-    def test_fist_patterns(self):
-        engine = FakeEngine()
-        fist = FistOfEarth(100, 100)
-        engine.level.entities.append(fist)
-        fist.pattern(engine)
-        self.assertEqual(len(engine.circles), 1)
-        self.assertIn("földrengés", engine.circles[0].label.lower())
 
 
 if __name__ == "__main__":

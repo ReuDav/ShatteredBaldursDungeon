@@ -318,6 +318,7 @@ def plan_floor_decor(level, needs_pot: bool = False) -> list[tuple[int, int, str
 def _draw_planned(renderer, faces, level, kinds: set[str]) -> None:
     """Draw the planned solid decor props matching ``kinds``."""
     from game.render3d.boss_decor_props import build_boss_decor_prop
+    from game.render3d import boss_models
     from game.render3d.decor_props import build_decor_prop
 
     props = getattr(level, "decor_props", None)
@@ -329,7 +330,9 @@ def _draw_planned(renderer, faces, level, kinds: set[str]) -> None:
             continue
         mesh = cache.get(mesh_key)
         if mesh is None:
-            if mesh_key.startswith("boss_decor_"):
+            if mesh_key in boss_models.PROPS:
+                mesh = boss_models.prop(mesh_key)
+            elif mesh_key.startswith("boss_decor_"):
                 mesh = build_boss_decor_prop(mesh_key)
             else:
                 mesh = build_decor_prop(mesh_key)
@@ -357,7 +360,8 @@ def place_region_decors(renderer, faces, level) -> None:
     """Chosen variants of the 7 SPD region decorations, by biome."""
     _draw_planned(renderer, faces, level,
                   {"alchemy_pot", "sewer_pipe", "stalagmite", "mine_boulder",
-                   "hanging_cage", "flaming_brazier", "ritual_banner"})
+                   "hanging_cage", "flaming_brazier", "ritual_banner",
+                   "tengu_bars", "tengu_rack", "tengu_junk", "halls_spire"})
 
 
 def plan_regional_signs(level) -> list[dict]:

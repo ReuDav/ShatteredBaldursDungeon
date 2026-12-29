@@ -1,4 +1,4 @@
-"""Isolated draft for the dwarf king and Yog fists.
+"""Surface details of the Dwarf King.
 
 The first editable parts come from the original builder, unchanged and in the
 original order. Surface details are appended in groups. The original builders
@@ -9,14 +9,6 @@ from __future__ import annotations
 
 from game.render3d.geometry import Color, Face, Mesh, box, shade, sphere
 from game.render3d.detail_kit import loft, slab
-
-
-FIST_BASES = {
-    "earth": (132, 104, 66),
-    "fire": (176, 74, 32),
-    "dark": (92, 66, 142),
-    "hunger": (146, 50, 70),
-}
 
 
 def _flat(mesh: Mesh, points, color: Color) -> None:
@@ -115,100 +107,3 @@ def build_dwarf_king(color: Color, accent: Color | None = None, *, base_builder=
             _box(hammer, .018, .012, .018, shade(gold, 1.08), x, -.154, z)
     mesh.add(hammer)
     return mesh
-
-
-def build_fist(base: Color, kind: str | None = None, *, base_builder=None) -> Mesh:
-    """Original fist plus contained surface cues; base is the registry hue.
-
-    kind is explicit in registry wrappers; when omitted, known palette colors
-    infer it. Unknown colors use the earth-style markings.
-    """
-    if base_builder is None:
-        from game.render3d.models import _build_fist as base_builder
-    if kind is None:
-        kind = next((key for key, c in FIST_BASES.items() if tuple(base) == c), "earth")
-    if kind not in FIST_BASES:
-        raise ValueError("unknown Yog fist kind: " + kind)
-    original = base_builder(base)
-    mesh = Mesh()
-    # Rebuild the palm and four knuckles at their original editor IDs and
-    # pivots. Clipped corners and tapered palm planes make the hand read less
-    # like one cube without changing its dimensions or colour family.
-    palm = loft([(.20,.425,.325),(.31,.47,.36),(.49,.475,.375),
-                 (.72,.465,.37),(.87,.435,.35),(.95,.37,.30)],
-                base,sides=8,tones=(.82,.94,1.0,1.04,1.08))
-    for i, part in enumerate(original.parts):
-        geometry = part.mesh
-        if i == 0:
-            geometry = palm
-        elif 1 <= i <= 4:
-            geometry = slab((0,0,.28),.19,.20,.24,shade(base,1.18),bevel=.04)
-        elif i == 5:
-            geometry = slab((0,0,.49),.20,.22,.30,shade(base,.8),bevel=.04)
-        mesh.add(geometry, offset=part.offset, scale=part.scale)
-
-    # Four articulated, flat facets over the original forward knuckle boxes.
-    knuckles = Mesh()
-    for i in range(4):
-        x = -.30 + i*.20
-        _box(knuckles, .145, .012, .025, shade(base, .74), x, -.506, .22)
-        _box(knuckles, .145, .012, .018, shade(base, 1.30), x, -.506, .34)
-        _box(knuckles, .018, .014, .065, shade(base, .88), x-.060, -.510, .25)
-        _box(knuckles, .018, .014, .065, shade(base, .88), x+.060, -.510, .25)
-    mesh.add(knuckles)
-
-    # Fist back: shallow strokes on the existing top and front faces. Each
-    # element has its own restrained visual language without extra silhouette.
-    detail = Mesh()
-    if kind == "earth":
-        tone = shade(base, .61)
-        lines = [(-.39,-.19,-.15,.04), (-.15,.04,-.25,.22),
-                 (-.15,.04,.04,.17), (.05,.16,.27,.28),
-                 (.28,-.27,.17,-.09)]
-    elif kind == "fire":
-        tone = (244, 151, 54)
-        lines = [(-.38,-.25,-.27,-.10), (-.27,-.10,-.32,.07),
-                 (-.05,-.30,.05,-.10), (.05,-.10,-.01,.08),
-                 (.22,-.25,.31,-.07), (.31,-.07,.24,.10)]
-    elif kind == "dark":
-        tone = shade(base, .55)
-        lines = [(-.36,-.20,-.14,.05), (-.29,-.23,-.08,.01),
-                 (-.01,-.22,.18,.02), (.06,-.24,.25,0),
-                 (.23,.05,.39,.24)]
-    else:  # hunger: furrowed flesh, not a new mouth or teeth
-        tone = shade(base, .57)
-        lines = [(-.37,-.18,-.15,-.05), (-.36,-.08,-.15,.05),
-                 (-.05,-.20,.14,-.08), (-.04,-.08,.15,.04),
-                 (.20,-.12,.39,.02), (.20,-.02,.37,.12)]
-    for x0,y0,x1,y1 in lines:
-        # Keep the pattern inside the smaller flat top of the tapered palm.
-        x0,y0,x1,y1=(v*.62 for v in (x0,y0,x1,y1))
-        dx,dy=x1-x0,y1-y0
-        length=(dx*dx+dy*dy)**.5 or 1
-        wx,wy=-dy/length*.008,dx/length*.008
-        _flat(detail, [(x0-wx,y0-wy,.951),(x1-wx,y1-wy,.951),
-                       (x1+wx,y1+wy,.951),(x0+wx,y0+wy,.951)], tone)
-    mesh.add(detail)
-
-    # One facet belongs to the existing side thumb; the original pale sphere
-    # is left untouched rather than inventing an eye or another object.
-    thumb = Mesh()
-    _box(thumb,.008,.15,.018,shade(base,1.13),.583,0.,.48)
-    mesh.add(thumb)
-    return mesh
-
-
-def build_fist_earth(color: Color, accent: Color | None = None, *, base_builder=None) -> Mesh:
-    return build_fist(FIST_BASES['earth'], 'earth', base_builder=base_builder)
-
-
-def build_fist_fire(color: Color, accent: Color | None = None, *, base_builder=None) -> Mesh:
-    return build_fist(FIST_BASES['fire'], 'fire', base_builder=base_builder)
-
-
-def build_fist_dark(color: Color, accent: Color | None = None, *, base_builder=None) -> Mesh:
-    return build_fist(FIST_BASES['dark'], 'dark', base_builder=base_builder)
-
-
-def build_fist_hunger(color: Color, accent: Color | None = None, *, base_builder=None) -> Mesh:
-    return build_fist(FIST_BASES['hunger'], 'hunger', base_builder=base_builder)

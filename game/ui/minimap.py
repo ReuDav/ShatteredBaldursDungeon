@@ -510,12 +510,14 @@ class Minimap:
         mind_vision = player.statuses.has("mind_vision")
         boss = level.boss
         if boss is not None and getattr(boss, "alive", False) \
+                and not getattr(boss, "concealed", False) \
                 and (mind_vision or (int(boss.x // 32), int(boss.y // 32)) in level.visible):
             bx, by = map_px(boss.x, boss.y)
             pygame.draw.circle(surface, (220, 80, 220), (bx, by), 5)
             pygame.draw.circle(surface, (255, 200, 255), (bx, by), 5, 1)
         for entity in level.entities:
-            if entity is player or not entity.alive:
+            if entity is player or not entity.alive \
+                    or getattr(entity, "concealed", False):
                 continue
             # Only creatures currently in line of sight: remembered positions
             # would leak enemy rings through the fog of war.  Mind Vision is

@@ -136,7 +136,8 @@ class TestCreatureModelCoverage(unittest.TestCase):
 
     def test_bosses_and_npcs_have_models(self):
         for sprite in ("goo", "tengu", "dm300", "dwarf_king", "yog",
-                       "fist_earth", "fist_fire", "fist_dark", "fist_hunger",
+                       "fist_burning", "fist_soiled", "fist_rotting",
+                       "fist_rusted", "fist_bright", "fist_dark",
                        "shopkeeper", "pylon", "crawler", "cultist", "evoker",
                        "spider", "skeleton", "bat", "demon", "hellhound"):
             with self.subTest(sprite=sprite):

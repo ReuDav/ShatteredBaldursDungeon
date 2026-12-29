@@ -54,7 +54,7 @@ from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
-from game.render3d import ability_fx, enemy_anim, hero_anim
+from game.render3d import ability_fx, boss_fx, enemy_anim, hero_anim
 from game.render3d import regional_assets as RA
 from game.render3d import weapon_pose as weapon_fx
 from game.render3d import whip as whip_fx
@@ -178,8 +178,8 @@ def hero_yaw(facing: tuple[float, float]) -> float:
 # A handful of legacy builders are deliberately kept in their original local
 # axes so editor part transforms remain valid. Turn those meshes at render time.
 _ENTITY_FORWARD_NEG_Y = frozenset(('sheep', 'succubus', 'dm100', 'dm300', 'dwarf_king',
-                                   'yog', 'fist_earth', 'fist_fire',
-                                   'fist_dark', 'fist_hunger'))
+                                   'yog', 'fist_burning', 'fist_soiled', 'fist_rotting',
+                                   'fist_rusted', 'fist_bright', 'fist_dark'))
 _ENTITY_FORWARD_POS_X = frozenset(('dm200', 'dm201'))
 
 
@@ -2535,6 +2535,7 @@ class Renderer3D:
         self._draw_dm300_electric(surface, level, engine)
         self._draw_summon_omens(surface, level)
         self._draw_mind_vision(surface, level, player)
+        boss_fx.draw(self, surface, level)
         ability_fx.draw(self, surface, level, engine, self._streaks)
         self._draw_ground_effects(surface, level, engine)
         self._draw_descent_darkness(surface, level, player)
@@ -3229,7 +3230,8 @@ class Renderer3D:
         for tx, ty in broken:
             tile = (tx, ty)
             previous = buckets.get(tile, [])
-            kept = [face for face in previous if face.kind != "wall"]
+            # A dried-up pool loses its water sheet as well.
+            kept = [face for face in previous if face.kind not in ("wall", "water")]
             built = []
             current = level.tile(tx, ty)
             if current == FLOOR:
@@ -4348,7 +4350,8 @@ class Renderer3D:
                               else (player.x / TILE, player.y / TILE))
         batch: dict[bool, list] = {True: [], False: []}
         for entity in level.entities:
-            if not entity.alive or entity is player:
+            if not entity.alive or entity is player \
+                    or getattr(entity, "concealed", False):
                 continue
             # Active room: every enemy in it is full detail.  Discovered
             # areas outside the room or behind shadows: low-res coarse LOD
@@ -4374,6 +4377,7 @@ class Renderer3D:
             self._frame_groups.append((start, len(faces)))
         start = len(faces)
         ability_fx.add_faces(self, level, self._engine, faces)
+        boss_fx.add_faces(self, faces, level, lights, fog)
         if len(faces) > start:
             self._frame_groups.append((start, len(faces)))
 
@@ -5471,7 +5475,8 @@ class Renderer3D:
         camera = self.camera
         camera._ensure()
         groups = {True: [], False: []}          # by visibility
-        for trap in level.traps:
+        fight = getattr(level, "tengu_fight", None)
+        for trap in (*level.traps, *(fight.shown_traps(player) if fight else ())):
             tile = (int(trap.x // TILE), int(trap.y // TILE))
             active = self._tile_is_active(tile)
             if not active and not self._tile_is_discovered(level, tile):
@@ -5501,6 +5506,7 @@ class Renderer3D:
     def _paint_traps(self, faces, traps, active: bool, lights, fog) -> None:
         """All traps of one visibility in a single pass."""
         from game.data.traps import REGION_FRAMES, TRAP_TYPES, TRAP_YAW, trap_color
+        from game.render3d.boss_models import dart_trap
         from game.render3d.trap_models import FRAME_FACES
 
         # The geometry only changes when a trap comes in sight or is found.
@@ -5509,7 +5515,9 @@ class Renderer3D:
         if cached is None or cached[0] != key:
             pieces = []
             for trap, lift, _dim, _glow in traps:
-                mesh = build_model(f"trap_{trap.key}", trap_color(trap.key))
+                look = getattr(trap, "tengu_look", None)
+                mesh = dart_trap(look) if look is not None else \
+                    build_model(f"trap_{trap.key}", trap_color(trap.key))
                 # A per-trap yaw derived from the key and its tile keeps a room
                 # of identical mechanisms from looking stamped.
                 tx, ty = int(trap.x / TILE), int(trap.y / TILE)
@@ -5517,7 +5525,7 @@ class Renderer3D:
                 ca, sa = math.cos(yaw), math.sin(yaw)
                 turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
                 verts, corners, counts, normals, centers, colors, glow = _mesh_arrays(mesh)
-                if trap.key in TRAP_TYPES:
+                if look is None and trap.key in TRAP_TYPES:
                     # The frame is made of what the region builds with.
                     stone, share = REGION_FRAMES[self._static_level.zone.key]
                     colors = colors.copy()
@@ -6117,7 +6125,9 @@ class Renderer3D:
                     pygame.draw.lines(surface, color, True, inner, 1)
 
         for beam in engine.beams:
-            if not level.is_visible_px(beam.x, beam.y):
+            # The death ray warns even when its eye is lost in the dark.
+            if not level.is_visible_px(beam.x, beam.y) \
+                    and not getattr(beam.source, "final_boss", False):
                 continue
             start = self.camera.project((beam.x / TILE, beam.y / TILE, 0.18))
             end = self.camera.project((beam.end[0] / TILE, beam.end[1] / TILE, 0.18))
@@ -6971,7 +6981,8 @@ class Renderer3D:
 
     def _draw_entity_bars(self, surface, level, player) -> None:
         for entity in level.entities:
-            if not entity.alive or entity is player:
+            if not entity.alive or entity is player \
+                    or getattr(entity, "concealed", False):
                 continue
             if getattr(entity, "pumping", False):
                 # The Goo's danger mark: "!!!" above the swelling body.
