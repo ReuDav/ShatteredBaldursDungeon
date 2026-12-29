@@ -41,7 +41,7 @@ Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `d
 | Halálanimáció | `game/render3d/hero_death.py` | `game._begin_death_show`, `_update_death_show`, `renderer3d._append_player`, `hud` |
 | Tengu harca | `game/bosses/tengu.py`, `game/core/tengu_fight.py` | `dungeon_generator` (`attach`), `world.tengu_fight`, `game._follow_changing_floor`, `game._film_tengu`, `save_txt` 26. mező |
 | Yog és az öklök | `game/bosses/yog_dzewa.py` | `combat_engine.on_projectile_hit`, `world.sight_limit` |
-| Boss modellek és hatások | `game/render3d/boss_models.py`, `boss_fx.py` | `models.py`, `scenery.py`, `renderer3d.py` |
+| Boss modellek és hatások | `game/render3d/boss_models.py`, `boss_fx.py`, `fist_fx.py` | `models.py`, `scenery.py`, `renderer3d.py` |
 | Zene | `game/audio.py`, `assets/audio/zene/` | `game._update_music`, `audio.update()` minden képkockában |
 | Zenei eszközök | `tools/zene/` | parancssorból |
 
@@ -67,7 +67,7 @@ Kézzel nézd meg, és írd le, mit láttál:
 4. **Halál:** mind a négy hőssel, nyílt téren és szűk folyosón is. A „Meghaltál” képernyő kb. 5 másodperc után jön, kattintásra azonnal. Új játéknál visszaáll a nagyítás.
 5. **Zene:** szólnak-e a régi zónazenék (új zene még nincs). Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
 6. **Tengu:** a cellában minden sebzés után új csapdák, és mindig van szabad út hozzá. 100 életnél bomba, fehér villanás, nyitott cella, aztán a nagy tér. Mentsd és töltsd be a harcot a cellában, az arénában és a győzelem után is.
-7. **Yog:** játssz végig egy harcot. Egy harcban csak három ököl jön, ezért több maggal nézd meg mind a hatot.
+7. **Yog:** játssz végig egy harcot. Egy harcban csak három ököl jön, ezért több maggal nézd meg mind a hatot, az effektjeikkel együtt. A szem színe fázisonként zöld, narancs, lila, 100 életnél vörös, és mindig a hőst nézi.
 8. **FPS és memória** az 1. pont szintjein, a 10. és a 26. szinten, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
 
 ## 4. Feltöltés

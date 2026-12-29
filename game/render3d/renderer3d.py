@@ -54,7 +54,7 @@ from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
-from game.render3d import ability_fx, boss_fx, enemy_anim, hero_anim
+from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, hero_anim
 from game.render3d import regional_assets as RA
 from game.render3d import weapon_pose as weapon_fx
 from game.render3d import whip as whip_fx
@@ -2536,6 +2536,7 @@ class Renderer3D:
         self._draw_summon_omens(surface, level)
         self._draw_mind_vision(surface, level, player)
         boss_fx.draw(self, surface, level)
+        fist_fx.draw(self, surface, level)
         ability_fx.draw(self, surface, level, engine, self._streaks)
         self._draw_ground_effects(surface, level, engine)
         self._draw_descent_darkness(surface, level, player)
@@ -4156,6 +4157,10 @@ class Renderer3D:
                     (int(boss.x // TILE), int(boss.y // TILE)) in level.explored:
                 lights.append(Light(boss.x / TILE, boss.y / TILE, 1.4, 0.9, 8.0,
                                     getattr(boss, "color", (220, 130, 220))))
+            for fist in fist_fx.fists_of(level):
+                if fist.kind in fist_fx.GLOW:
+                    glow, power, reach = fist_fx.GLOW[fist.kind]
+                    lights.append(Light(fist.x / TILE, fist.y / TILE, 1.0, power, reach, glow))
         # Burning shelves and grass cast a small, warm local light.
         fire_lights: list[Light] = []
         for shelf in getattr(level, "bookshelves", ()):

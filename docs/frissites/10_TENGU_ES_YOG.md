@@ -45,7 +45,15 @@ A régi `FistOfEarth`, `FistOfFire`, `FistOfDark` és `FistOfHunger` osztály me
 
 ## Modellek
 
-Mindegyikből három változat van, a pálya magja dönt. A változat az `accent_color` mezőben utazik.
+Mindegyikből három változat van, az `accent_color` mező hordozza. A kiválasztottak:
+
+- **Tengu:** mindig a piros szalagos (`OUTFITS[0]`).
+- **Yog szeme:** fázisonként vált: zöld, narancs (700-tól), lila (400-tól), vörös (100-tól). A táblázat: `EYE_OF_PHASE`. A szem mindig a hős felé fordul.
+- **Öklök:** a `CHOSEN` táblázat változata, amelynek a színei a legközelebb állnak egymáshoz.
+- **Villámkristály:** mindhárom forma világoskék.
+- **Díszítő elemek, rács, bomba, csapda:** mindhárom változat szerepel.
+
+**Effektek:** `game/render3d/fist_fx.py` (láng, parázs, fű, levelek, gáz, nyálka, legyek, rozsda, szikra, fénysugarak, csillagok, árnyék) és `boss_fx._sparks` (a kristály ívei és szikrái). Csak látvány, az órából számolja, állapotot nem tárol. Egy ököl effektje a helyettesítő pygame-mel 0,5–1,4 ms képkockánként. 34 képpontnál kisebb csempénél feleződik a részecskék száma.
 
 Tengu, Yog, a hat ököl, bomba, villámkristály, mérgező csapda (63 helyett 21–37 lap, mert több tucat van belőle), cellarács, törött rács, fegyverállvány, törmelék, a Yog-terem tüskéi. A leeső Tengu-maszk ugyanaz, mint amit Tengu visel (390 helyett 55 lap, belül üreges).
 

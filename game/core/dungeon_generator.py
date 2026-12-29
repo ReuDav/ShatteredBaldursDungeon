@@ -6891,8 +6891,6 @@ class DungeonGenerator:
 
         # Floor 26 is a boss floor: zero chests, zero loose loot, zero traps.
         self._place_boss(level, "yog_dzewa", arena, floor)
-        from game.bosses.yog_dzewa import LOOKS
-        level.boss.accent_color = LOOKS["yog"][int(level.seed) % 3]
         level.sanitize_boss_floor()
         if not self._connected(level, level.start, level.stairs):
             return None

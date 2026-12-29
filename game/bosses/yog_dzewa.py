@@ -25,7 +25,7 @@ from game.data.traps import trap_color
 
 #: Accent colours that pick one of three looks (see render3d.boss_models).
 LOOKS = {
-    "yog": ((88, 66, 104), (150, 74, 30), (58, 104, 74)),
+    "yog": ((44, 158, 78), (214, 104, 26), (128, 62, 178), (206, 20, 26)),
     "burning": ((255, 214, 70), (255, 120, 40), (250, 240, 150)),
     "soiled": ((96, 150, 52), (150, 122, 60), (176, 60, 60)),
     "rotting": ((206, 200, 160), (110, 150, 50), (150, 80, 110)),
@@ -33,6 +33,11 @@ LOOKS = {
     "bright": ((255, 226, 120), (150, 214, 255), (255, 170, 210)),
     "dark": ((170, 70, 230), (90, 220, 170), (230, 70, 90)),
 }
+
+#: The look each fist comes in: the one whose colours lie closest together.
+CHOSEN = {"burning": 0, "soiled": 0, "rotting": 0, "rusted": 1, "bright": 0, "dark": 0}
+#: The eye by phase: green, orange, violet and, from 100 health down, red.
+EYE_OF_PHASE = (0, 0, 1, 2, 3, 3)
 
 #: Within this many tiles of the eye nothing hurts a fist.
 WARD_TILES = 4.0
@@ -528,6 +533,22 @@ class YogDzewa(Boss):
         if self.phase == 0:
             self.phase = 1 + sum(self.hp < mark for mark in self.thresholds)
 
+    def _colour_eye(self, engine) -> None:
+        """Every phase has its own iris; it flares up when it changes."""
+        colour = LOOKS["yog"][EYE_OF_PHASE[min(5, self.phase)]]
+        if self.accent_color != colour:
+            self.accent_color = colour
+            engine.add_burst(self.x, self.y, tuple(min(255, c * 2) for c in colour),
+                             life=1.0, radius=2.2)
+
+    def _watch(self, player, dt: float) -> None:
+        """The eye rolls after the hero, so its iris is always seen."""
+        now = math.atan2(self.facing[1], self.facing[0])
+        goal = math.atan2(player.y - self.y, player.x - self.x)
+        turn = (goal - now + math.pi) % math.tau - math.pi
+        now += max(-3.0 * dt, min(3.0 * dt, turn))
+        self.facing = (math.cos(now), math.sin(now))
+
     # --- fists ---------------------------------------------------------------
     def _next_fist(self, engine) -> str:
         if not self.order:
@@ -553,7 +574,7 @@ class YogDzewa(Boss):
                 break
         x, y = spot or level.nearest_walkable(self.x, self.y, rng=engine.rng)
         fist = FIST_CLASSES[kind](x, y, level.floor, owner=self,
-                                  variant=engine.rng.randrange(3))
+                                  variant=CHOSEN[kind])
         fist.engine = engine
         engine.spawn_entity(fist)
         self.fists.append(fist)
@@ -590,6 +611,8 @@ class YogDzewa(Boss):
                 return
             self._read_phase()
             engine.log.add("Yog-Dzewa: A remény elhagyott…", "boss")
+        self._colour_eye(engine)
+        self._watch(engine.player, dt)
         self.gloom = max(0.0, self.gloom - dt)
         sight = self.SIGHT[min(5, self.phase)] - (2 if self.gloom > 0.0 else 0)
         level = engine.level

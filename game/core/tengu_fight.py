@@ -107,7 +107,7 @@ class TenguFight:
         self.layout_version = 0
         self.layout = "start"
         boss.fight = self
-        boss.accent_color = OUTFITS[int(level.seed) % 3]
+        boss.accent_color = OUTFITS[0]      # the red sash
         boss.concealed = True
 
     # --- queries ---------------------------------------------------------

@@ -231,9 +231,10 @@ def mask_item() -> Mesh:
 # ---------------------------------------------------------------------------
 @lru_cache(maxsize=8)
 def yog(variant: int = 0) -> Mesh:
+    """One eye in four colours: only the iris differs, so it can change in a fight."""
     iris = VARIANTS["yog"][variant]
     white, blood, flesh = (238, 236, 236), (206, 18, 18), (128, 14, 18)
-    rng = random.Random(41 + variant)
+    rng = random.Random(41)
     kit = Kit()
     sides, radius, cz = 16, 0.74, 0.86
     # Rings run from the pupil (-Y) to the back of the ball.
@@ -255,7 +256,7 @@ def yog(variant: int = 0) -> Mesh:
                 color = tones[ring]
                 if ring in (2, 3) and i % 2:
                     color = shade(color, 0.82)
-                glow = 0.35 if ring in (2, 3) else 0.0
+                glow = (0.7 if variant == 3 else 0.35) if ring in (2, 3) else 0.0
             else:
                 height = math.sin(TAU * (i + 0.5) / sides)
                 color = shade(white, 0.92 + 0.08 * height)
@@ -290,7 +291,7 @@ def yog(variant: int = 0) -> Mesh:
              lambda ring, side: shade(flesh, 0.82 + 0.16 * ((side * 7 + ring * 3) % 4)), 14)
     kit.part()
     # Roots crawl out over the floor and fork.
-    count = 11 + variant
+    count = 11
     for index in range(count):
         a = TAU * (index + rng.uniform(-0.2, 0.2)) / count
         reach = 1.25 if index == 0 else rng.uniform(1.02, 1.24)
@@ -305,8 +306,8 @@ def yog(variant: int = 0) -> Mesh:
               [blood, shade(blood, 0.86), shade(blood, 0.7)], sides=5)
         kit.part()
     # Feelers rise behind the ball and bend over it.
-    for index in range(4 + variant):
-        a = TAU * (0.06 + 0.38 * (index + 0.5) / (4 + variant))
+    for index in range(4):
+        a = TAU * (0.06 + 0.38 * (index + 0.5) / 4)
         x, y = math.cos(a) * 0.98, math.sin(a) * 0.98
         tall = rng.uniform(0.85, 1.35)
         _limb(kit, [(x, y, 0.02), (x * 1.08, y * 1.08, tall * 0.55),
@@ -561,7 +562,7 @@ def dart_trap(variant: int = 0) -> Mesh:
 @lru_cache(maxsize=8)
 def crystal(variant: int = 0) -> Mesh:
     """Lightning crystal in an iron foot; a relative of DM-300's."""
-    blue = ((110, 190, 255), (140, 150, 255), (110, 236, 226))[variant]
+    blue = ((150, 222, 255), (166, 230, 255), (140, 214, 255))[variant]
     kit = Kit()
     prongs = 3 + variant
     kit.loft([(0.0, 0.20), (0.05, 0.17)], [IRON], 8)

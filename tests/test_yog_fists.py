@@ -96,6 +96,30 @@ class TestTheEye(unittest.TestCase):
             self.assertEqual(eye.phase, phase, hp)
 
 
+    def test_the_iris_shows_the_phase_and_follows_the_hero(self):
+        green, orange, violet, red = Y.LOOKS["yog"]
+        for hp, colour in ((1000, green), (650, orange), (350, violet), (90, red)):
+            _level, player, engine, eye = hall()
+            self.assertEqual(eye.accent_color, green)
+            eye.hp = hp
+            player.x, player.y = eye.x + 3 * TILE, eye.y + 4 * TILE
+            run(engine, 2.0)
+            self.assertEqual(eye.accent_color, colour)
+            self.assertAlmostEqual(eye.facing[0], 0.6, delta=0.05)
+            self.assertAlmostEqual(eye.facing[1], 0.8, delta=0.05)
+
+    def test_the_third_fist_already_comes_under_a_red_eye(self):
+        _level, player, engine, eye = hall()
+        eye.hp, eye.phase = 101, 3
+        player.x = eye.x + 5 * TILE
+        engine.apply_damage(eye, 50, "physical", player)
+        run(engine, 0.2)
+        self.assertEqual((eye.hp, len(eye.fists)), (100, 1))
+        self.assertEqual(eye.accent_color, Y.LOOKS["yog"][3])
+        fist = eye.fists[0]
+        self.assertEqual(fist.accent_color, Y.LOOKS[fist.kind][Y.CHOSEN[fist.kind]])
+
+
 class TestTheFists(unittest.TestCase):
     def test_all_six_are_safe_beside_the_eye_only(self):
         for kind in Y.FIST_CLASSES:
@@ -210,6 +234,11 @@ class TestModels(unittest.TestCase):
         meshes = {len(model_for_entity(Y.SoiledFist(0, 0, variant=v))[0].faces)
                   for v in range(3)}
         self.assertEqual(len(meshes), 3)
+
+    def test_every_fist_has_its_own_effects(self):
+        from game.render3d import fist_fx
+        self.assertEqual(set(fist_fx._AURA), set(Y.FIST_CLASSES))
+        self.assertEqual(set(Y.CHOSEN), set(Y.FIST_CLASSES))
 
 
 if __name__ == "__main__":

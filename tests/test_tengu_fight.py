@@ -107,6 +107,10 @@ class TestTheWay(unittest.TestCase):
 
 
 class TestTheFight(unittest.TestCase):
+    def test_he_always_wears_the_red_sash(self):
+        for seed in range(4):
+            self.assertEqual(start(seed)[4].accent_color, T.OUTFITS[0])
+
     def test_he_waits_unseen_and_bolts_the_door(self):
         level, player, engine, fight, boss = start()
         run(engine, 1.0)

@@ -132,6 +132,42 @@ def draw(renderer, surface, level) -> None:
     for crystal in boss.shockers:
         if crystal["fly"] <= 0.0:
             _crystal_lines(stage, level, boss, crystal, now)
+        if crystal["tile"] in seen:
+            _sparks(stage, crystal, now)
+
+
+def _sparks(stage, crystal, now) -> None:
+    """The crystal never rests: small arcs, flying sparks and a pale shine."""
+    x, y, z = crystal["x"] / TILE, crystal["y"] / TILE, 0.40
+    if crystal["fly"] > 0.0:
+        x, y, z = _flight(crystal, crystal["fly"], 0.45)
+        z += 0.3
+    seed = crystal["tile"][0] * 31 + crystal["tile"][1] * 7
+    blow = max(0.0, 1.0 - crystal["struck"] * 2.5)      # right after a strike
+    size = stage.scale(x, y)
+    beat = 0.5 + 0.5 * math.sin(now * 7.0 + seed)
+    shine = size * (0.30 + 0.04 * beat + 0.16 * blow)       # soft: five discs, fainter outside
+    stage.glass([((150, 220, 255, int((10 + 14 * ring) * (0.7 + 0.3 * beat + blow))),
+                  stage.at(x, y, z), max(2, int(shine * (1.0 - ring * 0.19)))) for ring in range(5)])
+    rng = random.Random(int(now * 16) * 97 + seed)
+    for _ in range(3 + int(4 * blow)):                  # arcs lick at the floor
+        a, reach = rng.random() * math.tau, rng.uniform(0.28, 0.52) + 0.3 * blow
+        points = ability_fx._jag(stage, (x, y, z + rng.uniform(-0.1, 0.2)), (
+            x + math.cos(a) * reach, y + math.sin(a) * reach, max(0.02, z - 0.38)), rng, 0.05)
+        if None not in points:
+            for color, width in (((74, 150, 236), 3), ((232, 250, 255), 1)):
+                for p, q in zip(points, points[1:]):
+                    stage.line(color, p, q, width)
+    for index in range(10):                             # sparks jump off and fall
+        v = (now * 1.5 + index * 0.137 + seed * 0.11) % 1.0
+        a = index * 2.4 + int(now * 1.5 + index * 0.137 + seed * 0.11) * 1.7
+        out = (0.30 + 0.35 * blow) * v + 0.06
+        spot = stage.at(x + math.cos(a) * out, y + math.sin(a) * out,
+                        max(0.02, z + 0.1 + 0.9 * v - 1.35 * v * v))
+        if spot is not None:
+            dot = max(1, int(size * 0.035 * (1.2 - v)))
+            stage.surface.fill(ability_fx._mix((255, 255, 255), (96, 176, 255), v),
+                               (*spot, dot, dot))
 
 
 def _crystal_lines(stage, level, boss, crystal, now) -> None:
