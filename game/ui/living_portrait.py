@@ -363,21 +363,12 @@ def _shift(image, mask, dx, dy, look) -> tuple[np.ndarray, np.ndarray]:
     """Turn the head: whole pixel rows slide, less and less down the neck."""
     if not dx and not dy:
         return image, mask
-    out, cover = image.copy(), mask.copy()
     rows = np.arange(H)
     weight = np.clip((look.neck + 16 - rows) / 22, 0, 1)
-    for y in range(H - 1, -1, -1):
-        slide = int(round(dx * weight[y]))
-        source = min(H - 1, max(0, y - int(round(dy * weight[y]))))
-        out[y] = np.roll(image[source], slide, axis=0)
-        cover[y] = np.roll(mask[source], slide)
-        if slide > 0:
-            cover[y, :slide] = mask[source, 0]
-            out[y, :slide] = image[source, :1]
-        elif slide < 0:
-            cover[y, slide:] = mask[source, -1]
-            out[y, slide:] = image[source, -1:]
-    return out, cover
+    source = np.clip(rows - np.rint(dy * weight).astype(int), 0, H - 1)[:, None]
+    # The border column fills the gap that a sliding row leaves behind.
+    column = np.clip(np.arange(W) - np.rint(dx * weight).astype(int)[:, None], 0, W - 1)
+    return image[source, column], mask[source, column]
 
 
 # ----------------------------------------------------------------------
