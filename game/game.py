@@ -642,8 +642,11 @@ class Game:
             # Detach the hero from the old floor so it never leaks into the
             # entity lists, lights, zones or hover indicators of another level.
             previous.entities.remove(self.player)
-        party = class_talents.leave_floor(getattr(self, "engine", None)) \
-            if self.player is not None else []
+        # Only this hero's own skeletons take the stairs: in a new or loaded
+        # game the engine still belongs to the hero of the game before.
+        engine = getattr(self, "engine", None)
+        party = class_talents.leave_floor(engine) \
+            if engine is not None and engine.player is self.player else []
         # A floor transition ends any running cutscene; the descent ticker
         # re-attaches its own dict for the fade-in phase.
         self.cutscene = None

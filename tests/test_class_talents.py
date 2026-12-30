@@ -605,6 +605,22 @@ class TestNekromantaAndWarlock(unittest.TestCase):
         self.assertAlmostEqual(bones.expires - game.engine.time, 55.0, delta=0.2)
         self.assertEqual(game.levels[1].allies, [])
 
+    def test_skeletons_stay_in_their_own_game(self):
+        game = Game(seed=5)
+        self.addCleanup(game.audio.shutdown)
+        with tempfile.TemporaryDirectory() as folder:
+            game.start_new_game("harcos", seed=6)
+            other = save_game(game, 1, Path(folder))
+            for begin in (lambda: load_game_file(game, other),
+                          lambda: game.start_new_game("koborlo", seed=7)):
+                game.start_new_game("varazslo", seed=5)
+                game.player.become_subclass("nekromanta")
+                K.raise_skeleton(game.engine, game.player, (game.player.x, game.player.y))
+                begin()
+                self.assertEqual(game.level.allies, [])
+                self.assertFalse([e for e in game.level.entities
+                                  if getattr(e, "ally_kind", "") == "skeleton"])
+
     def test_soul_servants_rise_from_kills(self):
         floor, hero, engine = hero_of("varazslo", "nekromanta", soul_servants=3)
         engine.rng.random = lambda: 0.3
