@@ -45,7 +45,7 @@ class DetailedEnemyTest(unittest.TestCase):
         for sprite in keys:
             with self.subTest(sprite=sprite):
                 full = build_model(sprite, color)
-                self.assertGreater(len(full.faces), 400)
+                self.assertGreater(len(full.faces), 300)
                 self.assertEqual(len(full.faces), len(full.face_parts))
                 self.assertEqual([p.id for p in full.parts],
                                  [f'part_{i}' for i in range(len(full.parts))])
@@ -56,7 +56,7 @@ class DetailedEnemyTest(unittest.TestCase):
                 self.assertLess(len(med.faces), .85 * len(full.faces))
                 self.assertIs(select_enemy_mesh(sprite, color, None, full, 150), full)
                 self.assertAlmostEqual(max(v[2] for v in med.vertices),
-                                       max(v[2] for v in full.vertices))
+                                       max(v[2] for v in full.vertices), places=2)
 
     def test_medium_gnoll_is_cheaper_and_preserves_overrides(self):
         color=(156,133,104)

@@ -303,8 +303,11 @@ class TestChasmAwareAI(unittest.TestCase):
             engine.update(0.05)
             self.assertNotEqual(level.tile_at_px(goblin.x, goblin.y), CHASM)
             self.assertTrue(level.can_stand(goblin.x, goblin.y, goblin.radius))
-        self.assertLess(goblin.distance_to(player),
-                        math.hypot(goal[0] - start[0], goal[1] - start[1]))
+        # The diagonal tile is a place of its own: it holds it and strikes from
+        # there instead of standing about.
+        self.assertLessEqual(goblin.distance_to(player),
+                             math.hypot(goal[0] - start[0], goal[1] - start[1]) + 1e-6)
+        self.assertGreaterEqual(goblin.attack_anim_count, 1)
 
 
 class TestYogScaleAndHitbox(unittest.TestCase):

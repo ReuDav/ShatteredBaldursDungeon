@@ -2,7 +2,8 @@
 
 Timeline (seconds)::
 
-    0.0  weapon, armour, shield, helmet and pack fly onto the 8 tiles around
+    0.0  weapon, armour, shield, helmet and a few potions fly onto the 8 tiles
+         around; what flies over a chasm falls into it
     0.5  the hero lifts a hand and looks at it while it turns grey
     1.2  the hand crumbles, fingertips first, then both arms
     2.2  legs, body and face follow; the hero sinks, a skull appears
@@ -22,10 +23,15 @@ import numpy as np
 
 from game.config import TILE
 from game.core.world import CHASM
+from game.data.items import POTION_KEYS
 from game.render3d.armor_models import _loft
 from game.render3d.geometry import Face, Mesh
 
 DURATION = 4.8
+#: Until then a click is still meant for the fight that has just been lost.
+CLICK_SKIPS_AFTER = 2.6
+KEY_SKIPS_AFTER = 0.8
+MAX_POTIONS = 3
 SKULL_FREE = 3.55               # from here on the skull falls by itself
 SKULL_REST = 0.15
 _AROUND = ((0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1))
@@ -116,6 +122,14 @@ class HeroDeath:
     def finished(self) -> bool:
         return self.time >= DURATION
 
+    @property
+    def over_for(self) -> float:
+        """Seconds since the scene ended; the end screen fades in with it."""
+        return self.time - DURATION
+
+    def may_skip(self, click: bool) -> bool:
+        return self.time >= (CLICK_SKIPS_AFTER if click else KEY_SKIPS_AFTER)
+
     def skip(self) -> None:
         self.time = max(self.time, DURATION)
         self._noted.update(("land", "crumble", "skull"))
@@ -133,14 +147,13 @@ class HeroDeath:
 
     # --- gear -----------------------------------------------------------------
     def _scatter(self, level) -> list[tuple]:
-        """``(item key, x, y, start)``: worn things first, then the pack."""
+        """``(item key, x, y, start, falls)``: worn things, then some potions."""
         player = self.player
         keys = [getattr(player, name, None) for name in
                 ("weapon_key", "armor_key", "active_shield_key", "helm_key")]
-        for key, count in dict(getattr(player, "inventory", {})).items():
-            if count and key not in keys:
-                keys.append(key)
-        keys = [key for key in keys if key][:8]
+        potions = [key for key, count in dict(getattr(player, "inventory", {})).items()
+                   if count and key in POTION_KEYS and key not in keys]
+        keys = [key for key in keys if key] + potions[:MAX_POTIONS]
         tx, ty = int(self.at[0]), int(self.at[1])
         free = [(dx, dy) for dx, dy in _AROUND if not self._blocked(level, tx + dx, ty + dy)]
         out = []
@@ -152,12 +165,13 @@ class HeroDeath:
                 angle = index * 2.4
                 x = tx + 0.5 + 0.36 * math.cos(angle)
                 y = ty + 0.5 + 0.36 * math.sin(angle)
-            out.append((key, x, y, 0.04 + 0.045 * index))
+            falls = level.tile(int(x), int(y)) == CHASM
+            out.append((key, x, y, 0.04 + 0.045 * index, falls))
         return out
 
     @staticmethod
     def _blocked(level, tx: int, ty: int) -> bool:
-        return level.is_solid_tile(tx, ty) or level.tile(tx, ty) == CHASM
+        return level.is_solid_tile(tx, ty)
 
     # --- body -----------------------------------------------------------------
     def _build(self, build_parts, mesh_arrays) -> None:
@@ -323,7 +337,7 @@ class HeroDeath:
                           tuple(int(min(255, max(0, v * light))) for v in tone)))
 
     def _add_gear(self, renderer, faces, lights, fog, tools) -> None:
-        for index, (key, x, y, start) in enumerate(self.gear):
+        for index, (key, x, y, start, falls) in enumerate(self.gear):
             u = (self.time - start) / 0.62
             if u <= 0:
                 continue
@@ -334,6 +348,13 @@ class HeroDeath:
                 py = self.at[1] + (y - self.at[1]) * u
                 z = 0.70 + (0.16 - 0.70) * u + 2.6 * u * (1 - u) * 0.62
                 spin = (1 - u) * (5.0 + index % 3)
+            elif falls:
+                # Nothing to land on: it keeps falling, tumbling, out of sight.
+                drop = (u - 1) * 0.62
+                px, py, spin = x, y, 9.0 * drop
+                z = 0.16 - 1.6 * drop - 4.0 * drop * drop
+                if z < -2.4:
+                    continue
             else:
                 px, py, spin = x, y, 0.0
                 hop = min(1.0, (u - 1) / 0.45)

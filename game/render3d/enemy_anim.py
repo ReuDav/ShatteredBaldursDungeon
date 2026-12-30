@@ -16,10 +16,17 @@ from __future__ import annotations
 
 import math
 
+from game.render3d.mob_moves import Fall
+
 try:
     import numpy as np
 except ImportError:                     # the game also runs without numpy
     np = None
+
+
+def _smooth(t: float) -> float:
+    t = min(1.0, max(0.0, t))
+    return t * t * (3.0 - 2.0 * t)
 
 
 def attack_weights(elapsed: float, windup: float, total: float) -> tuple[float, float]:
@@ -81,65 +88,30 @@ def _man(style, **more):
 
 
 RIGS: dict[str, dict] = {
-    "goblin": _man("stab", weapon=lambda x, y, z: x > 0.19 and y > 0.27,
-                   grip=(0.235, 0.32, 0.52), neck=0.73),
     "gnoll": _man("spear", side=0.115, hip=0.27, neck=0.50, shoulder=(0.15, 0.44),
                   weapon=lambda x, y, z: x > 0.160 and y > 0.080,
-                  grip=(0.184, 0.104, 0.40)),
-    "skeleton": _man("chop", hip=0.385, neck=0.775, shoulder=(0.205, 0.70),
-                     weapon=lambda x, y, z: x > 0.17 and y > 0.15,
-                     grip=(0.225, 0.15, 0.51)),
+                  grip=(0.184, 0.104, 0.40), second="chop"),
     "humanoid": _man("chop", weapon=lambda x, y, z: x > 0.235,
-                     grip=(0.266, 0.0, 0.40)),
-    "dwarf_king": _man("chop", side=0.185, hip=0.31, neck=0.68, shoulder=(0.24, 0.60),
-                       weapon=lambda x, y, z: x < -0.325, hand=-1,
-                       grip=(-0.35, 0.05, 0.34)),
+                     grip=(0.266, 0.0, 0.40), second="stab"),
     # He hurls the star of his right hand from behind the shoulder.
     "tengu": _man("chop", hand=-1, side=0.155, hip=0.33, neck=0.685, shoulder=(0.174, 0.65),
                   weapon=lambda x, y, z: x < -0.16 and y > 0.165 and z < 0.55,
-                  grip=(-0.192, 0.155, 0.38)),
-    "ghoul": _man("claw", bent=0.55), "zombie": _man("grab"),
-    "ghoul_dwarf": _man("claw", side=0.19),
-    "dwarf": _man("punch", side=0.19, hip=0.38), "succubus": _man("claw", side=0.12, neck=0.78),
-    "demon": _man("claw", side=0.13, hip=0.31, neck=0.62, shoulder=(0.18, 0.55), wings=-0.07),
-    "blood_demon": _man("claw", side=0.13, hip=0.31, neck=0.62, shoulder=(0.18, 0.55),
-                        wings=-0.07),
-    "wraith": _man("claw", robe=True, bent=1.35, hip=0.45, neck=0.755, shoulder=(0.17, 0.66), hover=0.10),
-    "golem": _man("slam", side=0.23, hip=0.30, neck=0.80, shoulder=(0.29, 0.70)),
-    "cultist": _man("cast", robe=True, side=0.145, hip=0.44, neck=0.72, shoulder=(0.18, 0.63),
-                    weapon=lambda x, y, z: x > 0.16 and y > 0.21, grip=(0.22, 0.19, 0.50)),
-    "necromancer": _man("cast", robe=True, side=0.125, hip=0.34, neck=0.525,
-                        shoulder=(0.16, 0.47), weapon=lambda x, y, z: x > 0.200,
-                        grip=(0.217, 0.012, 0.42)),
-    "evoker": _man("cast", robe=True, side=0.12, hip=0.37, neck=0.60, shoulder=(0.17, 0.53),
-                   weapon=lambda x, y, z: x > 0.279 or (x > 0.2 and z > 0.75),
-                   grip=(0.286, -0.015, 0.49)),
-    "abyss_mage": _man("cast", robe=True, side=0.125, hip=0.41, neck=0.645,
-                       shoulder=(0.17, 0.56), hand=-1,
-                       weapon=lambda x, y, z: x < -0.240 or (x < -0.2 and z > 0.70),
-                       grip=(-0.25, -0.03, 0.53)),
-    "rat": dict(style="pounce"), "hellhound": dict(style="pounce"),
-    "ripper": dict(style="pounce"),
-    "piranha": dict(style="fish"), "crawler": dict(style="snake"),
-    "bat": dict(style="bat"), "crab": dict(style="crab"),
-    "scorpio": dict(style="scorpion"), "spider": dict(style="spider"),
-    "spawn": dict(style="spider"),
-    "slime": dict(style="blob"), "goo": dict(style="blob"),
-    "elemental_fire": dict(style="burst"), "elemental_frost": dict(style="burst"),
-    "elemental_shock": dict(style="burst"), "elemental_chaos": dict(style="burst"),
-    "evil_eye": dict(style="gaze"), "yog": dict(style="gaze"),
-    "mimic": dict(style="chomp"),
-    "dm100": dict(style="zap"), "dm201": dict(style="gun"),
-    "dm200": dict(style="ram"), "dm300": dict(style="stomp"),
-    **{f"fist_{kind}": dict(style="fist") for kind in (
+                  grip=(-0.192, 0.155, 0.38), second="cast", death="smoke"),
+    "goo": dict(style="blob", second="stomp", death="melt"),
+    "yog": dict(style="gaze", second="burst", death="sink"),
+    "mimic": dict(style="chomp", second="ram", death="pieces"),
+    "dm100": dict(style="zap", second="ram", death="pieces"),
+    "dm201": dict(style="gun", second="stomp", death="pieces"),
+    "dm200": dict(style="ram", second="stomp", death="pieces"),
+    "dm300": dict(style="stomp", second="ram", death="pieces"),
+    "swarm": dict(style="burst", second="zap", death="pieces"),
+    **{f"fist_{kind}": dict(style="fist", second="ram", death="pieces") for kind in (
         "burning", "soiled", "rotting", "rusted", "bright", "dark")},
 }
 # Variants keep the bones of the creature they were built from.
-RIGS["gnoll_brute"] = RIGS["armored_brute"] = RIGS["gnoll"]
+for _name in ("gnoll_brute", "armored_brute", "gnoll_brute_risen", "armored_brute_risen"):
+    RIGS[_name] = RIGS["gnoll"]
 RIGS["mimic_gold"] = RIGS["mimic_diamond"] = RIGS["mimic"]
-RIGS["gnoll_shaman"] = RIGS["cultist"]
-RIGS["bone_skeleton"] = RIGS["skeleton"]
-RIGS["swarm"] = dict(style="burst")
 
 
 class _Skeleton:
@@ -158,6 +130,10 @@ class _Skeleton:
         self.height = max(1e-3, float(self.high[2]))
         self.tips: dict = {}
         piece = self._pieces(records)
+        order = {root: i for i, root in enumerate(sorted(set(piece)))}
+        self.piece = np.array([order[root] for root in piece])
+        self.first = np.array([record[0][0] for record in records])
+        self.loose = None
         names: list[str] = []
         of_piece = {}
         for root in sorted(set(piece)):
@@ -219,37 +195,7 @@ class _Skeleton:
             return "body"
         span = self.high - self.low
         along = (y - self.low[1]) / max(1e-6, span[1])     # 0 tail .. 1 nose
-        wide = abs(x) / max(1e-6, 0.5 * span[0])
         tall = z / self.height
-        mark = "+" if x > 0 else "-"
-        if style == "pounce":
-            if along > 0.74 and tall > 0.30:
-                return "head"
-            if along < 0.30 and size[1] > size[2] * 0.8:
-                return "tail"
-            if along > 0.52 and tall < 0.45:
-                return "leg" + mark
-            return "body"
-        if style == "fish":
-            return "tail" if along < 0.24 else "body"
-        if style == "bat":
-            return "wing" + mark if wide > 0.17 and size[0] > 0.05 else "body"
-        if style == "crab":
-            if (along > 0.66 and wide > 0.10 and tall < 0.80) or \
-                    (along > 0.50 and size[1] > 0.18 * span[1] and tall > 0.30
-                     and wide > 0.30):
-                return "claw" + mark
-            return "body"
-        if style == "scorpion":
-            if tall > 0.52 or (along < 0.24 and wide < 0.2):
-                return "tail"
-            if along > 0.74 and wide > 0.08:
-                return "claw" + mark
-            return "body"
-        if style == "spider":
-            if wide > 0.28 and y > self.low[1] + 0.52 * span[1] and max(size) > 0.25 * self.height:
-                return "leg" + mark
-            return "body"
         if style == "burst":
             middle = max(size) > 0.55 * max(span)
             return "body" if middle or tall < 0.18 else "spark"
@@ -261,13 +207,61 @@ class _Skeleton:
         return "body"
 
     # -- posing --------------------------------------------------------
-    def pose(self, w: float, s: float, clock: float, mirror: bool):
-        """Vertices, normals and centres for the weights ``w`` and ``s``."""
+    def pose(self, w: float, s: float, clock: float, mirror: bool, count: int = 0):
+        """Vertices, normals and centres for the weights ``w`` and ``s``.
+
+        Every other pair of blows comes from the creature's second move.
+        """
         style = self.rig["style"]
-        if style == "snake":
-            return self._pose_snake(w, s)
-        moves = _MAN_MOVES(self, w, s, mirror) if "side" in self.rig else \
+        second = self.rig.get("second")
+        if second and count // 2 % 2:
+            style = second
+        moves = _MAN_MOVES(self, w, s, mirror, style) if "side" in self.rig else \
             _BEAST[style](self, w, s, clock, mirror)
+        return self._moved(moves)
+
+    def walk(self, clock: float):
+        """Legs and arms swing, everything else bobs along."""
+        h, swing = self.height, math.sin(clock * 9.0)
+        bob = _bone((0.0, 0.0, 0.0), ry=0.03 * swing, move=(0.0, 0.0, 0.022 * h * abs(swing)))
+        moves = {"root": bob, "body": bob}
+        if "side" in self.rig:
+            hip = (0.0, 0.0, self.rig["hip"] * h)
+            sx, sz = (part * h for part in self.rig["shoulder"])
+            for mark, side in (("+", 1), ("-", -1)):
+                moves["leg" + mark] = _join(bob, _bone(hip, rx=0.5 * side * swing))
+                moves["arm" + mark] = _join(bob, _bone((side * sx, 0.0, sz), rx=-0.18 * side * swing))
+            hand = "arm+" if self.rig.get("hand", 1) > 0 else "arm-"
+            moves["weapon"] = moves[hand]
+        return self._moved(moves)
+
+    def idle(self, clock: float):
+        """A fist of Yog: the hand hovers, all that grows on it is alive."""
+        piece, h = self.piece, self.height
+        count = int(piece.max()) + 1
+        if self.loose is None:
+            size = np.maximum(1, np.bincount(piece, minlength=count))
+            middle = np.stack([np.bincount(piece, self.points[:, k], count) / size for k in range(3)], 1)
+            reach = np.zeros(count)
+            np.maximum.at(reach, piece, np.linalg.norm(self.points - middle[piece], axis=1))
+            # Small pieces are flames, tufts, crystals and drops; big ones the hand.
+            self.loose = middle, np.clip(1.6 - reach / (0.16 * h), 0.0, 1.0)
+        middle, free = self.loose
+        phase = np.arange(count) * 2.399
+        beat, sway = np.sin(clock * 6.5 + phase), np.sin(clock * 4.1 + phase * 1.7)
+        bob = 0.030 * h * math.sin(clock * 1.8)
+        out = []
+        for cloud, owner in ((self.points, piece), (self.centers, piece[self.first])):
+            away = cloud - middle[owner]
+            grow = (1.0 + 0.30 * beat * free)[owner][:, None]
+            moved = middle[owner] + away * grow
+            moved[:, 0] += (0.022 * h * sway * free)[owner]
+            moved[:, 2] += (0.020 * h * beat * free)[owner] + bob * np.clip(cloud[:, 2] / h, 0.0, 1.0)
+            out.append(moved)
+        points, centers = out
+        return points, self.normals, centers
+
+    def _moved(self, moves):
         points = np.empty_like(self.points)
         normals = np.empty_like(self.normals)
         centers = np.empty_like(self.centers)
@@ -279,29 +273,72 @@ class _Skeleton:
             normals[faces] = self.normals[faces] @ turn.T
         return points, normals, centers
 
-    def _pose_snake(self, w, s):
-        """A cobra: the front half rears up, then shoots forward."""
-        length = self.high[1] - self.low[1]
+    # -- dying ---------------------------------------------------------
+    def fall(self, u: float):
+        """``(vertices, normals, centres, Fall)`` at ``u`` (0..1) of the death."""
+        kind, h = self.rig.get("death", "tip"), self.height
+        if kind == "pieces":
+            return self._wreck(u)
+        ease = _smooth(u / 0.7)
+        fall = Fall({})
+        if kind == "melt":
+            fall = Fall({}, flat=max(0.06, 1.0 - 0.94 * _smooth(u)), wide=1.0 + 0.45 * _smooth(u))
+            root = _STILL
+        elif kind == "sink":
+            fall = Fall({}, flat=1.0 - 0.45 * _smooth((u - 0.4) / 0.6), grey=0.6 * ease,
+                        fade=1.0 - _smooth((u - 0.7) / 0.3))
+            root = _bone((0.0, 0.0, 0.3 * h), rx=0.30 * ease, rz=0.5 * ease, move=(0.0, 0.0, -0.22 * h * ease))
+        elif kind == "smoke":
+            root = _bone((0.0, 0.0, 0.0), rx=-0.5 * ease, move=(0.0, 0.05 * h, -0.10 * h * ease))
+            fall = Fall({}, grey=0.7 * ease, fade=1.0 - _smooth((u - 0.45) / 0.55))
+        else:                               # down on the haunches, then onto the side
+            sit, over = _smooth(u / 0.4), _smooth((u - 0.38) / 0.45)
+            root = _bone((0.0, 0.0, 0.0), rx=-0.18 * sit, ry=1.42 * over,
+                         move=(-0.10 * h * over, 0.0, (-0.14 * sit + 0.27 * over) * h))
+        moves = {"root": root, "body": root}
+        if "side" in self.rig and kind in ("tip", "smoke"):
+            hip = (0.0, 0.0, self.rig["hip"] * h)
+            limp = _smooth(u / 0.6)
+            for mark, side in (("+", 1), ("-", -1)):
+                moves["leg" + mark] = _join(root, _bone(hip, rx=(0.7 + 0.25 * side) * limp))
+            moves["head"] = _join(root, _bone((0.0, 0.0, self.rig["neck"] * h), rx=-0.55 * limp))
+        points, normals, centers = self._moved(moves)
+        size = np.array((fall.wide, fall.wide, fall.flat))
+        points, centers = points * size, centers * size
+        points[:, 2] = np.maximum(points[:, 2], 0.012)
+        return points, normals, centers, fall
 
-        def bend(cloud):
-            out = cloud.copy()
-            share = np.clip((cloud[:, 1] - self.low[1]) / length, 0.0, 1.0)
-            front = np.clip((share - 0.35) / 0.65, 0.0, 1.0) ** 1.4
-            out[:, 2] += front * length * (0.42 * w + 0.12 * s)
-            out[:, 1] += front * length * (-0.24 * w + 0.34 * s)
-            out[:, 0] += np.sin(share * 7.0) * length * 0.05 * w
-            return out
-
-        return bend(self.points), self.normals, bend(self.centers)
+    def _wreck(self, u: float):
+        """Every closed piece of the model comes off and drops to the floor."""
+        shake = 0.02 * self.height * math.sin(u * 150.0) * (u < 0.3)
+        t = max(0.0, u - 0.25) / 0.75
+        points, centers = self.points.copy(), self.centers.copy()
+        piece = self.piece
+        rng = np.random.default_rng(len(piece))
+        count = int(piece.max()) + 1
+        middle = np.stack([np.bincount(piece, points[:, k], count) / np.maximum(1, np.bincount(piece, minlength=count))
+                           for k in range(3)], 1)
+        low = np.full(count, 9.0)
+        np.minimum.at(low, piece, points[:, 2])
+        drop = np.minimum(np.maximum(low - 0.02, 0.0), 2.6 * t * t * self.height)
+        side = np.minimum(1.0, t * 1.6) * self.height * 0.42
+        move = np.stack((middle[:, 0] * 0.5 + rng.uniform(-1, 1, count) * side,
+                         middle[:, 1] * 0.5 + rng.uniform(-1, 1, count) * side,
+                         -drop + 0.30 * self.height * rng.random(count) * math.sin(min(1.0, t * 1.4) * math.pi)), 1)
+        move *= min(1.0, t * 4.0)
+        points += move[piece] + (shake, 0.0, 0.0)
+        centers += move[piece[self.first]] + (shake, 0.0, 0.0)
+        points[:, 2] = np.maximum(points[:, 2], 0.012)
+        return points, self.normals, centers, Fall({}, grey=0.5 * _smooth(u))
 
 
 # ---------------------------------------------------------------------------
 # Humanoid moves
 # ---------------------------------------------------------------------------
 
-def _MAN_MOVES(sk: _Skeleton, w: float, s: float, mirror: bool) -> dict:
+def _MAN_MOVES(sk: _Skeleton, w: float, s: float, mirror: bool, style: str = "") -> dict:
     rig, h = sk.rig, sk.height
-    style = rig["style"]
+    style = style or rig["style"]
     hand = rig.get("hand", 1)           # the side that holds the weapon
     armed = "weapon" in sk.bones
     if mirror and not armed:
@@ -397,92 +434,6 @@ def _MAN_MOVES(sk: _Skeleton, w: float, s: float, mirror: bool) -> dict:
 # Beasts, blobs and machines
 # ---------------------------------------------------------------------------
 
-def _pounce(sk, w, s, clock, mirror):
-    h, length = sk.height, sk.high[1] - sk.low[1]
-    haunch = (0.0, sk.low[1] + 0.45 * length, 0.12 * h)
-    side = -1 if mirror else 1
-    arc = math.sin(min(1.0, s) * math.pi * 0.75) * 0.22 * h
-    root = _bone(haunch, rx=0.10 * w + 0.30 * s * (1.0 - s) * 4.0 - 0.12 * s,
-                 move=(0.0, (-0.12 * w + 0.30 * s) * length, -0.05 * h * w + arc),
-                 scale=(1.0 + 0.05 * w, 1.0 - 0.10 * w + 0.07 * s, 1.0 - 0.10 * w))
-    neck = (0.0, sk.low[1] + 0.70 * length, 0.55 * h)
-    paw = (0.0, sk.low[1] + 0.62 * length, 0.42 * h)
-    return {"root": root, "body": root,
-            "head": _join(root, _bone(neck, rx=0.45 * w - 0.42 * s,
-                                      rz=side * (0.30 * w - 0.25 * s),
-                                      move=(0.0, 0.06 * length * s, 0.0))),
-            "leg+": _join(root, _bone(paw, rx=0.5 * w + (1.15 if side > 0 else 0.6) * s)),
-            "leg-": _join(root, _bone(paw, rx=0.5 * w + (1.15 if side < 0 else 0.6) * s)),
-            "tail": _join(root, _bone((0.0, sk.low[1] + 0.33 * length, 0.45 * h),
-                                      rx=-0.45 * w + 0.30 * s,
-                                      rz=0.35 * math.sin(clock * 22.0) * (w + s)))}
-
-
-def _fish(sk, w, s, clock, mirror):
-    h, length = sk.height, sk.high[1] - sk.low[1]
-    root = _bone((0.0, 0.0, 0.5 * h), rx=0.55 * w - 0.35 * s,
-                 rz=0.20 * math.sin(clock * 30.0) * w,
-                 move=(0.0, (-0.18 * w + 0.55 * s) * length, 0.45 * h * math.sin(s * 2.4)))
-    wag = 0.75 * math.sin(clock * 34.0) * max(w, s)
-    return {"root": root, "tail": _join(
-        root, _bone((0.0, sk.low[1] + 0.24 * length, 0.5 * h), rz=wag))}
-
-
-def _bat(sk, w, s, clock, mirror):
-    h = sk.height
-    root = _bone((0.0, 0.0, 0.5 * h), rx=0.55 * w - 0.75 * s,
-                 move=(0.0, (-0.25 * w + 0.75 * s) * h, (0.45 * w - 0.10 * s) * h))
-    beat = math.sin(clock * 38.0) * 0.55 * w + 0.35 * w - 0.75 * s
-    return {"root": root,
-            "wing+": _join(root, _bone((0.08 * h, 0.0, 0.55 * h), ry=-beat, rz=-0.5 * s)),
-            "wing-": _join(root, _bone((-0.08 * h, 0.0, 0.55 * h), ry=beat, rz=0.5 * s))}
-
-
-def _crab(sk, w, s, clock, mirror):
-    h, length = sk.height, sk.high[1] - sk.low[1]
-    root = _bone((0.0, 0.0, 0.2 * h), rx=0.16 * w - 0.12 * s,
-                 move=(0.0, (-0.08 * w + 0.20 * s) * length, 0.05 * h * w))
-    base = sk.low[1] + 0.60 * length
-    moves = {"root": root}
-    for mark, side in (("claw+", 1), ("claw-", -1)):
-        lead = 1.0 if (side > 0) != mirror else 0.65
-        # Pincers open wide and high, then shut across the prey.
-        moves[mark] = _join(root, _bone(
-            (side * 0.22 * (sk.high[0] - sk.low[0]), base, 0.45 * h),
-            rx=0.75 * w * lead - 0.15 * s,
-            rz=-side * (0.65 * w - 0.45 * s) * lead,
-            move=(0.0, 0.18 * length * s * lead, 0.0)))
-    return moves
-
-
-def _scorpion(sk, w, s, clock, mirror):
-    h, length = sk.height, sk.high[1] - sk.low[1]
-    root = _bone((0.0, 0.0, 0.1 * h), rx=0.05 * w - 0.08 * s,
-                 move=(0.0, (-0.06 * w + 0.12 * s) * length, 0.0))
-    moves = {"root": root, "tail": _join(root, _bone(
-        (0.0, sk.low[1] + 0.20 * length, 0.28 * h), rx=0.35 * w - 1.10 * s,
-        move=(0.0, 0.20 * length * s, 0.10 * h * s)))}
-    for mark, side in (("claw+", 1), ("claw-", -1)):
-        moves[mark] = _join(root, _bone(
-            (side * 0.10 * (sk.high[0] - sk.low[0]), sk.low[1] + 0.68 * length, 0.30 * h),
-            rx=0.35 * w, rz=-side * (0.55 * w - 0.30 * s)))
-    return moves
-
-
-def _spider(sk, w, s, clock, mirror):
-    h, length = sk.height, sk.high[1] - sk.low[1]
-    root = _bone((0.0, sk.low[1] + 0.25 * length, 0.1 * h), rx=0.42 * w - 0.10 * s,
-                 move=(0.0, (-0.08 * w + 0.32 * s) * length,
-                       0.30 * h * math.sin(s * math.pi * 0.8)))
-    moves = {"root": root}
-    for mark, side in (("leg+", 1), ("leg-", -1)):
-        lead = 1.0 if (side > 0) != mirror else 0.7
-        moves[mark] = _join(root, _bone(
-            (side * 0.12 * (sk.high[0] - sk.low[0]), 0.0, 0.45 * h),
-            rx=(0.85 * w - 0.45 * s) * lead, rz=side * (-0.15 * w + 0.35 * s)))
-    return moves
-
-
 def _blob(sk, w, s, clock, mirror):
     h = sk.height
     quiver = 0.05 * math.sin(clock * 40.0) * s * (1.0 - s) * 4.0
@@ -571,8 +522,7 @@ def _lunge(sk, w, s, clock, mirror):
                           move=(0.0, (-0.10 * w + 0.32 * s) * h, 0.0))}
 
 
-_BEAST = {"pounce": _pounce, "fish": _fish, "bat": _bat, "crab": _crab,
-          "scorpion": _scorpion, "spider": _spider, "blob": _blob,
+_BEAST = {"blob": _blob,
           "burst": _burst, "gaze": _gaze, "chomp": _chomp, "zap": _zap,
           "gun": _gun, "ram": _ram, "stomp": _stomp, "fist": _fist,
           "lunge": _lunge}
@@ -580,17 +530,40 @@ _BEAST = {"pounce": _pounce, "fish": _fish, "bat": _bat, "crab": _crab,
 _CACHE: dict[int, _Skeleton] = {}
 
 
-def pose_arrays(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
-                clock: float = 0.0, mirror: bool = False):
-    """Posed ``(vertices, normals, centres)`` arrays in the canonical frame."""
-    if np is None or not mesh.vertices:
-        return None
+def _skeleton(sprite: str, mesh, records, base_yaw: float) -> _Skeleton:
     skeleton = _CACHE.get(id(mesh))
     if skeleton is None or skeleton.mesh is not mesh:
         if len(_CACHE) > 160:
             _CACHE.clear()
         skeleton = _CACHE[id(mesh)] = _Skeleton(sprite, mesh, records, base_yaw)
-    return skeleton.pose(w, s, clock, mirror)
+    return skeleton
+
+
+def pose_arrays(sprite: str, mesh, records, base_yaw: float, w: float, s: float,
+                clock: float = 0.0, mirror: bool = False, count: int = 0):
+    """Posed ``(vertices, normals, centres)`` arrays in the canonical frame."""
+    if np is None or not mesh.vertices:
+        return None
+    return _skeleton(sprite, mesh, records, base_yaw).pose(w, s, clock, mirror, count)
+
+
+def walk_arrays(sprite: str, mesh, records, base_yaw: float, clock: float):
+    """The same arrays of a walking creature."""
+    if np is None or not mesh.vertices:
+        return None
+    return _skeleton(sprite, mesh, records, base_yaw).walk(clock)
+
+
+def idle_arrays(sprite: str, mesh, records, base_yaw: float, clock: float):
+    """A creature that never holds still: the fists of Yog-Dzewa."""
+    if np is None or not mesh.vertices:
+        return None
+    return _skeleton(sprite, mesh, records, base_yaw).idle(clock)
+
+
+def death_arrays(sprite: str, mesh, records, base_yaw: float, share: float):
+    """``(vertices, normals, centres, Fall)`` of a dying creature."""
+    return _skeleton(sprite, mesh, records, base_yaw).fall(min(1.0, max(0.0, share)))
 
 
 def pose(sprite: str, mesh, records, base_yaw: float, w: float, s: float,

@@ -9,6 +9,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame
 
 from game.config import TILE
+from game.core.world import CHASM
 from game.game import Game
 from game.render3d import hero_death
 from game.render3d.geometry import Mesh
@@ -45,6 +46,12 @@ class TestHeroDeath(unittest.TestCase):
 
     def test_a_key_or_click_skips_it_first(self):
         show = self.die()
+        # The key or click of the last fight must not swallow the scene.
+        self.assertTrue(self.game._skip_death_show(click=True))
+        self.assertFalse(show.finished)
+        show.time = hero_death.KEY_SKIPS_AFTER
+        self.game._skip_death_show(click=True)
+        self.assertFalse(show.finished)
         self.assertTrue(self.game._skip_death_show())
         self.assertTrue(show.finished)
         self.assertFalse(self.game._skip_death_show())
@@ -57,7 +64,7 @@ class TestHeroDeath(unittest.TestCase):
             self.assertEqual(show.gear[0][0], player.weapon_key)
             self.assertIn(player.armor_key, [entry[0] for entry in show.gear])
             self.assertLessEqual(len(show.gear), 8)
-            tiles = [(int(x), int(y)) for _key, x, y, _start in show.gear]
+            tiles = [(int(x), int(y)) for _key, x, y, _start, _falls in show.gear]
             around = [tile for tile in tiles if tile != (tx, ty)]
             self.assertEqual(len(around), len(set(around)))
             for x, y in around:
@@ -66,6 +73,29 @@ class TestHeroDeath(unittest.TestCase):
             # A show only: the level's own loot is untouched.
             self.assertFalse(any(item.key == player.armor_key and item.dropped
                                  for item in level.items))
+
+    def test_gear_falls_into_a_chasm(self):
+        self.die()
+        player, level = self.game.player, self.game.level
+        tx, ty = int(player.x // TILE), int(player.y // TILE)
+        for dx, dy in hero_death._AROUND:
+            level.tiles[ty + dy][tx + dx] = CHASM
+        show = hero_death.HeroDeath(player, level)
+        self.assertTrue(all(entry[4] for entry in show.gear))
+        surface = pygame.Surface((64, 64))
+        self.game.player.death_show = show
+        for moment in (0.3, 0.9, 1.6, 4.0):
+            show.time = moment
+            self.game.renderer.draw(surface, level, self.game.engine, player)
+
+    def test_only_a_few_potions_are_dropped(self):
+        self.die()
+        player = self.game.player
+        for key in sorted(hero_death.POTION_KEYS)[:9]:
+            player.inventory[key] = 2
+        show = hero_death.HeroDeath(player, self.game.level)
+        dropped = [entry[0] for entry in show.gear if entry[0] in hero_death.POTION_KEYS]
+        self.assertEqual(len(dropped), hero_death.MAX_POTIONS)
 
     def test_every_moment_can_be_drawn_and_only_the_skull_remains(self):
         show = self.die("varazslo")

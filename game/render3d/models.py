@@ -18,35 +18,12 @@ from game.config import YOG_MODEL_SCALE
 from game.data.items import (SCROLL_RUNES, THROWN_WEAPONS, item_visual,
                              split_upgrade)
 from game.render3d.helmet_models import HELMETS, ground_model
+from game.render3d.mob_models import MOB_BUILDERS
 from game.render3d.geometry import (
     Color, Face, Mesh, assign_uv, box, closed_revolve, closed_torus, cone,
     cylinder, octahedron, ring, shade, sphere, wedge,
 )
-from game.render3d.creature_models import (  # stage 10 detailed humanoids
-    build_cultist as _build_cultist, build_dwarf as _build_dwarf,
-    build_evoker as _build_evoker, build_ghoul as _build_ghoul,
-    build_ghoul_dwarf as _build_ghoul_dwarf, build_goblin as _build_goblin,
-    build_shopkeeper as _build_shopkeeper, build_zombie as _build_zombie,
-    build_skeleton as _build_skeleton, build_wraith as _build_wraith,
-    build_necromancer as _build_necromancer, 
-    build_abyss_mage as _build_abyss_mage,
-    build_rat as _build_rat,
-    build_slime as _build_slime,
-    build_crawler as _build_crawler,
-    build_bat as _build_bat,
-    build_bone_skeleton as _build_bone_skeleton,
-    build_swarm as _build_swarm,
-    build_spider as _build_spider,
-    build_hellhound as _build_hellhound,
-    build_piranha as _build_piranha,
-    build_scorpio as _build_scorpio,
-    build_ripper as _build_ripper,
-    build_crab as _build_crab,
-    build_golem as _build_golem,
-    build_gnoll_shaman as _build_gnoll_shaman, build_mimic as _build_mimic, build_mimic_diamond as _build_mimic_diamond,
-    build_mimic_gold as _build_mimic_gold,
-    build_yog_spawn as _build_yog_spawn,
-)
+from game.render3d.creature_models import (build_shopkeeper as _build_shopkeeper, build_swarm as _build_swarm, build_mimic as _build_mimic, build_mimic_diamond as _build_mimic_diamond, build_mimic_gold as _build_mimic_gold)  # noqa: E402,F401
 
 SKIN = (206, 176, 136)
 BONE = (212, 204, 176)
@@ -647,86 +624,8 @@ def _build_humanoid(color: Color, accent: Color | None = None) -> Mesh:
 from game.render3d.organic_boss_model import build_goo as _build_goo
 
 
-def _build_dwarf_king_base(color: Color, accent: Color | None = None) -> Mesh:
-    """The dwarf king: plate, cape, braided beard, jewelled crown, warhammer."""
-    accent = accent or shade(color, 0.70)
-    mesh = Mesh()
-    steel = shade(color, 1.12)
-    # Boots and greaves.
-    for sign in (-1, 1):
-        mesh.add(box(0.18, 0.26, 0.14, (52, 44, 38), z0=0.0),
-                 offset=(sign * 0.15, 0.02, 0.0))
-        mesh.add(box(0.16, 0.20, 0.30, shade(steel, 0.86), z0=0.12),
-                 offset=(sign * 0.15, 0.0, 0.0))
-        mesh.add(box(0.17, 0.21, 0.035, GOLD, z0=0.36),
-                 offset=(sign * 0.15, 0.0, 0.0))
-    # Layered cuirass with a gold-trimmed belt and a ruby.
-    mesh.add(box(0.52, 0.38, 0.34, steel, z0=0.40))
-    mesh.add(box(0.44, 0.32, 0.06, shade(steel, 1.20), z0=0.60))
-    mesh.add(box(0.54, 0.40, 0.07, GOLD, z0=0.36))
-    mesh.add(box(0.10, 0.06, 0.09, (188, 38, 46), z0=0.35),
-             offset=(0.0, -0.20, 0.0))
-    mesh.add(box(0.30, 0.24, 0.04, shade(accent, 0.9), z0=0.48),
-             offset=(0.0, -0.19, 0.0))
-    # Cape falling behind the shoulders.
-    mesh.add(box(0.46, 0.05, 0.52, shade(accent, 0.85), z0=0.28),
-             offset=(0.0, 0.22, 0.0))
-    mesh.add(box(0.36, 0.04, 0.30, shade(accent, 0.70), z0=0.08),
-             offset=(0.0, 0.24, 0.0))
-    # Pauldrons with gold spikes.
-    for sign in (-1, 1):
-        mesh.add(box(0.22, 0.28, 0.16, GOLD, z0=0.70),
-                 offset=(sign * 0.30, 0.0, 0.0))
-        mesh.add(cone(0.055, 0.16, shade(GOLD, 1.25), segments=5, z0=0.84),
-                 offset=(sign * 0.34, 0.0, 0.0))
-        # Arms: heavy plated forearms and gauntlets.
-        mesh.add(box(0.15, 0.17, 0.34, shade(steel, 0.92), z0=0.38),
-                 offset=(sign * 0.36, 0.0, 0.0))
-        mesh.add(box(0.12, 0.13, 0.10, (120, 92, 60), z0=0.28),
-                 offset=(sign * 0.36, -0.02, 0.0))
-    # Head, nose, glowing eyes and a huge braided beard.
-    mesh.add(sphere(0.16, 0.15, 0.15, (206, 164, 118), segments=8, rings=4,
-                    z0=0.86))
-    for sign in (-1, 1):
-        mesh.add(box(0.035, 0.02, 0.025, (250, 214, 130), z0=0.89),
-                 offset=(sign * 0.06, -0.145, 0.0))
-    mesh.add(box(0.055, 0.05, 0.05, (188, 142, 96), z0=0.86),
-             offset=(0.0, -0.15, 0.0))
-    mesh.add(box(0.34, 0.20, 0.06, shade(color, 0.74), z0=0.78),
-             offset=(0.0, -0.06, 0.0))
-    for index, ox in enumerate((-0.12, 0.0, 0.12)):
-        mesh.add(box(0.09, 0.05, 0.30 - index * 0.03,
-                     (150, 108, 66) if index % 2 else (196, 154, 102), z0=0.50),
-                 offset=(ox, -0.185, 0.0))
-        mesh.add(box(0.05, 0.03, 0.035, GOLD, z0=0.42 - index * 0.02),
-                 offset=(ox, -0.20, 0.0))
-    # Crown: band, five spikes and jewel tips.
-    mesh.add(cylinder(0.175, 0.07, GOLD, segments=9, z0=0.98))
-    for index in range(5):
-        angle = math.tau * index / 5
-        ox = math.cos(angle) * 0.15
-        oy = math.sin(angle) * 0.15
-        height = 0.20 if index % 2 == 0 else 0.14
-        mesh.add(cone(0.045, height, shade(GOLD, 1.2), segments=5, z0=1.05),
-                 offset=(ox, oy, 0.0))
-        mesh.add(sphere(0.028, 0.026, 0.028, (196, 44, 54), segments=5, rings=3,
-                        z0=1.05 + height), offset=(ox, oy, 0.0))
-    # Two-handed warhammer held at the right side.
-    hammer = Mesh()
-    hammer.add(cylinder(0.030, 0.72, WOOD, segments=6, z0=0.0))
-    hammer.add(ring(0.038, 0.010, (92, 70, 44), segments=7, z0=0.24))
-    hammer.add(box(0.26, 0.16, 0.20, (150, 148, 156), z0=0.58))
-    hammer.add(box(0.28, 0.18, 0.04, GOLD, z0=0.70))
-    for sign in (-1, 1):
-        hammer.add(box(0.05, 0.05, 0.05, shade(GOLD, 1.2), z0=0.74),
-                   offset=(sign * 0.11, 0.0, 0.0))
-    mesh.add(hammer, offset=(0.46, -0.06, 0.0))
-    return mesh
 
-from game.render3d.king_fists_model import build_dwarf_king as _detail_dwarf_king
 
-def _build_dwarf_king(color: Color, accent: Color | None = None) -> Mesh:
-    return _detail_dwarf_king(color, accent, base_builder=_build_dwarf_king_base)
 
 
 def _build_pylon(color: Color, accent: Color | None = None) -> Mesh:
@@ -741,19 +640,15 @@ def _build_pylon(color: Color, accent: Color | None = None) -> Mesh:
 from game.render3d.mechanical_boss_model import _build_dm300 as _build_dm300
 
 
-from game.render3d.robot_models import _build_dm100 as _build_dm100
 
 
-from game.render3d.robot_models import _build_dm200 as _build_dm200
 
 
-from game.render3d.robot_models import _build_dm201 as _build_dm201
 
 
 from game.render3d.boss_models import build_tengu as _build_tengu, build_yog as _build_yog, fist_builder as _fist_builder
 
 
-from game.render3d.demon_model import build_demon as _build_demon
 
 
 def _chest_panel_detail(mesh: Mesh, wood: Color, metal: Color,
@@ -4082,13 +3977,10 @@ from game.render3d.gnoll_model import (
 )
 
 
-from game.render3d.elemental_model import build_elemental as _build_elemental
 
 
-from game.render3d.succubus_model import build_succubus as _build_succubus
 
 
-from game.render3d.eye_model import build_evil_eye as _build_evil_eye
 
 
 def _build_training_dummy(color: Color, accent: Color | None = None) -> Mesh:
@@ -4197,54 +4089,15 @@ _BUILDERS = {
     "player_varazslo": lambda c, a=None: _build_player_class(c, a, "varazslo"),
     "player_zsivany": lambda c, a=None: _build_player_class(c, a, "zsivany"),
     "humanoid": _build_humanoid,
-    "rat": _build_rat,
-    "slime": _build_slime,
     "goo": _build_goo,
-    "skeleton": _build_skeleton,
-    "ghoul": _build_ghoul,
-    "ghoul_warden": _build_ghoul,
-    "ghoul_dwarf": _build_ghoul_dwarf,
-    "goblin": _build_goblin,
-    "zombie": _build_zombie,
-    "cultist": _build_cultist,
-    "gnoll_shaman": _build_gnoll_shaman,
-    "evoker": _build_evoker,
-    "abyss_mage": _build_abyss_mage,
-    "bat": _build_bat,
-    "golem": _build_golem,
-    "spider": _build_spider,
-    "crawler": _build_crawler,
     "gnoll": _build_gnoll,
     "gnoll_brute": _build_gnoll_brute,
     "armored_brute": _build_armored_brute,
     "gnoll_brute_risen": _build_gnoll_brute_risen,
     "armored_brute_risen": _build_armored_brute_risen,
     "swarm": _build_swarm,
-    "bone_skeleton": _build_bone_skeleton,
-    "crab": _build_crab,
-    "necromancer": _build_necromancer,
-    "elemental_fire": lambda c, a=None: _build_elemental(c, a, "fire"),
-    "elemental_frost": lambda c, a=None: _build_elemental(c, a, "frost"),
-    "elemental_shock": lambda c, a=None: _build_elemental(c, a, "shock"),
-    "elemental_chaos": lambda c, a=None: _build_elemental(c, a, "chaos"),
-    "succubus": _build_succubus,
-    "evil_eye": _build_evil_eye,
-    "scorpio": _build_scorpio,
-    "ripper": _build_ripper,
-    "piranha": _build_piranha,
-    "wraith": _build_wraith,
-    "demon": _build_demon,
-    "blood_demon": lambda c, a=None: _build_demon((214, 52, 46), (92, 16, 22)),
-    "hellhound": _build_hellhound,
-    "spawn": _build_yog_spawn,
-    "dwarf": _build_dwarf,
-    "dwarf_guard": _build_dwarf,
-    "dwarf_king": _build_dwarf_king,
     "pylon": _build_pylon,
     "dm300": _build_dm300,
-    "dm100": _build_dm100,
-    "dm200": _build_dm200,
-    "dm201": _build_dm201,
     "tengu": _build_tengu,
     "yog": _build_yog,
     **{f"fist_{kind}": _fist_builder(f"fist_{kind}") for kind in (
@@ -4490,6 +4343,10 @@ _install_melee_detail(sys.modules[__name__])
 del _install_melee_detail
 
 _MODEL_CACHE: dict[tuple[str, Color, Color | None], Mesh] = {}
+
+
+# The jointed creatures: every enemy that has its own bones, blows and death.
+_BUILDERS.update(MOB_BUILDERS)
 
 
 def has_model(sprite: str) -> bool:

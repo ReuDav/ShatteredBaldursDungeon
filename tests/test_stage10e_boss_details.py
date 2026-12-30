@@ -9,8 +9,8 @@ from game.render3d.organic_boss_model import _original_build_goo
 
 class BossDetailsTest(unittest.TestCase):
     def test_model_local_front_faces_entity_direction(self):
-        fronts = {'dm100':(0,-1), 'dm200':(1,0), 'dm201':(1,0),
-                  'succubus':(0,-1), 'dm300':(0,-1), 'dwarf_king':(0,-1),
+        fronts = {'dm100':(0,1), 'dm200':(0,1), 'dm201':(0,1),
+                  'succubus':(0,1), 'dm300':(0,-1), 'dwarf_king':(0,1),
                   'yog':(0,-1), 'fist_burning':(0,-1), 'fist_soiled':(0,-1), 'fist_rotting':(0,-1),
                   'fist_rusted':(0,-1), 'fist_bright':(0,-1), 'fist_dark':(0,-1),
                   'demon':(0,1), 'gnoll':(0,1)}
@@ -51,12 +51,11 @@ class BossDetailsTest(unittest.TestCase):
 
     def test_legacy_parts_and_mid_distance_meshes(self):
         color = (161, 143, 119)
-        originals = {'dwarf_king':44, 'crystal':10}
-        boss_original = {'dwarf_king':enemy_lod._legacy_dwarf_king}
+        originals = {'crystal':10}
         for sprite, count in originals.items():
             with self.subTest(sprite=sprite):
                 full = build_model(sprite, color)
-                base = (boss_original.get(sprite) or enemy_lod._BUILDERS[sprite])(color, None)
+                base = enemy_lod._BUILDERS[sprite](color, None)
                 self.assertGreaterEqual(len(full.faces), 2 * len(base.faces))
                 self.assertEqual(len(full.faces), len(full.face_parts))
                 self.assertEqual([p.id for p in full.parts[:count]],
@@ -67,10 +66,7 @@ class BossDetailsTest(unittest.TestCase):
                     self.assertEqual(a.offset, b.offset)
                     self.assertEqual(a.scale, b.scale)
                 medium = enemy_lod.select_enemy_mesh(sprite, color, None, full, 100)
-                if sprite in boss_original:
-                    self.assertIs(medium, full)
-                else:
-                    self.assertLess(len(medium.faces), .85 * len(full.faces))
+                self.assertLess(len(medium.faces), .85 * len(full.faces))
                 self.assertIs(enemy_lod.select_enemy_mesh(sprite,color,None,full,150),full)
                 self.assertAlmostEqual(max(v[2] for v in medium.vertices),
                                        max(v[2] for v in full.vertices))

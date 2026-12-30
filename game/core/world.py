@@ -1061,6 +1061,12 @@ class Level:
                 monster.hp = max(1, int(monster.max_hp * 0.6))
                 monster.revive_count = int(corpse.revive_count) + 1
                 monster.uid = corpse.uid
+                monster.rise_time = engine.time     # it gets up the way it fell
+                body = getattr(corpse, "body", None)
+                if body is not None:
+                    monster.facing = body.facing
+                    monster.shown_angle = getattr(body, "shown_angle", None)
+                monster.attack_cooldown = max(monster.attack_cooldown, 0.8)
                 if corpse.uid is not None:
                     self.dead_uids.discard(int(corpse.uid))
                 # A revived ghoul must stand on the floor, never inside it.

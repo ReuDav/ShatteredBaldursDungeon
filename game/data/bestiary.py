@@ -60,7 +60,7 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                24, (160, 140, 110), status_key="poison", traits=("beast",)),
     "gnoll": MonsterTemplate("gnoll", "Gnoll portyázó", "gnoll", 26, 8, 19, 2.8, Dice(1, 6, 2), 0.3, 1.1, 1.4,
                              20, (152, 124, 84), traits=("beast", "gnoll"), scale=1.02),
-    "crab": MonsterTemplate("crab", "Óriás rák", "crab", 24, 4, 20, 1.9, Dice(1, 6, 1), 0.4, 1.4, 1.2,
+    "crab": MonsterTemplate("crab", "Óriás rák", "crab", 24, 4, 20, 3.9, Dice(1, 6, 1), 0.4, 1.4, 1.2,
                             16, (176, 88, 64), flat_dr=2, traits=("beast", "shell")),
     # A fast demon of the halls: low armour, but enough bite to punish a
     # hero who lets it close in.
@@ -84,8 +84,9 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                                    0.7, 2.0, 7.0, 52, (124, 96, 168),
                                    damage_type="necrotic", ranged=True, projectile_speed=320.0,
                                    ai_kind="ranged", preferred_range=5.5),
-    "scorpio": MonsterTemplate("scorpio", "Óriás skorpió", "scorpio", 52, 5, 18, 3.0, Dice(1, 8, 3), 0.25, 1.0, 1.4,
-                               48, (160, 116, 62), status_key="poison", traits=("beast", "shell")),
+    "scorpio": MonsterTemplate("scorpio", "Óriás skorpió", "scorpio", 52, 5, 18, 3.0, Dice(1, 8, 3), 0.45, 1.6, 8.0,
+                               48, (160, 116, 62), ranged=True, projectile_speed=430.0, ai_kind="ranged",
+                               preferred_range=6.0, aggro_range=9.0, traits=("beast", "shell")),
     # --- caves ------------------------------------------------------------
     "bat": MonsterTemplate("bat", "Barlangi denevér", "bat", 16, 9, 20, 4.0, Dice(1, 4, 1), 0.15, 0.8, 1.0,
                            22, (120, 100, 140), traits=("beast", "flying")),
@@ -191,13 +192,13 @@ _add_family_variants({
         windup=0.18, cooldown=0.9, xp=12, color=(234, 230, 222),
         traits=("beast",), scale=0.82)),
     "sewer_snake": ("crawler", dict(
-        name="Csatorna-kígyó", hp=20, ac=8, speed=2.3, windup=0.32,
+        name="Csatorna-kígyó", hp=10, ac=3, speed=2.6, windup=0.32,
         cooldown=1.2, reach=1.35, xp=20, color=(122, 162, 116))),
     "gnoll_exile": ("goblin", dict(
-        name="Gnoll száműzött", hp=16, thac0=20, speed=2.8, dice=Dice(1, 4, 1),
+        name="Gnoll száműzött", sprite="gnoll", hp=16, thac0=20, speed=2.8, dice=Dice(1, 4, 1),
         xp=15, color=(146, 138, 104), traits=("beast", "gnoll"))),
     "hermit_crab": ("crab", dict(
-        name="Remeterák", hp=30, ac=3, speed=1.7, xp=20, color=(150, 118, 92),
+        name="Remeterák", sprite="hermit_crab", hp=30, ac=3, speed=2.2, xp=20, color=(150, 118, 92),
         flat_dr=3)),
     "caustic_slime": ("slime", dict(
         name="Maró nyálka", hp=24, thac0=19, dice=Dice(1, 6, 1), reach=1.25,
@@ -207,10 +208,10 @@ _add_family_variants({
         cooldown=0.7, reach=0.95, xp=12, color=(96, 92, 70), status_key="bleed",
         scale=0.55)),
     "crazy_thief": ("goblin", dict(
-        name="Őrült tolvaj", hp=24, speed=3.4, windup=0.22, cooldown=0.95,
+        name="Őrült tolvaj", sprite="thief", hp=24, speed=3.4, windup=0.22, cooldown=0.95,
         reach=1.2, xp=28, color=(150, 150, 130))),
     "crazy_bandit": ("goblin", dict(
-        name="Őrült bandita", hp=30, ac=7, dice=Dice(1, 8, 1), windup=0.28,
+        name="Őrült bandita", sprite="bandit", hp=30, ac=7, dice=Dice(1, 8, 1), windup=0.28,
         xp=34, color=(168, 116, 88), scale=1.05)),
     "spectral_necromancer": ("necromancer", dict(
         name="Kísértő nekromanta", hp=40, ac=6, speed=2.1, dice=Dice(2, 6, 1),
@@ -238,15 +239,15 @@ _add_family_variants({
         name="Törp varázsló", hp=34, speed=2.1, cooldown=2.0, xp=74,
         color=(150, 150, 200))),
     "dwarf_monk": ("dwarf_guard", dict(
-        name="Törp szerzetes", hp=50, ac=5, speed=3.5, dice=Dice(1, 8, 2),
+        name="Törp szerzetes", sprite="monk", hp=50, ac=5, speed=3.5, dice=Dice(1, 8, 2),
         windup=0.2, cooldown=0.9, reach=1.35, xp=70, color=(196, 168, 120))),
     "senior_monk": ("dwarf_guard", dict(
-        name="Idős szerzetes", hp=60, speed=3.7, windup=0.18, cooldown=0.85,
+        name="Idős szerzetes", sprite="senior_monk", hp=60, speed=3.7, windup=0.18, cooldown=0.85,
         reach=1.35, xp=80, color=(182, 148, 96), flat_dr=2)),
     "acidic_scorpio": ("scorpio", dict(
         name="Savas skorpió", hp=62, ac=4, thac0=17, speed=3.1,
-        dice=Dice(2, 6, 2), windup=0.24, xp=70, color=(150, 176, 84),
-        damage_type="acid", status_key="corrosion")),
+        dice=Dice(2, 6, 2), windup=0.42, xp=70, color=(150, 176, 84),
+        damage_type="acid")),
 })
 
 

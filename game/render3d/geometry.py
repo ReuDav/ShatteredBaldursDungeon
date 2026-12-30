@@ -48,7 +48,7 @@ class Face:
 
 
 class Mesh:
-    __slots__ = ("vertices", "faces", "parts", "_next_part", "face_parts", "uvs")
+    __slots__ = ("vertices", "faces", "parts", "_next_part", "face_parts", "uvs", "rig")
 
     def __init__(self, vertices: list[Vec3] | None = None,
                  faces: list[Face] | None = None,
@@ -60,6 +60,7 @@ class Mesh:
         self.face_parts: list[str] = []
         # Optional per-vertex UV coordinates (parallel to ``vertices``).
         self.uvs: list[tuple[float, float]] = list(uvs or [])
+        self.rig = None         # joints of a creature, see ``mob_rig``
 
     def add(self, other: "Mesh", offset: Vec3 = (0.0, 0.0, 0.0),
             scale: Vec3 = (1.0, 1.0, 1.0), *, _record: bool = True) -> "Mesh":

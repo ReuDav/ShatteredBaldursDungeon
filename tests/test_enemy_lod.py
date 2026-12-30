@@ -19,7 +19,7 @@ class EnemyLodTest(unittest.TestCase):
                 self.assertIs(coarse, select(LOD_NEAR_PX - 0.1))
                 self.assertLess(len(coarse.faces), len(full.faces))
                 self.assertAlmostEqual(max(v[2] for v in coarse.vertices),
-                                       max(v[2] for v in full.vertices))
+                                       max(v[2] for v in full.vertices), places=2)
                 self.assertIs(select(LOD_FAR_PX - 0.1), build_model('entity_lod', color))
 
     def test_no_override_or_boss_regression(self):

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from functools import lru_cache
 
+from game.render3d.smooth_weapons import replace_in
 from game.render3d.geometry import Face, Mesh, shade
 
 # Side tones, the same idea as geometry.box: (axis, sign) -> brightness.
@@ -424,6 +425,7 @@ _RECIPES = {
     "hand_axe": _hand_axe,
     "knuckleduster": _knuckleduster,
 }
+_RECIPES = replace_in(_RECIPES)
 STEMS = tuple(_RECIPES)
 
 

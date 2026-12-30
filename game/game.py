@@ -1289,6 +1289,9 @@ class Game:
                 self.paused = True
             return
 
+        if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE) \
+                and self._skip_death_show():
+            return
         if key == pygame.K_r and self.state in ("dead", "victory", "escaped"):
             if self._skip_death_show():
                 return
@@ -1618,7 +1621,7 @@ class Game:
         # The end screen owns the whole window: its own two buttons are the
         # only thing a click may reach while the hero is dead or victorious.
         if self.state in ("dead", "victory", "escaped"):
-            if self._skip_death_show():
+            if self._skip_death_show(click=True):
                 return
             action = self.hud.end_screen_button_at(pos)
             if action == "new_game":
@@ -5497,11 +5500,16 @@ class Game:
         if track_paths("finale"):
             self.audio.play_zone("finale", fade_ms=2500)
 
-    def _skip_death_show(self) -> bool:
-        """First key or click ends the scene instead of reaching a button."""
+    def _skip_death_show(self, click: bool = False) -> bool:
+        """A deliberate key or a late click ends the scene.
+
+        The last clicks of the fight are swallowed: they used to jump straight
+        to the end screen, so hardly anybody ever saw the hero fall.
+        """
         if self.state != "dead" or self.death_show is None or self.death_show.finished:
             return False
-        self.death_show.skip()
+        if self.death_show.may_skip(click):
+            self.death_show.skip()
         return True
 
     EDGE_PAN_MARGIN = 16.0

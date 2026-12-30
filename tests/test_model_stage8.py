@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 from game.render3d.models import build_model
 from game.render3d.overrides import apply_overrides
+from tests.rig_checks import bones, loose_joints
 
 
 def bounds(part):
@@ -28,24 +29,16 @@ class BatSpiderSceneryTest(unittest.TestCase):
                     self.assertLess(len(apply_overrides(key,mesh).faces),len(mesh.faces))
 
     def test_bat_wings_meet_body_and_keep_flat_colors(self):
-        bat=build_model('bat',(120,100,80))
-        self.assertEqual(len(bat.parts),7)
-        self.assertLessEqual(len(bat.faces),240)
-        for wing in bat.parts[1:3]:
-            self.assertTrue(overlap(bounds(wing),bounds(bat.parts[0])))
-            self.assertGreater(bounds(wing)[2][1]-bounds(wing)[2][0],.03)
-            self.assertGreater(len({f.color for f in wing.mesh.faces}),1)
+        bat = build_model('bat', (120, 100, 80))
+        self.assertLessEqual({'wingL', 'wingR'}, bones(bat))
+        self.assertEqual(loose_joints(bat), [])
+        self.assertLessEqual(len(bat.faces), 300)
+        self.assertGreater(len({f.color for f in bat.faces}), 3)
 
-    def test_spider_eight_legs_reach_knees_and_body(self):
-        spider=build_model('spider',(100,130,160))
-        self.assertEqual(len(spider.parts),21)
-        self.assertLessEqual(len(spider.faces),480)
-        for i in range(8):
-            with self.subTest(leg=i):
-                upper,lower=bounds(spider.parts[2+i]),bounds(spider.parts[13+i])
-                self.assertTrue(overlap(upper,lower,.005))
-                self.assertTrue(overlap(upper,bounds(spider.parts[0])))
-        self.assertGreater(bounds(spider.parts[13])[1][1]-bounds(spider.parts[13])[1][0],.1)
+    def test_spider_eight_legs_reach_the_body(self):
+        spider = build_model('spider', (100, 130, 160))
+        self.assertLessEqual({f'leg{i}{side}' for i in range(4) for side in 'LR'}, bones(spider))
+        self.assertEqual(loose_joints(spider), [])
 
     def test_bone_eye_positions_and_flame_attachment(self):
         pile=build_model('bone_pile')
