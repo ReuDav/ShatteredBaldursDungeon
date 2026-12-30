@@ -2,7 +2,10 @@
 
 Usage
 -----
-    python main.py                 # normal game window
+    python main.py                 # start menu: the game and every tool
+    python main.py --play          # straight into the game
+    python main.py --tool items    # one tool (names: game/ui/launcher.py)
+    python main.py --launch items  # the same, then back to the menu
     python main.py --seed 4242     # reproducible dungeon layout
     python main.py --smoke-test    # headless render/logic smoke test
 """
@@ -10,13 +13,66 @@ Usage
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
 import sys
+
+
+def run_tool(key: str, argv: list[str]) -> int:
+    """One entry of the start menu; ``argv`` goes to the tool itself.
+
+    The imports are spelled out so that PyInstaller bundles every tool.
+    """
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    if key in ("floor", "weapon-fit"):
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    if key == "dojo":
+        from tools.dojo.runner import main as tool
+    elif key == "new-floor":
+        from helper.new_floor_viewer_main import main as tool
+    elif key == "floor":
+        from helper.seed_map_viewer import main as tool
+    elif key == "items":
+        from helper.item_viewer import main as tool
+    elif key == "entities":
+        from helper.entity_viewer import main as tool
+    elif key == "icons":
+        from helper.icon_viewer import main as tool
+    elif key == "editor":
+        from helper.model_editor import main as editor_main
+
+        def tool(_argv):
+            return editor_main()
+    elif key == "weapon-fit":
+        from helper.weapon_fit_harness import main as tool
+        argv = argv or ["--gui"]
+    elif key == "spawn-audit":
+        from tools.spawn_audit.runner import main as tool
+        argv = argv or ["--visual"]
+    else:
+        print(f"Ismeretlen eszköz: {key}")
+        return 2
+    return int(tool(argv) or 0)
+
+
+def write_error_log() -> None:
+    """Keep the traceback: the windowed program has no console to print to."""
+    import traceback
+    from game import __version__
+    from game.ui.launcher import error_log
+    try:
+        error_log().write_text(
+            f"v{__version__} {sys.platform}\n{traceback.format_exc()}",
+            encoding="utf-8")
+    except OSError:
+        pass
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Shattered Baldurs' Dungeon")
     parser.add_argument("--seed", type=int, default=None, help="deterministic dungeon seed")
+    parser.add_argument("--play", action="store_true",
+                        help="skip the start menu and open the game")
     parser.add_argument("--fullscreen", action="store_true",
                         help="start in borderless fullscreen mode (F11 toggles)")
     parser.add_argument("--smoke-test", action="store_true",
@@ -67,6 +123,40 @@ def parse_args(argv=None):
 
 
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--tool"]:
+        try:
+            return run_tool(argv[1] if len(argv) > 1 else "", argv[2:])
+        except Exception as exc:
+            write_error_log()
+            print(f"Nem sikerult elinditani az eszkozt: {exc}")
+            return 1
+    # ``--launch NAME``: the menu, as if that tool had just been picked.
+    picked = argv[1] if argv[:1] == ["--launch"] and len(argv) == 2 else None
+    if argv and picked is None:
+        return run_main(argv)
+    # Without arguments: the start menu, again after a game that failed.
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    try:
+        from game.ui import launcher
+    except ImportError as exc:
+        print(f"Hiányzó csomag ({exc}). "
+              "Telepítsd: python -m pip install -r requirements.txt")
+        return 1
+    message = launcher.run_tool(picked) if picked in launcher.TOOLS else ""
+    while launcher.run(message) == launcher.GAME:
+        try:
+            code = run_main(["--play"])
+        except Exception:
+            write_error_log()
+            code = 1
+        if code == 0:
+            return 0
+        message = f"A játék hibával leállt. Részletek: {launcher.error_log()}"
+    return 0
+
+
+def run_main(argv: list[str]) -> int:
     args = parse_args(argv)
     if args.build_exe:
         from helper.build_exe import main as build_main
@@ -122,6 +212,7 @@ def main(argv=None) -> int:
                     simulated_datetime=args.sim_datetime,
                     allow_weather_simulation=bool(args.sim_datetime))
     except Exception as exc:  # pragma: no cover - helpful on misconfigured systems
+        write_error_log()
         print(f"Nem sikerult elinditani a jatekot: {exc}")
         return 1
 
@@ -160,4 +251,5 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     sys.exit(main())

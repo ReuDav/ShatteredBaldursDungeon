@@ -1,0 +1,2 @@
+*.sh text eol=lf
+helper/linux/* text eol=lf
