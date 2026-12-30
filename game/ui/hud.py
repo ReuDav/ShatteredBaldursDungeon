@@ -729,7 +729,8 @@ class HUD:
             self._draw_console(surface, game)
         show = getattr(game, "death_show", None)
         if game.state == "dead" and (show is None or show.finished):
-            self._draw_end_screen(surface, game, victory=False, mouse_pos=mouse_pos)
+            self._draw_end_screen(surface, game, victory=False, mouse_pos=mouse_pos,
+                                  shown=99.0 if show is None else show.over_for)
         elif game.state == "victory":
             self._draw_end_screen(surface, game, victory=True, mouse_pos=mouse_pos)
         elif game.state == "escaped":
@@ -2934,10 +2935,58 @@ class HUD:
                bold=True, align="center")
 
     def _draw_end_screen(self, surface, game, victory: bool, escaped: bool = False,
-                         mouse_pos=(0, 0)) -> None:
+                         mouse_pos=(0, 0), shown: float = 99.0) -> None:
+        """``shown`` seconds after the end: dark, title, words, then the buttons."""
+        def ease(start: float, seconds: float) -> float:
+            part = min(1.0, max(0.0, (shown - start) / seconds))
+            return part * part * (3.0 - 2.0 * part)
+
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 190))
+        dim.fill((0, 0, 0, int(190 * ease(0.0, 0.9))))
         surface.blit(dim, (0, 0))
+        if shown < 2.0:
+            # The same screen, drawn once and brought in piece by piece.
+            sheet = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
+            self._end_words(sheet, game, victory, escaped)
+            title = sheet.subsurface((0, 222, LOGICAL_W, 66))
+            grown = ease(0.25, 0.55)
+            if grown > 0.0:
+                size = 1.0 + 0.9 * (1.0 - grown)
+                big = pygame.transform.smoothscale(
+                    title, (int(LOGICAL_W * size), int(66 * size)))
+                big.set_alpha(int(255 * grown))
+                surface.blit(big, big.get_rect(center=(LOGICAL_W // 2, 255)))
+            for top, height, start in ((288, 30, 0.75), (320, 30, 0.95)):
+                part = ease(start, 0.35)
+                line = sheet.subsurface((0, top, LOGICAL_W, height))
+                line.set_alpha(int(255 * part))
+                surface.blit(line, (0, top + int(10 * (1.0 - part))))
+        else:
+            self._end_words(surface, game, victory, escaped)
+        for index, (rect, action, label) in enumerate(self._end_buttons()):
+            part = ease(1.15 + 0.15 * index, 0.40)
+            if part <= 0.0:
+                continue
+            ready = part >= 1.0
+            hover = ready and rect.collidepoint(mouse_pos)
+            card = pygame.Surface(rect.size, pygame.SRCALPHA) if not ready else surface
+            box = pygame.Rect((0, 0), rect.size) if not ready else rect
+            T.panel(card, box, (72, 56, 30) if hover else (44, 36, 24),
+                    T.GOLD_BRIGHT if hover else T.GOLD, 2)
+            T.text(card, label, (box.centerx, box.y + 8), 19,
+                   T.GOLD_BRIGHT if hover else T.PARCHMENT, bold=True,
+                   align="center")
+            if ready:
+                self.end_screen_buttons.append((rect, action))
+            else:
+                card.set_alpha(int(255 * part))
+                surface.blit(card, (rect.x, rect.y + int(46 * (1.0 - part))))
+        if ease(1.7, 0.2) > 0.0:
+            T.text(surface, "R — új játék · Esc — kilépés", (LOGICAL_W // 2, 446), 12,
+                   T.PARCHMENT_DIM, align="center")
+
+    @staticmethod
+    def _end_words(surface, game, victory: bool, escaped: bool) -> None:
         color = T.GOLD_BRIGHT if victory else (200, 70, 60)
         title = "MEGMENKÜLTÉL" if escaped else ("GYŐZELEM" if victory else "MEGHALTÁL")
         T.text(surface, title, (LOGICAL_W // 2, 230), 48, color, bold=True, align="center")
@@ -2951,21 +3000,14 @@ class HUD:
         stats = (f"{game.player.level}. szint · {game.player.xp} XP · {game.engine.kills} ölés · "
                  f"{game.player.gold} arany · {game.elapsed:.0f} mp")
         T.text(surface, stats, (LOGICAL_W // 2, 326), 14, T.PARCHMENT_DIM, align="center")
+
+    @staticmethod
+    def _end_buttons() -> list[tuple[pygame.Rect, str, str]]:
         # Two real buttons on one centred row: a fresh run, or leave the
         # dungeon for the main menu.  The row is laid out from the logical
         # canvas centre, so no window size can make the two overlap.
         buttons = (("new_game", "Új játék"), ("exit", "Kilépés"))
         width, gap = 176, 26
         x = LOGICAL_W // 2 - (len(buttons) * width + (len(buttons) - 1) * gap) // 2
-        for action, label in buttons:
-            rect = pygame.Rect(x, 386, width, 44)
-            hover = rect.collidepoint(mouse_pos)
-            T.panel(surface, rect, (72, 56, 30) if hover else (44, 36, 24),
-                    T.GOLD_BRIGHT if hover else T.GOLD, 2)
-            T.text(surface, label, (rect.centerx, rect.y + 8), 19,
-                   T.GOLD_BRIGHT if hover else T.PARCHMENT, bold=True,
-                   align="center")
-            self.end_screen_buttons.append((rect, action))
-            x += width + gap
-        T.text(surface, "R — új játék · Esc — kilépés", (LOGICAL_W // 2, 446), 12,
-               T.PARCHMENT_DIM, align="center")
+        return [(pygame.Rect(x + index * (width + gap), 386, width, 44), action, label)
+                for index, (action, label) in enumerate(buttons)]

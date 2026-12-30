@@ -3,6 +3,78 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.7.0 – 2026-12-31
+
+**Új ellenfelek, új harc.** A régebbi ellenfelek új, ízületekkel mozgó modellt kaptak. Mindegyik többféleképpen támad, és a fajtájához illő halálanimációval esik el. A harcmodor az eredeti Shattered Pixel Dungeon szabályait követi: a skorpió hátrál és lő, a tolvaj lop és menekül, a szerzetes hárít.
+
+### Röviden
+
+- 44 új ellenfélmodell, elöl a **Törp Királlyal**. Járás, legalább kétféle támadás és halál mindnek jár.
+- Minden ellenfél külön szomszédos mezőről támad, és két ütés között is a hősre néz.
+- A hős halála végignézhető jelenet, utána animálva jön a „MEGHALTÁL” felirat és a két gomb.
+- Sima, hegyes pengék és új távolsági fegyverek a lépcsős modellek helyett.
+- Animált elementálok és Yog-Dzewa-öklök, szívecskék az elcsábított hős körül.
+- A mentések formátuma nem változott, a régi mentések folytathatók.
+
+### Új ellenfélmodellek
+
+- **Törp város:** Törp Király, ghoul törp, királyi ghoul, törp őr, törp szerzetes, idős szerzetes, törp varázsló, törp idéző, a négy elementál.
+- **Csatornák:** csatorna-patkány, albínó patkány, csatorna-kígyó, óriás rák, remeterák, nyálkafolt, maró nyálka, goblin portyázó.
+- **Börtön:** csontváz őrjárőr, rothadó fogoly, őrült tolvaj, őrült bandita, nekromanta, kísértő nekromanta, ghoul börtönőr, DM-100, gnoll sámán.
+- **Barlangok:** barlangi denevér, barlangi szövő, kristálypók, szikla-gólem, bányaszellem, DM-200, DM-201.
+- **Démoni csarnokok:** succubus, gonosz szem, hasító démon, óriás és savas skorpió, démon harcos, vörös démoni harcos, Szem-sarj.
+- **Máshol:** vérszomjas pirája, pokolkutya, vérkultista, mélységi mágus.
+- A DM-100 egy nagy lámpaszem négy hosszú lábon, a DM-200 és a DM-201 lánctalpas gép két hatalmas ököllel, ahogy az eredeti játékban.
+- A gnoll harcosok, Goo, Tengu, a DM-300, Yog-Dzewa és öklei, a légyraj és a mimikek megtartották a modelljüket. Ők is kaptak második támadást és halálanimációt.
+- Távolról egyszerűbb másolat látszik, ugyanazokkal a mozdulatokkal.
+
+### Halálok
+
+A csontváz darabjaira esik, a skorpió zöld savban terül el, a gólem kőhalommá omlik, a nyálka szétfolyik, az elementál kialszik, a köpenyes varázslónak csak az üres csuklyája marad. A DM-gépek felborulnak és alkatrészeikre hullanak, a Törp Király pedig térdre rogyva hamuvá szürkül.
+
+### Hogyan harcolnak?
+
+- **Helyezkedés:** a hős körüli nyolc mezőt osztják el egymás között. Aki nem fér oda, a közelben vár.
+- **Óriás skorpió:** csak lő, legfeljebb 8 csempéről. Hátrál, ha közel mész hozzá, és a nyila 50% eséllyel megbénítja a lábad 6 másodpercre. A savas skorpió marást is okoz.
+- **Őrült tolvaj és bandita:** ellop egy nem viselt tárgyat, és menekül vele. Ha elkapod, visszaadja; ha megsebzed, aranyat szór. A bandita vakít, mérgez és sántít is. Fejlesztett tárgyat, kulcsot és küldetéstárgyat nem visznek el.
+- **Törp szerzetes:** 6–7 másodpercenként kivéd egy csapást, bármekkora is. Az idős szerzetes gyakrabban.
+- **Barlangi szövő:** megmérgez, elszalad, és hálót lő rád.
+- **Elementálok:** távolról lőnek, és közelről is ütnek.
+- **DM-100** villámot, **DM-200** gázt, **DM-201** savgránátot használ.
+- **Gólem:** egy másodperc figyelmeztetés után magához teleportál.
+- **Hasító démon:** rád ugrik, és 50% eséllyel vérzést okoz.
+- **Succubus:** 1/3 eséllyel elcsábít, az elcsábított hősből gyógyul.
+- **Törp varázsló** és **idéző** gyengít, a **gnoll sámán** a fajtája szerint átkoz.
+- **Csontváz:** amikor szétesik, a szilánkjai 1,5 csempén belül sebeznek.
+- **Nekromanta:** a csontváza most már a kirajzolt csontkörben kel fel. Korábban a látómezőn kívül jelent meg.
+- **Nyálkák:** 4 sebzés fölött egyre kevesebb hat rájuk, így a sok kis ütés jobb.
+- **Denevér:** harapás után gyógyul és arrébb repül.
+- A varázslók közelről már ütnek, nem maguk elé lőnek.
+
+### Módosult értékek
+
+- Óriás rák sebessége 1,9 → 3,9, remeteráké 1,7 → 2,2.
+- Csatorna-kígyó: 20 → 10 életerő, AC 8 → 3, tehát nehezebb eltalálni, de kevesebbet bír.
+- Az óriás skorpió közelharcosból távolsági ellenfél lett, és mérgezés helyett sántít.
+
+### A hős halála
+
+- A páncél, a fegyverek és legfeljebb három ital a szomszédos nyolc mezőre repül. Szakadék fölött a tárgy a mélybe zuhan.
+- A hős porrá omlik, a koponyája leesik, és csak ezután jelenik meg a felirat.
+- Az utolsó harci kattintás már nem ugorja át a jelenetet. Kattintással 2,6, billentyűvel 0,8 másodperc után léphetsz tovább.
+
+### Fegyverek
+
+- 14 penge (kard, tőr, dobókés) kapott ívelt, valóban hegyes pengét, vércsatornát és új markolatot.
+- Új az összes íj, számszeríj, a parittya, a dobónyilak, a hajítódárdák, a szigony, a háromágú szigony, a shuriken, a kunai, a bumerángok, a tomahawk, a bolas és az erőkocka.
+- A sebzésük és a hosszuk nem változott.
+
+### Effektek
+
+- A tűz-, fagy-, villám- és káoszelementál körül mozgó lángok, hópelyhek, villámok és üstökösök vannak.
+- Yog-Dzewa hat ökle saját, folyamatosan mozgó effektet kapott.
+- Elcsábításkor szívecskék keringenek a hős körül, és az arcképe is elpirulva, szívekkel mozog.
+
 ## 1.6.0 – 2026-12-30
 
 **Kasztok és képességfák.** Eddig csak a Zsiványnak volt kész képességfája. Most mind a négy kasztnak van, és a Tengu maszkja mind a nyolc útra használható. Összesen 72 új képesség került a játékba.

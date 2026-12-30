@@ -12,6 +12,7 @@ from game.core.gladiator import COMBO_DEFS
 from game.data.abilities import ABILITIES
 from game.data.bestiary import TEMPLATES
 from game.render3d import ability_fx, enemy_anim, hero_anim
+from game.render3d.mob_models import MOB_BUILDERS
 from tools.dojo.runner import DojoGame
 
 
@@ -37,7 +38,7 @@ class AttackAnimationTests(unittest.TestCase):
 
     def test_every_enemy_has_a_rig(self):
         sprites = {template.sprite for template in TEMPLATES.values()}
-        self.assertEqual(sprites - set(enemy_anim.RIGS), set())
+        self.assertEqual(sprites - set(enemy_anim.RIGS) - set(MOB_BUILDERS), set())
 
     def test_every_ability_and_combo_has_its_own_move(self):
         plain = hero_anim.Move()

@@ -779,7 +779,9 @@ def save_game(game, slot: int = 1, directory: Path | None = None) -> Path:
         raise SaveError(reason)
     path = save_path(slot, directory)
     temporary = path.with_name(path.name + ".tmp")
-    text = _seal(slot, serialize_game(game))
+    from game.core.mob_brain import loot_on_the_floor
+    with loot_on_the_floor(game.level):
+        text = _seal(slot, serialize_game(game))
     try:
         with temporary.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)

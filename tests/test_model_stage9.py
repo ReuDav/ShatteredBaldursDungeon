@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 from game.render3d.models import build_model
 from game.render3d.overrides import apply_overrides
+from tests.rig_checks import bones, loose_joints
 
 
 def bounds(part):
@@ -25,18 +26,17 @@ class StageNineModelsTest(unittest.TestCase):
                 with patch('game.render3d.overrides.load_overrides',return_value={key:{'parts':{'part_0':{'hidden':True}}}}):
                     self.assertLess(len(apply_overrides(key,mesh).faces),len(mesh.faces))
 
-    def test_golem_head_and_limbs_overlap_torso(self):
-        m=build_model('golem',(140,130,115))
-        for index in (0,1,2,3,5):
-            self.assertTrue(overlaps(bounds(m.parts[index]),bounds(m.parts[4])),index)
-        self.assertLessEqual(len(m.faces),340)
+    def test_golem_head_and_limbs_meet_the_torso(self):
+        golem = build_model('golem', (140, 130, 115))
+        self.assertLessEqual({'head', 'armL', 'armR', 'legL', 'legR', 'chest'}, bones(golem))
+        self.assertEqual(loose_joints(golem), [])
 
-    def test_skeleton_hips_collar_and_weapon_hand(self):
-        m=build_model('skeleton',(200,195,175))
-        self.assertTrue(all(overlaps(bounds(m.parts[12]),bounds(m.parts[i])) for i in (0,2,4)))
-        self.assertTrue(all(overlaps(bounds(m.parts[13]),bounds(m.parts[i])) for i in (1,3,4)))
-        self.assertTrue(all(overlaps(bounds(m.parts[17]),bounds(m.parts[i])) for i in (3,11)))
-        self.assertLessEqual(len(m.faces),760)
+    def test_skeleton_bones_hang_together(self):
+        for key in ('skeleton', 'bone_skeleton'):
+            skeleton = build_model(key, (200, 195, 175))
+            self.assertLessEqual({'head', 'jaw', 'chest', 'hips', 'foreL', 'foreR', 'shinL', 'shinR'}, bones(skeleton))
+            self.assertEqual(loose_joints(skeleton), [])
+            self.assertLessEqual(len(skeleton.faces), 760)
 
     def test_corpse_and_hanging_connections(self):
         m=build_model('corpse')

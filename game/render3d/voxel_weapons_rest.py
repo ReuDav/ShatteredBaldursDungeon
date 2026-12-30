@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from functools import lru_cache
 
+from game.render3d.smooth_weapons import replace_in
 from game.render3d.forged_weapons import RECIPES as _FORGED
 from game.render3d.geometry import Face, Mesh, shade
 from game.render3d.voxel_weapons_t1 import (_arc, _assemble, _bend, _Grid,
@@ -686,6 +687,7 @@ _RECIPES = {
     "sling": _sling,
     "wand": _wand,
 }
+_RECIPES = replace_in(_RECIPES)
 STEMS = tuple(_RECIPES)
 #: Weapons that never had an older model to replace.
 _NEW = frozenset(("wakizashi", "ninjato", "light_hammer", "poisoned_throwing_knife"))

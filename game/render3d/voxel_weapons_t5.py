@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from game.render3d.smooth_weapons import replace_in
 from game.render3d.forged_weapons import halberd
 from game.render3d.geometry import Mesh
 from game.render3d.voxel_weapons_t1 import (_assemble, _Grid, _mesh,
@@ -173,6 +174,7 @@ _RECIPES = {
     "greataxe": _greataxe,
     "war_scythe": _war_scythe,
 }
+_RECIPES = replace_in(_RECIPES)
 STEMS = tuple(_RECIPES)
 
 

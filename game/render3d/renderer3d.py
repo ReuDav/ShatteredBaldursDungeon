@@ -50,6 +50,9 @@ from game.render3d.geometry import (
 from game.render3d.chest_models import chest_model, facing_camera
 from game.render3d.scenery_speed import OPEN_MODELS
 from game.render3d.enemy_lod import LOD_FAR_PX, LOD_NEAR_PX, LOD_SKIP_PX, select_enemy_mesh
+from game.render3d import mob_fx, mob_moves
+from game.render3d.mob_models import MOB_BUILDERS
+from game.render3d.mob_rig import added, blend
 from game.render3d.models import (
     build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
@@ -177,10 +180,23 @@ def hero_yaw(facing: tuple[float, float]) -> float:
 
 # A handful of legacy builders are deliberately kept in their original local
 # axes so editor part transforms remain valid. Turn those meshes at render time.
-_ENTITY_FORWARD_NEG_Y = frozenset(('sheep', 'succubus', 'dm100', 'dm300', 'dwarf_king',
+_ENTITY_FORWARD_NEG_Y = frozenset(('sheep', 'dm300',
                                    'yog', 'fist_burning', 'fist_soiled', 'fist_rotting',
                                    'fist_rusted', 'fist_bright', 'fist_dark'))
-_ENTITY_FORWARD_POS_X = frozenset(('dm200', 'dm201'))
+_ENTITY_FORWARD_POS_X = frozenset()
+
+
+def _corpse_body(corpse):
+    """The jointed ghoul behind a corpse; ``None`` for creatures without bones."""
+    body = getattr(corpse, "body", None)
+    if body is None:
+        from game.data.bestiary import TEMPLATES, make_monster
+        template = TEMPLATES.get(corpse.monster_key)
+        if template is None or template.sprite not in MOB_BUILDERS:
+            return None
+        body = corpse.body = make_monster(corpse.monster_key, corpse.x, corpse.y, corpse.floor)
+        body.facing = tuple(getattr(corpse, "facing", (0.6, 0.8)))
+    return body
 
 
 def entity_yaw(sprite: str, facing: tuple[float, float]) -> float:
@@ -2582,6 +2598,7 @@ class Renderer3D:
         self._draw_mind_vision(surface, level, player)
         boss_fx.draw(self, surface, level)
         fist_fx.draw(self, surface, level)
+        mob_fx.draw(self, surface, level, player)
         ability_fx.draw(self, surface, level, engine, self._streaks)
         self._draw_ground_effects(surface, level, engine)
         self._draw_descent_darkness(surface, level, player)
@@ -4585,6 +4602,9 @@ class Renderer3D:
         mesh = select_enemy_mesh(getattr(entity, "sprite", "humanoid"),
                                  entity.color, getattr(entity, "accent_color", None),
                                  mesh, lod_height)
+        if mesh.rig is not None:
+            self._append_jointed(faces, entity, mesh, scale, anchor_z, lights, fog, active, batch)
+            return
         sprite = getattr(entity, "sprite", "")
         elapsed = float(getattr(entity, "attack_anim_elapsed", -1.0))
         # A creature stepping away right after its blow finishes the blow first.
@@ -4600,16 +4620,28 @@ class Renderer3D:
             windup = float(entity.attack_anim_windup)
             total = float(entity.attack_anim_total)
             w, s = enemy_anim.attack_weights(elapsed, windup, total)
-            mirror = bool(getattr(entity, "attack_anim_count", 0) % 2)
+            count = int(getattr(entity, "attack_anim_count", 0))
+            mirror = bool(count % 2)
             posed = enemy_anim.pose_arrays(sprite, mesh, _mesh_face_records(mesh),
                                            entity_yaw(sprite, (0.0, 1.0)),
-                                           w, s, self.time, mirror)
+                                           w, s, self.time, mirror, count)
             if posed is not None:
                 # Posed geometry looks along +y; only the facing is left.
                 angle = math.atan2(fy, fx) - math.pi / 2
                 if s > 0.05 and elapsed < windup + 0.07 and pixel_height > 40:
                     self._add_creature_streak(entity, mesh, elapsed, windup, total,
                                               mirror, angle, scale, sink - anchor_z)
+        elif active and getattr(entity, "moving", False):
+            posed = enemy_anim.walk_arrays(sprite, mesh, _mesh_face_records(mesh),
+                                           entity_yaw(sprite, (0.0, 1.0)), self.time)
+            if posed is not None:
+                angle = math.atan2(fy, fx) - math.pi / 2
+        elif active and sprite.startswith("fist_"):
+            posed = enemy_anim.idle_arrays(sprite, mesh, _mesh_face_records(mesh),
+                                           entity_yaw(sprite, (0.0, 1.0)), self.time)
+            if posed is not None:
+                angle = math.atan2(fy, fx) - math.pi / 2
+        angle = self._turned(entity, angle)
         ca, sa = math.cos(angle), math.sin(angle)
         ex_anim, ey_anim, anim_lean, anim_lift = ex, ey, 0.0, 0.0
         use_scale = scale
@@ -4654,6 +4686,129 @@ class Renderer3D:
         self._add_solid(faces, *piece, lights, fog, bool(active), alpha=alpha)
         if len(faces) > start and batch is not None:
             self._frame_groups.append((start, len(faces)))
+
+    def _turned(self, entity, angle: float) -> float:
+        """Creatures turn quickly, but they do not jump from one heading to another."""
+        before = getattr(entity, "shown_angle", None)
+        gap = self.time - float(getattr(entity, "shown_time", -99.0))
+        if before is not None and 0.0 <= gap < 0.5:
+            swing = (angle - before + math.pi) % math.tau - math.pi
+            angle = before + swing * min(1.0, gap * 14.0)
+        entity.shown_angle, entity.shown_time = angle, self.time
+        return angle
+
+    def _append_jointed(self, faces, entity, mesh, scale, anchor_z, lights, fog,
+                        active: bool, batch: list | None) -> None:
+        """A creature with bones: it breathes, walks, strikes and gets up again."""
+        rig = mesh.rig
+        elapsed = float(getattr(entity, "attack_anim_elapsed", -1.0))
+        aimed = entity.attack_facing if elapsed >= 0.0 else entity.facing
+        angle = self._turned(entity, math.atan2(aimed[1], aimed[0]) - math.pi / 2)
+        now = self.time + (getattr(entity, "uid", None) or id(entity) // 64) % 97 * 0.13
+        fall = None
+        rising = (self.time - float(getattr(entity, "rise_time", -99.0))) / 0.8
+        if 0.0 <= rising < 1.0:
+            fall = mob_moves.dying(rig, 1.0 - rising)
+            pose = fall.pose
+        elif active:
+            step = float(getattr(entity, "walk_share", 0.0))
+            goal = 1.0 if getattr(entity, "moving", False) else 0.0
+            step += max(-0.2, min(0.2, goal - step))
+            entity.walk_share = step
+            pose = mob_moves.stance(rig, now, step > 0.5)
+            if 0.0 < step < 1.0:
+                other = mob_moves.stance(rig, now, step <= 0.5)
+                pose = blend(pose, other, step if step <= 0.5 else 1.0 - step)
+            if elapsed >= 0.0:
+                pose = mob_moves.striking(
+                    rig, pose, elapsed, float(entity.attack_anim_windup),
+                    float(entity.attack_anim_total),
+                    int(getattr(entity, "attack_anim_count", 0)),
+                    getattr(entity, "attack_anim_kind", "melee") == "ranged")
+        else:
+            pose = mob_moves.stance(rig, 0.0, False)
+        flinch = 1.0 - (self.time - float(getattr(entity, "hurt_time", -99.0))) / 0.22
+        push = 0.0
+        if 0.0 < flinch <= 1.0 and elapsed < 0.0 and fall is None:
+            push = -0.10 * flinch
+            pose = added(pose, {"root": (13.0 * flinch, 0.0, 0.0)})
+        alpha = int(getattr(entity, "body_alpha", None) or 0)
+        piece = self._jointed_piece(mesh, pose, fall, scale, angle, (
+            entity.x / TILE - math.sin(angle) * push, entity.y / TILE + math.cos(angle) * push,
+            anchor_z))
+        if batch is not None and not alpha:
+            batch.append(piece)
+            return
+        start = len(faces)
+        self._add_solid(faces, *piece, lights, fog, bool(active), alpha=alpha)
+        if len(faces) > start and batch is not None:
+            self._frame_groups.append((start, len(faces)))
+
+    @staticmethod
+    def _jointed_piece(mesh, pose, fall, scale: float, angle: float, place) -> tuple:
+        """One bent creature in the world, ready for ``_add_solid``."""
+        arrays = _mesh_arrays(mesh)
+        _verts, corners, counts, _normals, _centers, colors, glow = arrays
+        flat, wide = (fall.flat, fall.wide) if fall is not None else (1.0, 1.0)
+        verts, normals, centers = mob_moves.bend(mesh.rig, pose, arrays, flat, wide)
+        if fall is not None:
+            np.maximum(verts[:, 2], 0.012, out=verts[:, 2])
+            colors, glow = mob_moves.stain(fall, colors, glow)
+        ca, sa = math.cos(angle), math.sin(angle)
+        turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
+        return (verts @ turn * scale + place, normals @ turn, centers @ turn * scale + place,
+                corners, counts, colors, glow)
+
+    def _add_fallen(self, faces, level, player, lights, fog) -> None:
+        """Enemies that are dying right now, and the ghouls that lie in wait."""
+        shown = [(fallen.entity, fallen.share, fallen.fade)
+                 for fallen in getattr(self._engine, "fallen", ())]
+        shown += [(body, 1.0, 1.0) for body in map(_corpse_body, level.corpses)
+                  if body is not None and not any(
+                      entity.x == body.x and entity.y == body.y for entity, *_rest in shown)]
+        for entity, share, fade in shown:
+            tile = (int(entity.x // TILE), int(entity.y // TILE))
+            active = self._tile_is_active(tile)
+            if not active and not self._tile_is_discovered(level, tile):
+                continue
+            ex, ey = entity.x / TILE, entity.y / TILE
+            if abs(ex - player.x / TILE) > 14 or abs(ey - player.y / TILE) > 14 \
+                    or not self.camera.in_view((ex, ey, 0.4), 1.6):
+                continue
+            full, scale = model_for_entity(entity)
+            probe = self.camera.project((ex, ey, 0.9 * scale))
+            if probe is None:
+                continue
+            height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
+            sprite = getattr(entity, "sprite", "humanoid")
+            mesh = select_enemy_mesh(sprite, entity.color, getattr(entity, "accent_color", None),
+                                     full, max(height, LOD_FAR_PX))
+            facing = entity.facing
+            place = (ex, ey, self._entity_surface_y(level, entity))
+            if mesh.rig is not None:
+                fall = mob_moves.dying(mesh.rig, share)
+                angle = float(getattr(entity, "shown_angle", None)
+                              or math.atan2(facing[1], facing[0]) - math.pi / 2)
+                piece = self._jointed_piece(mesh, fall.pose, fall, scale, angle, place)
+                fade *= fall.fade
+            else:
+                _v, corners, counts, _n, _c, colors, glow = _mesh_arrays(mesh)
+                verts, normals, centers, fall = enemy_anim.death_arrays(
+                    sprite, mesh, _mesh_face_records(mesh), entity_yaw(sprite, (0.0, 1.0)), share)
+                angle = math.atan2(facing[1], facing[0]) - math.pi / 2
+                ca, sa = math.cos(angle), math.sin(angle)
+                turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
+                colors, glow = mob_moves.stain(fall, colors, glow)
+                piece = (verts @ turn * scale + place, normals @ turn,
+                         centers @ turn * scale + place, corners, counts, colors, glow)
+                fade *= fall.fade
+            if fade < 0.04:
+                continue
+            start = len(faces)
+            self._add_solid(faces, *piece, lights, fog, bool(active),
+                            alpha=0 if fade > 0.98 else max(1, int(255 * fade)))
+            if len(faces) > start:
+                self._frame_groups.append((start, len(faces)))
 
     def _add_creature_streak(self, entity, mesh, elapsed, windup, total, mirror,
                              angle, scale, sink) -> None:
@@ -5132,8 +5287,11 @@ class Renderer3D:
             first = end
 
     def _add_corpses(self, faces, level, player, lights, fog) -> None:
+        self._add_fallen(faces, level, player, lights, fog)
         px, py = player.x / TILE, player.y / TILE
         for corpse in level.corpses:
+            if _corpse_body(corpse) is not None:
+                continue                # drawn as the fallen ghoul itself
             tile = (int(corpse.x // TILE), int(corpse.y // TILE))
             active = self._tile_is_active(tile)
             if not active and not self._tile_is_discovered(level, tile):

@@ -763,7 +763,7 @@ def _behind(canvas, mask, look, mood, effects) -> None:
     for key, color, width in (("kai", (235, 44, 30), 5), ("bless", (255, 226, 130), 4),
                               ("enchant", (240, 176, 84), 3), ("death_mark", (150, 16, 56), 4),
                               ("mind_vision", (70, 210, 206), 3), ("herb_heal", (96, 220, 90), 3),
-                              ("poison_ward", (120, 220, 110), 2),
+                              ("poison_ward", (120, 220, 110), 2), ("charm", (255, 96, 170), 5),
                               ("hex", (168, 84, 220), 4), ("soul_mark", (186, 92, 226), 3)):
         if key in effects:
             for ring in range(width, 0, -1):
@@ -865,6 +865,28 @@ def _sparks(canvas, look, mood) -> None:
                 _dot(canvas, round(x) + ox, round(y) + oy, mood.glow, 0.7)
 
 
+_HEARTS = ((" h h ", "hwhhh", "hhhhh", " hhd ", "  d  "),
+           (" hh hh ", "hwwhhhh", "hwhhhhh", "hhhhhhd", " hhhhd ", "  hhd  ", "   d   "),
+           ("h h", "hhh", " d "))
+
+
+def _love(canvas, look, clock, cx) -> None:
+    """Charmed: hearts rise and sway, three circle the head, all of it beats."""
+    colors = {"h": (252, 84, 156), "w": (255, 214, 232), "d": (190, 30, 104)}
+    beat = max(0.0, math.sin(clock * 5.4)) ** 2
+    _tint(canvas, np.ones((H, W), bool), (255, 92, 164), 0.05 + 0.10 * beat)
+    for index in range(9):
+        life = (clock * (0.34 + 0.05 * (index % 3)) + index * 0.137) % 1
+        shape = _HEARTS[index % 3]
+        x = 8 + (index * 41) % 92 + 6 * math.sin(clock * 2.6 + index * 1.9)
+        _stamp(canvas, round(x), round(look.top + VIEW - 6 - life * (VIEW + 6)), shape, colors)
+    for index in range(3):
+        turn = clock * 2.2 + index * math.tau / 3
+        if math.sin(turn) > -0.35:              # the far side is behind the head
+            _stamp(canvas, round(cx + 32 * math.cos(turn)) - 3,
+                   round(look.eyes[0][2] - 26 + 6 * math.sin(turn) - 2 * beat), _HEARTS[1], colors)
+
+
 def _front(canvas, mask, parts, look, mood, effects, barrier) -> None:
     clock, dx = mood.clock, mood.head[0]
     top, cx = look.top, look.nose + dx
@@ -917,9 +939,10 @@ def _front(canvas, mask, parts, look, mood, effects, barrier) -> None:
         far = np.hypot(columns - cx, rows - top - 50) / 58
         dark = np.clip(far * 0.75 + fog * 0.10, 0.08, 0.86)[:, :, None]
         canvas[:] = canvas * (1 - dark) + np.array((14, 14, 22), np.float32) * dark
-    if "charm" in effects or "herb_heal" in effects or mood.healed:
-        heart = ("h h", "hhh", " h ") if "charm" in effects else (" h ", "hhh", " h ")
-        color = (250, 90, 160) if "charm" in effects else (140, 250, 130)
+    if "charm" in effects:
+        _love(canvas, look, clock, cx)
+    if "herb_heal" in effects or mood.healed:
+        heart, color = (" h ", "hhh", " h "), (140, 250, 130)
         for index in range(6):
             life = (clock * 0.5 + index * 0.17) % 1
             x = 12 + (index * 37) % 86 + 3 * math.sin(clock * 2 + index)

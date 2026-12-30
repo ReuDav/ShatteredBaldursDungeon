@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import class_talents, plants, talents, traps, wands
+from game.core import class_talents, mob_brain, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -266,6 +266,10 @@ class CombatEngine:
         self.toxic_stage_updates = 0
         # Pictures of blows and abilities (see render3d.ability_fx).
         self.fx: list[dict] = []
+        # Enemies on their way to the floor, and effects promised for later.
+        self.fallen: list[mob_brain.Fallen] = []
+        self.mob_tasks: list[list] = []
+        self.post_timer = 0.0
         self.heal_bursts: list[HealBurst] = []
         # The necromancer's purple healing ray and the bone circle of a
         # pending summon.  Both are visuals only; the log carries the numbers.
@@ -470,6 +474,7 @@ class CombatEngine:
         self._expel_refuge_intruders()
         self._update_rage(dt)
         self._update_monster_ai(dt)
+        mob_brain.frame(self, dt)
         self._update_mirror_images(dt)
         wands.update(self, dt)
         plants.update(self, dt)
@@ -2080,6 +2085,10 @@ class CombatEngine:
                       power: float = 1.0) -> None:
         if target.is_player and talents.dodges(self, target):
             return
+        if getattr(attacker, "is_player", False) and not getattr(attacker, "godmode", False) \
+                and mob_brain.parries(self, target):
+            talents.break_stealth(self, attacker)
+            return
         strike = None
         if getattr(attacker, "is_player", False):
             strike = talents.before_melee(self, attacker, target)
@@ -2199,6 +2208,8 @@ class CombatEngine:
         effect_key = status_key or style.status_key
         if effect_key and target.alive:
             self._apply_weapon_status(target, effect_key, status_dc, status_duration)
+        if not getattr(attacker, "is_player", False) and target.alive:
+            mob_brain.struck(self, attacker, target, final_damage)
         if getattr(attacker, "is_player", False):
             self._proc_enchantment(attacker, target, final_damage)
             talents.after_melee(self, attacker, target, final_damage, strike)
@@ -2397,6 +2408,8 @@ class CombatEngine:
             return
         if class_talents.special_hit(self, projectile, target):
             return
+        if getattr(projectile.source, "is_player", False) and mob_brain.parries(self, target):
+            return
         hero = projectile.source if getattr(projectile.source, "is_player", False) else None
         power = projectile.power
         if hero is not None:
@@ -2420,6 +2433,7 @@ class CombatEngine:
         if projectile.status_key:
             self._apply_weapon_status(target, projectile.status_key, 13)
         self._elemental_hit(projectile, target)
+        mob_brain.shot(self, projectile, target)
         hook = getattr(projectile.source, "on_projectile_hit", None)
         if callable(hook) and target.alive:
             hook(self, target)
@@ -2693,6 +2707,8 @@ class CombatEngine:
             target.evade_multiplier = 0.0
         # Every entity may shield itself (DM-300's crystals, the boss core).
         multiplier = target.damage_multiplier()
+        if not godmode_blow:
+            amount = mob_brain.soak(target, amount)
         final = max(0, int(round(amount * multiplier)))
         # Per-entity damage cap hook: pylons cap every hit at 15, DM-300
         # stops exactly on its next supercharge threshold.
@@ -2773,6 +2789,7 @@ class CombatEngine:
             target.hurt_time = self.time    # the renderer lets it flinch
         if dealt > 0 and not target.is_player:
             self._enemy_sfx(target, "hurt", 0.85)
+            mob_brain.wounded(self, target, dealt, source)
         if dealt > 0 and not target.is_player:
             linked = getattr(self.level.boss, "on_minion_damaged", None)
             if callable(linked) and target is not self.level.boss:
@@ -2950,6 +2967,7 @@ class CombatEngine:
             self._release_mirror(target)
             return
         if target.team == self.player.team:
+            mob_brain.fall(self, target)
             wands.ally_fell(self, target)
             return
 
@@ -2964,6 +2982,10 @@ class CombatEngine:
         if target.is_player is False and target is not self.player:
             self.grant_xp(target.xp)
 
+        rises = "revive" in getattr(target, "traits", ()) and target.revive_delay > 0 \
+            and int(getattr(target, "revive_count", 0)) < 1
+        mob_brain.fall(self, target, rises)
+        mob_brain.died(self, target)
         if target.is_boss:
             handler = getattr(target, "on_death", None)
             if getattr(target, "defer_exit_unlock", False):
@@ -3003,6 +3025,7 @@ class CombatEngine:
                     target.x, target.y, getattr(target, "template_key", "ghoul_warden"),
                     target.revive_delay, target.name, uid=getattr(target, "uid", None))
                 corpse.revive_count = revives
+                corpse.body = target        # it lies exactly as it fell
                 self.log.add(f"{target.name}: teteme remeg - még egyszer felkel.", "combat")
             else:
                 target.is_permanently_dead = True
@@ -3603,6 +3626,7 @@ class CombatEngine:
             if not monster.alive or monster is player or monster.is_player \
                     or monster.team == player.team:
                 continue
+            monster.moving = False
             style = monster.attack
             if style is None or getattr(monster, "no_ai", False):
                 monster.ai_dir = None
@@ -3657,8 +3681,13 @@ class CombatEngine:
                         monster.ai_path_time = -99.0
                         monster.ai_timer = min(monster.ai_timer,
                                                self.rng.uniform(0.05, 0.18))
-            elif direction is None and monster.pending is None:
+            elif direction is None and monster.pending is None \
+                    and getattr(monster, "hunts", None) is None:
                 self._wander_step(monster, dt)
+            prey = getattr(monster, "hunts", None)
+            if prey is not None and prey.alive and (
+                    direction is None or monster.distance_to(prey) < 4.0 * TILE):
+                self._face_aim(monster, (prey.x, prey.y))   # never its back
 
             # Generic summoners (ghoul kings etc.)
             if getattr(monster, "summon_key", None) and getattr(monster, "summon_interval", 0) > 0:
@@ -3690,8 +3719,9 @@ class CombatEngine:
         if target is not player:
             dist = monster.distance_tiles(target)
         monster.ai_dir = None
-        if monster.pending is not None:
+        if monster.pending is not None or getattr(monster, "leap", None) is not None:
             return
+        monster.hunts = None
         if getattr(monster, "immobile", False):
             # Throne-bound king / charging DM-300: rooted in place.
             return
@@ -3788,6 +3818,9 @@ class CombatEngine:
             monster.search_dir = None
             monster.search_switch_at = 0.0
             monster.search_lost_count = 0
+            monster.hunts = target
+        if mob_brain.decide(self, monster, target, dist, style, has_los):
+            return
         if getattr(monster, "template_key", "") == "necromancer":
             if monster.attack_cooldown > 0:
                 return
@@ -3837,11 +3870,14 @@ class CombatEngine:
                     monster.ai_dir = self._chase_direction(monster, target.x,
                                                            target.y)
                 return
-            if has_los and dist <= style.reach * 0.82:
-                if monster.attack_cooldown <= 0:
-                    self.begin_attack(monster, target, style)
-            else:
-                monster.ai_dir = self._chase_direction(monster, target.x, target.y)
+            if is_boss:
+                if has_los and dist <= style.reach * 0.82:
+                    if monster.attack_cooldown <= 0:
+                        self.begin_attack(monster, target, style)
+                else:
+                    monster.ai_dir = self._chase_direction(monster, target.x, target.y)
+                return
+            mob_brain.melee_step(self, monster, target, style, has_los)
 
     def _aquatic_decide(self, monster: Entity, style: AttackStyle, dist: float,
                         provoked: bool) -> None:
@@ -3858,6 +3894,8 @@ class CombatEngine:
         has_los = self.level.has_los((monster.x, monster.y),
                                      (player.x, player.y))
         # One-block attack reach, inclusive: bite an adjacent target only.
+        if has_los and dist <= style.reach + 0.6:
+            monster.hunts = player
         if monster.attack_cooldown <= 0 and dist <= style.reach + 1e-6 and has_los:
             self.begin_attack(monster, player, style)
             return
@@ -4182,8 +4220,10 @@ class CombatEngine:
                 if cast["timer"] >= 3.5:
                     monster.summon_cast = None
                     if monster.alive:
-                        skeleton = self.spawn_monster("bone_skeleton",
-                                                      cast["x"], cast["y"])
+                        # In the marked circle, before the hero's eyes.
+                        skeleton = self.spawn_monster("bone_skeleton", cast["x"], cast["y"],
+                                                      force_in_fov=True)
+                        skeleton.provoked = True
                         # 1.25x stronger than an ordinary skeleton.
                         skeleton.max_hp = max(1, int(skeleton.max_hp * 1.25))
                         skeleton.hp = skeleton.max_hp
