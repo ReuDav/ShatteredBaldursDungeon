@@ -41,6 +41,18 @@ DRAWN = frozenset({
     "armor_break", "bark", "soul_mark", "hex", "sniper_mark",
 })
 
+JOY_SECONDS = 1.8
+PROUD_SECONDS = 3.2
+GOLD = (255, 214, 96)
+#: Good news on the face: a smile and a wave of light in this colour.
+GOOD = {
+    "bless": (255, 232, 150), "haste": (255, 206, 110), "shield": (116, 196, 255),
+    "levitate": (206, 190, 255), "mind_vision": (84, 224, 218), "enchant": (255, 184, 92),
+    "herb_heal": (112, 236, 104), "herb_armor": (176, 204, 96), "poison_ward": (140, 236, 126),
+    "invisible": (206, 226, 240), "time_bubble": (255, 238, 110),
+    "bark": (186, 150, 92),
+}
+
 
 @dataclass(frozen=True)
 class Look:
@@ -108,7 +120,12 @@ class Mood:
     hurt: float = 0.0
     healed: float = 0.0
     fight: float = 0.0
+    joy: float = 0.0                        # a good effect has just begun
+    proud: float = 0.0                      # a new level or more strength
+    glow: tuple = GOLD
     dying: float = -1.0
+    _had: frozenset | None = None
+    _growth: tuple | None = None
     _hp: float | None = None
     _soaked: frozenset = frozenset()
     _crit: float = -1.0
@@ -126,16 +143,26 @@ class Mood:
         if self._who != id(player):
             # Another hero (new game, loaded save): forget the old one's pains.
             clock, self._who = self.clock, id(player)
-            for name in ("wet", "grin", "hurt", "healed", "fight"):
+            for name in ("wet", "grin", "hurt", "healed", "fight", "joy", "proud"):
                 setattr(self, name, 0.0)
+            self._had = self._growth = None
             self._hp, self._soaked, self.dying = None, frozenset(), -1.0
             self._crit = getattr(player, "last_crit_time", -1.0)
             self._strike = getattr(player, "last_strike_time", -1.0)
             self.clock = clock
-        for name in ("wet", "grin", "hurt", "healed", "fight"):
+        for name in ("wet", "grin", "hurt", "healed", "fight", "joy", "proud"):
             setattr(self, name, max(0.0, getattr(self, name) - dt))
 
         effects = player.statuses.effects
+        have = frozenset(key for key in GOOD if key in effects)
+        if self._had is not None and have - self._had:
+            self.joy, self.glow = JOY_SECONDS, GOOD[min(have - self._had)]
+        self._had = have
+        growth = (getattr(player, "level", 1), int(getattr(player, "stats", {}).get("STR", 0)))
+        if self._growth is not None and any(new > old for new, old
+                                            in zip(growth, self._growth)):
+            self.proud, self.glow = PROUD_SECONDS, GOLD
+        self._growth = growth
         hp = float(player.hp)
         if self._hp is not None:
             if hp < self._hp - 0.01:
@@ -173,6 +200,8 @@ class Mood:
         for key, face in (("freeze", "frozen"), ("stun", "dazed"), ("terror", "scared")):
             if key in effects:
                 return face
+        if self.proud:
+            return "smile"
         if self.grin:
             return "grin"
         if self.hurt:
@@ -181,6 +210,8 @@ class Mood:
                           ("blind", "worried"), ("confusion", "dizzy")):
             if key in effects:
                 return face
+        if self.joy and not self.hurt:
+            return "smile"
         if self.fight or "kai" in effects:
             return "angry"
         for keys, face in ((("poison", "corrosion"), "sick"),
@@ -189,7 +220,7 @@ class Mood:
             if any(key in effects for key in keys):
                 return face
         ratio = player.hp / max(1, player.max_hp)
-        if self.healed:
+        if self.healed or self.joy:
             return "smile"
         if ratio < 0.25:
             return "worried"
@@ -811,6 +842,38 @@ def _ice(canvas, look, clock) -> None:
                    {"w": (255, 255, 255)})
 
 
+def _rejoice(canvas, look, mood) -> None:
+    """Behind the hero: a wave of light, and golden rays for a new level."""
+    left = max(mood.joy / JOY_SECONDS, mood.proud / PROUD_SECONDS)
+    ys, xs = _GRID
+    cx, cy = look.nose, look.top + 46
+    dx, dy = xs - cx, ys - cy
+    far = np.hypot(dx, dy)
+    wave = (1.0 - left) * 96.0
+    ring = np.clip(1.0 - np.abs(far - wave) / 9.0, 0.0, 1.0) * left
+    light = np.clip(1.0 - far / 74.0, 0.0, 1.0) * 0.55 * left
+    if mood.proud:
+        turn = np.arctan2(dy, dx) + mood.clock * 0.7
+        light = np.maximum(light, (np.sin(turn * 12) > 0.15) * 0.62 * min(1.0, 2.2 * left))
+    power = np.clip(np.maximum(ring, light), 0.0, 1.0)[:, :, None]
+    canvas[:] = canvas * (1.0 - power) + np.array(mood.glow) * power
+
+
+def _sparks(canvas, look, mood) -> None:
+    """Sparks rise in front of the hero for as long as the joy lasts."""
+    count = 22 if mood.proud else 12
+    for index in range(count):
+        speed = 34 + (index * 13) % 30
+        rise = (mood.clock * speed + index * 41) % (VIEW + 10)
+        x = 6 + (index * 37) % (W - 12) + 3 * math.sin(mood.clock * 3 + index)
+        y = look.top + VIEW - rise
+        color = (255, 250, 220) if index % 3 == 0 else mood.glow
+        _dot(canvas, round(x), round(y), color)
+        if index % 2 == 0:
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                _dot(canvas, round(x) + ox, round(y) + oy, mood.glow, 0.7)
+
+
 def _front(canvas, mask, parts, look, mood, effects, barrier) -> None:
     clock, dx = mood.clock, mood.head[0]
     top, cx = look.top, look.nose + dx
@@ -1078,12 +1141,19 @@ def paint(kind: str, mood: Mood, effects, ratio: float, barrier: bool = False) -
             pulse = 0.5 + 0.5 * math.sin(mood.clock * 6)
             _tint(out, np.ones((H, W), bool), (96, 8, 16) if ratio < 0.25 else (60, 20, 78),
                   0.18 + 0.22 * pulse)
+        if mood.joy or mood.proud:
+            _rejoice(out, look, mood)
         _behind(out, mask, look, mood, effects)
         seen = 0.34 + 0.08 * math.sin(mood.clock * 2.5) if "invisible" in effects else 1.0
         out[mask] = out[mask] * (1 - seen) + canvas[mask] * seen
         if seen < 1:
             _tint(out, _outline(mask, 1), (206, 226, 240), 0.6)
         _front(out, mask, parts, look, mood, effects, barrier)
+        if mood.joy or mood.proud:
+            edge = _outline(mask, 1) | _outline(mask, 2)
+            _tint(out, edge, mood.glow, 0.7 * max(mood.joy / JOY_SECONDS,
+                                                  mood.proud / PROUD_SECONDS))
+            _sparks(out, look, mood)
         if "freeze" in effects:
             _ice(out, look, mood.clock)
     left = (W - VIEW) // 2
@@ -1120,7 +1190,8 @@ class LivingPortrait:
         # Without wounds and effects only a few poses exist: paint each once.
         pose = None
         if not effects and not barrier and ratio >= 0.5 and mood.dying < 0.0 \
-                and not (mood.wet or mood.hurt or mood.healed) and mood.face != "smile":
+                and not (mood.wet or mood.hurt or mood.healed or mood.joy or mood.proud) \
+                and mood.face != "smile":
             pose = (stamp[:2], mood.face, mood.gaze, mood.head, mood.blink > 0.0,
                     math.sin(mood.clock * 1.9) > 0.35)
             image = self._calm.get(pose)

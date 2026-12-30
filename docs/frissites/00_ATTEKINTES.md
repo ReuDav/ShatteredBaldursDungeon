@@ -18,7 +18,6 @@ A `main` nem változott.
 | [05_HATIZSAK_ES_BOLT.md](05_HATIZSAK_ES_BOLT.md) | görgethető listák, felszerelés-panel |
 | [06_DOJO.md](06_DOJO.md) | edzőudvar |
 | [08_PORTREK_ES_HALAL.md](08_PORTREK_ES_HALAL.md) | élő portrék, halálanimáció |
-| [09_ZENE.md](09_ZENE.md) | 16 sötét SPD-remix |
 | [10_TENGU_ES_YOG.md](10_TENGU_ES_YOG.md) | Tengu változó börtöne, Yog és hat ökle |
 | [11_KASZTOK.md](11_KASZTOK.md) | mind a négy kaszt képességfája és a Tengu maszkja utáni nyolc út |
 | [../PALYAGENERALAS.md](../PALYAGENERALAS.md) | SPD-szerű alaprajz, parázs |

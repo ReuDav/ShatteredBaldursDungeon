@@ -127,5 +127,43 @@ class TestMood(unittest.TestCase):
         self.assertLess((time.perf_counter() - began) / 240, 0.004)
 
 
+class TestGoodNews(unittest.TestCase):
+    def test_every_good_effect_starts_with_a_smile_and_a_glow(self):
+        for key, color in LP.GOOD.items():
+            mood, player = LP.Mood(), hero()
+            mood.update(player, 1 / 12)
+            player.statuses.add(make_effect(key))
+            mood.update(player, 1 / 12)
+            self.assertEqual((mood.face, mood.glow), ("smile", color), key)
+            first = LP.paint("harcos", mood, {key}, 1.0)
+            for _ in range(12 * 3):
+                mood.update(player, 1 / 12)
+            self.assertEqual(mood.joy, 0.0, key)
+            later = LP.paint("harcos", mood, {key}, 1.0)
+            changed = (np.abs(first.astype(int) - later).sum(2) > 40).sum()
+            self.assertGreater(changed, 600, key)
+
+    def test_a_new_level_and_new_strength_shine_golden(self):
+        for change in (dict(level=2), dict(stats={"STR": 11})):
+            mood, player = LP.Mood(), hero(level=1, stats={"STR": 10})
+            for _ in range(5):
+                mood.update(player, 1 / 12)
+            self.assertEqual(mood.proud, 0.0)
+            for name, value in change.items():
+                setattr(player, name, value)
+            mood.update(player, 1 / 12)
+            self.assertGreater(mood.proud, 3.0)
+            self.assertEqual((mood.face, mood.glow), ("smile", LP.GOLD))
+
+    def test_bad_effects_bring_no_joy_and_a_loaded_hero_does_not_celebrate(self):
+        mood, player = LP.Mood(), hero(level=1)
+        mood.update(player, 1 / 12)
+        player.statuses.add(make_effect("poison"))
+        mood.update(player, 1 / 12)
+        self.assertEqual(mood.joy, 0.0)
+        mood.update(hero(level=9), 1 / 12)
+        self.assertEqual(mood.proud, 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,8 @@ PATH_TUNNELS = (2, 2, 1)
 BRANCH_TUNNELS = (1, 1, 0)
 #: Share of the rooms on the loop, plus a constant.
 PATH_SHARE, PATH_EXTRA = 0.25, 3
+#: Failed plans before the rooms shrink by a sixteenth.
+SQUEEZE_AFTER = 25
 #: Chance that touching rooms are linked; every pair is rolled twice.
 EXTRA_LINK_CHANCE = 0.30
 
@@ -455,7 +457,13 @@ def plan(rng, zone_key: str, floor: int, width: int, height: int,
     stall = None
     if shop is not None:
         stall = Cell("shop", "shop", (shop[0] + 2, shop[1] + 2), (shop[0] + 2, shop[1] + 2))
-    for _try in range(tries):
+    for attempt in range(tries):
+        if attempt and attempt % SQUEEZE_AFTER == 0:
+            # Crowded floors would throw dice for many seconds: rather let
+            # every room give up a little until the plan fits the map.
+            for room in [start, way_out, *body, *extra]:
+                room.want = (max(room.least[0], room.want[0] * 15 // 16),
+                             max(room.least[1], room.want[1] * 15 // 16))
         cells = _build(rng, zone_key, floor, (width - 2, height - 2), start, way_out,
                        body, extra, stall)
         if cells is None:
@@ -615,3 +623,41 @@ def merge(tiles, rng, layout: Plan) -> int:
                 if one.weight == 1:
                     used.add(one)
     return done
+
+
+#: Share of the map under water before walls are taken off, and how smooth.
+WATER_FILL = {"sewers": (0.30, 5), "prison": (0.30, 4), "caves": (0.30, 6),
+              "dwarven": (0.30, 4), "hell": (0.15, 6)}
+
+
+def patch(rng: "random.Random", width: int, height: int, fill: float,
+          smooth: int) -> list[list[bool]]:
+    """Organic blotches that cover about ``fill`` of the area.
+
+    Random noise, smoothed a few times; what is missing to the wanted share is
+    then grown on (or nibbled off) the rims of the blotches.
+    """
+    share = fill + (0.5 - fill) * 0.5
+    grid = [[rng.random() < share for _ in range(width)] for _ in range(height)]
+
+    def around(x: int, y: int) -> list[bool]:
+        return [grid[j][i] for j in range(max(0, y - 1), min(height, y + 2))
+                for i in range(max(0, x - 1), min(width, x + 2))]
+
+    for _ in range(smooth):
+        grid = [[2 * sum(cells) >= len(cells)
+                 for cells in (around(x, y) for x in range(width))] for y in range(height)]
+    missing = round(width * height * fill) - sum(map(sum, grid))
+    want = missing > 0
+    for _ in range(60):
+        if missing == 0:
+            break
+        rim = [(x, y) for y in range(height) for x in range(width)
+               if grid[y][x] != want and any(cell == want for cell in around(x, y))]
+        if not rim:
+            break
+        rng.shuffle(rim)
+        for x, y in rim[:abs(missing)]:
+            grid[y][x] = want
+        missing -= min(abs(missing), len(rim)) * (1 if want else -1)
+    return grid

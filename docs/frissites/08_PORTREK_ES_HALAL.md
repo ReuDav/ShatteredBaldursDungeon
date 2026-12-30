@@ -16,6 +16,8 @@
 | 50% élet alatt | karcolások, kócos haj, kilógó tincsek |
 | 25% élet alatt | véres arc, lüktető vörös háttér |
 | Gyógyul | mosoly, zöld fény |
+| Pozitív hatás kezdete | 1,8 másodpercig mosoly, a hatás színében fényhullám és szikrák |
+| Szintlépés vagy több Erő | 3,2 másodpercig mosoly, forgó arany sugarak és szikraeső |
 | Lángol | ég a haja vagy a csuklyája, kormos az arca |
 | Víz eloltotta | 5 másodpercig vizes, folyik róla a víz |
 | Halál | hamuvá válik, a nagy koponyája a hamura esik |

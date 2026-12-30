@@ -1,6 +1,6 @@
 # Kasztok: képességfák és a Tengu maszkja utáni utak
 
-Ág: `feature/kaszt-kepessegfak`. A 1.4.0-s `main`-ből és a `feature/tengu-yog-reaktor` ágból épül, mindkettő tartalma benne van.
+Ág: `feature/kaszt-kepessegfak`. Az 1.5.0-s `main`-re épül.
 
 Eddig csak a Zsiványnak volt kész fája. Most mind a négy kasztnak van, és mind a nyolc maszkos út választható.
 

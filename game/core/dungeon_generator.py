@@ -652,6 +652,9 @@ class DungeonGenerator:
                      + [(x - 1, y + k, -1, 0) for k in range(h)]
                      + [(x + w, y + k, 1, 0) for k in range(h)]
                      if level.tile(tx + ox, ty + oy) == FLOOR
+                     # never a secret behind a secret: nobody would find it
+                     and not any(hidden.contains(tx + ox, ty + oy)
+                                 for hidden in level.secret_rooms)
                      and (tx + ox, ty + oy) not in level.solid_props
                      and not any(shelf.tx == tx and shelf.ty == ty
                                  for shelf in level.bookshelves)]
@@ -752,7 +755,8 @@ class DungeonGenerator:
                           for room in level.secret_rooms)}
 
         def spare(key: str) -> bool:
-            return key not in kept and "key" not in key and not key.startswith("wand_")
+            return key not in kept and key not in needed and "key" not in key \
+                and not key.startswith("wand_")
 
         themed = list(level.special_rooms.values()) + level.secret_rooms
 
@@ -763,9 +767,12 @@ class DungeonGenerator:
             """The last find of a laboratory, larder, library or island."""
             room = next((room for room in themed
                          if room.contains(*_tile_of_obj((item.x, item.y)))), None)
+            # A larder is about its meals, whatever else lies between them.
+            meal = room is level.special_rooms.get("larder") and item.key in FOOD_KEYS
             return room is not None and sum(
                 room.contains(*_tile_of_obj((other.x, other.y))) and "key" not in other.key
-                and other.key not in kept for other in level.items) <= 1
+                and other.key not in kept and (not meal or other.key in FOOD_KEYS)
+                for other in level.items) <= 1
 
         def give_up_one() -> bool:
             """Drop the least missed find; False when only fixed loot is left."""
@@ -1415,12 +1422,17 @@ class DungeonGenerator:
         # void by a slam while the fight is still on.  Chasms are carved
         # before water pools, so pools fill the remaining dry floor instead
         # of blocking the chasm growth (the reference maps have both).
-        if not boss_key:
+        # SPD digs no loose holes: a pit belongs to a room shape made for it.
+        if not boss_key and layout is None:
             self._place_chasms(rng, tiles, [r for r in rooms if r.shape not in WHOLE_SHAPES],
                                zone, start_room, stairs_room, profile=profile,
                                area=(layout.width + 2) * (layout.height + 2))
-        self._place_water(rng, tiles, [r for r in rooms if r.shape not in DRY_SHAPES],
-                          zone, start_room, stairs_room, lush, profile=profile)
+        if layout is not None:
+            self._soak(rng, tiles, rooms + junctions, zone, start_room, stairs_room, lush,
+                       shop_room)
+        else:
+            self._place_water(rng, tiles, [r for r in rooms if r.shape not in DRY_SHAPES],
+                              zone, start_room, stairs_room, lush, profile=profile)
         if zone.has_lava:
             self._place_lava(rng, tiles, rooms, start_room, stairs_room)
 
@@ -2108,6 +2120,25 @@ class DungeonGenerator:
             for tx, ty in candidates[:rng.randint(1, 2)]:
                 if tiles[ty][tx] == FLOOR:
                     tiles[ty][tx] = PILLAR
+
+    @staticmethod
+    def _soak(rng: random.Random, tiles, rooms: list[Room], zone, start_room: Room,
+              stairs_room: Room, lush: bool, shop_room: Room | None = None) -> None:
+        """Water runs over the floor in blotches that ignore room borders."""
+        fill, smooth = spd_layout.WATER_FILL.get(zone.key, (0.30, 5))
+        lake = spd_layout.patch(rng, WIDTH, HEIGHT, 0.75 if lush else fill, smooth)
+        dry = set()
+        for room in rooms + ([shop_room] if shop_room is not None else []):
+            cx, cy = room.center
+            if room.shape in DRY_SHAPES or room is shop_room:
+                dry |= {(x, y) for y in range(room.y, room.y + room.h)
+                        for x in range(room.x, room.x + room.w)}
+            elif room in (start_room, stairs_room):
+                dry |= {(cx + i, cy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        for y in range(1, HEIGHT - 1):
+            for x in range(1, WIDTH - 1):
+                if lake[y][x] and tiles[y][x] == FLOOR and (x, y) not in dry:
+                    tiles[y][x] = WATER
 
     @staticmethod
     def _place_water(rng, tiles, rooms, zone, start_room, stairs_room,
@@ -3665,11 +3696,18 @@ class DungeonGenerator:
                 if (chest_room is None or getattr(item, "key", "") != "floor_key"
                         or self._room_at(level, item.x, item.y) is not chest_room):
                     continue
-                target = self._other_room_for_key(level, chest)
-                spot = target and self._free_spot(level, target, 8, rng)
-                if spot and self._room_at(level, *spot) is not chest_room:
-                    item.x, item.y = spot
-                    level.key_rooms["floor_key"] = target
+                # The best room first; a flooded or crowded one has no spot.
+                best = self._other_room_for_key(level, chest)
+                others = [room for room in level.rooms
+                          if room not in (best, chest_room, level.shop_room,
+                                          level.diamond_room)]
+                rng.shuffle(others)
+                for target in ([best] if best else []) + others:
+                    spot = self._free_spot(level, target, 24, rng)
+                    if spot and self._room_at(level, *spot) is not chest_room:
+                        item.x, item.y = spot
+                        level.key_rooms["floor_key"] = target
+                        break
 
     def _ensure_room_keys(self, rng: random.Random, level: Level) -> None:
         """Every lock gets its key in another room, as far away as possible.

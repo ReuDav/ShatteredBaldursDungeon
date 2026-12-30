@@ -23,7 +23,9 @@ Az alaprajzot a `game/core/spd_layout.py` készíti, ugyanazzal az elvvel, mint 
 2. A többi szoba, a különleges termek és a bolt **ágként** csatlakozik a körhöz. A boltnak és a különleges termeknek egy bejáratuk van.
 3. A szobák **faltól falig** állnak, a szomszédok közös falon osztoznak, és az ajtó ebben a közös falban van.
 4. Az egymáshoz érő szobák között gyakran nyílik még egy ajtó, néhány szomszédos szoba pedig összenyílik.
-5. Ha a rajz nem záródik vagy nem fér el, a generátor újat készít.
+5. Ha a rajz nem záródik vagy nem fér el, a generátor újat készít. 25 sikertelen rajzonként minden szoba kicsit kisebb lesz, így a zsúfolt szintek is 1–3 másodpercen belül elkészülnek.
+6. A víz foltokban folyik át a szobákon, nem szobánként külön tócsákban.
+7. Szakadék csak azokban a szobaformákban van, amelyekhez tartozik.
 
 Mérve, 10–25 seeden, szintenként legfeljebb 15 mélységben:
 
