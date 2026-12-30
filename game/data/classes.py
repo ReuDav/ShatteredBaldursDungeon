@@ -137,12 +137,12 @@ DEFAULT_CLASS = "harcos"
 CLASS_ORDER = ("harcos", "koborlo", "varazslo", "zsivany")
 
 
-def _rogue_path(key: str, name: str, title: str, description: str,
-                abilities: tuple[str, ...], accent: tuple[int, int, int]) -> HeroClass:
-    """A Zsivány alkasztja: ugyanaz a hős, új névvel és képességekkel."""
-    return replace(HERO_CLASSES["zsivany"], key=key, name=name, title=title,
+def _path(parent: str, key: str, name: str, title: str, description: str,
+          abilities: tuple[str, ...], accent: tuple[int, int, int]) -> HeroClass:
+    """Egy alkaszt: ugyanaz a hős, új névvel és képességekkel."""
+    return replace(HERO_CLASSES[parent], key=key, name=name, title=title,
                    description=description, abilities=abilities, accent=accent,
-                   parent="zsivany")
+                   parent=parent)
 
 
 # A Tengu maszkjával választható alkasztok.  A kasztválasztó menüben
@@ -197,16 +197,37 @@ SUBCLASSES: dict[str, HeroClass] = {
         portrait=(48, 36, 34),
         parent="harcos",
     ),
-    "bergyilkos": _rogue_path(
-        "bergyilkos", "Bérgyilkos", "A Néma Halál",
+    "bergyilkos": _path(
+        "zsivany", "bergyilkos", "Bérgyilkos", "A Néma Halál",
         "A Zsivány árnyékútja. Láthatatlanul készül fel egyetlen csapásra: minél "
         "tovább vár, annál nagyobbat üt, és a meggyengült ellenfelet kivégzi.",
         ("backstab", "shadow_cloak", "shadow_step"), (70, 56, 96)),
-    "szabadfuto": _rogue_path(
-        "szabadfuto", "Szabadfutó", "A Megállíthatatlan",
+    "szabadfuto": _path(
+        "zsivany", "szabadfuto", "Szabadfutó", "A Megállíthatatlan",
         "A Zsivány szélútja. Semmi nem gyökerezteti le és nem lassítja; futás "
         "közben lendületet gyűjt, amelyből szabadfutásra vált.",
         ("backstab", "smoke_bomb", "freerun"), (58, 112, 92)),
+    "nekromanta": _path(
+        "varazslo", "nekromanta", "Nekromanta", "A Csontok Ura",
+        "A Varázsló sötét útja. Az elesettek maradványaiból csontvázsereget emel, "
+        "és hátulról irányítja.",
+        ("arcane_missile", "raise_skeleton", "chain_lightning"), (84, 78, 112)),
+    "warlock": _path(
+        "varazslo", "warlock", "Warlock", "A Lelkek Tolvaja",
+        "A Varázsló tiltott útja. Varázslatai megjelölik az áldozatok lelkét, és "
+        "a jelölt ellenfélre mért fizikai sebzésből életerőt nyer.",
+        ("arcane_missile", "frost_nova", "chain_lightning"), (118, 40, 74)),
+    "vador": _path(
+        "koborlo", "vador", "Vadőr", "Az Erdő Gyermeke",
+        "A Kóborló zöld útja. Átlát a magas füvön, füvet növeszt, és a gázok, "
+        "lángok nem ártanak neki a fűben.",
+        ("aimed_shot", "overgrowth", "hunters_mark"), (62, 116, 52)),
+    "mesterlovesz": _path(
+        "koborlo", "mesterlovesz", "Mesterlövész", "Egy Lövés, Egy Halott",
+        "A Kóborló íjászútja. Csak lőfegyvert és egykezes közelharci fegyvert "
+        "visel; lövései átütik a páncélt, a Célzott lövés jelét különleges "
+        "lövésre válthatja.",
+        ("aimed_shot", "snare_trap", "hunters_mark"), (132, 96, 48)),
 }
 
 SUBCLASS_KEYS = tuple(SUBCLASSES)

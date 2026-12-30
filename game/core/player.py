@@ -17,11 +17,13 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity
 from game.core.gladiator import COMBO_TIMEOUT
+from game.core import class_talents
+from game.core.talent_state import TalentState
 from game.data.abilities import abilities_for_class
 from game.data.classes import DEFAULT_CLASS, SUBCLASSES, base_class_key, hero_class
 from game.data.wands import WANDS, recharge_time
 from game.data.talents import (SUBCLASS_TIER, TALENTS, TIER_LEVELS, ability_at_rank,
-                               available_talents, earned_points)
+                               available_talents, earned_points, tuned_ability)
 from game.data.items import (
     ARMORS,
     CONSUMABLES,
@@ -124,7 +126,11 @@ class Player(Entity):
         # Skill tree: learned ranks and the running state of the talents (the
         # rules live in game.core.talents).
         self.talents: dict[str, int] = {}
-        self.ration_stock = 0           # Eldugott elemózsia: chests to come
+        # Food still to be found: Eldugott elemózsia (chests) or Természet
+        # kincse (berries in the grass).
+        self.ration_stock = 0
+        self.t = TalentState()          # running state of the class talents
+        self.recognised: list[str] = []     # scrolls to announce
         self.barrier = 0.0              # shield points, lost before HP
         self.barrier_hold = 0.0
         self.talent_timers: dict[str, float] = {}
@@ -313,6 +319,14 @@ class Player(Entity):
         return self.hero_class == "kensai"
 
     @property
+    def strength(self) -> int:
+        """STR as it counts in play (``stats`` keeps the hero's own)."""
+        return class_talents.strength(self)
+
+    def stat_mod(self, key: str) -> int:
+        return ability_mod(self.strength) if key == "STR" else super().stat_mod(key)
+
+    @property
     def armor(self):
         return ARMORS.get(self.gear_base(self.armor_key), NO_ARMOR)
 
@@ -338,7 +352,7 @@ class Player(Entity):
         helm_mod = self.helm_ac_mod() + self.helm_strength_penalty()
         shield_mod = self.shield_ac_mod()
         if self.shield is not None:
-            missing = max(0, self.shield_str_req() - int(self.stats.get("STR", 10)))
+            missing = max(0, self.shield_str_req() - self.strength)
             shield_mod += min(3, missing)
         dex_bonus = dex_ac_bonus(self.stats["DEX"])
         status_mod = self.statuses.ac_mod
@@ -358,7 +372,7 @@ class Player(Entity):
             "shield": shield_mod,
             "dex": -dex_bonus,
             "status": status_mod,
-            "misc": self.misc_ac + enchant_mod,
+            "misc": self.misc_ac + enchant_mod - class_talents.armour_bonus(self),
             "gear": self.gear_bonus_total("ac"),
             "proficiency": -self.proficiency_defense(),
         }
@@ -395,7 +409,9 @@ class Player(Entity):
         if self.freerun_left > 0.0 or (self.talent("speedy_stealth") >= 3
                                        and self.statuses.has("invisible")):
             base = max(base, 2.0)       # the greater speed counts, no product
-        return base
+        if self.t.wall > 0.0:
+            base *= 0.6
+        return base * (1.0 + self.t.hunt)
 
     def take_damage(self, amount: int) -> int:
         """Viewer mode: the hero never loses HP, whatever the source."""
@@ -456,10 +472,14 @@ class Player(Entity):
         self.talents[key] = rank
         if key == "cached_rations":
             self.ration_stock += 2 if rank == 1 else 1
-        if TALENTS[key].active:
-            self.refresh_abilities()
-            if rank == 1:
-                self._seat_ability(key)
+        elif key == "natures_bounty":
+            self.ration_stock += 4 if rank == 1 else 2
+        elif key == "veterans_intuition" and rank == 2:
+            for owned in list(self.inventory):
+                class_talents.item_added(self, owned)
+        self.refresh_abilities()
+        if TALENTS[key].active and rank == 1:
+            self._seat_ability(key)
         return rank
 
     def restore_talents(self, ranks: dict[str, int]) -> None:
@@ -479,6 +499,7 @@ class Player(Entity):
         swapped = dict(zip(old[:len(kit)], kit))    # a path replaces one by one
         kit.update((key, ability_at_rank(key, rank))
                    for key, rank in self.talents.items() if TALENTS[key].active)
+        kit = {key: tuned_ability(ability, self.talents) for key, ability in kit.items()}
         self.abilities = kit
         for slots in (self.super_slots, self.quick_slots):
             for index, key in enumerate(slots):
@@ -561,9 +582,10 @@ class Player(Entity):
 
     @property
     def ac_eff(self) -> int:
-        # A Kensai wears no armour and no helmet: AC is always exactly 0.
+        # A Kensai wears no armour and no helmet: his AC is 0, and only his
+        # own talents improve it.
         if self.is_kensai:
-            return 0
+            return -class_talents.armour_bonus(self)
         parts = self.ac_parts()
         return effective_ac(
             parts["base"],
@@ -575,7 +597,7 @@ class Player(Entity):
 
     def ac_breakdown(self) -> str:
         if self.is_kensai:
-            return "AC 0 = Kensai: nem visel páncélt vagy sisakot"
+            return f"AC {self.ac_eff} = Kensai: nem visel páncélt vagy sisakot"
         parts = self.ac_parts()
         text = f"AC {self.ac_eff} = 10 {parts['armor']:+d} páncél "
         if parts.get("helm"):
@@ -647,7 +669,7 @@ class Player(Entity):
         """A landed melee hit: grow the combo and refresh its 7.5 s window."""
         if not self.is_gladiator:
             return
-        self.combo_stacks = min(99, int(self.combo_stacks) + 1)
+        self.combo_stacks = min(99, int(self.combo_stacks) + (2 if self.t.arena > 0.0 else 1))
         self.combo_timer = COMBO_TIMEOUT
 
     def reset_combo(self) -> None:
@@ -822,7 +844,7 @@ class Player(Entity):
         return max(0, int(helm.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
 
     def helm_strength_penalty(self, key: str | None = None) -> int:
-        missing = max(0, self.helm_str_req(key) - int(self.stats.get("STR", 10)))
+        missing = max(0, self.helm_str_req(key) - self.strength)
         return min(4, missing)
 
     def upgrade_armor(self, key: str) -> int:
@@ -870,23 +892,23 @@ class Player(Entity):
         weapon = WEAPONS.get(self.gear_base(key or self.weapon_key))
         if weapon is None or not weapon.str_req:
             return 0
-        missing = max(0, int(weapon.str_req) - int(self.stats.get("STR", 10)))
+        missing = max(0, int(weapon.str_req) - self.strength)
         return -3 * missing
 
     def weapon_meets_strength(self, key: str | None = None) -> bool:
         weapon = WEAPONS.get(self.gear_base(key or self.weapon_key))
-        return weapon is None or int(self.stats.get("STR", 10)) >= int(weapon.str_req)
+        return weapon is None or self.strength >= int(weapon.str_req)
 
     def armor_strength_penalty(self, key: str | None = None) -> int:
         """AC penalty for wearing armour above the hero's strength."""
-        missing = max(0, self.armor_str_req(key) - int(self.stats.get("STR", 10)))
+        missing = max(0, self.armor_str_req(key) - self.strength)
         return min(4, missing)
 
     def armor_meets_strength(self, key: str | None = None) -> bool:
-        return int(self.stats.get("STR", 10)) >= self.armor_str_req(key)
+        return self.strength >= self.armor_str_req(key)
 
     def hit_mods(self) -> tuple[int, int, int]:
-        return (ability_mod(self.stats["STR"]), self.prof_bonus,
+        return (ability_mod(self.strength), self.prof_bonus,
                 self.statuses.hit_bonus + self.weapon.hit_bonus
                 + self.weapon_upgrade() - self.weapon_curse()
                 + self.weapon_strength_penalty()
@@ -896,12 +918,12 @@ class Player(Entity):
     def damage_bonus(self) -> int:
         enchant = enchantment_of(self.weapon_key)
         tempered = 1 if enchant is not None and enchant.key == "tempered" else 0
-        return (ability_mod(self.stats["STR"]) + self.statuses.damage_bonus
+        return (ability_mod(self.strength) + self.statuses.damage_bonus
                 + self.gear_bonus_total("damage") + tempered)
 
     def crit_multiplier(self, base: int = 2) -> int:
         """Critical hits scale with raw strength (STR 18 -> x3)."""
-        return max(1, int(base) + max(0, ability_mod(self.stats["STR"])) // 4)
+        return max(1, int(base) + max(0, ability_mod(self.strength)) // 4)
 
     def swap_weapon(self) -> str:
         if is_cursed(self.weapon_key):
@@ -911,7 +933,9 @@ class Player(Entity):
         if len(self.weapons) < 2:
             return self.weapon.name
         index = self.weapons.index(self.weapon_key) if self.weapon_key in self.weapons else 0
-        self.weapon_key = self.weapons[(index + 1) % len(self.weapons)]
+        order = self.weapons[index + 1:] + self.weapons[:index + 1]
+        self.weapon_key = next((key for key in order if self._path_allows(key)),
+                               self.weapon_key)
         # Taking a new weapon in hand has the same immediate curse reveal as
         # equipping it from the backpack.
         self.reveal_enchantment(self.weapon_key)
@@ -944,6 +968,7 @@ class Player(Entity):
 
     def add_item(self, key: str, count: int = 1) -> None:
         """Add copies of an item.  Upgraded gear keeps its own suffix key."""
+        class_talents.item_added(self, key)
         base, upgrade = split_upgrade(key)
         if key == "ankh":
             # A blessed Ankh that left the bag never blesses a new one.
@@ -1171,6 +1196,9 @@ class Player(Entity):
         base, _level = split_upgrade(key)
         if self.is_kensai and base in ARMORS:
             return "A Kensai nem hordhat páncélt vagy sisakot."
+        if not self._path_allows(key):
+            return ("A Mesterlövész csak lőfegyvert és egykezes közelharci "
+                    "fegyvert viselhet.")
         if base in SHIELDS and weapon_is_two_handed(self.weapon_key) \
                 and key != self.shield_key:
             return "Kétkezes fegyver - előbb tedd le a pajzsot."
@@ -1194,6 +1222,15 @@ class Player(Entity):
                 and is_cursed(self.shield_key):
             return f"{SHIELDS[self.gear_base(self.shield_key)].name}: átok - nem vehető le."
         return ""
+
+    def _path_allows(self, key: str) -> bool:
+        return self.hero_class != "mesterlovesz" or class_talents.sniper_allows(key)
+
+    def thrown_max(self, key: str) -> int:
+        """Hits a fresh copy of this throwing weapon can take."""
+        weapon = WEAPONS.get(split_upgrade(key)[0])
+        whole = max(1, int(getattr(weapon, "durability", 1) or 1))
+        return int(whole * class_talents.durability_factor(self, key))
 
     def stow_shield(self) -> str | None:
         """Put the worn shield on the back; returns the stowed key.
@@ -1360,11 +1397,16 @@ class Player(Entity):
                 continue
             if self.gear_fully_identified(key):
                 continue
-            self.gear_walk[key] = self.gear_walk.get(key, 0.0) + float(blocks)
+            self.gear_walk[key] = self.gear_walk.get(key, 0.0) \
+                + float(blocks) * class_talents.gear_id_rate(self, key)
             if self.gear_walk[key] >= self.gear_id_threshold(key):
-                self.identified_gear.add(key)
-                self.reveal_enchantment(key)
-                self.gear_id_events.append(key)
+                self.identify_gear(key)
+
+    def identify_gear(self, key: str) -> None:
+        """The hero now knows everything about this piece."""
+        self.identified_gear.add(key)
+        self.reveal_enchantment(key)
+        self.gear_id_events.append(key)
 
     def take_gear_id_events(self) -> list[str]:
         events = list(self.gear_id_events)
@@ -1603,30 +1645,20 @@ class Player(Entity):
         self.class_title = chosen.title
         self.accent_color = chosen.accent
         self.sprite = f"player_{chosen.parent or chosen.key}"
-        if chosen.parent != "harcos":
-            # One ability gives way to the path's own; the bar stays as it is.
-            self.refresh_abilities()
-            self._apply_path_traits()
-            return True
-        # New ability kit (Kensai replaces Power Strike with Kai).
-        self.abilities = {ability.key: ability
-                          for ability in abilities_for_class(chosen.key)}
-        self.super_slots = list(self.abilities)
-        ability_list = list(self.abilities)
-        self.quick_slots = ["attack"] + ability_list[:2] + [
-            "heal_potion"] + ability_list[2:3] + ["holy_water"]
-        while len(self.quick_slots) < 6:
-            self.quick_slots.append("heal_potion")
-        self.cooldowns = {key: cd for key, cd in self.cooldowns.items()
-                          if key in self.abilities}
+        # One ability gives way to the path's own; the bar stays as it is.
+        self.refresh_abilities()
+        self._apply_path_traits()
+        if chosen.key == "mesterlovesz" and not self._path_allows(self.weapon_key):
+            # What he may no longer hold goes to the backpack.
+            self.weapon_key = next((key for key in self.weapons if self._path_allows(key)
+                                    and self.item_count(key) > 0), "")
         if chosen.key == "kensai":
             # No armour, no helmet: both come off at once and stay in the bag.
             self.armor_key = ""
             self.helm_key = None
             self.proficiency_points += 2
             self.proficiency_pending = True
-        else:
-            self.reset_combo()
+        self.reset_combo()
         return True
 
     def _apply_path_traits(self) -> None:
@@ -1640,7 +1672,8 @@ class Player(Entity):
 
     # ------------------------------------------------------------- abilities
     def ability_ready(self, key: str) -> bool:
-        if getattr(self, "no_ability_cooldown", False):
+        if getattr(self, "no_ability_cooldown", False) \
+                or (key == "aimed_shot" and self.t.special):
             return True
         return self.cooldowns.get(key, 0.0) <= 0.0
 
@@ -1661,7 +1694,8 @@ class Player(Entity):
             self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
             self.tick_use_cooldown(dt)
         if self.is_gladiator and self.combo_stacks > 0:
-            self.combo_timer = max(0.0, self.combo_timer - dt)
+            self.combo_timer = max(0.0, self.combo_timer
+                                   - dt * class_talents.decay_rate(self))
             if self.combo_timer <= 0.0:
                 self.combo_stacks = 0
 
@@ -1676,6 +1710,7 @@ class Player(Entity):
                              else max(0.0, self.use_cooldown - dt))
 
     def ability_remaining(self, key: str) -> float:
-        if getattr(self, "no_ability_cooldown", False):
+        if getattr(self, "no_ability_cooldown", False) \
+                or (key == "aimed_shot" and self.t.special):
             return 0.0
         return self.cooldowns.get(key, 0.0)

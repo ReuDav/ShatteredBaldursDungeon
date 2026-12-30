@@ -2,7 +2,7 @@
 
 A Harcos a legszívósabb kaszt: elöl áll, pajzzsal véd, és rövid, erős rohamokkal dönt. A fája három irányba nyitott: túlélés, tömegharc és nyers sebzés.
 
-> **Állapot:** terv, a játékban még nincs benne. A Tengu maszkja utáni út: [Gladiátor és Kensai](harcos_specializacio.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal vagy az arcképen megjelenő arany jelvénnyel nyílik. A Tengu maszkja utáni út: [Gladiátor és Kensai](harcos_specializacio.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## A kaszt mostani számai
 

@@ -2,7 +2,7 @@
 
 Tengu a 10. szinten elejti a maszkját. Használatakor a Kóborló véglegesen választ két út közül: **Vadőr** vagy **Mesterlövész**.
 
-> **Állapot:** terv, a játékban még nincs benne. A maszkot addig meg lehet tartani. A közös kasztfa: [Kóborló skill tree](koborlo_skill_tree.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal nyílik. A közös kasztfa: [Kóborló skill tree](koborlo_skill_tree.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## Hogyan működik?
 

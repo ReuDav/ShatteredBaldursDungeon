@@ -62,7 +62,7 @@ def examine_details(game, kind: str | None, key: str) -> dict:
             thac0 = max(1, player.thac0 - player.proficiency_thac0_bonus(key) - hit)
             if not full:
                 thac0 = player.thac0
-            strength = player.stats.get("STR", 10)
+            strength = player.strength
         else:
             thac0 = 20 - hit
             strength = 10

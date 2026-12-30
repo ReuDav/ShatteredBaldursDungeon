@@ -1071,7 +1071,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         talents={chunk.split(":", 1)[0].strip():
                  _int(chunk.split(":", 1)[1], "TALENTS")
                  for chunk in raw.get("TALENTS", "").split(",") if ":" in chunk},
-        ration_stock=max(0, min(3, _int(raw.get("RATION_STOCK", "0"),
+        ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
         quick_slots=tuple(chunk.strip() for chunk in
@@ -1221,7 +1221,8 @@ def apply_save(game, data: SaveData) -> None:
     player.proficiency_pending = player.is_kensai and player.proficiency_points > 0
     player.restore_talents(getattr(data, "talents", {}) or {})
     player.ration_stock = (int(getattr(data, "ration_stock", 0))
-                           if player.talent("cached_rations") else 0)
+                           if player.talent("cached_rations")
+                           or player.talent("natures_bounty") else 0)
     if getattr(data, "barrier", 0):
         player.grant_barrier(min(player.max_hp, data.barrier))
     # Worn gear counts as identified: its enchantment is already revealed.

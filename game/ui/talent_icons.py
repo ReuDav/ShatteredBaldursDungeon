@@ -11,6 +11,7 @@ import math
 
 import pygame
 
+from game.ui import class_icons
 from game.ui import theme as T
 
 GRID = 40
@@ -268,6 +269,7 @@ def _freerun(p):
 ICONS = {name[1:]: painter for name, painter in list(globals().items())
          if name.startswith("_") and callable(painter)
          and getattr(painter, "__code__", None) is not None}
+ICONS.update(class_icons.ICONS)
 
 
 def talent_icon(key: str, size: int, lit: bool = True) -> pygame.Surface | None:

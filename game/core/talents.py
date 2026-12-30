@@ -1,9 +1,10 @@
-"""Skill tree rules at play: the Zsivány's talents and his two mask paths.
+"""Skill tree rules at play: the hooks, and the Zsivány's own talents.
 
 ``game.data.talents`` holds the names and numbers shown to the player, this
 module makes them work.  The combat engine calls the small hooks below, the
 same way it uses :mod:`game.core.gladiator`; a hero without talents passes
-through all of them untouched.
+through all of them untouched.  The rules of the Harcos, the Varázsló and the
+Kóborló live in :mod:`game.core.class_talents`.
 """
 
 from __future__ import annotations
@@ -12,11 +13,13 @@ import math
 from dataclasses import dataclass
 
 from game.config import TILE
+from game.core import class_talents as more
 from game.core.entities import AttackStyle
 from game.core.status import make_effect
 
 ABILITY_KINDS = frozenset(
-    ("roll", "knives", "decoy", "death_mark", "rush", "cloak", "freerun"))
+    ("roll", "knives", "decoy", "death_mark", "rush", "cloak", "freerun",
+     *more.RESOLVERS))
 ROLL_STAMINA = 15.0
 KNIFE_MODEL = "item_throwing_knife"
 SURPRISE_COLOR = (226, 206, 150)
@@ -48,6 +51,7 @@ class Strike:
     flat: int = 0
     mult: float = 1.0
     rolls: int = 1
+    crit: bool = False
     prep: int = 0                   # preparation level 1-4, 0: unprepared
     surprise: bool = False
 
@@ -71,15 +75,15 @@ def blink_range(player) -> float:
 
 
 def dodge_chance(player) -> float:
-    """Full evasion of the freerunning Szabadfutó, 0..0.6."""
+    """Full evasion: the freerunning Szabadfutó (0..0.6), a Kensai's stance."""
     if getattr(player, "freerun_left", 0.0) <= 0.0:
-        return 0.0
+        return 0.05 * more.stance_rank(player)
     points = player.level / 2.0
     rank = player.talent("evasive_armor")
     if rank and player.armor_key:
         # Cloth and leather ask for nothing; they count as a 10 STR armour.
         need = player.armor_str_req(player.armor_key) or 10
-        points += rank * max(0, int(player.stats.get("STR", 10)) - need)
+        points += rank * max(0, player.strength - need)
     return min(MAX_DODGE, points / 100.0)
 
 
@@ -88,7 +92,8 @@ def dodges(engine, player) -> bool:
     if engine.rng.random() >= dodge_chance(player):
         return False
     engine.add_floating(player.x, player.y - 30, "KITÉRÉS", WIND)
-    engine.log.add("Szabadfutás: kitértél a támadás elől.", "combat")
+    name = "Szabadfutás" if player.freerun_left > 0.0 else "Áramló állás"
+    engine.log.add(f"{name}: kitértél a támadás elől.", "combat")
     return True
 
 
@@ -123,6 +128,7 @@ def before_melee(engine, player, target) -> Strike:
         target.sucker_punched = True
         strike.flat += 2 if rank == 2 else engine.rng.randint(1, 2)
         engine.add_floating(target.x, target.y - 40, "ORVUL", SURPRISE_COLOR)
+    more.before_melee(engine, player, target, strike)
     return strike
 
 
@@ -154,6 +160,7 @@ def after_melee(engine, player, target, dealt: int, strike: Strike) -> None:
             player.cooldowns["shadow_cloak"] = max(0.0, left - CLOAK_COOLDOWN * cut)
             engine.log.add("Nyomtalanul: az Árnyékköpeny hamarabb visszatér.", "magic")
     target.loot_bonus = 0.0
+    more.after_melee(engine, player, target, dealt)
 
 
 def _try_execute(engine, player, target, level: int) -> None:
@@ -189,23 +196,25 @@ def blink_to(engine, player, target, style) -> bool:
         return False
     if not engine.level.has_los((player.x, player.y), (target.x, target.y)):
         return False
-    base = math.atan2(player.y - target.y, player.x - target.x)
-    gap = max(target.radius + player.radius + 2, 0.9 * TILE)
-    for step in (0, 1, -1, 2, -2, 3, -3, 4):
-        angle = base + step * math.pi / 4
-        spot = (target.x + math.cos(angle) * gap, target.y + math.sin(angle) * gap)
-        if not engine.level.can_stand(*spot, player.radius):
-            continue
-        engine.add_fx("step", player.x, player.y, 0.60, SHADOW, tx=spot[0], ty=spot[1])
-        player.x, player.y = spot
-        player.facing = (-math.cos(angle), -math.sin(angle))
-        engine.level.update_fov(player.x, player.y, force=True)
-        return True
-    return False
+    return step_beside(engine, player, target, SHADOW)
+
+
+def step_beside(engine, player, target, color) -> bool:
+    """Appear on the nearest free place next to ``target``."""
+    spot = more.beside(engine, player, target)
+    if spot is None:
+        return False
+    engine.add_fx("step", player.x, player.y, 0.60, color, tx=spot[0], ty=spot[1])
+    player.x, player.y = spot
+    length = math.hypot(target.x - spot[0], target.y - spot[1]) or 1.0
+    player.facing = ((target.x - spot[0]) / length, (target.y - spot[1]) / length)
+    engine.level.update_fov(player.x, player.y, force=True)
+    return True
 
 
 def hero_hurt(engine, player) -> None:
     """Szellemalak: vanish when a wound brings the hero below 30 %."""
+    more.hero_hurt(engine, player)
     rank = player.talent("ghost_form")
     if not rank or not player.alive or player.hp >= player.max_hp * 0.30 \
             or player.talent_timers.get("ghost_form", 0.0) > 0.0:
@@ -219,13 +228,15 @@ def hero_hurt(engine, player) -> None:
     engine.log.add("Szellemalak: eltűnsz az ellenfelek elől.", "magic")
 
 
-def enemy_died(player, target) -> None:
+def enemy_died(engine, player, target, source) -> None:
     """A victim that falls under the Death Mark halves the ability's wait."""
+    more.enemy_died(engine, player, target, source)
     if target.statuses.has("death_mark") and "death_mark" in player.cooldowns:
         player.cooldowns["death_mark"] *= 0.5
 
 
 def scroll_read(engine, player, key: str) -> None:
+    more.scroll_read(player, key)
     rank = player.talent("inscribed_stealth")
     if not rank:
         return
@@ -235,6 +246,7 @@ def scroll_read(engine, player, key: str) -> None:
 
 
 def meal_eaten(engine, player) -> None:
+    more.meal_eaten(engine, player)
     rank = player.talent("mystical_meal")
     if rank:
         player.cooldown_rush = (3.0, 5.0)[rank - 1]
@@ -248,6 +260,7 @@ def tune_projectile(player, projectile) -> None:
     if rank and projectile.model_key and player.freerun_left > 0.0:
         projectile.power *= 1.0 + 0.15 * rank
         projectile.radius = round(projectile.radius * (1.0 + 0.5 * rank))
+    more.tune_projectile(player, projectile)
 
 
 # ---------------------------------------------------------------------------
@@ -283,9 +296,11 @@ def update(engine, dt: float) -> None:
             engine._release_mirror(copy)
     if player.talent("thiefs_intuition"):
         _sense_mimics(engine, player, dt)
+    more.update(engine, player, dt)
 
 
 def _update_barrier(player, dt: float) -> None:
+    dt *= more.decay_rate(player)
     if player.barrier <= 0.0:
         return
     if player.barrier_hold > 0.0:
@@ -372,7 +387,7 @@ def _sense_mimics(engine, player, dt: float) -> None:
 # ---------------------------------------------------------------------------
 # Active talents
 # ---------------------------------------------------------------------------
-def can_begin(engine, player, ability) -> bool:
+def can_begin(engine, player, ability, aim=None, target=None) -> bool:
     """Requirements beyond the cooldown; explains a refusal in the log."""
     reason = ""
     if ability.kind == "roll" and player.stamina < ROLL_STAMINA \
@@ -384,6 +399,8 @@ def can_begin(engine, player, ability) -> bool:
         reason = "már két tükörkép él."
     elif ability.kind == "knives" and not _knife_targets(engine, player, ability):
         reason = "nincs látható ellenfél 6 csempén belül."
+    elif ability.kind in more.RESOLVERS:
+        reason = more.refusal(engine, player, ability, aim, target)
     if reason:
         engine.log.add(f"{ability.name}: {reason}", "combat")
         engine.add_floating(player.x, player.y - 30, "MOST NEM", (236, 196, 112))
@@ -527,4 +544,4 @@ def _freerun(engine, player, pending, ability) -> None:
 
 _RESOLVERS = {"roll": _roll, "knives": _knives, "decoy": _decoy,
               "death_mark": _death_mark, "rush": _rush, "cloak": _cloak,
-              "freerun": _freerun}
+              "freerun": _freerun, **more.RESOLVERS}

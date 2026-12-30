@@ -288,7 +288,9 @@ class TestPreservedUniqueRules(unittest.TestCase):
     def test_base_classes_and_subclasses_are_unchanged(self):
         self.assertEqual(len(HERO_CLASSES), 4)
         self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai",
-                                           "bergyilkos", "szabadfuto"})
+                                           "bergyilkos", "szabadfuto",
+                                       "vador", "mesterlovesz",
+                                       "nekromanta", "warlock"})
 
     def test_upgrade_and_curse_scales(self):
         self.assertEqual(MAX_UPGRADE, 20)

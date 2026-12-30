@@ -250,6 +250,17 @@ MOVES["zap"] = Move(wind=(1.95, 0.35, 0.35, 0.10), hit=(1.52, 0.02, 1.50, 0.0),
 MOVES["throw"] = Move(wind=(2.45, -0.20, -0.60, 0.12), hit=(1.20, 0.25, 1.35, 0.0),
                       body_wind=(-0.16, 0.55, 0.24, -0.04, 0.0),
                       body_hit=(0.30, -0.45, 0.50, 0.12, 0.0), recovery=0.26)
+# The other talents move like a relative: no second set of poses to keep.
+MOVES.update({new: MOVES[old] for new, old in {
+    "charge": "blade_rush", "improvised_throw": "throw", "ground_slam": "slam",
+    "shield_wall": "shield_bash", "heroic_leap": "shockwave", "arena_king": "battle_cry",
+    "sword_wind": "cleave", "spark_spray": "arcane_missile", "blink": "shadow_step",
+    "mana_shield": "frost_nova", "gravity_well": "chain_lightning",
+    "meteor": "frost_nova", "raise_skeleton": "frost_nova", "dark_bond": "decoy",
+    "bone_blast": "death_mark", "blood_pact": "kai", "hex": "death_mark",
+    "evasive_hop": "aimed_shot", "triple_shot": "aimed_shot", "seer_shot": "aimed_shot",
+    "thorn_net": "snare_trap", "arrow_rain": "aimed_shot", "overgrowth": "snare_trap",
+    "forest_wrath": "battle_cry", "headshot": "aimed_shot"}.items()})
 COMBO_WINDUP = 0.16                     # combos land at once; show a short draw
 
 
