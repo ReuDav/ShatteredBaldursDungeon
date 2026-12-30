@@ -3,7 +3,7 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
-## Kiadatlan – a következő verzió (1.6.0)
+## 1.6.0 – 2026-12-30
 
 **Kasztok és képességfák.** Eddig csak a Zsiványnak volt kész képességfája. Most mind a négy kasztnak van, és a Tengu maszkja mind a nyolc útra használható. Összesen 72 új képesség került a játékba.
 
@@ -210,7 +210,7 @@ A 25. szint volt a leglassabb: tele van csapdával, lénnyel és fénnyel. A mé
 - **Közös számítás:** a látható és a homályban lévő lények egy menetben készülnek, ugyanígy a csapdák is.
 - **Élő portré:** a fej elfordítása közel ötször gyorsabb, ezért kisebb a rángás, amikor a hős nézelődik.
 
-| 25. szint | 1.5.0 | Most |
+| 25. szint | 1.5.0 | 1.6.0 |
 | --- | ---: | ---: |
 | Mozgó sokszögek képenként, séta közben | kb. 1940 | kb. 1070 |
 | Egy kép ideje, álló kamera | 27,3 ms | 22,7 ms |
