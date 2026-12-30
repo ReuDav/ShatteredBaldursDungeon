@@ -2,7 +2,7 @@
 
 Tengu a 10. szinten elejti a maszkját. Használatakor a Varázsló véglegesen választ két út közül: **Nekromanta** vagy **Warlock**.
 
-> **Állapot:** terv, a játékban még nincs benne. A maszkot addig meg lehet tartani. A közös kasztfa: [Varázsló skill tree](varazslo_skill_tree.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal nyílik. A közös kasztfa: [Varázsló skill tree](varazslo_skill_tree.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## Hogyan működik?
 

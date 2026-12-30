@@ -2,7 +2,7 @@
 
 A Kóborló távolról harcol, csapdákkal és jelöléssel irányítja az ellenfeleket. A fája a lövéseit erősíti, és segít távolságot tartani.
 
-> **Állapot:** terv, a játékban még nincs benne. A Tengu maszkja utáni út: [Vadőr és Mesterlövész](koborlo_specializacio.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal vagy az arcképen megjelenő arany jelvénnyel nyílik. A Tengu maszkja utáni út: [Vadőr és Mesterlövész](koborlo_specializacio.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## A kaszt mostani számai
 

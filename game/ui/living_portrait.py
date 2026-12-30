@@ -38,6 +38,7 @@ DRAWN = frozenset({
     "stun", "slow", "root", "cripple", "blind", "freeze", "confusion", "shield", "bless",
     "weaken", "battle_cry", "kai", "marked", "death_mark", "poison_ward", "charm",
     "haste", "invisible", "terror", "levitate", "mind_vision", "enchant",
+    "armor_break", "bark", "soul_mark", "hex", "sniper_mark",
 })
 
 JOY_SECONDS = 1.8
@@ -49,6 +50,7 @@ GOOD = {
     "levitate": (206, 190, 255), "mind_vision": (84, 224, 218), "enchant": (255, 184, 92),
     "herb_heal": (112, 236, 104), "herb_armor": (176, 204, 96), "poison_ward": (140, 236, 126),
     "invisible": (206, 226, 240), "time_bubble": (255, 238, 110),
+    "bark": (186, 150, 92),
 }
 
 
@@ -661,7 +663,19 @@ def _figure_effects(canvas, parts, look, kind, mood, effects) -> None:
                     canvas[y, x] = (214, 204, 180) if i not in (0, 5) and (x + i * 3) % 9 \
                         else (164, 152, 130)
         _tint(canvas, _disc(cx - 10, top + 4, 3), (168, 26, 28), 0.8)
-    if "herb_armor" in effects:
+    if "hex" in effects:
+        _tint(canvas, figure, (112, 44, 168), 0.34)
+    if "armor_break" in effects:
+        # Jagged splits run down the chest, bright on one edge.
+        for index, start in enumerate((cx - 24, cx - 2, cx + 22)):
+            x = start
+            for i in range(34):
+                y = look.top + VIEW - 34 + i
+                x += (1, 1, -1, 1, -1, -1, 0)[(i + index * 3) % 7]
+                if y < H and 0 < x < W - 2 and figure[y, x]:
+                    _dot(canvas, x, y, (18, 12, 12))
+                    _dot(canvas, x + 1, y, (236, 172, 108), 0.8)
+    if "herb_armor" in effects or "bark" in effects:
         bark = figure & (np.arange(H)[:, None] + 26 * _noise(6, 7) > look.neck + 12)
         grain = (_noise(12, 5) * 5).astype(int) % 2 == 0
         _tint(canvas, bark, (120, 88, 52), 0.66)
@@ -677,6 +691,19 @@ def _figure_effects(canvas, parts, look, kind, mood, effects) -> None:
                  (255, 70, 30) if (step + int(turn * 4)) % 7 else (255, 220, 130))
         for dx, dy in ((0, 0), (0, -7), (0, 7), (-7, 0), (7, 0), (0, -8), (0, 8), (-8, 0), (8, 0)):
             _dot(canvas, cx - 4 + dx, y + dy, (255, 60, 30))
+    if "sniper_mark" in effects:                                # crosshair on the heart
+        x, y, red = cx + 2, look.top + VIEW - 17, (255, 74, 58)
+        for step in range(40):
+            angle = step * math.tau / 40
+            _dot(canvas, round(x + 9 * math.cos(angle)), round(y + 9 * math.sin(angle)), red)
+        for i in range(4, 13):
+            for dx, dy in ((i, 0), (-i, 0), (0, i), (0, -i)):
+                _dot(canvas, x + dx, y + dy, red)
+    if "soul_mark" in effects:
+        glow = 0.75 + 0.25 * math.sin(clock * 4)
+        _stamp(canvas, cx - 7, look.hairline + 3,
+               ("   s   ", " ssSss ", "ss S ss", "s SSS s", "ss S ss", " ssSss ", "   s   "),
+               {"s": (150 * glow, 60, 200 * glow), "S": (240, 190, 255)})
     if "death_mark" in effects:
         pulse = 0.65 + 0.35 * math.sin(clock * 5)
         color = (232 * pulse + 20, 40, 80)
@@ -736,7 +763,8 @@ def _behind(canvas, mask, look, mood, effects) -> None:
     for key, color, width in (("kai", (235, 44, 30), 5), ("bless", (255, 226, 130), 4),
                               ("enchant", (240, 176, 84), 3), ("death_mark", (150, 16, 56), 4),
                               ("mind_vision", (70, 210, 206), 3), ("herb_heal", (96, 220, 90), 3),
-                              ("poison_ward", (120, 220, 110), 2)):
+                              ("poison_ward", (120, 220, 110), 2),
+                              ("hex", (168, 84, 220), 4), ("soul_mark", (186, 92, 226), 3)):
         if key in effects:
             for ring in range(width, 0, -1):
                 power = (0.75 - 0.12 * ring) * (0.75 + 0.25 * math.sin(clock * 5 + ring))

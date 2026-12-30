@@ -551,10 +551,9 @@ def thrown_durability(key: str | None, player=None) -> tuple[int, int]:
         return 0, 0
     remaining = maximum
     if player is not None:
-        try:
-            remaining = int(player.thrown_uses.get(key, maximum))
-        except Exception:
-            remaining = maximum
+        limit = getattr(player, "thrown_max", None)
+        maximum = limit(key) if callable(limit) else maximum
+        remaining = int(player.thrown_uses.get(key, maximum))
     return max(0, remaining), maximum
 
 

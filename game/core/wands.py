@@ -45,6 +45,9 @@ def zap(engine, key: str, aim, target=None) -> bool:
         return False
     if not player.alive or player.statuses.stunned or player.pending is not None:
         return False
+    if player.hero_class == "mesterlovesz":
+        engine.log.add("A Mesterlövész nem használ varázspálcát.", "system")
+        return False
     name = item_display_name(key, player)
     left = player.wand_charge.get(key, 0.0)
     free = engine._cooldown_free(player)

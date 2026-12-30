@@ -361,6 +361,12 @@ class Level:
         self.burned_decor: dict[tuple[int, int], bool] = {}
         # Corrupted enemies, the stone guardian and wards of the hero.
         self.allies: list = []
+        # How far and through what the hero sees (talents change these), the
+        # tiles a Látó lövés shows, and the bones a Nekromanta may raise.
+        self.hero_sight = 10
+        self.grass_sight = False
+        self.scry_tiles: frozenset[tuple[int, int]] = frozenset()
+        self.remains: list[tuple[float, float]] = []
         # Junction chambers on the corridors (never counted as rooms) and
         # chambers behind secret doors.
         self.junctions: list[Room] = []
@@ -842,7 +848,7 @@ class Level:
         the hero's vision radius: the grass cuts the sight limit in two.
         """
         tx, ty = int(x // TILE), int(y // TILE)
-        if (tx, ty) not in self.vegetation_blocks:
+        if self.grass_sight or (tx, ty) not in self.vegetation_blocks:
             return False
         from game.data.spd_parity import GRASS_VISION_FACTOR
         limit = vision_tiles * GRASS_VISION_FACTOR * TILE
@@ -906,7 +912,7 @@ class Level:
         return px + dx * max_dist, py + dy * max_dist, max_dist
 
     # --- field of view -------------------------------------------------------
-    def update_fov(self, px: float, py: float, radius: int = 10,
+    def update_fov(self, px: float, py: float, radius: int | None = None,
                    force: bool = False) -> None:
         # Cutscene walks inside the active room keep the previous FOV until
         # the destination is reached (the whole room renders at full detail).
@@ -922,11 +928,13 @@ class Level:
                 return
         self._last_fov_pos = (px, py)
         cx, cy = int(px // TILE), int(py // TILE)
+        if radius is None:
+            radius = self.hero_sight
         if self.sight_limit is not None:
             radius = min(radius, self.sight_limit)
         # Standing in living tall grass halves the hero's vision radius (SPD
         # high grass).  Trampled grass gives no cover and no halving.
-        if self.tall_grass_cover(cx, cy):
+        if not self.grass_sight and self.tall_grass_cover(cx, cy):
             from game.data.spd_parity import GRASS_VISION_FACTOR
             radius = max(1, int(round(radius * GRASS_VISION_FACTOR)))
         # Sewer sludge hides the hero too: the muck narrows the view around him.
@@ -945,6 +953,7 @@ class Level:
                     continue
                 if self._los_tiles(cx, cy, tx, ty):
                     visible.add((tx, ty))
+        visible |= self.scry_tiles
         old = self.visible
         if isinstance(old, set) and old is not visible:
             added = visible - old

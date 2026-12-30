@@ -82,11 +82,11 @@ class TestPoints(unittest.TestCase):
         self.assertFalse(hero.can_learn("evasive_armor"))
         self.assertFalse(hero.become_subclass("szabadfuto"))
 
-    def test_classes_without_a_tree_yet_offer_nothing_to_spend(self):
+    def test_every_class_can_spend_its_points(self):
         for key in CLASS_ORDER:
             hero = Player(0, 0, key)
             hero.level = 30
-            self.assertEqual(bool(hero.usable_talent_points()), key == "zsivany", key)
+            self.assertEqual(hero.usable_talent_points(), 22, key)
 
     def test_active_talents_are_real_abilities(self):
         for talent in TALENTS.values():
@@ -503,10 +503,11 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(hero.item_count("tengu_mask"), 0)
         game.draw()
 
-    def test_mask_is_kept_by_classes_whose_paths_are_not_ready(self):
+    def test_mask_is_kept_once_the_path_is_chosen(self):
         game = Game(seed=5)
         self.addCleanup(game.audio.shutdown)
         game.start_new_game("koborlo", seed=5)
+        game.player.become_subclass("vador")
         game.player.add_item("tengu_mask")
         game._use_item("tengu_mask")
         self.assertIsNone(game.popup)

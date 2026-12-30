@@ -3,19 +3,214 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
-## 1.5.1 – 2026-12-30
+## Kiadatlan – a következő verzió (1.6.0)
 
-Sebességjavítás. A játékszabályok, a pályák és a mentések nem változtak, a kép szemre ugyanaz.
+**Kasztok és képességfák.** Eddig csak a Zsiványnak volt kész képességfája. Most mind a négy kasztnak van, és a Tengu maszkja mind a nyolc útra használható. Összesen 72 új képesség került a játékba.
 
-### Gyorsabb
+### Röviden
+
+- Képességfa a Harcosnak, a Varázslónak és a Kóborlónak, kasztonként 16 képességgel.
+- Négy új út a Tengu maszkjával: **Nekromanta, Warlock, Vadőr, Mesterlövész**.
+- A Gladiátor és a Kensai négy-négy új képességet kapott.
+- Új effektek, minden képességnek saját ikon, öt új állapothatás az arcképen.
+- A régi mentések folytathatók: a pontok és a félretett maszk azonnal használhatók.
+
+### Hogyan működik?
+
+- A képességfa a `K` gombbal vagy az arcképen megjelenő arany jelvénnyel nyílik.
+- A 30. szintig **22 kasztpont** és **7 útpont** jár. A teljes kiépítés ennél többe kerül, tehát választani kell. Az elköltött pont végleges.
+- A pontok a szintből számolódnak, ezért egy korábbi mentésben is megvan mind.
+- A Tengu maszkja azonnal megadja a választott út alaperejét. Az út képességei a 12., 15., 18., 21., 24., 27. és 30. szinten kapott pontokból nyílnak.
+- A maszk után is megmarad a kasztfa minden megszerzett képessége.
+
+A `→` jelek a képességek fokozatait választják el.
+
+### Varázsló
+
+**1. kör (2–6. szint)**
+
+- **Erőt adó étkezés** (passzív): Evés után a következő 3 sebző varázslat erősebb. *+2 sebzés → +3 sebzés*
+- **Tudós ösztöne** (passzív): Eséllyel azonnal felismeri a felvett ismeretlen tekercset. *33% esély → 66% esély*
+- **Utózengő varázs** (passzív): Varázslat után a következő közelharci találat erősebb. *+1-2 sebzés → +2 sebzés*
+- **Szikraszórás** (aktív, várakozás 9 / 8 mp): 60 fokos kúpban tüzet szór maga elé, 4 csempére. *2d4 + INT tűz → 2d6 + INT tűz*
+
+**2. kör (7–11. szint)**
+
+- **Tartalék pajzs** (passzív): Pajzspontot kap, ha mindhárom alapképessége várakozik (15 mp-enként egyszer). *3 + szint/3 pajzspont → 5 + szint/2 pajzspont*
+- **Feltöltő étkezés** (passzív): Evés után a várakozások kétszer gyorsabban telnek. *5 mp-ig → 8 mp-ig*
+- **Beírt hatalom** (passzív): Tekercs olvasása után erősebbek a varázslatai; Fejlesztési tekercsnél kétszer annyi. *2 varázslat, +25% sebzés → 3 varázslat, +25% sebzés*
+- **Arkán látás** (passzív): A varázslattal eltalált ellenfelet falon át is látja. *10 mp-ig → 15 mp-ig*
+- **Villanás** (aktív, várakozás 18 / 14 mp): Egy látott, szabad csempére teleportál. *4 csempe → 6 csempe*
+
+**3. kör (13–20. szint)**
+
+- **Mana-pajzs** (aktív, várakozás 30 mp): Pajzsponttá alakítja a varázserejét; cserébe az alapképességei legalább 4 mp-ig várakoznak. *12% max. HP pajzs → 18% max. HP pajzs → 24% max. HP pajzs*
+- **Végső erő** (passzív): 30% életerő alatt erősebbek a varázslatai. *+15% varázssebzés → +30% varázssebzés → +45% varázssebzés*
+- **Elemi mester** (passzív): A Varázslövedék, a Fagyhullám és a Láncvillám több kockával sebez. *+1d6 sebzés → +2d6 sebzés → +3d6 sebzés*
+- **Gravitációs örvény** (aktív, várakozás 24 / 22 / 20 mp): Egy pontra húzza a környező ellenfeleket. Főellenfelet nem mozdít, csak sebez. *3 csempe, 1d6, 1 mp gyökér → 3,5 csempe, 2d6, 1,5 mp gyökér → 4 csempe, 3d6, 2 mp gyökér*
+
+**4. kör (22–29. szint)**
+
+- **Varázsvisszhang** (passzív): A sebző varázslat eséllyel ingyen megismétlődik fél erővel. *15% esély → 25% esély → 35% esély*
+- **Meteor** (aktív, várakozás 45 / 40 / 35 mp): 1,2 mp jelzés után 2,5 csempés körben becsapódik. *4d8 + 2x INT tűz → 6d8 + 2x INT tűz → 8d8 + 2x INT tűz*
+- **Arkán test** (passzív): Testét átjárja a mágia: erősebb varázslat, kevesebb elszenvedett sebzés. *+1 INT-módosító, -5% sebzés → +2 INT-módosító, -10% sebzés → +3 INT-módosító, -15% sebzés*
+
+#### Új út: Nekromanta
+
+Holttestekből csontvázsereget emel, és hátulról irányítja.
+
+- **Alaperő: Csontidézés** a Fagyhullám helyén. 6 csempén belüli maradványból csontvázat emel, maradvány nélkül a jelenlegi életerő 10%-áért. Egyszerre 2 csontváz lehet, 60 mp-ig harcolnak.
+- **Alaperő: Hű szolgák.** A lemaradó csontváz a hőshöz teleportál, és a lépcsőn is követi.
+- **Csonthad** (passzív): Nagyobb és szívósabb sereg (alap: 2 csontváz). *legfeljebb 3 csontváz → legfeljebb 3 csontváz, +20% HP → legfeljebb 4 csontváz, +20% HP*
+- **Lélekszolgák** (passzív): A hős vagy a csontvázai által megölt ellenfélből szellem kelhet: 20 mp-ig harcol, egyszerre legfeljebb 2. *13% esély → 27% esély → 40% esély*
+- **Sötét kötelék** (aktív, várakozás 14 / 12 / 10 mp): Minden csontvázat a hőshöz teleportál és meggyógyít. *25% max. HP gyógyítás → 35% max. HP gyógyítás → 45% max. HP gyógyítás*
+- **Csontrobbanás** (aktív, várakozás 12 / 11 / 10 mp): Felrobbantja a célponthoz legközelebbi csontvázat: 2,5 csempén belül mindenkit sebez. *a csontváz max. HP-jának 30%-a → a csontváz max. HP-jának 40%-a → a csontváz max. HP-jának 50%-a*
+
+#### Új út: Warlock
+
+Megjelöli áldozatai lelkét, és abból él, amit kitép belőlük.
+
+- **Alaperő: Lélekjel.** A sebző varázslatok eséllyel megjelölik az ellenfél lelkét. Az esély a 12. szinten 29%, a 20.-on 41%, a 30.-on 51%.
+- **Alaperő: Életszívás.** A jelölt ellenfélnek okozott fizikai sebzés 40%-a gyógyítja. A varázslat alapból nem gyógyít.
+- **Lélekszívó** (passzív): A saját varázslatai és a társai is életet szívnak a jelölt ellenfélből. *13% hatékonyság → 27% hatékonyság → 40% hatékonyság*
+- **Lélekfaló** (passzív): A jelölt ellenfél fizikai sebzése jóllakottságot ad; halálakor eséllyel működnek az evéshez kötött képességek. *0,33 mp/sebzés, 10% esély → 0,67 mp/sebzés, 20% esély → 1 mp/sebzés, 30% esély*
+- **Vérpaktum** (aktív, várakozás 25 / 22 / 20 mp): A jelenlegi életerejéből fizetve erősíti a következő 3 sebző varázslatát. *12% HP, +30% sebzés → 10% HP, +45% sebzés → 8% HP, +60% sebzés*
+- **Rontás** (aktív, várakozás 18 / 16 / 14 mp): 8 mp-re elátkoz egy ellenfelet: gyengébben üt, 2 mp-enként sebződik, és lélekjelet kap. *-15% sebzés, 4x 1d4 → -25% sebzés, 4x 2d4 → -35% sebzés, 4x 3d4*
+
+### Harcos
+
+**1. kör (2–6. szint)**
+
+- **Kiadós étkezés** (passzív): Evéskor többet gyógyul, ha az életereje legfeljebb 33%. *+4 HP → +6 HP*
+- **Fegyvermester szeme** (passzív): Gyorsabban azonosítja a viselt felszerelést. *fegyver 1,75x, páncél 2,5x gyorsabb → fegyver 2,5x gyorsabb, páncél azonnal*
+- **Dühös válasz** (passzív): Ha a pajzsa kivéd egy csapást, vagy elfogy a pajzspontja, 6 mp-ig a következő találata erősebb. *+3 sebzés → +5 sebzés*
+- **Roham** (aktív, várakozás 14 / 12 mp): Egyenes vonalban a célpontnak ront, és azonnal lesújt rá. *4 csempe, 100% fegyversebzés, 0,6 mp kábítás → 5 csempe, 125% fegyversebzés, 0,9 mp kábítás*
+
+**2. kör (7–11. szint)**
+
+- **Vasgyomor** (passzív): Evés után 2 mp-ig alig sebezhető. *-75% elszenvedett sebzés → sebezhetetlen*
+- **Folyékony akaraterő** (passzív): Ital ivásakor pajzspontot kap; Erő és Tapasztalat italánál kétszer annyit. *6,5% max. HP pajzs → 10% max. HP pajzs*
+- **Halálos lendület** (passzív): Közelharci ölés után eséllyel azonnal újra támadhat. *67% esély → 100% esély*
+- **Rögtönzött dobás** (aktív, várakozás 50 mp): Egy kevésbé értékes tárgyát az ellenfélhez vágja, és megvakítja. A tárgy a földön marad. *2 mp vakság → 3 mp vakság*
+- **Földrengető csapás** (aktív, várakozás 16 / 14 mp): A földre sújt: minden közeli ellenfelet megsebez és lelassít. *70% fegyversebzés, 1,5 mp lassulás → 90% fegyversebzés, 2 mp lassulás*
+
+**3. kör (13–20. szint)**
+
+- **Szilárd állás** (passzív): 1 mp állás után jobb a védelme, és lassabban fogy a kombóideje és a pajzspontja. *-1 AC, 50%-kal lassabb fogyás → -2 AC, 75%-kal lassabb fogyás → -3 AC, nem fogy*
+- **Erős ember** (passzív): Nő az Erő értéke (lefelé kerekítve). *+8% Erő → +13% Erő → +18% Erő*
+- **Hadvezér** (passzív): Erősebb és hosszabb a Csatakiáltás. *+3 támadás és sebzés, 14 mp → +3 támadás és sebzés, 16 mp → +4 támadás és sebzés, 18 mp*
+- **Pajzsfal** (aktív, várakozás 28 / 26 / 24 mp): Elölről kevesebb sebzést kap, de 0,6x sebességgel mozog. Pajzs nélkül a hatás fele jár. *3 mp, -50% sebzés → 4 mp, -60% sebzés → 5 mp, -70% sebzés*
+
+**4. kör (22–29. szint)**
+
+- **Utolsó bástya** (passzív): A halálos ütés 1 HP-n hagyja, és pajzspontot kap. Az Ankh előtt lép életbe. *15% max. HP pajzs, 240 mp várakozás → 25% max. HP pajzs, 200 mp várakozás → 35% max. HP pajzs, 160 mp várakozás*
+- **Páncéltörés** (passzív): Minden közelharci találat 6 mp-re rontja a célpont védelmét. *találatonként +1 AC, legfeljebb +2 → találatonként +1 AC, legfeljebb +3 → találatonként +1 AC, legfeljebb +4*
+- **Hősi ugrás** (aktív, várakozás 40 / 36 / 32 mp): Ellenfelek és szakadék fölött ugrik; földet éréskor 2,5 csempén belül sebez és kábít. *5 csempe, 120% fegyversebzés, 1 mp kábítás → 6 csempe, 150% fegyversebzés, 1,5 mp kábítás → 7 csempe, 180% fegyversebzés, 2 mp kábítás*
+
+#### Gladiátor: új képességek
+
+- **Vérző lendület** (passzív): Ölés után hosszabb a kombó ablaka (alap: 7,5 mp). *15 mp → 22,5 mp → 30 mp*
+- **Halálos védelem** (passzív): Kombóval ölve hamarabb visszatér a Pajzslökés, és pajzspontot kap. *-50% várakozás, 5% max. HP pajzs → -75% várakozás, 10% max. HP pajzs → azonnal kész, 15% max. HP pajzs*
+- **Fejlett kombók** (passzív): Három kombó új tulajdonságot kap; a fokozatok összeadódnak. *a Súlyos ütés 3 csempét lök → a Hárítás -5 AC-t ad → Földre sújtás, Zúzás, Kivégzés előtt ugrik (kombópont / 3 csempe)*
+- **Aréna királya** (aktív, várakozás 60 / 55 / 50 mp): Rövid ideig minden találat 2 kombópontot ér. *8 mp → 10 mp → 12 mp*
+
+#### Kensai: új képességek
+
+- **Izzó penge** (passzív): A Kai tovább tart, és hamarabb visszatér (alap: 10 / 75 mp). *12 mp, 68 mp várakozás → 14 mp, 61 mp várakozás → 16 mp, 54 mp várakozás*
+- **Kardszél** (aktív, várakozás 14 / 12 / 10 mp): 6 csempe hosszú vágáshullám. Kai alatt ez is a legnagyobb sebzést adja. *80% fegyversebzés → 110% fegyversebzés → 140% fegyversebzés*
+- **Áramló állás** (passzív): Közelharci fegyverrel, pajzs nélkül jobban kitér. *-1 AC, 5% teljes kitérés → -2 AC, 10% teljes kitérés → -3 AC, 15% teljes kitérés*
+- **Első csapás** (passzív): Minden ellenfélen az első találat erősebb. *+25% sebzés → +50% sebzés → +75% sebzés, biztos kritikus*
+
+### Kóborló
+
+**1. kör (2–6. szint)**
+
+- **Természet kincse** (passzív): A magas fűben erdei gyümölcsöt talál. *4 gyümölcs → 6 gyümölcs*
+- **Túlélő ösztöne** (passzív): Gyorsabban azonosítja a távolsági fegyvereket. *3x gyorsabb azonosítás → azonosítás az első találatkor*
+- **Követő csapás** (passzív): Távolsági találat után ugyanazon ellenfélen a következő közelharci csapás erősebb. *+2 sebzés → +3 sebzés*
+- **Kitérő szökkenés** (aktív, várakozás 12 / 10 mp): Hátraugrik, és közben rálő a legközelebbi ellenfélre. *3 csempe, 60% fegyversebzés → 4 csempe, 80% fegyversebzés*
+
+**2. kör (7–11. szint)**
+
+- **Természet segítsége** (passzív): Fű letaposásakor kéregpáncélt kap. *-1 AC 3 mp-ig → -2 AC 5 mp-ig*
+- **Élénkítő étkezés** (passzív): Evés után sietést kap (1,6x sebesség). *3 mp → 5 mp*
+- **Tartós lövedék** (passzív): A dobófegyverek tovább bírják. *+50% tartósság → +75% tartósság*
+- **Fokozott érzékek** (passzív): Falon át is érzékeli a közeli ellenfeleket. *2 csempe → 3 csempe*
+- **Hármas lövés** (aktív, várakozás 10 / 9 mp): Három lövedéket lő 20 fokos legyezőben. *lövedékenként 55% fegyversebzés → lövedékenként 70% fegyversebzés*
+
+**3. kör (13–20. szint)**
+
+- **Látó lövés** (aktív, várakozás 20 mp): A földre lőtt nyíl belátást ad egy 3x3-as területre, a csapdákkal együtt. *5 mp → 10 mp → 15 mp*
+- **Erős húr** (passzív): Íj, számszeríj és parittya nagyobbat sebez. *+8% sebzés → +16% sebzés → +24% sebzés*
+- **Született vadász** (passzív): Erősebb a Vadászjel (alap: +4 sebzés), és a jelölt célpont halála csökkenti a várakozását. *+5 sebzés, -30% várakozás → +6 sebzés, -60% várakozás → +7 sebzés, azonnal újra használható*
+- **Tüskeháló** (aktív, várakozás 20 / 18 / 16 mp): Tüskés csapdamező: sebez, gyökereztet, és 4 mp-ig véreztet. *2 csempe, 1d6, 2,5 mp gyökér → 2,4 csempe, 2d6, 3 mp gyökér → 2,8 csempe, 3d6, 3,5 mp gyökér*
+
+**4. kör (22–29. szint)**
+
+- **Nyílzápor** (aktív, várakozás 45 / 40 / 36 mp): 3 csempés körre 3 mp-ig nyilak hullanak (6 hullám). *hullámonként 45% fegyversebzés → hullámonként 55% fegyversebzés → hullámonként 65% fegyversebzés*
+- **Átütő lövés** (passzív): Rendszeresen olyan lövést ad le, amely több, egy vonalban álló ellenfélen megy át. *minden 5. lövés, 2 ellenfél → minden 4. lövés, 3 ellenfél → minden 3. lövés, 4 ellenfél*
+- **Ragadozó** (passzív): 35% életerő alatti ellenfél ellen erősebb, és feléjük gyorsabban mozog. *+15% sebzés, +10% sebesség → +25% sebzés, +15% sebesség → +35% sebzés, +20% sebesség*
+
+#### Új út: Vadőr
+
+A természet a szövetségese: a fű elrejti, védi és gyógyítja.
+
+- **Alaperő: Erdő szeme.** Átlát a magas füvön.
+- **Alaperő: Burjánzás** a Csapda helyén. 3x3-as magas füvet növeszt, és a benne álló ellenfeleket 1 mp-re legyökerezteti.
+- **Alaperő: Erdő gyermeke.** Fűben állva nem ártanak neki a gázok és a lángok.
+- **Kéregbőr** (passzív): Fűre lépve kéregpáncélt kap: minden fizikai találatból levon, és másodpercenként 1-gyel fogy. *0 - szint 10%-a → 0 - szint 20%-a → 0 - szint 30%-a*
+- **Harmatpajzs** (passzív): Teljes életerőnél a harmatcsepp pajzspontot is ad. *legfeljebb 20% max. HP → legfeljebb 40% max. HP → legfeljebb 60% max. HP*
+- **Tartós hegyek** (passzív): A bevont, a gyújtó- és a curare dárdák tovább bírják. *2x tartósság → 3x tartósság → 4x tartósság*
+- **Erdő haragja** (aktív, várakozás 45 / 40 / 35 mp): Fűben állva a távolsági találatai eséllyel gyökereztetnek és mérgeznek. *8 mp, 25% esély → 10 mp, 35% esély → 12 mp, 45% esély*
+
+#### Új út: Mesterlövész
+
+Egyetlen jól irányzott lövés dönt; közelre egykezes penge marad.
+
+- **Alaperő: Fegyverzet.** Csak lőfegyvert (íj, számszeríj, parittya) és egykezes közelharci fegyvert viselhet, a kettő között viszont azonnal vált. Kétkezes fegyver, dobófegyver, pálca és bot nem használható.
+- **Alaperő: Páncélátütés.** A lövései figyelmen kívül hagyják a sebzéslevonást, és a jó páncél is kevesebbet ér ellenük.
+- **Alaperő: Mesterlövészjel.** A Célzott lövés 4 mp-re megjelöli a célt. A jel egy különleges lövésre költhető: **íj** – azonnali lövés 67% sebzéssel; **parittya** – 3 lövés 50-50% sebzéssel; **számszeríj** – 2 mp célzás után biztos találat, amely távolról akár háromszorosat sebez.
+- **Sasszem** (passzív): Messzebbre lát. *+25% látótáv → +50% látótáv → +75% látótáv*
+- **Közös bűbáj** (passzív): Az egykezes fegyver eséllyel a lőfegyver bűbáját is használja. *33% esély → 67% esély → 100% esély*
+- **Egyenletes légzés** (passzív): 1 mp mozdulatlanság után pontosabb és erősebb a lövése. *+1 találat, +10% sebzés → +2 találat, +20% sebzés → +3 találat, +30% sebzés*
+- **Fejlövés** (aktív, várakozás 40 / 35 / 30 mp): 1,5 mp célzás után biztosan találó lövés. Sebzéskor a célzás megszakad. *12 csempe, 250% fegyversebzés → 14 csempe, 300% fegyversebzés → 16 csempe, 350% fegyversebzés*
+
+### Látvány és kezelőfelület
+
+- Saját effekt az új aktív képességeknek, többek között: szikraszórás, gravitációs örvény, meteor, csontidézés, csontrobbanás, hősi ugrás, földrengető csapás, kardszél, tüskeháló, nyílzápor és burjánzás.
+- A legyőzött ellenfelek maradványai a földön látszanak, ezekből emel csontvázat a Nekromanta.
+- Lélekjel és célkereszt a megjelölt ellenfelek fölött.
+- Öt új állapothatás az arcképen: páncéltörés, kéregpáncél, lélekjel, rontás, mesterlövészjel.
+- A tárgyleírás és a hátizsák az Erős ember képességgel megnövelt Erővel számol.
+
+### Jó tudni
+
+- A csontvázak és szolgák mentés és betöltés után eltűnnek, mint a többi szövetséges.
+- A Mesterlövész nem használhat varázspálcát, és csak egykezes közelharci fegyvert visel.
+- A Kensai továbbra sem visel páncélt és sisakot.
+- A Mesterlövész különleges lövése a Célzott lövés második megnyomása, amíg a jel tart.
+- Az Egyenletes légzés találati bónusza a gyakorlatban szélesebb lövést jelent, mert a lövedékek érintésre mindig találnak.
+
+### Fejlesztőknek
+
+- Új fájlok: `game/core/class_talents.py`, `game/core/talent_state.py`, `game/render3d/talent_fx.py`, `game/ui/class_icons.py`.
+- 80 új teszt: `tests/test_class_talents.py`.
+- A mentés formátuma nem változott: csak a képességek fokozatai mentődnek.
+- Leírások: `docs/frissites/11_KASZTOK.md` és `docs/kepessegek/`.
+
+
+### Gyorsabb 25. szint
+
+Csak a rajzolás változott, a kép szemre ugyanaz.
+
 A 25. szint volt a leglassabb: tele van csapdával, lénnyel és fénnyel. A mérések szerint a kirajzolt mozgó sokszögek több mint fele egyetlen képpontot sem adott a képhez.
 
 - **Csapdák:** a zárt részeik hátoldala és a padlóra fekvő aljuk nem rajzolódik ki többé. A gyűrűk, tócsák és más vékony lapok mindkét oldalról láthatók maradtak. Mind a 31 csapdafajta képe ellenőrizve.
 - **Pontnyi lapok:** a lények, tárgyak, csapdák és a hős egy-két képpontos lapjai kimaradnak, még a megvilágításuk kiszámolása előtt. A falaknál és padlóknál ez eddig is így volt.
 - **Közös számítás:** a látható és a homályban lévő lények egy menetben készülnek, ugyanígy a csapdák is.
-- **Élő portré:** a fej elfordítása ötször gyorsabb, ezért kisebb a rángás, amikor a hős nézelődik.
+- **Élő portré:** a fej elfordítása közel ötször gyorsabb, ezért kisebb a rángás, amikor a hős nézelődik.
 
-| 25. szint | 1.5.0 | 1.5.1 |
+| 25. szint | 1.5.0 | Most |
 | --- | ---: | ---: |
 | Mozgó sokszögek képenként, séta közben | kb. 1940 | kb. 1070 |
 | Egy kép ideje, álló kamera | 27,3 ms | 22,7 ms |
@@ -24,7 +219,8 @@ A 25. szint volt a leglassabb: tele van csapdával, lénnyel és fénnyel. A mé
 
 A mérés egy más programokkal is terhelt laptopon készült, felváltva futtatva a két változatot. Az abszolút számok gépenként eltérnek, az arány a lényeg. A többi vizsgált szinten (2., 18., 26.) a különbség a mérési szóráson belül van.
 
-### Ellenőrzés
+Ellenőrzés:
+
 - Ugyanazokat a képkockákat mindkét változattal kirajzolva a képpontok legfeljebb 0,02%-a tér el láthatóan, jellemzően a csapdák és lények szélén.
 - Új tesztek (`tests/test_hidden_faces.py`): minden csapda három irányból nézve ugyanolyan-e, mint a kihagyott lapokkal együtt; a homályban lévő csapda sötétebb marad-e; helyesen fordul-e a portré feje.
 - A leírás a [docs/SEBESSEG.md](docs/SEBESSEG.md) fájlban van.

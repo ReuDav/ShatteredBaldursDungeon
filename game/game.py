@@ -28,7 +28,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, plants, talents, wands
+from game.core import alchemy, class_talents, plants, talents, wands
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -642,6 +642,8 @@ class Game:
             # Detach the hero from the old floor so it never leaks into the
             # entity lists, lights, zones or hover indicators of another level.
             previous.entities.remove(self.player)
+        party = class_talents.leave_floor(getattr(self, "engine", None)) \
+            if self.player is not None else []
         # A floor transition ends any running cutscene; the descent ticker
         # re-attaches its own dict for the fade-in phase.
         self.cutscene = None
@@ -690,6 +692,7 @@ class Game:
                                    seed=self.seed * 100 + self.floor)
         self.engine.audio = self.audio
         self.engine.rules["attack_mode"] = self.attack_mode
+        class_talents.arrive(self.engine, party)
         from game.core import boss_diag
         self.last_floor_diag = boss_diag.run_floor_diagnostics(
             self.level, self.engine, getattr(self, "chasm_landing_info", None))
@@ -4179,6 +4182,14 @@ class Game:
         variant = max(0, min(2, int(variant)))
         cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE
         before = clamp_dew(getattr(player, "dew_charge", 0))
+        guard = class_talents.dew_at_full_health(player, dewdrop_drink_heal(player.level))
+        if guard:
+            engine.add_floating(cx, cy - 30, f"PAJZSPONT +{guard}", (150, 206, 240))
+            if before >= DEW_VIAL_MAX:
+                engine.spawn_dewdrop_fx(cx, cy - 10, variant)
+                self._sfx("drink", 0.7)
+                self._remove_floor_dewdrop(tx, ty)
+                return True
         if before >= DEW_VIAL_MAX:
             if player.hp < player.max_hp:
                 amount = dewdrop_drink_heal(player.level)
@@ -4276,6 +4287,7 @@ class Game:
         if not events:
             return
         for tx, ty in events:
+            class_talents.grass_trampled(engine, self.player, tx, ty)
             if engine.rng.random() < GRASS_SEED_CHANCE:
                 seed = random_seed(engine.rng)
                 level.drop_item(seed, "consumable", (tx + 0.5) * TILE, (ty + 0.5) * TILE)

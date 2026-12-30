@@ -68,7 +68,7 @@ A leglassabb a 25. szint 52 FPS-sel. A zsúfolt pillanatokat a p95 oszlop mutatj
 
 A kép a régivel összevetve öt szinten gyakorlatilag azonos.
 
-## 1.5.1: a 25. szint
+## 1.6.0: a 25. szint
 
 Séta közben a 25. szinten kb. 1600–1950 mozgó sokszög készült képenként, a 18. szinten csak 270. Kb. 950 közülük semmit sem adott a képhez.
 
@@ -76,7 +76,7 @@ Séta közben a 25. szinten kb. 1600–1950 mozgó sokszög készült képenkén
 - `SPECK`: az `_add_solid` kihagyja azt a lapot, amelynek a szélessége és magassága együtt legfeljebb 2 képpont. A vetítés után, a megvilágítás előtt dől el.
 - Az `_add_solid` laponként is megkaphatja, hogy mi van látótérben (`visible`), így a látható és a homályos dolgok egy hívásban készülnek.
 
-| Felváltva mérve, terhelt gépen | 1.5.0 | 1.5.1 |
+| Felváltva mérve, terhelt gépen | 1.5.0 | Most |
 | --- | ---: | ---: |
 | 25. szint, álló kamera, középérték | 27,3 ms | 22,7 ms |
 | 25. szint, álló kamera, p95 | 37,2 ms | 29,9 ms |
