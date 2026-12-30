@@ -101,7 +101,7 @@ class TestChasms(unittest.TestCase):
             self.assertFalse(level.blocks_sight(tx, ty))
 
     def test_region_chasm_density(self):
-        """SPD's maps: caves and halls are the most broken, sewers the least."""
+        """Pits come with room shapes only; the halls have the most of them."""
         shares = {}
         for seed in (1, 2, 3, 4):
             generator = DungeonGenerator(seed)
@@ -109,11 +109,10 @@ class TestChasms(unittest.TestCase):
                 level = generator.generate(floor)
                 shares.setdefault(level.zone.key, []).append(level.chasm_tile_pct)
         mean = {key: sum(values) / len(values) for key, values in shares.items()}
-        self.assertGreater(mean["caves"], mean["sewers"] * 1.4)
-        self.assertGreater(mean["hell"], mean["sewers"] * 1.4)
+        self.assertEqual(max(mean, key=mean.get), "hell")
+        self.assertGreater(sum(mean.values()), 2.0)
         for key, value in mean.items():
-            self.assertGreater(value, 1.5, key)
-            self.assertLess(value, 14.0, key)
+            self.assertLess(value, 10.0, key)
 
     def test_non_boss_floors_are_larger_and_multi_room(self):
         generator = DungeonGenerator(11)

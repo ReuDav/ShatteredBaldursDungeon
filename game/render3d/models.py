@@ -28,7 +28,7 @@ from game.render3d.creature_models import (  # stage 10 detailed humanoids
     build_ghoul_dwarf as _build_ghoul_dwarf, build_goblin as _build_goblin,
     build_shopkeeper as _build_shopkeeper, build_zombie as _build_zombie,
     build_skeleton as _build_skeleton, build_wraith as _build_wraith,
-    build_necromancer as _build_necromancer, build_tengu as _build_tengu,
+    build_necromancer as _build_necromancer, 
     build_abyss_mage as _build_abyss_mage,
     build_rat as _build_rat,
     build_slime as _build_slime,
@@ -750,28 +750,10 @@ from game.render3d.robot_models import _build_dm200 as _build_dm200
 from game.render3d.robot_models import _build_dm201 as _build_dm201
 
 
-from game.render3d.organic_boss_model import build_yog as _build_yog
+from game.render3d.boss_models import build_tengu as _build_tengu, build_yog as _build_yog, fist_builder as _fist_builder
 
 
 from game.render3d.demon_model import build_demon as _build_demon
-
-
-def _build_fist_base(base: Color) -> Mesh:
-    mesh = Mesh()
-    mesh.add(box(0.95, 0.75, 0.75, base, z0=0.20))
-    for index in range(4):
-        mesh.add(box(0.19, 0.20, 0.24, shade(base, 1.18), z0=0.16),
-                 offset=(-0.30 + index * 0.20, -0.40, 0.0))
-    mesh.add(box(0.20, 0.22, 0.30, shade(base, 0.8), z0=0.34),
-             offset=(0.48, 0.0, 0.0))
-    mesh.add(sphere(0.13, 0.13, 0.13, (250, 235, 210), segments=7, rings=4,
-                    z0=0.42), offset=(-0.18, 0.38, 0.0))
-    return mesh
-
-from game.render3d.king_fists_model import build_fist as _detail_fist
-
-def _build_fist(base: Color) -> Mesh:
-    return _detail_fist(base, base_builder=_build_fist_base)
 
 
 def _chest_panel_detail(mesh: Mesh, wood: Color, metal: Color,
@@ -1804,79 +1786,9 @@ def _build_item_ring(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_tengu_mask(color: Color, accent: Color | None = None) -> Mesh:
-    """Tengu's face-fitting metal mask with a bold black T across it.
-
-    It is not a shield slab: a grid of hammered plates follows the face
-    contour from a narrow chin through flaring cheekbones up to the brow,
-    wrapped in a dark side rim with rivets.  In front of the plates a black
-    horizontal eye slit and a black vertical nose-to-mouth slit stand proud,
-    so together they read as a clear black ``T``.  About 390 faces.
-    """
-    metal = tuple(color or (190, 194, 204))
-    dark = (12, 12, 16)
-    rim = shade(metal, 0.62)
-    bright = shade(metal, 1.24)
-    mesh = Mesh()
-
-    def curve_y(x: float) -> float:
-        # Light convex bend: the centre of the face sits in front of the rim.
-        t = max(-1.0, min(1.0, x / 0.18))
-        return 0.045 * (1.0 - t * t)
-
-    # (z0, row width, columns, tone): chin at the bottom, forehead on top.
-    rows = (
-        (0.000, 0.100, 2, 0.88),
-        (0.062, 0.170, 3, 0.82),
-        (0.124, 0.240, 4, 0.85),
-        (0.186, 0.292, 5, 0.88),
-        (0.248, 0.318, 6, 0.92),
-        (0.310, 0.324, 6, 0.97),
-        (0.372, 0.300, 6, 1.00),
-        (0.434, 0.236, 4, 1.05),
-    )
-    tile_h = 0.056
-    for r, (z0, width, cols, tone) in enumerate(rows):
-        tile_w = width / cols
-        for c in range(cols):
-            cx = -width / 2.0 + (c + 0.5) * tile_w
-            centre = 1.0 - abs(cx) / 0.20
-            # Hammered-metal variation plus a highlight down the centre.
-            factor = tone * (0.91 + 0.09 * centre) \
-                + 0.025 * ((r * 3 + c) % 3 - 1)
-            mesh.add(box(tile_w - 0.006, 0.028, tile_h,
-                         shade(metal, factor), z0=z0),
-                     offset=(cx, curve_y(cx), 0.0))
-        # Dark face-contour rim along both sides of the row.
-        for sign in (-1, 1):
-            ex = sign * (width / 2.0 + 0.011)
-            mesh.add(box(0.020, 0.042, tile_h + 0.008, rim, z0=z0 - 0.004),
-                     offset=(ex, curve_y(ex), 0.0))
-            # Small bright rivet on every second rim plate.
-            if r % 2 == 0:
-                mesh.add(box(0.015, 0.058, 0.015, bright,
-                             z0=z0 + tile_h * 0.5 - 0.007),
-                         offset=(ex, curve_y(ex), 0.0))
-    # Angry brow ridge above both eyes and a small forehead crest.
-    for sign in (-1, 1):
-        mesh.add(box(0.125, 0.046, 0.016, bright, z0=0.365),
-                 offset=(sign * 0.074, curve_y(sign * 0.074), 0.0))
-    mesh.add(box(0.072, 0.046, 0.018, shade(metal, 1.12), z0=0.492))
-    # Chin guard closing the bottom of the jaw contour.
-    mesh.add(box(0.076, 0.040, 0.022, rim, z0=-0.020))
-
-    # Black T: the crossbar is the full-width eye slit, the stem runs from
-    # the centre of the eye line straight down to the mouth.  Both bars are
-    # thicker than the plates so they stay visible from every angle.
-    eye_z = 0.322
-    bar_d = 0.082
-    for i in range(9):
-        cx = -0.144 + i * 0.036
-        mesh.add(box(0.037, bar_d, 0.030, dark, z0=eye_z),
-                 offset=(cx, curve_y(cx), 0.0))
-    for i in range(6):
-        mesh.add(box(0.032, bar_d, 0.0395, dark, z0=0.104 + i * 0.039),
-                 offset=(0.0, curve_y(0.0), 0.0))
-    return mesh
+    """The very mask Tengu wears: white, with the black T (hollow behind)."""
+    from game.render3d.boss_models import mask_item
+    return mask_item()
 
 
 def _build_item(color: Color, accent: Color | None = None) -> Mesh:
@@ -4335,10 +4247,8 @@ _BUILDERS = {
     "dm201": _build_dm201,
     "tengu": _build_tengu,
     "yog": _build_yog,
-    "fist_earth": lambda c, a=None: _build_fist((132, 104, 66)),
-    "fist_fire": lambda c, a=None: _build_fist((176, 74, 32)),
-    "fist_dark": lambda c, a=None: _build_fist((92, 66, 142)),
-    "fist_hunger": lambda c, a=None: _build_fist((146, 50, 70)),
+    **{f"fist_{kind}": _fist_builder(f"fist_{kind}") for kind in (
+        "burning", "soiled", "rotting", "rusted", "bright", "dark")},
     "item": _build_item,
     "item_potion": _build_item_potion,
     "item_levitation": _build_item_levitation,
@@ -4706,8 +4616,8 @@ def model_for_entity(entity) -> tuple[Mesh, float]:
     elif sprite == "yog":
         # Fixed final-boss scale, independent of the old oversized radius.
         scale = YOG_MODEL_SCALE
-    elif sprite in ("fist_earth", "fist_fire", "fist_dark", "fist_hunger"):
-        scale *= 1.35
+    elif sprite.startswith("fist_"):
+        scale = 1.55 if sprite != "fist_rusted" else 1.75
     elif sprite == "slime":
         scale *= 0.9
     elif sprite == "bat":

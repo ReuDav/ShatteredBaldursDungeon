@@ -699,47 +699,6 @@ def build_necromancer(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
-def build_tengu(color: Color, accent: Color | None = None) -> Mesh:
-    """Tengu assassin: dark gi, crimson long-nosed mask, twin blades, topknot."""
-    accent = accent or (30, 30, 46)
-    mask = (206, 60, 60)
-    face = (206, 196, 172)
-    mesh, rig = jointed_body(color, shade(accent, 1.2), face, height=1.05, width=1.0,
-                             boots=(40, 36, 40), sleeves="long", arm_l="hold",
-                             arm_r="hold", belt=accent,
-                             head_kw=dict(style="human", eyes=(240, 220, 120),
-                                          pupil=(20, 10, 10), ears="none"))
-    hc, r = rig["head"], rig["head_r"]
-    front = hc[1] + r * 0.88
-    # Long crimson tengu nose and heavy black brows.
-    mesh.add(combine(tube([(hc[0], front - r * 0.05, hc[2] - r * 0.05),
-                           (hc[0], front + r * 0.9, hc[2] - r * 0.25),
-                           (hc[0], front + r * 1.5, hc[2] - r * 0.35)],
-                          [r * 0.17, r * 0.10, r * 0.03], mask, sides=6),
-                     *[slab((hc[0] + s * r * 0.35, front - r * 0.02, hc[2] + r * 0.30),
-                            r * 0.42, r * 0.10, r * 0.10, (30, 26, 26), yaw=-s * 0.25)
-                       for s in (-1, 1)]))
-    # Topknot and a short cape-like haori.
-    mesh.add(combine(ball((hc[0], hc[1] - r * 0.2, hc[2] + r * 1.05), r * 0.3, (30, 26, 30),
-                          segments=6, rings=3),
-                     shell([(hc[2] - r * 0.2, r * 1.0, r * 1.0, hc[0], hc[1] - r * 0.02),
-                            (hc[2] + r * 0.8, r * 0.9, r * 0.9, hc[0], hc[1] - r * 0.06)],
-                           (30, 26, 30), opening=2.4, sides=6)))
-    mesh.add(shell([(0.50, 0.24, 0.17), (0.70, 0.25, 0.17), (0.86, 0.24, 0.14)],
-                   shade(accent, 1.3), opening=1.2, sides=8))
-    for side, sign in (("hand_l", -1), ("hand_r", 1)):
-        g = rig[side]
-        mesh.add(combine(tube([(g[0], g[1] - 0.02, g[2] - 0.05), (g[0], g[1] + 0.02, g[2] + 0.06)],
-                              0.015, (40, 30, 36), sides=5),
-                         tube([(g[0] - 0.03, g[1] + 0.03, g[2] + 0.06),
-                               (g[0] + 0.03, g[1] + 0.03, g[2] + 0.06)], 0.02, GOLD, sides=6),
-                         tube([(g[0], g[1] + 0.03, g[2] + 0.07),
-                               (g[0] + sign * 0.02, g[1] + 0.20, g[2] + 0.28),
-                               (g[0] + sign * 0.05, g[1] + 0.30, g[2] + 0.42)],
-                              [0.022, 0.02, 0.002], METAL, sides=4, flat=0.3)))
-    return mesh
-
-
 def build_abyss_mage(color: Color, accent: Color | None = None) -> Mesh:
     """Abyss mage: layered robe, horned cowl, void staff and orbiting embers."""
     accent = accent or shade(color, 0.62)

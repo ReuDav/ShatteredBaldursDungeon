@@ -44,6 +44,7 @@ from game.render3d.preview import draw_character_preview, draw_item_preview
 from game.ui import theme as T
 from game.ui.inventory_panel import draw_inventory_panel
 from game.ui.item_grid import ItemGrid, item_category
+from game.ui.living_portrait import LivingPortrait
 from game.ui.portraits import class_portrait, portrait_or_badge
 
 UPGRADE_GREEN = (124, 224, 128)
@@ -215,6 +216,7 @@ def _gear_fully_identified(key: str, player) -> bool:
 
 class HUD:
     def __init__(self) -> None:
+        self.living_portrait = LivingPortrait()
         self.slot_rects: list[tuple[pygame.Rect, str]] = []
         self.inventory_rows: list[tuple[pygame.Rect, str, str, str]] = []
         self.top_buttons: list[tuple[pygame.Rect, str]] = []
@@ -724,7 +726,8 @@ class HUD:
             self._draw_quit_confirm(surface, game, mouse_pos)
         if getattr(game, "show_console", False):
             self._draw_console(surface, game)
-        if game.state == "dead":
+        show = getattr(game, "death_show", None)
+        if game.state == "dead" and (show is None or show.finished):
             self._draw_end_screen(surface, game, victory=False, mouse_pos=mouse_pos)
         elif game.state == "victory":
             self._draw_end_screen(surface, game, victory=True, mouse_pos=mouse_pos)
@@ -952,7 +955,7 @@ class HUD:
         pygame.draw.line(surface, T.GOLD, (0, VIEW_H), (LOGICAL_W, VIEW_H), 2)
         pygame.draw.line(surface, T.PANEL_DARK, (0, VIEW_H + 3), (LOGICAL_W, VIEW_H + 3), 1)
 
-        self._draw_portrait(surface, player)
+        self._draw_portrait(surface, player, game)
         points = player.usable_talent_points()
         if points:
             # Unspent talent points: a gold badge on the portrait, clickable.
@@ -971,13 +974,18 @@ class HUD:
         self._draw_slots(surface, game, mouse_pos)
         self._draw_log(surface, game, mouse_pos)
 
-    def _draw_portrait(self, surface, player) -> None:
+    def _draw_portrait(self, surface, player, game=None) -> None:
         frame = pygame.Rect(12, 560, 118, 150)
         T.panel(surface, frame, (18, 16, 13), T.GOLD, 2)
         inner = pygame.Rect(20, 566, 102, 102)
         T.panel(surface, inner, (36, 30, 24), T.GOLD_DIM, 1, inner=False)
-        image = class_portrait(getattr(player, "hero_class", "harcos"), inner.size,
-                               mode="contain")
+        level = getattr(game, "level", None)
+        image = self.living_portrait.surface(
+            player, pygame.time.get_ticks() / 1000.0, inner.size,
+            on_water=level is not None and level.is_water(player.x, player.y))
+        if image is None:
+            image = class_portrait(getattr(player, "hero_class", "harcos"), inner.size,
+                                   mode="contain")
         if image is not None:
             surface.blit(image, inner.topleft)
             pygame.draw.rect(surface, T.GOLD_DIM, inner, 1)

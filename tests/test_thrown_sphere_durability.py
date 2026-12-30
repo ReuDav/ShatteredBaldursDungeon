@@ -150,7 +150,15 @@ class TestDurabilityAndLogs(unittest.TestCase):
                             if item.key != "dart"]
         player.add_item("dart", 1)
         player.thrown_uses["dart"] = 1
-        dummy = stationary_dummy(game.engine, player.x + 3 * TILE, player.y)
+        # Whatever the floor looks like: throw along a clear line.
+        reach, (dx, dy) = max(
+            (next((step - 1 for step in range(1, 5) if not game.level.can_stand(
+                player.x + step * way[0] * TILE, player.y + step * way[1] * TILE, 12)), 4), way)
+            for way in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        reach = min(3, max(1, reach))
+        player.facing = (float(dx), float(dy))
+        dummy = stationary_dummy(game.engine, player.x + dx * reach * TILE,
+                                 player.y + dy * reach * TILE)
         dummy.uid = 9001
         self.assertTrue(game.engine.throw_weapon("dart", (dummy.x, dummy.y)))
         for _ in range(80):

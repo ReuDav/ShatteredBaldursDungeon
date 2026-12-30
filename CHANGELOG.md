@@ -3,6 +3,23 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.5.0 – 2026-12-30
+
+### Új
+- **Élő portrék.** A hős pislog, nézelődik, arca követi a harcot, a sebeket és mind a 29 állapothatást. A pozitív hatások mosollyal és fényhullámmal indulnak, szintlépéskor arany sugarak ragyognak mögötte.
+- **SPD-stílusú alaprajz.** A szobák közös fallal, zárt kör mentén épülnek egymás mellé, sok ajtóval, összenyíló termekkel és rövid alagutakkal. Nincs több hosszú, kanyargó folyosó.
+- Halálanimáció: a hős hamuvá porlad, a koponyája a hamura esik.
+- Átdolgozott Tengu változó börtönnel és maszkkal, új Yog-Dzewa és hat új ököl, saját hatásokkal.
+- Régiónként más parázs a kiégett szobákban.
+
+### Változott
+- A víz foltokban folyik át a szobákon, szakadék pedig csak a hozzá való szobákban van.
+
+### Javítva
+- A veszélyes szobához szükséges ital nem tűnhet el a szintről, és az éléskamra sem maradhat étel nélkül.
+- Titkos szoba mögött nem lehet még egy titkos szoba.
+- Ládakulcs nem maradhat a saját ládája szobájában, ha a többi szobát elönti a víz.
+
 ## 1.4.0 – 2026-12-30
 
 ### Új

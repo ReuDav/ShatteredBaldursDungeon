@@ -194,7 +194,8 @@ def update_field(engine, field: dict, dt: float) -> bool:
 
 
 def _touch_toxic(engine, field, entity, _amount) -> None:
-    if "undead" not in getattr(entity, "traits", ()):
+    if "undead" not in getattr(entity, "traits", ()) \
+            and not getattr(entity, "gas_immune", False):
         low, high = trap_damage("toxic_gas", engine.level.floor)
         _hurt(engine, entity, _roll(engine, low, high), "poison", armoured=False)
 

@@ -552,7 +552,7 @@ class TestDropOdds(unittest.TestCase):
                 if chest.diamond_locked:
                     chests += 1
                     found += any(is_wand(key) for key in chest.loot)
-        self.assertGreater(chests, 15)
+        self.assertGreater(chests, 7)       # about every fourth floor has one
         self.assertGreater(found / chests, 0.12)
         self.assertLess(found / chests, 0.58)
 

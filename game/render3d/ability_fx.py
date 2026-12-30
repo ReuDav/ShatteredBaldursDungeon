@@ -601,7 +601,35 @@ def draw_field(renderer, surface, level, field) -> None:
                     x, y = nx, ny
 
 
-_DRAW = {"beam": _beam, "rocks": _rocks, "question": _question, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
+def _motes(stage, fx, x, y, u):
+    """Sparks where a trap has just grown out of the floor."""
+    size = max(2, int(stage.scale(x, y) * 0.05))
+    for i in range(4):
+        a = i * 1.57 + fx["seed"]
+        point = stage.at(x + math.cos(a) * 0.26 * u, y + math.sin(a) * 0.26 * u, 0.05 + 0.6 * u)
+        if point is not None:
+            stage.surface.fill(_mix(fx["color"], (40, 60, 40), u), (*point, size, size))
+
+
+def _blast(stage, fx, x, y, u):
+    """Fire over every tile a bomb reached, then its smoke."""
+    shapes = []
+    for i, (tx, ty) in enumerate(fx.get("cells", ())):
+        cx, cy = tx + 0.5, ty + 0.5
+        late = math.hypot(cx - x, cy - y) * 0.09
+        v = (u - late) / 0.7
+        if not 0.0 < v < 1.0:
+            continue
+        size = stage.scale(cx, cy) * (0.50 + 0.42 * v)
+        tone = _mix((255, 238, 180), fx["color"], v * 1.6) if v < 0.45 else \
+            _mix((190, 96, 40), (70, 66, 64), (v - 0.45) * 2.0)
+        shapes.append(((*tone, int(150 * (1.0 - v))),
+                       stage.at(cx, cy, 0.25 + 0.7 * v + 0.12 * (i % 3)), size))
+    stage.glass(shapes)
+    _crack(stage, fx, x, y, u)
+
+
+_DRAW = {"motes": _motes, "blast": _blast, "beam": _beam, "rocks": _rocks, "question": _question, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
          "nova": _nova, "bolt": _bolt, "slashx": _slashx, "smoke": _smoke, "step": _step,
          "trap": _trap, "mark": _mark, "gather": _gather, "wave": _wave, "flash": _flash}
 

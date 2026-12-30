@@ -363,18 +363,6 @@ def _build_dwarf(color: Color, accent: Color | None = None) -> Mesh:
     return mesh
 
 
-def _build_tengu(color: Color, accent: Color | None = None) -> Mesh:
-    mesh = _build_robed(color, accent or (30, 30, 46))
-    mesh.add(sphere(0.17, 0.15, 0.15, (206, 196, 172), segments=8, rings=4,
-                    z0=1.00))
-    mesh.add(cone(0.08, 0.24, (206, 60, 60), segments=6, z0=1.04),
-             offset=(0.0, -0.10, 0.0))
-    for sign in (-1, 1):
-        mesh.add(box(0.05, 0.05, 0.34, METAL, z0=0.52),
-                 offset=(sign * 0.34, 0.10, 0.0))
-    return mesh
-
-
 def _build_hellhound(color: Color, accent: Color | None = None) -> Mesh:
     """A low, four-legged hellhound with a spiked spine and ember jaws."""
     accent = accent or shade(color, 0.66)
@@ -1536,28 +1524,6 @@ def _legacy_dwarf_king(color: Color, accent: Color | None = None) -> Mesh:
 
     return mesh
 
-def _build_fist(base: Color) -> Mesh:
-
-    mesh = Mesh()
-
-    mesh.add(box(0.95, 0.75, 0.75, base, z0=0.20))
-
-    for index in range(4):
-
-        mesh.add(box(0.19, 0.20, 0.24, shade(base, 1.18), z0=0.16),
-
-                 offset=(-0.30 + index * 0.20, -0.40, 0.0))
-
-    mesh.add(box(0.20, 0.22, 0.30, shade(base, 0.8), z0=0.34),
-
-             offset=(0.48, 0.0, 0.0))
-
-    mesh.add(sphere(0.13, 0.13, 0.13, (250, 235, 210), segments=7, rings=4,
-
-                    z0=0.42), offset=(-0.18, 0.38, 0.0))
-
-    return mesh
-
 def _legacy_dm300(color: Color, accent: Color | None = None) -> Mesh:
 
     mesh = Mesh()
@@ -1674,10 +1640,6 @@ _BUILDERS = {
     "elemental_shock": lambda c, a=None: _build_elemental(c, a, "shock"),
     "elemental_chaos": lambda c, a=None: _build_elemental(c, a, "chaos"),
     "crystal": _build_crystal,
-    "fist_earth": lambda c, a=None: _build_fist((132, 104, 66)),
-    "fist_fire": lambda c, a=None: _build_fist((176, 74, 32)),
-    "fist_dark": lambda c, a=None: _build_fist((92, 66, 142)),
-    "fist_hunger": lambda c, a=None: _build_fist((146, 50, 70)),
     "gnoll": _build_gnoll,
     "succubus": _build_succubus_low,
     "cultist": _build_cultist,
@@ -1691,7 +1653,6 @@ _BUILDERS = {
     "skeleton": _build_skeleton,
     "wraith": _build_wraith,
     "necromancer": _build_necromancer,
-    "tengu": _build_tengu,
     "abyss_mage": _build_abyss_mage,
     "rat": _build_rat,
     "slime": _build_slime,

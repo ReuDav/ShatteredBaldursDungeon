@@ -17,6 +17,9 @@ A `main` nem változott.
 | [04_FOMENU_ES_BETUK.md](04_FOMENU_ES_BETUK.md) | élő főmenü, időjárás, betűtípusok |
 | [05_HATIZSAK_ES_BOLT.md](05_HATIZSAK_ES_BOLT.md) | görgethető listák, felszerelés-panel |
 | [06_DOJO.md](06_DOJO.md) | edzőudvar |
+| [08_PORTREK_ES_HALAL.md](08_PORTREK_ES_HALAL.md) | élő portrék, halálanimáció |
+| [10_TENGU_ES_YOG.md](10_TENGU_ES_YOG.md) | Tengu változó börtöne, Yog és hat ökle |
+| [../PALYAGENERALAS.md](../PALYAGENERALAS.md) | SPD-szerű alaprajz, parázs |
 | [07_OSSZEOLVASZTAS.md](07_OSSZEOLVASZTAS.md) | melyik ütközésnél mi maradt |
 | [../FREEBUFF_PROMPT.md](../FREEBUFF_PROMPT.md) | feladat a Freebuffnak |
 | [../VOXEL_MODELS.md](../VOXEL_MODELS.md) | műszaki leírás a modellekhez |

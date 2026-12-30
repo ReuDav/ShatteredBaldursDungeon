@@ -297,6 +297,9 @@ class CombatEngine:
         self.shake_timer = 0.0
         self.bubble_presses: list[tuple[int, int]] = []
         self.hero_fall = False      # a push sent the hero over a rim
+        # A flash over the whole screen: (colour, seconds left, fade seconds).
+        self.flash: list | None = None
+        self.hero_moved = False     # the floor changed and carried him elsewhere
         self.shake_strength = 0.0
         self.shake_time = 0.0
         # Golden rain around an Ankh revival (pure visual).
@@ -340,7 +343,9 @@ class CombatEngine:
 
     # --- queries -------------------------------------------------------------
     def all_entities(self) -> list[Entity]:
-        return [e for e in self.level.entities if e.alive]
+        # A concealed boss (Tengu between two phases) is not there at all.
+        return [e for e in self.level.entities
+                if e.alive and not getattr(e, "concealed", False)]
 
     def enemies_of(self, team: str) -> list[Entity]:
         return [e for e in self.all_entities() if e.team != team]
@@ -397,10 +402,11 @@ class CombatEngine:
         if key:
             return str(key)
         sprite = getattr(entity, "sprite", "")
-        aliases = {"yog": "yog_dzewa", "fist_earth": "yog_dzewa",
-                   "fist_fire": "yog_dzewa", "fist_dark": "yog_dzewa",
-                   "fist_hunger": "yog_dzewa"}
-        return aliases.get(sprite, sprite or "humanoid")
+        if sprite == "yog" or sprite.startswith("fist_"):
+            return "yog_dzewa"
+        if sprite.startswith("tengu"):
+            return "tengu"
+        return sprite or "humanoid"
 
     def _enemy_sfx(self, entity: Entity, suffix: str, volume: float = 1.0) -> None:
         self._sfx(f"enemy_{self._enemy_sound_key(entity)}_{suffix}", volume)
@@ -425,6 +431,10 @@ class CombatEngine:
         dt = min(0.05, max(0.0, float(dt)))   # clamp long frames / alt-tab
         now = self.time
         self.time += dt
+        if self.flash is not None:
+            self.flash[1] -= dt
+            if self.flash[1] <= 0.0:
+                self.flash = None
         if self.shake_timer > 0.0:
             self.shake_timer = max(0.0, self.shake_timer - dt)
             self.shake_time += dt
@@ -703,6 +713,16 @@ class CombatEngine:
         if len(self.visuals) > 64:
             self.visuals.pop(0)
         return burst
+
+    def screen_flash(self, color, hold: float, fade: float) -> None:
+        """The whole picture turns ``color`` and clears again in ``fade`` s."""
+        self.flash = [tuple(color), hold + fade, max(0.05, fade)]
+
+    @property
+    def flash_alpha(self) -> int:
+        if self.flash is None:
+            return 0
+        return int(255 * min(1.0, self.flash[1] / self.flash[2]) ** 1.4)
 
     def trigger_shake(self, duration: float = 1.0, strength: float = 0.35) -> None:
         """Request a short screen shake (visual only, no gameplay effect)."""
@@ -2081,6 +2101,9 @@ class CombatEngine:
 
         marked_bonus = 4 if target.statuses.has("marked") else 0
         crit = result.crit or force_crit
+        attacker.last_strike_time = self.time
+        if crit:
+            attacker.last_crit_time = self.time     # the portrait grins
         kai_active = bool(getattr(attacker, "is_player", False)
                           and not style.ranged and attacker.statuses.has("kai"))
         if kai_active:
@@ -2334,6 +2357,9 @@ class CombatEngine:
         if projectile.status_key:
             self._apply_weapon_status(target, projectile.status_key, 13)
         self._elemental_hit(projectile, target)
+        hook = getattr(projectile.source, "on_projectile_hit", None)
+        if callable(hook) and target.alive:
+            hook(self, target)
         if getattr(projectile.source, "is_player", False):
             self._proc_enchantment(projectile.source, target, damage.final)
 
@@ -3089,8 +3115,10 @@ class CombatEngine:
             self._enemy_detect(target)
         if hasattr(target, "no_ai") and \
                 getattr(target, "ai_kind", "melee") != "stationary":
-            # A passive ranged boss (Tengu) wakes up when wounded.
+            # A passive ranged boss wakes up when wounded.
             target.no_ai = False
+        elif getattr(target, "no_ai", False) and callable(getattr(target, "wake", None)):
+            target.wake()           # Tengu stands still, but he does wake
 
     # --- refuge / steering helpers -----------------------------------------
     def _player_in_refuge(self) -> bool:

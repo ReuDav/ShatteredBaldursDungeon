@@ -129,7 +129,10 @@ class TestInGame(unittest.TestCase):
                     for x in range(self.pot[0] - 4, self.pot[0] + 5)
                     if abs(x - self.pot[0]) + abs(y - self.pot[1]) >= 3
                     and game.level.in_bounds(x, y)
-                    and game.level.can_stand((x + .5) * TILE, (y + .5) * TILE, 11))
+                    and game.level.can_stand((x + .5) * TILE, (y + .5) * TILE, 11)
+                    # the same room, not the one behind the wall
+                    and game.level.has_los((game.player.x, game.player.y),
+                                           ((x + .5) * TILE, (y + .5) * TILE)))
         game.player.x, game.player.y = (away[0] + .5) * TILE, (away[1] + .5) * TILE
         self.assertIsNone(game._pot_nearby())
         game.mouse_pos = (-50, -50)

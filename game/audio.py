@@ -9,6 +9,14 @@ change really overlaps them: the new track fades in while the old one fades
 out over the same time.  Each track loops forever (``loops=-1``).  Volume and
 mute apply to both channels, so they keep working during and after a change.
 
+The score in ``assets/audio/zene`` replaces the region tracks: a calm, a
+tense and a boss piece per region, each in one or more variants
+(``sewers_a.ogg``, ``sewers_boss_b.ogg``).  They are several minutes long, so
+they are *streamed* from disk through ``pygame.mixer.music``: a decoded one
+would take 40-80 MB, the stream takes well under one.  Their ends are joined
+to their starts, so the endless loop has no audible seam.  Without the folder
+everything works as before.
+
 Every mixer call is defensive: a machine without an audio device (or a
 headless SDL driver), and a missing or broken file, must still run the game.
 """
@@ -23,6 +31,7 @@ import threading
 import time
 import wave
 from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 
 import pygame
@@ -54,6 +63,16 @@ ZONE_TRACKS: dict[str, str] = {
 }
 
 
+# File name stem of a region's own pieces.
+TRACK_NAMES: dict[str, str] = {
+    "sewers": "sewers", "prison": "prison", "caves": "caves",
+    "dwarven": "city", "hell": "halls", "final": "halls",
+    "finale": "finale",             # the run is won
+}
+MOODS = {"ambient": "", "tense": "_tense", "boss": "_boss"}
+STREAM_GAP = 0.05
+
+
 def _bundle_root() -> Path:
     frozen = getattr(sys, "_MEIPASS", None)
     if frozen:
@@ -75,6 +94,16 @@ def zone_theme_path(zone_key: str) -> Path | None:
     if not name:
         return None
     return _audio_dir() / name
+
+
+@lru_cache(maxsize=64)
+def track_paths(zone_key: str, mood: str = "ambient") -> tuple[Path, ...]:
+    """All variants of a region's piece for one mood, in name order."""
+    name = TRACK_NAMES.get(str(zone_key or "").lower())
+    if name is None or mood not in MOODS:
+        return ()
+    stem = f"{name}{MOODS[mood]}"
+    return tuple(sorted((_audio_dir() / "zene").glob(f"{stem}_[a-z].ogg")))
 
 
 # ----------------------------------------------------------------------
@@ -333,6 +362,9 @@ class AudioManager:
         self._last_playback_position = 0.0
         self._play_started_at = 0.0
         self.paused = False
+        # The streamed piece: what plays, and what waits for its fade-out.
+        self._stream: str | None = None
+        self._next_stream: tuple[Path, str, int, float] | None = None
         self._sfx_cache: dict[str, pygame.mixer.Sound | None] = {}
         self._sfx_last: dict[str, float] = {}
         self._sfx_channel_key: dict[pygame.mixer.Channel, str] = {}
@@ -396,8 +428,8 @@ class AudioManager:
         if not self.enabled:
             return False
         path = zone_theme_path(zone_key)
-        if path is None or not path.exists():
-            return False
+        if path is None or not path.exists() or track_paths(zone_key):
+            return False                # its piece is streamed: nothing to decode
         with _SOUND_LOCK:
             if path in _SOUND_CACHE or path in _PRELOADING:
                 return False
@@ -428,6 +460,7 @@ class AudioManager:
         if sound is None or channel is None:
             return False
         fade = max(0, int(fade_ms))
+        self._stop_stream(fade)
         # Both tracks run at the same time: the old one fades out while the
         # new one fades in on its own channel.
         for other in self.channels:
@@ -451,12 +484,78 @@ class AudioManager:
         self.paused = False
         return True
 
+    # ------------------------------------------------------------------
+    # Streamed score
+    # ------------------------------------------------------------------
+    def _stop_stream(self, fade_ms: int) -> None:
+        self._next_stream = None
+        if self._stream is None:
+            return
+        self._stream = None
+        try:
+            pygame.mixer.music.fadeout(max(1, int(fade_ms)))
+        except (pygame.error, AttributeError):
+            pass
+
+    def _play_stream(self, path: Path, label: str, fade_ms: int) -> bool:
+        """Loop a long piece straight from disk.
+
+        SDL has a single music stream.  A piece on a channel cross-fades with
+        it; two streamed pieces follow each other: ``update`` starts the new
+        one when the old one has faded out, so nothing ever waits.
+        """
+        fade = max(1, int(fade_ms))
+        if self._stream is not None:
+            self._next_stream = (path, label, fade, time.monotonic() + fade / 1000 + STREAM_GAP)
+            try:
+                pygame.mixer.music.fadeout(fade)
+            except (pygame.error, AttributeError):
+                return False
+        elif not self._start_stream(path, label, fade):
+            return False
+        for channel in self.channels:
+            if channel.get_busy():
+                channel.set_volume(self.effective_volume)
+                channel.fadeout(fade)
+        self._active = None
+        self.current_track = label
+        self.paused = False
+        return True
+
+    def _start_stream(self, path: Path, label: str, fade: int) -> bool:
+        try:
+            music = pygame.mixer.music
+            music.load(str(path))
+            music.set_volume(self.effective_volume)
+            music.play(loops=-1, fade_ms=fade)
+        except (pygame.error, AttributeError, OSError):
+            self._stream = None
+            return False
+        self._stream = label
+        return True
+
+    def update(self) -> None:
+        """Once per frame: start the piece that waited for a fade-out."""
+        waiting = self._next_stream
+        if waiting is None or self.paused or time.monotonic() < waiting[3]:
+            return
+        self._next_stream = None
+        self._start_stream(*waiting[:3])
+
+    def _stream_call(self, name: str) -> None:
+        if self._stream is not None:
+            try:
+                getattr(pygame.mixer.music, name)()
+            except (pygame.error, AttributeError):
+                pass
+
     def pause(self) -> None:
         """Pause all music channels and freeze the reported position."""
         if self.paused:
             return
         self._last_playback_position = self.playback_position
         self.paused = True
+        self._stream_call("pause")
         for channel in self.channels:
             try:
                 channel.pause()
@@ -468,6 +567,7 @@ class AudioManager:
         if not self.paused:
             return
         self.paused = False
+        self._stream_call("unpause")
         self._play_started_at = time.monotonic() - self._last_playback_position
         for channel in self.channels:
             try:
@@ -531,6 +631,11 @@ class AudioManager:
         return 0.0 if self.sfx_muted else self.sfx_volume
 
     def _apply_volume(self) -> None:
+        if getattr(self, "_stream", None) is not None:
+            try:
+                pygame.mixer.music.set_volume(self.effective_volume)
+            except (pygame.error, AttributeError):
+                pass
         for channel in self.channels:
             try:
                 channel.set_volume(self.effective_volume)
@@ -646,10 +751,25 @@ class AudioManager:
             except pygame.error:
                 pass
 
-    def play_zone(self, zone_key: str, fade_ms: int = CROSSFADE_MS) -> bool:
-        """Loop the region track, cross-fading from whatever plays now."""
-        path = zone_theme_path(zone_key)
+    def play_zone(self, zone_key: str, fade_ms: int = CROSSFADE_MS,
+                  mood: str = "ambient", pick: int = 0) -> bool:
+        """Loop the region's music, cross-fading from whatever plays now.
+
+        ``mood`` is ``ambient``, ``tense`` or ``boss``; ``pick`` chooses among
+        the variants.  Without the score every mood is the plain region track.
+        """
         label = f"zone:{str(zone_key or '').lower()}"
+        variants = (track_paths(zone_key, mood) or track_paths(zone_key)) if self.enabled else ()
+        if variants:
+            path = variants[pick % len(variants)]
+            piece = f"{label}:{path.stem}"
+            if self.current_track == piece and (
+                    self._stream == piece or self._next_stream is not None):
+                return True
+            if self._play_stream(path, piece, fade_ms):
+                self.playing_menu = False
+                return True
+        path = zone_theme_path(zone_key)
         if path is None:
             return False
         if self.current_track == label and self._active is not None \
@@ -680,6 +800,8 @@ class AudioManager:
         return self.muted
 
     def shutdown(self) -> None:
+        self._stream_call("stop")
+        self._stream = self._next_stream = None
         self.playing_menu = False
         self.current_track = None
         self._active = None
@@ -698,5 +820,5 @@ class AudioManager:
 
 
 __all__ = ["AudioManager", "menu_theme_path", "zone_theme_path", "sfx_path",
-           "MENU_TRACK", "ZONE_TRACKS", "DEFAULT_VOLUME", "DEFAULT_SFX_VOLUME",
+           "MENU_TRACK", "ZONE_TRACKS", "MOODS", "track_paths", "DEFAULT_VOLUME", "DEFAULT_SFX_VOLUME",
            "CROSSFADE_MS", "SOUND_CACHE_LIMIT", "SFX_POOL_SIZE"]

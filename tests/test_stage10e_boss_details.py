@@ -4,15 +4,15 @@ import unittest
 from game.render3d.models import build_model
 from game.render3d import enemy_lod
 from game.render3d.renderer3d import entity_yaw
-from game.render3d.organic_boss_model import _original_build_goo, _original_build_yog
+from game.render3d.organic_boss_model import _original_build_goo
 
 
 class BossDetailsTest(unittest.TestCase):
     def test_model_local_front_faces_entity_direction(self):
         fronts = {'dm100':(0,-1), 'dm200':(1,0), 'dm201':(1,0),
                   'succubus':(0,-1), 'dm300':(0,-1), 'dwarf_king':(0,-1),
-                  'yog':(0,-1), 'fist_earth':(0,-1), 'fist_fire':(0,-1),
-                  'fist_dark':(0,-1), 'fist_hunger':(0,-1),
+                  'yog':(0,-1), 'fist_burning':(0,-1), 'fist_soiled':(0,-1), 'fist_rotting':(0,-1),
+                  'fist_rusted':(0,-1), 'fist_bright':(0,-1), 'fist_dark':(0,-1),
                   'demon':(0,1), 'gnoll':(0,1)}
         for sprite, (x,y) in fronts.items():
             for facing in ((1.,0.),(0.,1.),(-1.,0.),(0.,-1.)):
@@ -22,8 +22,7 @@ class BossDetailsTest(unittest.TestCase):
                     self.assertAlmostEqual(x*math.sin(yaw)+y*math.cos(yaw),facing[1])
 
     def test_organic_boss_legacy_geometry(self):
-        for sprite, builder, count in (('goo', _original_build_goo, 12),
-                                        ('yog', _original_build_yog, 156)):
+        for sprite, builder, count in (('goo', _original_build_goo, 12),):
             with self.subTest(sprite=sprite):
                 color=(160,48,54)
                 full=build_model(sprite,color)
@@ -52,8 +51,7 @@ class BossDetailsTest(unittest.TestCase):
 
     def test_legacy_parts_and_mid_distance_meshes(self):
         color = (161, 143, 119)
-        originals = {'dwarf_king':44, 'crystal':10,
-                     'fist_earth':7, 'fist_fire':7, 'fist_dark':7, 'fist_hunger':7}
+        originals = {'dwarf_king':44, 'crystal':10}
         boss_original = {'dwarf_king':enemy_lod._legacy_dwarf_king}
         for sprite, count in originals.items():
             with self.subTest(sprite=sprite):
@@ -64,11 +62,8 @@ class BossDetailsTest(unittest.TestCase):
                 self.assertEqual([p.id for p in full.parts[:count]],
                                  [f'part_{i}' for i in range(count)])
                 for index, (a,b) in enumerate(zip(full.parts[:count], base.parts[:count])):
-                    # Fist parts 0..5 are intentionally reshaped; their IDs,
-                    # material role, offsets and scales stay in place.
-                    if not (sprite.startswith('fist_') and index <= 5):
-                        self.assertEqual(a.mesh.vertices, b.mesh.vertices)
-                        self.assertEqual(a.mesh.faces, b.mesh.faces)
+                    self.assertEqual(a.mesh.vertices, b.mesh.vertices)
+                    self.assertEqual(a.mesh.faces, b.mesh.faces)
                     self.assertEqual(a.offset, b.offset)
                     self.assertEqual(a.scale, b.scale)
                 medium = enemy_lod.select_enemy_mesh(sprite, color, None, full, 100)

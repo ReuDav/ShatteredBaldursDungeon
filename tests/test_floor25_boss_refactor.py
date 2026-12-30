@@ -32,6 +32,7 @@ from game.bosses.tengu import Tengu  # noqa: E402
 from game.bosses.yog_dzewa import YogDzewa, YogFist  # noqa: E402
 from game.config import TILE  # noqa: E402
 from game.core import boss_diag  # noqa: E402
+from game.core import tengu_fight
 from game.core.combat_engine import CombatEngine  # noqa: E402
 from game.core.combat_log import CombatLog  # noqa: E402
 from game.core.dungeon_generator import DungeonGenerator  # noqa: E402
@@ -65,6 +66,13 @@ def _engine(floor, seed=4242, godmode=False):
     if getattr(level, "boss", None) is not None:
         level.boss.reset_boss_slain_guard()
     return level, player, engine, sfx
+
+
+def _meet_tengu(level, player, engine):
+    """Walk into Tengu's cell; he only shows himself there."""
+    if level.tengu_fight is not None:
+        player.x, player.y = tengu_fight.middle((10, 24))
+        engine.update(0.05)
 
 
 def _wake_dm300(engine, boss):
@@ -340,35 +348,24 @@ class TestGodmodePhaseBreakpoints(unittest.TestCase):
         self.assertGreater(len(stops), 4)
 
     def test_godmode_yog_dzewa_steps_every_fist_breakpoint(self):
-        level, player, engine, _sfx = _engine(26, godmode=True)
-        boss = level.boss
-        player.invulnerable_timer = 99999.0
-        expected = [int(round(boss.max_hp * ratio))
-                    for ratio, _kind in boss.THRESHOLDS]
-        for threshold in expected:
-            hits = 0
-            while boss.hp > threshold and hits < 80:
+        _level, player, engine, _sfx = _engine(26, godmode=True)
+        boss = _level.boss
+        player.x, player.y = boss.x + 5 * 32, boss.y
+        for threshold in boss.thresholds:
+            for _ in range(5):
                 engine.apply_damage(boss, 999, "physical", player, show=False)
-                hits += 1
-                self.assertGreaterEqual(boss.hp, threshold,
-                                        "Godmode skipped a Yog threshold")
-                if boss.hp == threshold:
-                    break
             self.assertEqual(boss.hp, threshold)
-            for _ in range(20):
-                engine.update(0.05)
-                if len(boss.spawned) >= len([t for t in expected
-                                             if t >= threshold]):
-                    break
-            self.assertGreater(hits, 0)
-        hits = 0
-        while boss.alive and hits < 200:
-            engine.apply_damage(boss, 999, "physical", player, show=False)
             engine.update(0.05)
-            hits += 1
+            self.assertEqual(len(boss.fists), 1)
+            fist = boss.fists[0]
+            engine.apply_damage(boss, 999, "physical", player, show=False)
+            self.assertEqual(boss.hp, threshold)
+            engine.apply_damage(fist, 999, "physical", player, show=False)
+            self.assertFalse(fist.alive)
+            engine.update(0.05)
+        engine.apply_damage(boss, 999, "physical", player, show=False)
         self.assertFalse(boss.alive)
-        self.assertTrue(boss.final_boss)
-        self.assertEqual(len(boss.spawned), len(boss.THRESHOLDS))
+        self.assertEqual(len(boss.spawned), 3)
 
     def test_goo_and_tengu_keep_one_shot_godmode(self):
         for floor, key, cls in ((5, "goo", Goo), (10, "tengu", Tengu)):
@@ -376,8 +373,7 @@ class TestGodmodePhaseBreakpoints(unittest.TestCase):
             boss = level.boss
             self.assertIsInstance(boss, cls)
             player.godmode = True
-            if getattr(boss, "dormant", False):
-                boss.dormant = False
+            _meet_tengu(level, player, engine)
             engine.apply_damage(boss, 1, "physical", player, show=False)
             self.assertFalse(boss.alive, f"{key} must stay one-shot exempt")
 
@@ -545,12 +541,14 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
 
         level, player, engine, sfx = _engine(10)
         boss = level.boss
-        for _ in range(40):
+        _meet_tengu(level, player, engine)
+        for _ in range(400):
             if not boss.alive:
                 break
             engine.apply_damage(boss, 9999, "physical", player, show=False)
             engine.update(0.05)
-            boss.invulnerable_timer = 0.0
+            if level.tengu_fight.state == "pause" and not level.tengu_fight.scene_running:
+                player.x, player.y = tengu_fight.middle(tengu_fight.CORRIDOR_DOOR)
         self.assertFalse(boss.alive)
         self.assertEqual(engine.boss_slain_counts.get("tengu"), 1)
         self.assertEqual(sfx.calls.count("boss_slain"), 1)
@@ -562,6 +560,9 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
             if not boss.alive:
                 break
             engine.apply_damage(boss, 9999, "physical", player, show=False)
+            for fist in list(boss.fists):       # no eye without its fists
+                fist.hp, fist.alive = 0, False
+                engine._on_death(fist, player)
             engine.update(0.05)
         self.assertFalse(boss.alive)
         self.assertEqual(engine.boss_slain_counts.get("yog_dzewa"), 1)

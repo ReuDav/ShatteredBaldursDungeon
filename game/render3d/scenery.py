@@ -23,7 +23,7 @@ COVER_KINDS = frozenset(("carpet", "dais", "broken", "grass", "bookshelf", "embe
 FACING_KINDS = frozenset((
     "stairs", "stairs_up", "stairs_down", "statue", "throne", "skull_pillar",
     "hanging_cage", "yog_shrine", "sewer_exit", "ritual_banner",
-    "sewer_barrel"))
+    "sewer_barrel", "tengu_bars", "tengu_rack", "tengu_junk", "halls_spire"))
 # Everything else that hangs on or stands against a wall.  One wall side never
 # carries more than one of all these (``wall_claims``).
 _SIDES = ((0, 1), (0, -1), (1, 0), (-1, 0))
@@ -297,7 +297,11 @@ def install(renderer) -> None:
             mesh = mesh.rotated_z(math.atan2(ox, -oy))
             offset = (tx + 0.5 + ox * 0.70, ty + 0.5 + oy * 0.70, offset[2])
         elif kind == "ember":
-            mesh, glow = tiles.ember_tile(1 + (tx * 5 + ty * 3) % 3), 0.0
+            region = regional.region_of(self._scenery_level.zone.key)
+            burnt = (tx, ty) in getattr(self._scenery_level, "burned_decor", {})
+            mesh = tiles.ember_tile(region, regional.select_floor(region, tx, ty),
+                                    *tiles.ember_look(tx, ty), cracked=not burnt)
+            glow = 0.0
             offset = (tx + 0.5, ty + 0.5, 0.0)
         elif kind == "rubble":
             key = ("rubble", tuple(self._scenery_level.zone.wall))
