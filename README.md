@@ -29,6 +29,12 @@ valamint HUD- és játékmenü-mentés van.
 
 ## 1. Futtatás
 
+### Letöltés
+
+Kész program Windowsra és Linuxra: [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases/latest).
+Egyetlen fájl, benne a játék és minden eszköz; indításkor menüből lehet választani.
+A változások a [CHANGELOG.md](CHANGELOG.md) fájlban vannak.
+
 ### Követelmények
 
 * Python **3.10+** (tesztelt: 3.13.14)
@@ -58,6 +64,9 @@ python3 main.py
 # vagy: bash run.sh
 ```
 
+Egyből a játék, menü nélkül: `python main.py --play`. Egy eszköz: `python main.py --tool items`
+(`dojo`, `new-floor`, `floor`, `items`, `entities`, `icons`, `editor`, `weapon-fit`, `spawn-audit`).
+
 Determinisztikus pálya: `python main.py --seed 4242`
 
 Headless füstteszt (ablak nélkül): `python main.py --smoke-test`
@@ -74,7 +83,8 @@ cross-compile).
 python -m pip install pyinstaller
 python helper/build_exe.py           # Tkinter felület
 python helper/build_exe.py --check   # eszközök ellenőrzése
-python helper/build_exe.py --build   # ugyanaz headless módban
+python helper/build_exe.py --build   # a közös program: játék + minden eszköz (ez a kiadás)
+# Külön exék fejlesztéshez:
 python helper/build_exe.py --build --target floor     # ShatteredFloorViewer
 python helper/build_exe.py --build --target new_floor # ShatteredNewFloorViewer
 python helper/build_exe.py --build --target dojo      # ShatteredDojo

@@ -29,6 +29,7 @@ from game.ui import theme as T
 from game.ui.mainmenu_weather import (  # noqa: F401
     MainMenuWeatherRenderer, MainMenuWeatherService, WeatherAssets,
 )
+from game import __version__
 from game.ui.menu_backdrop import MenuBackdrop
 from game.ui.portraits import class_portrait, portrait_or_badge
 
@@ -1115,7 +1116,7 @@ class MainMenu:
                          action=action, focus=(action == focus_action),
                          size=max(13, int((18 if primary else 16) * s)))
             self._hit(rect, action)
-        T.text(surface, "v1.0", (w - max(10, int(20 * s)), h - max(14, int(28 * s))),
+        T.text(surface, f"v{__version__}", (w - max(10, int(20 * s)), h - max(14, int(28 * s))),
                max(9, int(11 * s)), (92, 84, 68), align="right", shadow=False)
 
     # ------------------------------------------------------------------

@@ -135,8 +135,7 @@ def _build_catalog() -> list[tuple[str, list[dict]]]:
             {"key": key, "label": TRAP_TYPES[key].name,
              "sprite": f"trap_{key}", "color": trap_color(key),
              "desc": (f"{TRAP_TYPES[key].description} Kezdő szint: "
-                      f"{TRAP_TYPES[key].min_depth}. Súly: "
-                      f"{TRAP_TYPES[key].weight:g}.")}
+                      f"{TRAP_TYPES[key].min_depth}.")}
             for key in TRAP_TYPES
         ]),
     ]
