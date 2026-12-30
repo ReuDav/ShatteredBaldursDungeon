@@ -549,6 +549,50 @@ def _mesh_arrays(mesh: Mesh) -> tuple:
     return value
 
 
+#: A moving face whose width and height in pixels add up to no more than this
+#: is a speck that its neighbours cover.
+SPECK = 2
+
+
+def _hidden_backs(verts, corners, counts, normals, centers) -> np.ndarray:
+    """Which faces of a mesh lying on the floor can never show their back.
+
+    True for the parts that are closed, or open only underneath, with every
+    face looking outwards.  Rings, puddles and other single sheets are seen
+    from both sides and stay False.
+    """
+    outlines = [row[:count] for row, count in zip(corners.tolist(), counts.tolist())]
+    part = list(range(len(verts)))
+
+    def root(index: int) -> int:
+        while part[index] != index:
+            index = part[index]
+        return index
+
+    for outline in outlines:
+        for index in outline[1:]:
+            part[root(index)] = root(outline[0])
+    parts: dict[int, list[int]] = {}
+    for face, outline in enumerate(outlines):
+        parts.setdefault(root(outline[0]), []).append(face)
+    hidden = np.zeros(len(outlines), dtype=bool)
+    for faces in parts.values():
+        used = sorted({index for face in faces for index in outlines[face]})
+        middle, floor = verts[used].mean(axis=0), verts[used, 2].min() + 1e-6
+        if ((centers[faces] - middle) * normals[faces]).sum(axis=1).min() < -1e-9:
+            continue
+        edges: dict[frozenset, int] = {}
+        for face in faces:
+            outline = outlines[face]
+            for a, b in zip(outline, outline[1:] + outline[:1]):
+                key = frozenset((a, b))
+                edges[key] = edges.get(key, 0) + 1
+        hidden[faces] = all(count == 2 or all(verts[i, 2] <= floor for i in edge)
+                            for edge, count in edges.items()) \
+            and verts[used, 2].max() > floor
+    return hidden
+
+
 def _join_pieces(pieces) -> tuple:
     """Several placed meshes as one: the columns of ``_add_solid``."""
     width = max(piece[3].shape[1] for piece in pieces)
@@ -1014,7 +1058,8 @@ class Renderer3D:
         # at SHADE_REFRESH_HZ instead of every frame.
         self._dyn_shade: dict[tuple[int, int], tuple[int, bool, Color]] = {}
         # Placed geometry of the visible and of the remembered traps.
-        self._trap_cache: dict[bool, tuple] = {}
+        self._trap_backs: dict[int, tuple] = {}     # per mesh: faces that hide their back
+        self._trap_cache: tuple | None = None
         self._frame_alpha = False
         self._stamp = 0
         self._frame_phase = 0
@@ -1142,7 +1187,7 @@ class Renderer3D:
         self._static_proj_fine = []
         self._static_proj_anim = []
         self._dyn_shade.clear()
-        self._trap_cache.clear()
+        self._trap_cache = None
         self._fog_level = None
         self._static_light_sig = None
         self._shade_vis_sig = None
@@ -4353,7 +4398,7 @@ class Renderer3D:
         anchor_x, anchor_y = ((self.camera.target[0], self.camera.target[1])
                               if self.spectator
                               else (player.x / TILE, player.y / TILE))
-        batch: dict[bool, list] = {True: [], False: []}
+        batch: dict[bool, list] = {True: [], False: []}     # in sight, remembered
         for entity in level.entities:
             if not entity.alive or entity is player \
                     or getattr(entity, "concealed", False):
@@ -4370,12 +4415,15 @@ class Renderer3D:
                 continue
             self._append_entity(faces, entity, level, lights, fog,
                                 active=active, batch=batch[bool(active)])
-        # All creatures of one visibility go through the numbers together.
-        for active, pieces in batch.items():
-            if pieces:
-                start = len(faces)
-                painted = self._add_solid(faces, *_join_pieces(pieces), lights, fog, active)
-                self._note_groups(start, painted, [len(piece[3]) for piece in pieces])
+        # All creatures go through the numbers together.
+        pieces = batch[True] + batch[False]
+        if pieces:
+            start = len(faces)
+            sizes = [len(piece[3]) for piece in pieces]
+            painted = self._add_solid(
+                faces, *_join_pieces(pieces), lights, fog,
+                np.arange(sum(sizes)) < sum(sizes[:len(batch[True])]))
+            self._note_groups(start, painted, sizes)
         start = len(faces)
         self._append_entity(faces, player, level, lights, fog, active=True)
         if len(faces) > start:
@@ -4406,11 +4454,13 @@ class Renderer3D:
         return self._light_rows[2]
 
     def _add_solid(self, faces, vertices, normals, centers, corners, counts,
-                   colors, glow, lights, fog, visible: bool, finish=None,
-                   alpha: int = 0, cull: bool = True) -> np.ndarray:
+                   colors, glow, lights, fog, visible, finish=None,
+                   alpha: int = 0, cull=True) -> np.ndarray:
         """Cull, project and light a closed moving mesh in one go.
 
         ``finish(face, colour, centre)`` may tint single faces afterwards.
+        ``visible`` may be one answer for all or one per face.
+        ``cull`` may also name the faces, one by one, that hide their back.
         Returns the numbers of the faces that were added.
         """
         camera = self.camera
@@ -4418,8 +4468,11 @@ class Renderer3D:
             self._eye = (camera._position, np.array(camera._position),
                          np.array((camera._look, camera._right, camera._up)).T)
         _key, eye, basis = self._eye
-        shown = (np.flatnonzero(((eye - centers) * normals).sum(axis=1) > 0.0)
-                 if cull else np.arange(len(centers)))
+        if cull is False:
+            shown = np.arange(len(centers))
+        else:
+            front = ((eye - centers) * normals).sum(axis=1) > 0.0
+            shown = np.flatnonzero(front if cull is True else front | ~cull)
         if not len(shown):
             return shown
         seen = (vertices - eye) @ basis
@@ -4436,6 +4489,14 @@ class Renderer3D:
         screen *= (1.0, -1.0)
         screen += (camera.center_x, camera.center_y)
         screen = screen.astype(np.int32)
+        # Specks change nothing in the picture: drop them before the lighting.
+        across, down = screen.T[:, ids.T]
+        large = np.flatnonzero(across.max(axis=0) - across.min(axis=0)
+                               + down.max(axis=0) - down.min(axis=0) > SPECK)
+        if len(large) < len(shown):
+            shown, ids = shown[large], ids[large]
+            if not len(shown):
+                return shown
         counts = counts[shown]
         corner_depths = depths[ids]
         depth = corner_depths.mean(axis=1)
@@ -4466,8 +4527,11 @@ class Renderer3D:
         if cutscene:
             light = np.maximum(light, 0.82)
         shade_of = np.minimum(255.0, np.floor(colors[shown] * light[:, None] * _LIGHT_TINT))
-        if not visible:
+        if visible is False:
             shade_of = np.floor(shade_of * 0.42)
+        elif visible is not True:
+            dim = np.flatnonzero(~visible[shown])
+            shade_of[dim] = np.floor(shade_of[dim] * 0.42)
         if not cutscene:
             amount = np.clip((depth - _FOG_START) / _FOG_SPAN, 0.0, _FOG_MAX)
             amount[amount <= _FOG_MIN_AMOUNT] = 0.0
@@ -5504,21 +5568,21 @@ class Renderer3D:
                 dim = 1.0 if flash else 0.86
                 glow = 1.9 * flash if flash else -0.08
             groups[bool(active)].append((trap, lift, dim, glow))
-        for active, shown in groups.items():
-            if shown:
-                self._paint_traps(faces, shown, active, lights, fog)
+        shown = groups[True] + groups[False]
+        if shown:
+            self._paint_traps(faces, shown, len(groups[True]), lights, fog)
 
-    def _paint_traps(self, faces, traps, active: bool, lights, fog) -> None:
-        """All traps of one visibility in a single pass."""
+    def _paint_traps(self, faces, traps, in_sight: int, lights, fog) -> None:
+        """All traps in a single pass, the ``in_sight`` ones first."""
         from game.data.traps import REGION_FRAMES, TRAP_TYPES, TRAP_YAW, trap_color
         from game.render3d.boss_models import dart_trap
         from game.render3d.trap_models import FRAME_FACES
 
         # The geometry only changes when a trap comes in sight or is found.
         key = tuple((id(trap), lift) for trap, lift, _dim, _glow in traps)
-        cached = self._trap_cache.get(active)
+        cached = self._trap_cache
         if cached is None or cached[0] != key:
-            pieces = []
+            pieces, hidden = [], []
             for trap, lift, _dim, _glow in traps:
                 look = getattr(trap, "tengu_look", None)
                 mesh = dart_trap(look) if look is not None else \
@@ -5538,21 +5602,32 @@ class Renderer3D:
                     tone = frame.mean(axis=1, keepdims=True) / 78.0
                     frame += (np.minimum(255.0, np.array(stone) * tone) - frame) * share
                 place = (trap.x / TILE, trap.y / TILE, 0.0)
+                backs = self._trap_backs.get(id(mesh))
+                if backs is None or backs[0] is not mesh:
+                    hides = _hidden_backs(verts, corners, counts, normals, centers)
+                    # The camera is always above: undersides never show.
+                    kept = ~hides | (normals[:, 2] > -0.99)
+                    backs = self._trap_backs[id(mesh)] = (mesh, hides[kept], kept)
+                hidden.append(backs[1])
+                corners, counts, normals, centers, colors, glow = (
+                    part[backs[2]] for part in (corners, counts, normals, centers,
+                                                colors, glow))
                 pieces.append((verts @ turn * (1.0, 1.0, lift) + place, normals @ turn,
                                centers @ turn * (1.0, 1.0, lift) + place,
                                corners, counts, colors, glow))
             # The trap objects are kept so that an id cannot be reused.
             cached = (key, _join_pieces(pieces), [len(piece[3]) for piece in pieces],
-                      [trap for trap, *_rest in traps])
-            self._trap_cache[active] = cached
+                      np.concatenate(hidden), [trap for trap, *_rest in traps])
+            self._trap_cache = cached
         world, normals, centers, corners, counts, colors, _glow = cached[1]
         sizes = cached[2]
         dims = np.repeat([dim for _t, _l, dim, _g in traps], sizes)
         glows = np.repeat([glow for *_rest, glow in traps], sizes)
         start = len(faces)
         painted = self._add_solid(faces, world, normals, centers, corners, counts,
-                                  colors * dims[:, None], glows, lights, fog, active,
-                                  cull=False)
+                                  colors * dims[:, None], glows, lights, fog,
+                                  np.arange(len(dims)) < sum(sizes[:in_sight]),
+                                  cull=cached[3])
         self._note_groups(start, painted, sizes)
 
     # ------------------------------------------------------------------

@@ -19,7 +19,7 @@ A hős 5 másodpercig szobáról szobára sétál, a kamera végig mozog, az ell
 
 A „p95” azt jelenti, hogy a képek 95%-a ennél gyorsabb. A játék 60 FPS-nél nem megy feljebb, a táblázat a szabadon futó értéket mutatja.
 
-A legnehezebb a törp város (sok könyvespolc) és a 25. szint (a főellenség és öklei, sok csapda és tárgy). Itt az átlag 55–60 FPS, a zsúfolt pillanatokban viszont 41–48 FPS-ig is visszaeshet.
+A legnehezebb a törp város (sok könyvespolc) és a 25. szint (sok csapda, lény, tárgy és fény; Yog-Dzewa a 26. szinten van). Itt az átlag 55–60 FPS, a zsúfolt pillanatokban viszont 41–48 FPS-ig is visszaeshet.
 
 ## Mind a 26 szint
 
@@ -67,6 +67,22 @@ A leglassabb a 25. szint 52 FPS-sel. A zsúfolt pillanatokat a p95 oszlop mutatj
 - **Tábla csillagai:** csak a tábla által takart képrészlet áll helyre, nem az egész képernyő.
 
 A kép a régivel összevetve öt szinten gyakorlatilag azonos.
+
+## 1.6.0: a 25. szint
+
+Séta közben a 25. szinten kb. 1600–1950 mozgó sokszög készült képenként, a 18. szinten csak 270. Kb. 950 közülük semmit sem adott a képhez.
+
+- `_hidden_backs` megjelöli a modell azon részeit, amelyek zártak, vagy csak alul nyitottak, és minden lapjuk kifelé néz. Ezeknek a hátoldala kimarad. A csapdák gyűrűi és tócsái egyetlen vékony lapból állnak, sokszor lefelé fordítva, ezért **a hátoldalukat nem szabad általánosan eldobni**: eltűnnének.
+- `SPECK`: az `_add_solid` kihagyja azt a lapot, amelynek a szélessége és magassága együtt legfeljebb 2 képpont. A vetítés után, a megvilágítás előtt dől el.
+- Az `_add_solid` laponként is megkaphatja, hogy mi van látótérben (`visible`), így a látható és a homályos dolgok egy hívásban készülnek.
+
+| Felváltva mérve, terhelt gépen | 1.5.0 | Most |
+| --- | ---: | ---: |
+| 25. szint, álló kamera, középérték | 27,3 ms | 22,7 ms |
+| 25. szint, álló kamera, p95 | 37,2 ms | 29,9 ms |
+| 25. szint, séta, középérték | kb. 39 ms | kb. 35 ms |
+
+Ezek nem vethetők össze a fenti táblázatokkal, mert a gép közben más programokat is futtatott. A 2., 18. és 26. szinten a különbség a mérési szóráson belül maradt.
 
 ## Amit kipróbáltam és elvetettem
 
