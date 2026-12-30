@@ -1,0 +1,17 @@
+Shattered Baldurs' Dungeon - Linux (64 bit)
+
+Linux Mint 20+, Ubuntu 20.04+, Debian 11+ es ujabb rendszerek.
+
+Inditas
+  1. Csomagold ki az egeszet (jobb klikk > Kibontas ide).
+  2. Dupla kattintas a ShatteredBaldursDungeon fajlra.
+     Ha nem indul: jobb klikk > Tulajdonsagok > Jogosultsagok >
+     "Vegrehajtas engedelyezese programkent".
+  Terminalbol: ./ShatteredBaldursDungeon
+
+A mentesek a jatek melletti "saves" mappaba kerulnek.
+
+----------------------------------------------------------------
+Start: extract the whole archive, then double-click
+ShatteredBaldursDungeon (or run ./ShatteredBaldursDungeon).
+Saves are kept in the "saves" folder next to the game.

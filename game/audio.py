@@ -309,7 +309,7 @@ def _synth_fallback_sfx(name: str) -> pygame.mixer.Sound | None:
         data += struct.pack("<hh", value, value)
     try:
         return pygame.mixer.Sound(buffer=bytes(data))
-    except (pygame.error, AttributeError):
+    except (pygame.error, AttributeError, NotImplementedError):
         return None
 
 
@@ -360,7 +360,9 @@ class AudioManager:
             self._apply_volume()
             self._apply_sfx_volume()
             self.enabled = True
-        except (pygame.error, AttributeError):
+        except (pygame.error, AttributeError, NotImplementedError):
+            # NotImplementedError: pygame has no mixer on this machine (a missing
+            # system library on Linux).  The game then runs silently.
             self.enabled = False
 
     # ------------------------------------------------------------------

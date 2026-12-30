@@ -127,6 +127,12 @@ class Game:
         gc.set_threshold(100_000, 30, 30)
         pygame.init()
         self._present_pool = None
+        # The run does not exist yet, but property setters used while the
+        # settings load (camera_mode in "free") already look at the hero.
+        self.player = None
+        self.level = None
+        self.engine = None
+        self._free_anchor: tuple[float, float] | None = None
         pygame.display.set_caption(GAME_TITLE)
         self.fullscreen = False
         self._windowed_size = (WINDOW_W, WINDOW_H)
@@ -228,8 +234,12 @@ class Game:
         self.mainmenu_weather_state = self.menu.weather_state
 
         self.cli_seed = seed
+        try:
+            saved_seed = int(self.last_seed or 0)
+        except (TypeError, ValueError):   # a damaged settings file must not stop the game
+            saved_seed = 0
         self.seed = seed if seed is not None else (
-            int(self.last_seed) if self.last_seed else random.randint(1000, 999999))
+            saved_seed or random.randint(1000, 999999))
         self.fps = float(FPS)
         # Rolling 120-frame timings for Floor 15 / performance diagnostics.
         self._frame_samples = [0.0] * 120
@@ -258,9 +268,6 @@ class Game:
         self._ui_scaled = None
         self._menu_overlay = None
 
-        self.player = None
-        self.level = None
-        self.engine = None
         # Visited floors stay alive for the session and are serialized into the
         # save, so stairs never respawn monsters or loot.
         self.levels: dict[int, object] = {}
@@ -316,7 +323,6 @@ class Game:
         # Inventory pointer: drag-to-equip, slot-to-grid unequip or model spin.
         self._inv_ptr: dict | None = None
         self._mid_click_time = 0.0
-        self._free_anchor: tuple[float, float] | None = None
         self._camera_last_hero = [0.0, 0.0]
         # 1-6 hold-to-swap: index -> (press_time, already_opened).
         self._quick_hold: dict[int, tuple[float, bool]] = {}
@@ -6158,7 +6164,9 @@ class Game:
             size = (LOGICAL_W, self.canvas.get_height())
             scaled = self._ui_scaled
             if scaled is None or scaled.get_size() != size:
-                scaled = self._ui_scaled = pygame.Surface(size)
+                # Needs its own alpha: an opaque copy hides the whole world.
+                scaled = self._ui_scaled = pygame.Surface(
+                    size, pygame.SRCALPHA)
             pygame.transform.smoothscale(ui, size, scaled)
             self.canvas.blit(scaled, (0, 0))
             return

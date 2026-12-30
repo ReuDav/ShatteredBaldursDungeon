@@ -88,6 +88,12 @@ python main.py --build-exe           # a játék belépési pontjáról
 python main.py --build-viewers       # minden exe (target all)
 ```
 
+Linuxos kiadás bármilyen rendszerről, Dockerrel (Linux Mint 20+, Ubuntu 20.04+):
+
+```bash
+bash helper/build_linux.sh            # ShatteredBaldursDungeon-linux.tar.gz
+```
+
 A futtatható fájlok mindig a **projekt gyökerébe** kerülnek:
 `ShatteredBaldursDungeon(.exe)`, `ShatteredFloorViewer(.exe)`,
 `ShatteredNewFloorViewer(.exe)`, `ShatteredItemViewer(.exe)`,

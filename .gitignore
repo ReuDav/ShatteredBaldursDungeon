@@ -4,6 +4,7 @@ __pycache__/
 build/
 dist/
 *.spec
+!helper/linux/game_linux.spec
 !build.spec
 .venv/
 build.log
@@ -27,3 +28,4 @@ sbd_analysis_output/maps/
 extracted_bg1_ee_gfx/
 verification_screenshots/
 pytest*.log
+ShatteredBaldursDungeon-linux.tar.gz
