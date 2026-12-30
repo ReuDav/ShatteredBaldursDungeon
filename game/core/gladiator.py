@@ -93,9 +93,20 @@ def perform_combo(engine, index: int) -> bool:
             f"{COMBO_DEFS[index][1]}: még {need - player.combo_stacks} találat (..{player.combo_stacks}).", "combat")
         return False
 
+    from game.core import talents, wands
     key, name, _description, color = COMBO_DEFS[index]
     style = player.attack_style()
-    targets = _enemies_within(engine, player, max(2.0, style.reach))
+    enhanced = player.talent("enhanced_combo")
+    near = max(2.0, style.reach)
+    targets = _enemies_within(engine, player, near)
+    if not targets and enhanced >= 3 and key in ("slam", "crush", "execution"):
+        # Fejlett kombók +3: leap at a target one tile away for every 3 points.
+        for far in _enemies_within(engine, player, player.combo_stacks / 3.0):
+            if engine.level.has_los((player.x, player.y), (far.x, far.y)) \
+                    and talents.step_beside(engine, player, far, color):
+                targets = [far]
+                break
+    kills = engine.kills
     if not targets:
         engine.log.add(f"{name}: nincs ellenfél a közelben.", "combat")
         return False
@@ -111,13 +122,17 @@ def perform_combo(engine, index: int) -> bool:
         engine._melee_attack(player, target, style, label=name, bonus_damage=4)
         if target.alive:
             engine.try_status(target, "stun", dc=14, stat="CON", duration=1.2)
+            if enhanced:
+                wands.push(engine, target, target.x - player.x, target.y - player.y,
+                           3.0, player)
     elif key == "slam":
         target = targets[0]
         engine._melee_attack(player, target, style, label=name, bonus_damage=6)
         if target.alive:
             engine.try_status(target, "stun", dc=14, stat="CON", duration=2.0)
     elif key == "parry":
-        player.statuses.add(make_effect("shield", duration=6.0, ac_bonus=3))
+        player.statuses.add(make_effect("shield", duration=6.0,
+                                        ac_bonus=5 if enhanced >= 2 else 3))
         engine._melee_attack(player, targets[0], style, label=name, bonus_damage=2)
         engine.add_floating(player.x, player.y - 34, "HÁRÍTÁS", color)
     elif key == "shockwave":
@@ -142,6 +157,12 @@ def perform_combo(engine, index: int) -> bool:
 
     _show_combo(engine, player, key, targets[0], color)
     player.reset_combo()
+    rank = player.talent("lethal_defense")
+    if rank and engine.kills > kills:
+        if "shield_bash" in player.cooldowns:
+            player.cooldowns["shield_bash"] *= (0.5, 0.25, 0.0)[rank - 1]
+        player.grant_barrier(round(player.max_hp * 0.05 * rank))
+        engine.add_floating(player.x, player.y - 52, "HALÁLOS VÉDELEM", (150, 206, 240))
     player.attack_cooldown = max(player.attack_cooldown, 0.45)
     engine.log.add(f"{name}! Kombó nullázva (..0).", "combat")
     engine.add_floating(player.x, player.y - 36, f"{name.upper()}!", color)

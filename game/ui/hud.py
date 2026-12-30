@@ -12,6 +12,7 @@ from game.core.dew import (
     DEW_VIAL_MAX, clamp_dew, dew_vial_heal_amount, dew_vial_stage,
 )
 from game.core.dice_and_rules import ability_mod
+from game.core import class_talents
 from game.core.talents import prep_level
 from game.data.plants import is_seed
 from game.data.wands import is_wand, recharge_time, wand_lines, wand_summary
@@ -946,6 +947,8 @@ class HUD:
                               (126, 206, 170)))
             elif player.momentum >= 1.0:
                 chips.append((f"Lendület {int(player.momentum)}/10", (126, 206, 170)))
+        if hasattr(player, "t"):
+            chips += class_talents.chips(player)
         return chips
 
     # ------------------------------------------------------------------
@@ -1057,7 +1060,7 @@ class HUD:
             names = ", ".join(player.statuses.describe())
             T.text(surface, names[:44], (144, 629), 10, (214, 156, 120))
 
-        str_mod = ability_mod(player.stats["STR"])
+        str_mod = ability_mod(player.strength)
         _, prof, misc = player.hit_mods()
         xp_ratio = 0.0
         if next_xp:
@@ -1069,7 +1072,7 @@ class HUD:
         T.text(surface, f"AC {player.ac_eff}", (144, 642), 15, T.GOLD, bold=True)
         T.text(surface, f"THAC0 {player.thac0}", (218, 643), 15, T.PARCHMENT)
         T.text(surface, f"Tám +{str_mod + prof + misc}", (306, 643), 14, T.PARCHMENT_DIM)
-        T.text(surface, f"STR {player.stats['STR']}  DEX {player.stats['DEX']}  "
+        T.text(surface, f"STR {player.strength}  DEX {player.stats['DEX']}  "
                         f"CON {player.stats['CON']}", (144, 659), 11, T.PARCHMENT_DIM)
         T.text(surface, f"{player.gold} arany", (420, 684), 12, T.GOLD, align="right")
         hunger_color = {"satiated": (148, 196, 112), "hungry": (226, 190, 96),

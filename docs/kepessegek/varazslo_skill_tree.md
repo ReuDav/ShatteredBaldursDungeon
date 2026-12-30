@@ -2,7 +2,7 @@
 
 A Varázsló a legtörékenyebb kaszt, de távolról és egyszerre többekre sebez. A fája a varázslatai kockáit növeli, és ad néhány menekülési eszközt.
 
-> **Állapot:** terv, a játékban még nincs benne. A Tengu maszkja utáni út: [Nekromanta és Warlock](varazslo_specializacio.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal vagy az arcképen megjelenő arany jelvénnyel nyílik. A Tengu maszkja utáni út: [Nekromanta és Warlock](varazslo_specializacio.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## A kaszt mostani számai
 

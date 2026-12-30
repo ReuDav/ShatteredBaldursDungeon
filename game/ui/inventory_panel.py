@@ -288,7 +288,7 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
            (left.x + 12, left.y + 27), 11, T.PARCHMENT_DIM)
     T.text(surface,
            f"AC {player.ac_eff} · HP {player.hp}/{player.max_hp} · "
-           f"STR {player.stats['STR']} ({ability_mod(player.stats['STR']):+d})",
+           f"STR {player.strength} ({ability_mod(player.strength):+d})",
            (left.x + 12, left.y + 41), 10, T.PARCHMENT)
 
     stage = pygame.Rect(left.x + 10, left.y + 60, left.width - 20, 158)
@@ -335,7 +335,7 @@ def draw_inventory_panel(hud, surface, game, mouse_pos) -> None:
             if index >= len(STAT_KEYS):
                 continue
             stat = STAT_KEYS[index]
-            value = player.stats[stat]
+            value = player.strength if stat == "STR" else player.stats[stat]
             T.text(surface, f"{stat} {value} ({ability_mod(value):+d})",
                    (left.x + 12 + col * 93, y + row * 20), 10, T.PARCHMENT,
                    shadow=False)

@@ -6361,9 +6361,10 @@ class Renderer3D:
 
     def _draw_mind_vision(self, surface, level, player) -> None:
         """Potion of Mind Vision: living enemies glow through the walls."""
-        if player is None or not player.statuses.has("mind_vision"):
+        if player is None:
             return
-        for entity in level.entities:
+        everyone = player.statuses.has("mind_vision")
+        for entity in level.entities if everyone else player.t.sensed:
             if entity is player or not entity.alive \
                     or getattr(entity, "team", "") != "enemy" \
                     or level.is_visible_px(entity.x, entity.y):

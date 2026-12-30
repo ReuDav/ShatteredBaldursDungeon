@@ -1,8 +1,8 @@
-# Feladat: Tengu és Yog-Dzewa, pályagenerálás, parázs, élő portrék és halálanimáció átvétele
+# Feladat: kasztok képességfái, Tengu és Yog-Dzewa átvétele
 
 Te a **ShatteredBaldursDungeon** (Python 3 + pygame, saját szoftveres 3D megjelenítő) kódolóügynöke vagy. Repó: `ReuDav/ShatteredBaldursDungeon`. Magyarul válaszolj. A gép Windows.
 
-Az új munka a **`feature/tengu-yog-reaktor`** ágon van. A `main`-ből (ed38f4a) épül, és minden benne van: kód, tesztek és leírás. **Új zene még nincs benne**, mindenhol a régi zónazene szól. Ne pótold.
+Az új munka a **`feature/kaszt-kepessegfak`** ágon van. Az 1.4.0-s `main`-t (1b9ad27) és a teljes `feature/tengu-yog-reaktor` ágat tartalmazza, ezért elég ezt az egyet átvenni. Benne van a kód, a tesztek és a leírás. Újdonság: a Harcos, a Varázsló és a Kóborló képességfája, valamint a Nekromanta, a Warlock, a Vadőr és a Mesterlövész út. **Új zene még nincs benne**, mindenhol a régi zónazene szól. Ne pótold.
 
 **A `feature/zene-remixek` és a `feature/eredeti-zene` ágat ne használd.** Ezek korábbi, elvetett zenei változatok. A `feature/spd-szobak-parazs-zene` és a `feature/spd-remix-zene` ág tartalma már benne van ebben.
 
@@ -22,17 +22,20 @@ A dolgod: az ágat ellenőrizni a valódi pygame-mel, a hibákat kijavítani, PR
 ```powershell
 git status
 git fetch origin
-git switch feature/tengu-yog-reaktor
+git switch feature/kaszt-kepessegfak
 ```
 
 Ha a gépen van nem commitolt munka, előbb commitold a **saját** ágára. Ha a saját ágadon olyan commit van, ami nincs a `main`-ben, olvaszd be ebbe az ágba.
 
-Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `docs/frissites/09_ZENE.md`, `docs/frissites/10_TENGU_ES_YOG.md`.
+Olvasd el: `docs/PALYAGENERALAS.md`, `docs/frissites/08_PORTREK_ES_HALAL.md`, `docs/frissites/09_ZENE.md`, `docs/frissites/10_TENGU_ES_YOG.md`, `docs/frissites/11_KASZTOK.md`.
 
 ## 2. Minden a helyén van?
 
 | Újdonság | Fájlok | Hol van bekötve |
 |---|---|---|
+| Képességfák | `game/data/talents.py`, `game/core/class_talents.py`, `game/core/talent_state.py` | `game/core/talents.py` hívja, `combat_engine`, `player.t` |
+| Új utak a maszk után | `game/data/classes.py`, `game/data/abilities.py` | `player.become_subclass`, `game._use_tengu_mask` |
+| Képességek effektjei és ikonjai | `game/render3d/talent_fx.py`, `game/ui/class_icons.py` | `ability_fx.py`, `talent_icons.py` |
 | Alaprajz | `game/core/spd_layout.py` | `dungeon_generator._plan_layout`, `_generate_once` |
 | Kulcs és segítő ital biztosítéka | `dungeon_generator._secure_needs` | `generate()` vége |
 | Parázs | `scenery_tiles.ember_tile`, `ember_look` | `scenery.py` |
@@ -68,12 +71,13 @@ Kézzel nézd meg, és írd le, mit láttál:
 5. **Zene:** szólnak-e a régi zónazenék (új zene még nincs). Szünet, hangerő és némítás. Hallgasd meg egy szám végének és elejének a találkozását: nem lehet szünet vagy kattanás.
 6. **Tengu:** a cellában minden sebzés után új csapdák, és mindig van szabad út hozzá. 100 életnél bomba, fehér villanás, nyitott cella, aztán a nagy tér. Mentsd és töltsd be a harcot a cellában, az arénában és a győzelem után is.
 7. **Yog:** játssz végig egy harcot. Egy harcban csak három ököl jön, ezért több maggal nézd meg mind a hatot, az effektjeikkel együtt. A szem színe fázisonként zöld, narancs, lila, 100 életnél vörös, és mindig a hőst nézi.
-8. **FPS és memória** az 1. pont szintjein, a 10. és a 26. szinten, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
+8. **Kasztok:** töltsd be a felhasználó varázslós mentését (**másolaton** dolgozz). Nyisd meg a `K` ablakot, oszd el a pontokat, használd el a Tengu maszkját, és próbáld ki a Nekromantát és a Warlockot is. Utána új játékban a Harcos és a Kóborló fáját és mind a négy útját. Minden aktív képességnek legyen látható effektje és ikonja. Mentés és betöltés után a fokozatok maradjanak meg.
+9. **FPS és memória** az 1. pont szintjein, a 10. és a 26. szinten, valamint három csontvázzal, a `../sbd-alap` mappával összevetve. Mindkét számot add meg.
 
 ## 4. Feltöltés
 
 ```powershell
-git push origin feature/tengu-yog-reaktor
+git push origin feature/kaszt-kepessegfak
 ```
 
 Exe, `build/`, `dist/` és napló ne kerüljön bele. Nyiss pull requestet a `main` felé, de **ne olvaszd be**, azt én döntöm el.

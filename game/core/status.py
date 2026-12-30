@@ -130,15 +130,15 @@ def kai(duration: float = 10.0) -> StatusEffect:
                         color=(224, 48, 44))
 
 
-def battle_cry(duration: float = 12.0) -> StatusEffect:
+def battle_cry(duration: float = 12.0, potency: int = 2) -> StatusEffect:
     """Fighter shout: +2 attack/damage and a small AC bonus."""
-    return StatusEffect("battle_cry", "Csatakiáltás", duration, ac_mod=-1, potency=2,
+    return StatusEffect("battle_cry", "Csatakiáltás", duration, ac_mod=-1, potency=potency,
                         tags=frozenset({"buff"}), color=(232, 186, 104))
 
 
-def marked(duration: float = 15.0) -> StatusEffect:
+def marked(duration: float = 15.0, potency: int = 4) -> StatusEffect:
     """Hunter's Mark: easier to hit and takes extra damage from every hit."""
-    return StatusEffect("marked", "Vadászjel", duration, ac_mod=3,
+    return StatusEffect("marked", "Vadászjel", duration, ac_mod=3, potency=potency,
                         tags=frozenset({"debuff"}), color=(238, 158, 84))
 
 
@@ -190,6 +190,36 @@ def death_mark(duration: float = 6.0, potency: int = 25) -> StatusEffect:
                         tags=frozenset({"debuff"}), color=(206, 62, 92))
 
 
+def armor_break(duration: float = 6.0, stacks: int = 1) -> StatusEffect:
+    """Harcos talent: every blow leaves the armour a little more dented."""
+    return StatusEffect("armor_break", "Páncéltörés", duration, ac_mod=stacks,
+                        tags=frozenset({"debuff"}), color=(214, 150, 92))
+
+
+def bark(duration: float = 3.0, ac_bonus: int = 1) -> StatusEffect:
+    """Kóborló talent: bark grows on the hero who treads down grass."""
+    return StatusEffect("bark", "Kéregpáncél", duration, ac_mod=-ac_bonus,
+                        tags=frozenset({"buff"}), color=(150, 116, 70))
+
+
+def soul_mark(duration: float = 10.0) -> StatusEffect:
+    """Warlock: whatever wounds this creature feeds its hunter."""
+    return StatusEffect("soul_mark", "Lélekjel", duration,
+                        tags=frozenset({"debuff"}), color=(178, 78, 206))
+
+
+def hexed(duration: float = 8.0, potency: int = 15) -> StatusEffect:
+    """Warlock: the creature hits ``potency`` % weaker."""
+    return StatusEffect("hex", "Rontás", duration, potency=potency,
+                        tags=frozenset({"debuff"}), color=(150, 74, 190))
+
+
+def sniper_mark(duration: float = 4.0) -> StatusEffect:
+    """Mesterlövész: may be spent on one special shot."""
+    return StatusEffect("sniper_mark", "Mesterlövészjel", duration,
+                        tags=frozenset({"debuff"}), color=(236, 92, 76))
+
+
 def poison_ward(duration: float = 30.0) -> StatusEffect:
     """Antidote protection: poison saves are easier and poison damage is halved."""
     return StatusEffect("poison_ward", "Ellenméreg-védelem", duration,
@@ -237,6 +267,11 @@ EFFECT_FACTORIES = {
     "kai": kai,
     "marked": marked,
     "death_mark": death_mark,
+    "armor_break": armor_break,
+    "bark": bark,
+    "soul_mark": soul_mark,
+    "hex": hexed,
+    "sniper_mark": sniper_mark,
     "poison_ward": poison_ward,
     "charm": charmed,
     "haste": hasted,

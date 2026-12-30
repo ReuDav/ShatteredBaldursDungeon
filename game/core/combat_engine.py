@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import plants, talents, traps, wands
+from game.core import class_talents, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -135,6 +135,11 @@ class Projectile:
     limit: float = 0.0
     thrown_hit: bool = False
     power: float = 1.0              # damage factor (talents)
+    ability: str = ""               # class ability that sent it
+    spell: bool = False             # a damaging spell of the hero
+    pierce: int = 0                 # bodies it may still pass through
+    struck: tuple = ()              # those it has already hit
+    payload: dict | None = None     # an everyday thing instead of damage
 
 
 @dataclass
@@ -158,6 +163,8 @@ class CircleTelegraph:
     timer: float = 0.0
     fired: bool = False
     linger: float = 0.35
+    power: float = 1.0              # damage factor (talents)
+    spell: bool = False
 
     @property
     def progress(self) -> float:
@@ -446,7 +453,7 @@ class CombatEngine:
             self._update_floating(dt)
             self._update_visuals(dt)
             self.level.update_fov(self.player.x, self.player.y,
-                                  radius=2 if self.player.statuses.has("blind") else 10)
+                                  radius=2 if self.player.statuses.has("blind") else None)
             return
         self.level.update_environment(dt, self)
         self._update_boss_death_sequence(dt)
@@ -487,7 +494,7 @@ class CombatEngine:
         # A blinding flash narrows the hero's view to a fifth of its reach and
         # hides items, monsters and torch light outside that small circle.
         blind = self.player.statuses.has("blind")
-        fov_radius = 2 if blind else 10
+        fov_radius = 2 if blind else None       # None: the hero's own sight
         if blind != getattr(self, "_blind_fov", False):
             self._blind_fov = blind
             self.level.update_fov(self.player.x, self.player.y, radius=fov_radius,
@@ -747,6 +754,9 @@ class CombatEngine:
             return False
         base, _upgrade = split_upgrade(key)
         weapon = WEAPONS.get(base)
+        if player.hero_class == "mesterlovesz":
+            self.log.add("A Mesterlövész nem használ dobófegyvert.", "system")
+            return False
         if weapon is None or player.item_count(key) <= 0:
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
@@ -772,7 +782,7 @@ class CombatEngine:
             return False
         # A fresh weapon starts with its full hit budget; the same exact item
         # key keeps its remaining hits while it lies on the floor.
-        player.thrown_uses.setdefault(key, max(1, int(weapon.durability or 1)))
+        player.thrown_uses.setdefault(key, player.thrown_max(key))
         style = AttackStyle(
             name=item_display_name(key, player),
             dice=player.upgraded_dice(key),
@@ -808,8 +818,7 @@ class CombatEngine:
             player = self.player
             remaining = player.thrown_uses.get(key)
             if remaining is None:
-                weapon = WEAPONS.get(split_upgrade(key)[0])
-                remaining = max(1, int(getattr(weapon, "durability", 1) or 1))
+                remaining = player.thrown_max(key)
             remaining = int(remaining) - 1
             if remaining <= 0:
                 player.thrown_uses.pop(key, None)
@@ -1003,6 +1012,9 @@ class CombatEngine:
                             self.log.add("Maró felhő: 3 mp nyálka.", "damage")
                 if not inside:
                     continue
+                if entity.is_player and entity.hero_class == "vador" \
+                        and class_talents.in_grass(self.level, entity):
+                    continue            # Erdő gyermeke: the grass shelters him
                 effect["inside"].add(entity)
                 if not was_inside and not expired:
                     # A harmful draught from the hero alerts every enemy that
@@ -1219,6 +1231,8 @@ class CombatEngine:
         player = self.player
         if not player.alive or player.statuses.stunned:
             return False
+        if key == "aimed_shot" and class_talents.special_shot(self, player):
+            return True                 # the sniper's mark is spent
         free = self._cooldown_free(player)
         if not free and player.pending is not None:
             return False
@@ -1247,7 +1261,7 @@ class CombatEngine:
             self._reject_backward_shot(player)
             return False
         if ability.kind in talents.ABILITY_KINDS \
-                and not talents.can_begin(self, player, ability):
+                and not talents.can_begin(self, player, ability, aim, target):
             return False
         style = AttackStyle(
             ability.name, Dice(*ability.dice), ability.windup, ability.cooldown,
@@ -1399,6 +1413,8 @@ class CombatEngine:
                 talents.scroll_read(self, player, key)
             elif item.kind == "food":
                 talents.meal_eaten(self, player)
+            else:
+                class_talents.potion_drunk(self, player, key)
         # The first use reveals the type for the rest of the run.  Until then
         # the inventory only shows the potion's colour or the scroll's rune.
         revealed = False
@@ -1732,6 +1748,9 @@ class CombatEngine:
             wands.resolve(self, attacker, pending)
             talents.break_stealth(self, attacker)
             return
+        if pending.kind == "snipe":
+            class_talents.resolve_snipe(self, attacker, pending)
+            return
         if pending.kind == "weapon":
             if pending.style.ranged:
                 target = pending.target if pending.target and pending.target.alive else None
@@ -1763,6 +1782,16 @@ class CombatEngine:
     # --- class abilities -----------------------------------------------------
     def _resolve_ability(self, attacker: Entity, pending: PendingAttack, ability) -> None:
         """Resolve one class ability after its windup finished."""
+        state = getattr(attacker, "t", None)        # only the hero has talents
+        if state is None:
+            self._ability_effect(attacker, pending, ability)
+            return
+        echoed = state.echo is not None
+        class_talents.spell_begins(attacker, ability)
+        self._ability_effect(attacker, pending, ability)
+        class_talents.spell_ends(self, attacker, pending, ability, echoed)
+
+    def _ability_effect(self, attacker: Entity, pending: PendingAttack, ability) -> None:
         mod = max(0, attacker.stat_mod(ability.scale)) * max(1, ability.scale_mult)
         dice = Dice(*ability.dice)
         kind = ability.kind
@@ -1787,8 +1816,9 @@ class CombatEngine:
         elif kind == "mark":
             self._ability_mark(attacker, pending, ability)
         elif kind == "buff":
+            strength = {"potency": ability.potency} if ability.potency else {}
             effect = make_effect(ability.status_key or "battle_cry",
-                                 duration=ability.status_duration)
+                                 duration=ability.status_duration, **strength)
             attacker.statuses.add(effect)
             if getattr(ability, "status_key", None) == "kai":
                 # Kensai Kai: red "KAI!!!" shout, burning weapon, max damage.
@@ -1798,7 +1828,7 @@ class CombatEngine:
                 self.add_burst(attacker.x, attacker.y, (226, 46, 40),
                                life=0.9, radius=2.2)
             else:
-                self.log.add(f"{ability.name}: +2 támadás/sebzés, -1 AC "
+                self.log.add(f"{ability.name}: +{effect.potency} támadás/sebzés, -1 AC "
                              f"{ability.status_duration:.0f} mp-re.", "magic")
                 self.add_floating(attacker.x, attacker.y - 30, effect.name.upper(),
                                   effect.color)
@@ -1936,7 +1966,8 @@ class CombatEngine:
         if not self.level.has_los((attacker.x, attacker.y), (target.x, target.y)):
             self.log.add(f"{ability.name}: a célpont fedezékben van.", "combat")
             return
-        effect = make_effect("marked", duration=ability.status_duration)
+        effect = make_effect("marked", duration=ability.status_duration,
+                             potency=ability.potency or 4)
         target.statuses.add(effect)
         self.add_fx("mark", target.x, target.y, 0.85, ability.color, target=target)
         self.log.add(f"{ability.name}: {target.name} megjelölve "
@@ -1995,10 +2026,14 @@ class CombatEngine:
 
     def _ability_damage(self, attacker, target, dice, mod, ability, *,
                         save_dc: int | None = None, save_stat: str = "DEX") -> int:
-        bonus = mod + (4 if target.statuses.has("marked") else 0)
+        bonus = mod + class_talents.mark_bonus(target)
         damage = roll_damage(self.roller, dice, buff_mod=bonus,
                              flat_dr=target.flat_dr, resist_pct=target.resist_pct)
         amount = damage.final
+        hero = getattr(attacker, "is_player", False)
+        if hero:
+            amount = int(round(class_talents.spell_damage(attacker, amount)
+                               * class_talents.prey_factor(attacker, target)))
         if save_dc is not None:
             save = saving_throw(self.roller, dc=save_dc,
                                 stat_mod=target.stat_mod(save_stat))
@@ -2009,6 +2044,8 @@ class CombatEngine:
         self.log.add(f"{ability.name}: {damage.describe()} ({target.name}).", "damage")
         self.apply_damage(target, amount, ability.damage_type, attacker)
         self.add_floating(target.x, target.y - 26, f"-{amount}", ability.color)
+        if hero and attacker.t.cast is not None:
+            class_talents.spell_hit(self, attacker, target)
         return amount
 
     def _play_windup_effect(self, attacker: Entity, style: AttackStyle) -> None:
@@ -2084,6 +2121,7 @@ class CombatEngine:
                 self.add_floating(target.x, target.y - 20, "KIVÉDVE",
                                   (206, 220, 238))
                 self.log.add("A pajzsod kivédte a csapást.", "combat")
+                class_talents.shield_blocked(self, target)
             else:
                 self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
             return
@@ -2099,8 +2137,8 @@ class CombatEngine:
                 result.crit = True
                 self.add_floating(target.x, target.y - 44, "KRITIKUS", (240, 196, 110))
 
-        marked_bonus = 4 if target.statuses.has("marked") else 0
-        crit = result.crit or force_crit
+        marked_bonus = class_talents.mark_bonus(target)
+        crit = result.crit or force_crit or (strike is not None and strike.crit)
         attacker.last_strike_time = self.time
         if crit:
             attacker.last_crit_time = self.time     # the portrait grins
@@ -2114,7 +2152,8 @@ class CombatEngine:
             raw = max(1, int(high))
             after_dr = max(0, raw - max(0, int(target.flat_dr)))
             resist = min(0.95, max(0.0, float(target.resist_pct)))
-            final = max(0, int(math.floor(after_dr * (1.0 - resist))))
+            final = max(0, int(math.floor(after_dr * (1.0 - resist) * power
+                                          * strike.mult)))
             self.log.add(f"KAI: {final} sebzés (max).", "damage")
             self.apply_damage(target, final, style.damage_type, attacker,
                               crit=False, show=True)
@@ -2165,9 +2204,10 @@ class CombatEngine:
             talents.after_melee(self, attacker, target, final_damage, strike)
             talents.break_stealth(self, attacker)
 
-    def _proc_enchantment(self, attacker, target, dealt: int) -> None:
+    def _proc_enchantment(self, attacker, target, dealt: int,
+                          weapon_key: str | None = None) -> None:
         """Trigger the hero's weapon enchantment after a landed hit."""
-        enchant = enchantment_of(getattr(attacker, "weapon_key", None))
+        enchant = enchantment_of(weapon_key or getattr(attacker, "weapon_key", None))
         if enchant is None or target is None:
             return
         effect = enchant.effect
@@ -2297,23 +2337,28 @@ class CombatEngine:
             projectile.ttl -= dt
             hit_entity = None
             for entity in self.all_entities():
-                if entity.team == projectile.team or not entity.alive:
+                if entity.team == projectile.team or not entity.alive \
+                        or id(entity) in projectile.struck:
                     continue
                 if math.hypot(entity.x - projectile.x, entity.y - projectile.y) <= entity.radius + projectile.radius:
                     hit_entity = entity
                     break
             if hit_entity is not None:
                 self._hit_with_projectile(projectile, hit_entity)
+                if projectile.pierce > 0:
+                    projectile.pierce -= 1
+                    projectile.struck += (id(hit_entity),)
+                    continue
                 if projectile.model_key:
                     projectile.thrown_hit = True
                     self._land_thrown_weapon(projectile, hit_entity.x, hit_entity.y)
-                self.projectiles.remove(projectile)
+                self._retire_projectile(projectile)
                 continue
             if self.level.is_solid_px(projectile.x, projectile.y):
                 self._impact(projectile.x, projectile.y, projectile.color)
                 if projectile.model_key:
                     self._land_thrown_weapon(projectile, projectile.x, projectile.y)
-                self.projectiles.remove(projectile)
+                self._retire_projectile(projectile)
                 continue
             landed = False
             if projectile.limit > 0.0 and projectile.travel >= projectile.limit:
@@ -2327,7 +2372,19 @@ class CombatEngine:
             if landed:
                 if projectile.model_key:
                     self._land_thrown_weapon(projectile, projectile.x, projectile.y)
-                self.projectiles.remove(projectile)
+                self._retire_projectile(projectile)
+
+    def _retire_projectile(self, projectile: Projectile) -> None:
+        self.projectiles.remove(projectile)
+        if projectile.payload is not None:
+            class_talents.missile_gone(self, projectile)
+
+    def make_missile(self, attacker: Entity, style: AttackStyle, label: str,
+                     ammo_key: str | None = None) -> Projectile:
+        """A shot that needs no flight: it is resolved where it lands."""
+        return Projectile(attacker.x, attacker.y, 0.0, 0.0, attacker.team, attacker,
+                          style.dice, style.color, damage_type=style.damage_type,
+                          label=label, ammo_key=ammo_key)
 
     def _hit_with_projectile(self, projectile: Projectile, target: Entity) -> None:
         evade = float(getattr(target, "evade_multiplier", 1.0))
@@ -2338,16 +2395,22 @@ class CombatEngine:
             return
         if target.is_player and talents.dodges(self, target):
             return
-        marked_bonus = 4 if target.statuses.has("marked") else 0
+        if class_talents.special_hit(self, projectile, target):
+            return
+        hero = projectile.source if getattr(projectile.source, "is_player", False) else None
+        power = projectile.power
+        if hero is not None:
+            power *= class_talents.prey_factor(hero, target)
         damage = roll_damage(
             self.roller, projectile.dice,
-            buff_mod=projectile.flat_bonus + marked_bonus,
-            flat_dr=target.flat_dr,
+            buff_mod=projectile.flat_bonus + class_talents.mark_bonus(target),
+            flat_dr=(0 if hero is not None and class_talents.ignores_armour(hero, projectile)
+                     else target.flat_dr),
             resist_pct=target.resist_pct,
         )
         damage.final = self._scaled_damage(projectile.source, damage.final)
-        if projectile.power != 1.0:
-            damage.final = max(1, int(round(damage.final * projectile.power)))
+        if power != 1.0:
+            damage.final = max(1, int(round(damage.final * power)))
         self.log.add(f"{projectile.label}: {damage.describe()} ({target.name}).", "damage")
         if getattr(projectile.source, "is_player", False):
             self._player_weapon_sfx("hit", volume=0.9)
@@ -2360,8 +2423,9 @@ class CombatEngine:
         hook = getattr(projectile.source, "on_projectile_hit", None)
         if callable(hook) and target.alive:
             hook(self, target)
-        if getattr(projectile.source, "is_player", False):
-            self._proc_enchantment(projectile.source, target, damage.final)
+        if hero is not None:
+            self._proc_enchantment(hero, target, damage.final)
+            class_talents.projectile_hit(self, hero, projectile, target)
 
     def _elemental_hit(self, projectile: Projectile, target: Entity) -> None:
         """The four elementals carry their own on-hit magic."""
@@ -2451,6 +2515,9 @@ class CombatEngine:
                 damage = roll_damage(self.roller, circle.dice, flat_dr=entity.flat_dr,
                                      resist_pct=entity.resist_pct)
                 amount = self._scaled_damage(circle.source, damage.final)
+                if circle.spell:
+                    amount = int(round(amount * circle.power * class_talents.prey_factor(
+                        circle.source, entity)))
                 if circle.save_dc is not None:
                     stat = "DEX" if circle.save_stat == "DEX" else circle.save_stat
                     save = saving_throw(self.roller, dc=circle.save_dc,
@@ -2460,6 +2527,8 @@ class CombatEngine:
                     if save.success:
                         amount = max(0, amount // 2)
                 self.apply_damage(entity, amount, circle.damage_type, circle.source)
+                if circle.spell:
+                    class_talents.spell_hit(self, circle.source, entity)
                 self.add_floating(entity.x, entity.y - 26, f"-{amount}", circle.color)
                 if circle.status_key and entity.alive:
                     if circle.status_guaranteed:
@@ -2594,6 +2663,17 @@ class CombatEngine:
             mark = target.statuses.get("death_mark")
             if mark is not None:
                 amount *= 1.0 + mark.potency / 100.0
+        curse = source.statuses.get("hex") if source is not None else None
+        if curse is not None:
+            amount *= 1.0 - curse.potency / 100.0
+        talented = target.is_player and hasattr(target, "t")
+        if talented:
+            share = class_talents.damage_taken(target, source)
+            amount *= share
+            if share <= 0.0:
+                if show:
+                    self.add_floating(target.x, target.y - 38, "VASGYOMOR", (214, 226, 240))
+                return 0
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         if getattr(target, "is_mirror_image", False):
@@ -2627,13 +2707,21 @@ class CombatEngine:
             final = plants.absorb(self, target, final)
             if final <= 0:
                 return 0
+        if talented and damage_type == "physical" and final > 0:
+            final = class_talents.absorb_with_bark(self, target, final)
+            if final <= 0:
+                return 0
         if target.is_player and final > 0 and getattr(target, "barrier", 0.0) >= 1.0:
             left = target.absorb(final)
             self.add_floating(target.x, target.y - 42, f"PAJZS -{final - left}",
                               (150, 206, 240))
+            if talented and target.barrier < 1.0:
+                class_talents.barrier_broken(self, target)
             if left <= 0:
                 return 0
             final = left
+        if talented:
+            final = class_talents.last_stand(self, target, final)
         dealt = target.take_damage(final)
         if target.is_player:
             if dealt > 0 and hasattr(target, "talents"):
@@ -2641,6 +2729,9 @@ class CombatEngine:
             self.damage_taken += dealt
         else:
             self.damage_dealt += dealt
+            if source is not None and source.team == self.player.team:
+                class_talents.dealt_damage(self, self.player, target, dealt,
+                                           damage_type, source)
         # Dojo training dummies: track every hero hit for DPS/combo/crit stats.
         if (getattr(target, "training_dummy", False) and source is not None
                 and getattr(source, "is_player", False)):
@@ -2864,7 +2955,7 @@ class CombatEngine:
 
         # Every enemy defeat adds exactly one, whatever caused the death.
         self.kills += 1
-        talents.enemy_died(self.player, target)
+        talents.enemy_died(self, self.player, target, source)
         if getattr(target, "uid", None) is not None:
             # Cleanup removes the entity; the level keeps the uid so a
             # revisited floor (or a loaded save) never respawns it.

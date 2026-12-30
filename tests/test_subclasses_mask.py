@@ -79,7 +79,9 @@ class TestTenguMask(unittest.TestCase):
         self.assertEqual(len(HERO_CLASSES), 4)
         self.assertEqual(set(CLASS_ORDER), set(HERO_CLASSES))
         self.assertEqual(set(SUBCLASSES), {"gladiator", "kensai",
-                                           "bergyilkos", "szabadfuto"})
+                                           "bergyilkos", "szabadfuto",
+                                       "vador", "mesterlovesz",
+                                       "nekromanta", "warlock"})
         self.assertNotIn("gladiator", HERO_CLASSES)
         self.assertNotIn("kensai", HERO_CLASSES)
         self.assertEqual(hero_class("gladiator").parent, "harcos")
@@ -180,11 +182,12 @@ class TestTenguMask(unittest.TestCase):
         self.assertIn("Kensai", game.popup["title"])
         self.assertIn("nem hordhat páncélt vagy sisakot", game.popup["text"])
 
-    def test_mask_does_not_change_non_warrior_classes(self):
+    def test_mask_only_asks_and_never_chooses(self):
         game = headless_game("varazslo")
         game.player.add_item("tengu_mask", 1)
         game._use_item("tengu_mask")
-        self.assertIsNone(game.popup)
+        self.assertEqual([key for key, _name in game.popup["buttons"]],
+                         ["nekromanta", "warlock", "cancel"])
         self.assertEqual(game.player.hero_class, "varazslo")
 
 

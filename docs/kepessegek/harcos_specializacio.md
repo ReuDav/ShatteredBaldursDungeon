@@ -2,7 +2,7 @@
 
 Tengu a 10. szinten elejti a maszkját. Használatakor a Harcos véglegesen választ két út közül: **Gladiátor** vagy **Kensai**.
 
-> **Állapot:** a Gladiátor és a Kensai alapja már a játékban van; a négy-négy új képesség terv. A közös kasztfa: [Harcos skill tree](harcos_skill_tree.md).
+> **Állapot:** **kész, a játékban működik.** A képességfa a `K` gombbal nyílik. A közös kasztfa: [Harcos skill tree](harcos_skill_tree.md). A tervtől való eltérések: [11_KASZTOK.md](../frissites/11_KASZTOK.md).
 
 ## Hogyan működik?
 
