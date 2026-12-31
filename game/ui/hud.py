@@ -12,7 +12,7 @@ from game.core.dew import (
     DEW_VIAL_MAX, clamp_dew, dew_vial_heal_amount, dew_vial_stage,
 )
 from game.core.dice_and_rules import ability_mod
-from game.core import class_talents
+from game.core import amulet, class_talents
 from game.core.talents import prep_level
 from game.data.plants import is_seed
 from game.data.wands import is_wand, recharge_time, wand_lines, wand_summary
@@ -41,6 +41,7 @@ from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
 from game.data.item_lore import (item_description,
                                  unknown_potion_description)
 from game.paths import save_dir
+from game.render3d.preview import YAW as AMULET_YAW
 from game.render3d.preview import draw_character_preview, draw_item_preview
 from game.ui import theme as T
 from game.ui.inventory_panel import draw_inventory_panel
@@ -793,7 +794,7 @@ class HUD:
         level = game.level
         player = game.player
         T.panel(surface, (16, 12, 262, 54), (24, 21, 17), T.GOLD_DIM, 2)
-        T.text(surface, f"{level.floor}. szint / 26", (28, 18), 12, T.PARCHMENT_DIM)
+        T.text(surface, f"{level.floor}. szint / 27", (28, 18), 12, T.PARCHMENT_DIM)
         T.text(surface, level.zone.name, (28, 34), 19, T.GOLD, bold=True)
 
         if (game.paused and game.state == "playing"
@@ -861,7 +862,10 @@ class HUD:
                             f"{target.distance_tiles(player):.1f} csempe",
                    (28, 116), 11, T.PARCHMENT_DIM)
 
-        self._draw_status_chips(surface, player, (298, 18))
+        carried = amulet.ascent_of(player) is not None and player.item_count(amulet.KEY) > 0
+        self._draw_status_chips(surface, player, (364 if carried else 298, 18))
+        if carried:
+            self._draw_amulet_badge(surface, game, mouse_pos, (290, 12))
         self._draw_top_buttons(surface, game, mouse_pos)
 
     def _draw_top_buttons(self, surface, game, mouse_pos) -> None:
@@ -906,6 +910,27 @@ class HUD:
             if not modal:
                 self.top_buttons.append((rect, action))
             x += rect.width + 8
+
+    def _draw_amulet_badge(self, surface, game, mouse_pos, pos) -> None:
+        """The amulet in the colour of its curse, and the enemies still owed."""
+        player = game.player
+        stage = amulet.STAGES[amulet.ascent_of(player).stage]
+        calm, left = amulet.calm_floor(game.floor), amulet.left_to_kill(player, game.floor)
+        rect = pygame.Rect(*pos, 58, 74)
+        T.panel(surface, rect, (24, 21, 18), stage.color, 2, inner=False)
+        draw_item_preview(surface, pygame.Rect(rect.x + 1, rect.y + 1, 56, 56), "amulet_charm",
+                          stage.color, -AMULET_YAW)
+        done = amulet.QUOTA - left
+        label = "pihen" if calm else "kész" if not left else f"{done}/{amulet.QUOTA}"
+        T.text(surface, label, (rect.centerx, rect.bottom - 19), 13,
+               T.PARCHMENT_DIM if calm else (150, 226, 140) if not left else T.PARCHMENT,
+               bold=True, align="center")
+        if rect.collidepoint(mouse_pos):
+            task = ("Itt pihen az átok." if calm else
+                    "Ezen a szinten megvan a 3 ellenség." if not left else
+                    f"Győzz le még {left} ellenséget, mielőtt továbbmész.")
+            self._tooltip(surface, mouse_pos, f"Yendor Amulettje: {stage.name}",
+                          f"{stage.effect} {task}", True)
 
     def _draw_status_chips(self, surface, player, pos) -> None:
         x, y = pos
@@ -2925,12 +2950,13 @@ class HUD:
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 165))
         surface.blit(dim, (0, 0))
-        panel = pygame.Rect(LOGICAL_W // 2 - 280, 236, 560, 230)
+        font = T.get_font(14)
+        lines = T.wrap_text(game.popup["text"], font, 500)
+        height = max(230, 146 + 20 * len(lines))
+        panel = pygame.Rect(LOGICAL_W // 2 - 280, 351 - height // 2, 560, height)
         T.panel(surface, panel, (30, 26, 20), T.GOLD, 3)
         T.text(surface, game.popup["title"], (panel.centerx, panel.y + 22), 24,
                T.GOLD_BRIGHT, bold=True, align="center")
-        font = T.get_font(14)
-        lines = T.wrap_text(game.popup["text"], font, panel.width - 60)
         y = panel.y + 72
         for line in lines:
             T.text(surface, line, (panel.centerx, y), 14, T.PARCHMENT, align="center")
@@ -2962,6 +2988,11 @@ class HUD:
         T.text(surface, "Rendben", (rect.centerx, rect.y + 7), 15, T.PARCHMENT,
                bold=True, align="center")
 
+    def draw_crowned(self, surface, game, mouse_pos, shown: float) -> None:
+        """The end screen over the feast, once the amulet has reached the king."""
+        self.end_screen_buttons = []
+        self._draw_end_screen(surface, game, victory=True, mouse_pos=mouse_pos, shown=shown)
+
     def _draw_end_screen(self, surface, game, victory: bool, escaped: bool = False,
                          mouse_pos=(0, 0), shown: float = 99.0) -> None:
         """``shown`` seconds after the end: dark, title, words, then the buttons."""
@@ -2970,7 +3001,8 @@ class HUD:
             return part * part * (3.0 - 2.0 * part)
 
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, int(190 * ease(0.0, 0.9))))
+        depth = 120 if game.state == "crowned" else 190     # the feast stays in sight
+        dim.fill((0, 0, 0, int(depth * ease(0.0, 0.9))))
         surface.blit(dim, (0, 0))
         if shown < 2.0:
             # The same screen, drawn once and brought in piece by piece.
@@ -3018,10 +3050,12 @@ class HUD:
         color = T.GOLD_BRIGHT if victory else (200, 70, 60)
         title = "MEGMENKÜLTÉL" if escaped else ("GYŐZELEM" if victory else "MEGHALTÁL")
         T.text(surface, title, (LOGICAL_W // 2, 230), 48, color, bold=True, align="center")
-        if escaped:
+        if game.state == "crowned":
+            subtitle = "Yendor Amulettje a királyé, a mélység örökre elcsendesült."
+        elif escaped:
             subtitle = "A felfelé vezető kapu kinyílt. Elhagytad a mélységet."
         elif victory:
-            subtitle = "Yog-Dzewa szeme kialudt. A mélység megmenekült."
+            subtitle = "Yendor Amulettje a tiéd. Itt véget ér a történeted."
         else:
             subtitle = "A vándor teste a mélyben maradt."
         T.text(surface, subtitle, (LOGICAL_W // 2, 292), 17, T.PARCHMENT, align="center")

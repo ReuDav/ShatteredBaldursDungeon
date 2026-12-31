@@ -168,6 +168,7 @@ class TestSpecialRooms(unittest.TestCase):
 
     def test_the_way_on_stays_open(self):
         for level in self.levels:
+            level.open_exit_wall()          # floor 26: sealed until the boss dies
             self.assertTrue(DungeonGenerator(1)._connected(
                 level, level.start, level.stairs), level.floor)
 

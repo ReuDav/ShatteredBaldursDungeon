@@ -5,7 +5,7 @@ with the normal movement keys and the normal stairs / click-to-walk logic.
 It adds:
 
 * free floor switching: ``[`` / ``]`` (previous / next), ``Home`` / ``End``
-  (floor 1 / 26), and ``J`` + floor number + ``Enter`` (direct jump);
+  (floor 1 / 27), and ``J`` + floor number + ``Enter`` (direct jump);
 * endless stamina: every tick the stamina bar is forced to its maximum;
 * invulnerability: every tick HP is restored, statuses are cleared and the
   player's ``viewer_invulnerable`` flag swallows every damage source
@@ -46,7 +46,7 @@ from game.config import TILE
 class NewFloorViewer:
     """Viewer state and overlay; the real game loop does the simulation."""
 
-    MAX_FLOOR = 26
+    MAX_FLOOR = 27
 
     def __init__(self, game) -> None:
         self.game = game
@@ -107,6 +107,7 @@ class NewFloorViewer:
         player.starving_timer = 0.0
         player.statuses.clear_all()
         level.exit_locked = False
+        level.open_exit_wall()
         if game.engine is not None:
             game.engine.player_dead = False
             game.engine.victory = False
@@ -197,7 +198,7 @@ class NewFloorViewer:
         lines = [
             f"NEW FLOOR VIEWER  |  {game.floor}. szint / {self.MAX_FLOOR}  |  {game.level.zone.name}",
             "WASD / egér: mozgás   E: interakció   Shift: sprint (végtelen stamina)",
-            "[ / ]: előző / következő szint   J: szintugrás   Home / End: 1 / 26   H: súgó",
+            "[ / ]: előző / következő szint   J: szintugrás   Home / End: 1 / 27   H: súgó",
             "Sebezhetetlenség: AKTÍV   Végtelen stamina: AKTÍV   Szakadék: szabadon átjárható",
             "Minimap: görgő = zoom, húzás = tolás, sarokfogantyú = átméretezés",
             "Minimap: M = követés/középre   - / + = zoom   1:1 gomb = 100%   N = méret",

@@ -465,6 +465,8 @@ class Level:
         self.hanging_skeletons: list[tuple[int, int]] = []
         self.small_torches = False
         self.exit_locked = False
+        # Floor 26: the wall block behind the eye that turns into the stairway.
+        self.exit_wall: tuple[int, int] | None = None
         self.boss = None
         self.boss_defeated = False
         # Special and hidden rooms: room type -> the room it decorates.
@@ -1512,9 +1514,18 @@ class Level:
                     log.add("Zárókapu elsüllyedt - a vörös szőnyeg az északkeleti lépcsőhöz vezet.", "boss")
             self.sanitize_boss_floor()
 
+    def open_exit_wall(self) -> None:
+        """The block behind Yog-Dzewa gives way to the stairs."""
+        if self.exit_wall is not None and self.tile(*self.exit_wall) == WALL:
+            self.set_tile(*self.exit_wall, FLOOR)
+            self.explored.add(self.exit_wall)
+            self.topology_version += 1
+            self._last_fov_pos = None
+
     def unlock_exit(self) -> None:
         was_locked = self.exit_locked
         self.exit_locked = False
+        self.open_exit_wall()
         self.boss_defeated = True
         if self.gate_cutscene is not None:
             self.gate_cutscene["done"] = True
@@ -1584,7 +1595,9 @@ class Level:
                 dead.append(int(uid))
                 continue
             alive_uids.add(int(uid))
-            monsters.append((int(uid), int(entity.hp), float(entity.x),
+            # The amulet's curse is laid on again after a load.
+            hp = max(1, round(entity.hp / getattr(entity, "curse_power", 1.0)))
+            monsters.append((int(uid), int(hp), float(entity.x),
                              float(entity.y), float(entity.facing[0]),
                              float(entity.facing[1]),
                              int(getattr(entity, "revive_count", 0))))

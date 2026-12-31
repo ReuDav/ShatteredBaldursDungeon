@@ -155,7 +155,7 @@ GOLDEN_MIMIC_CHANCE = 0.10            # 1/10 x MimicTooth multiplier
 UNIQUE_ITEM_KEYS: frozenset[str] = frozenset({
     "horned_helmet", "force_cube", "war_scythe", "stone_gauntlet",
     "runic_blade", "assassins_blade", "epic_armor", "epic_shield",
-    "tengu_mask",
+    "tengu_mask", "amulet",
 })
 
 def is_unique_item(key: str | None) -> bool:

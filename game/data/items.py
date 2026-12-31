@@ -975,6 +975,14 @@ CONSUMABLES: dict[str, Consumable] = {
         "lesz - a döntés végleges, a maszk füstként eltűnik.",
         (190, 194, 204),
     ),
+    # Found at the end of floor 27 only; it can never be put down again.
+    "amulet": Consumable(
+        "amulet", "Yendor Amulettje", "amulet", None,
+        "Ezért jöttél le a mélybe. Nem tudod eldobni, és átok ül rajta: fölfelé "
+        "menet minden szinten győzz le legalább 3 ellenséget, mielőtt "
+        "továbbmész. Különben az átok zöldből sárga, narancs, végül piros lesz.",
+        (92, 214, 112),
+    ),
     # Reusable Dew Vial: tall grass gives a 10% chance per trampled clump to
     # add one Dewdrop (hard cap 20/20).  Drinking heals strictly proportional
     # to the fill; a full 20/20 vial also blesses a carried Ankh.
@@ -1782,7 +1790,7 @@ _CONSUMABLE_VALUES = {
     "mirror_image": 15, "rage": 30, "enchantment": 15, "wipe_out": 80,
     "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
-    "floor_key": 0, "diamond_key": 0, "tengu_mask": 0,
+    "floor_key": 0, "diamond_key": 0, "tengu_mask": 0, "amulet": 0,
     **dict.fromkeys(WAND_KEYS, WAND_VALUE),
     **dict.fromkeys(SEED_KEYS, 10), "seed_starflower": 30,
 }

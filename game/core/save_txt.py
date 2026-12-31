@@ -39,6 +39,7 @@ from datetime import datetime
 from pathlib import Path
 
 from game.config import TILE
+from game.core import amulet
 from game.core.dice_and_rules import BASE_AC, STAT_KEYS
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.player import Player
@@ -100,7 +101,7 @@ def _read_floors(text: str) -> dict[str, int]:
             find_item(key)
         except KeyError:
             continue
-        found[key] = max(1, min(26, int(floor)))
+        found[key] = max(1, min(amulet.HALL, int(floor)))
     return found
 
 
@@ -253,7 +254,7 @@ def save_block_reason(game) -> str | None:
     if player is None or getattr(game, "level", None) is None:
         return "Nincs aktív játék."
     state = str(getattr(game, "state", "playing"))
-    if state in ("dead", "victory", "escaped"):
+    if state in ("dead", "victory", "escaped", "ending", "crowned"):
         return "Játék vége: 0 HP-n nem menthetsz."
     if not bool(getattr(player, "alive", True)):
         return "Hős halott: 0 HP-n nem menthetsz."
@@ -350,6 +351,7 @@ class SaveData:
     talents: dict[str, int] = field(default_factory=dict)
     talent_bonus: dict[int, int] = field(default_factory=dict)
     demon_spawners: tuple[int, ...] = ()
+    ascent: str = ""
     ration_stock: int = 0
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
@@ -451,6 +453,8 @@ def serialize_game(game) -> str:
         # Only once a demon spawner has fallen: the floors it hung on.
         *(["DEMON_SPAWNERS=" + ",".join(str(int(floor)) for floor in sorted(fallen))]
           if (fallen := getattr(player, "spawners_destroyed", None)) else []),
+        # Only while the amulet is being carried up.
+        *([f"ASCENT={player.ascent.to_text()}"] if getattr(player, "ascent", None) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
         f"BARRIER={int(getattr(player, 'barrier', 0))}",
         "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
@@ -516,7 +520,7 @@ def _decode_floor_effects(payload: str) -> dict[int, dict[str, dict]]:
         if len(parts) < 3:
             continue
         try:
-            floor = max(1, min(26, int(parts[0])))
+            floor = max(1, min(amulet.HALL, int(parts[0])))
             key = parts[1].strip()
             make_effect(key)
             info = {
@@ -636,7 +640,7 @@ def _decode_floor_state(payload: str) -> dict | None:
     if len(parts) < 11:
         return None
     try:
-        floor = max(1, min(26, int(parts[0])))
+        floor = max(1, min(amulet.HALL, int(parts[0])))
         exit_locked = parts[1] == "1"
         boss_defeated = parts[2] == "1"
         boss_hp = int(parts[3])
@@ -975,7 +979,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
             equipped_helm = _preserve_enchant(equipped_helm,
                                               upgraded_key(helm_base, helm_level))
 
-    floor = max(1, min(26, _int(raw["DUNGEON_LEVEL"], "DUNGEON_LEVEL")))
+    floor = max(1, min(amulet.HALL, _int(raw["DUNGEON_LEVEL"], "DUNGEON_LEVEL")))
     hero_level = max(1, _int(raw["LEVEL"], "LEVEL"))
     # Saves written before stamina existed get the class base plus the per-level
     # growth, so an old hero loads with a correctly sized bar.
@@ -1087,6 +1091,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                       and (tier := _int(chunk.split(":", 1)[0], "TALENT_BONUS")) in range(1, 6)},
         demon_spawners=tuple(sorted({int(chunk) for chunk in raw.get("DEMON_SPAWNERS", "").split(",")
                                      if chunk.strip().isdigit() and 21 <= int(chunk) <= 25})),
+        ascent=raw.get("ASCENT", ""),
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1129,7 +1134,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1238,6 +1243,7 @@ def apply_save(game, data: SaveData) -> None:
     player.bonus_points = dict(getattr(data, "talent_bonus", {}) or {})
     player.restore_talents(getattr(data, "talents", {}) or {})
     player.spawners_destroyed = set(getattr(data, "demon_spawners", ()) or ())
+    player.ascent = amulet.Ascent.from_text(getattr(data, "ascent", ""))
     player.ration_stock = (int(getattr(data, "ration_stock", 0))
                            if player.talent("cached_rations")
                            or player.talent("natures_bounty") else 0)
@@ -1316,9 +1322,9 @@ def apply_save(game, data: SaveData) -> None:
     px, py = game.player.x, game.player.y
     if not (math.isfinite(px) and math.isfinite(py)) or px < 0 or py < 0 or \
             px >= game.level.w * TILE or py >= game.level.h * TILE or (
-                (game.level.tengu_fight is not None or game.floor == 25) and not game.level.can_stand(
+                (game.level.tengu_fight is not None or game.floor in (25, 26)) and not game.level.can_stand(
                     px, py, game.player.radius)):
-        # Tengu's prison and floor 25 are other maps after an older save.
+        # Tengu's prison, floor 25 and 26 are other maps after an older save.
         game.level.ensure_on_floor(game.player)
     game.level.update_fov(game.player.x, game.player.y, force=True)
     game.renderer.focus(game.player)
@@ -1327,6 +1333,7 @@ def apply_save(game, data: SaveData) -> None:
     game.player.starving_timer = 0.0
     game.final_boss_defeated = data.final_boss_defeated
     game.state = "playing"
+    game.ending = None
     game.mode = "playing"
     game.paused = False
     game.show_inventory = False

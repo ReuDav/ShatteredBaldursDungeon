@@ -120,6 +120,7 @@ class Entity:
         self.resist_pct = 0.0
         # Everything this creature deals is multiplied by this factor.
         self.damage_scale = 1.0
+        self.curse_speed = 1.0      # the amulet's curse, see game.core.amulet
         # Demons (and anything else the bestiary flags) take no fire damage and
         # can never catch fire.
         self.fire_immune = False
@@ -200,7 +201,7 @@ class Entity:
         length = math.hypot(dx, dy) or 1.0
         dx, dy = dx / length, dy / length
         self.facing = (dx, dy)
-        speed = self.speed * self.speed_multiplier
+        speed = self.speed * self.speed_multiplier * self.curse_speed
         if getattr(self, "slow_immune", False):
             pass                   # the Szabadfutó wades and slogs at full pace
         elif level.is_water(self.x, self.y):

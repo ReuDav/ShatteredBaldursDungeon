@@ -33,6 +33,7 @@ except Exception:  # pragma: no cover - exercised only without numpy
 
 from game import whip_settings
 from game.config import TILE, VIEW_H, VIEW_W
+from game.core import amulet, amulet_hall
 from game.core import wands
 from game.core.world import (
     BOOKSHELF_BURN_SECONDS, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE,
@@ -835,6 +836,16 @@ def _lod_mesh(kind: str, color: Color) -> Mesh:
                  offset=(0.10, -0.02, 0.0))
     _LOD_CACHE[key] = mesh
     return mesh
+
+
+@lru_cache(maxsize=32)
+def _soft_glow(radius: int, color: Color, power: int) -> pygame.Surface:
+    """An additive disc of light that really fades out; ``power`` in tenths."""
+    glow = pygame.Surface((radius * 2, radius * 2))
+    for size in range(radius, 0, -2):
+        fall = (1.0 - size / radius) ** 2 * power / 10.0
+        pygame.draw.circle(glow, tuple(int(c * fall) for c in color), (radius, radius), size)
+    return glow
 
 
 def _tinted_glow(radius: int, color) -> pygame.Surface:
@@ -4331,6 +4342,9 @@ class Renderer3D:
                               (light.y - py_t) ** 2)
             del torch_lights[6:]
         lights.extend(torch_lights)
+        if level.floor >= amulet.HALL:          # the candles around the amulet
+            tx, ty = amulet_hall.AMULET_TILE
+            lights.append(Light(tx + 0.5, ty + 0.5, 2.6, 0.7, 7.0, (170, 255, 176)))
         if not static_only:
             # Moving lights only shade dynamic objects; putting a moving boss
             # or projectile into the static light rig rebaked the whole scene
@@ -5369,6 +5383,11 @@ class Renderer3D:
                 verts, corners, counts, normals, centers, colors, glow = \
                     _mesh_arrays(build_model(sprite, color))
                 place = (item.x / TILE, item.y / TILE, 0.16)
+                shine = 0.6
+                if item.key == amulet.KEY:          # it floats over its pedestal, front to us
+                    turned = np.array((-1.7, -1.7, 1.7))
+                    verts, centers, normals = verts * turned, centers * turned, normals * (-1, -1, 1)
+                    place, shine = (*place[:2], 0.86), 0.12
                 if sprite in OPEN_MODELS:
                     # Seen from both sides: every face twice, once per side.
                     corners = np.concatenate((corners, corners))
@@ -5376,7 +5395,7 @@ class Renderer3D:
                         counts, colors, glow, centers))
                     normals = np.concatenate((normals, -normals))
                 pieces.append((verts + place, normals, centers + place, corners,
-                               counts, colors, np.full(len(glow), 0.6)))
+                               counts, colors, np.full(len(glow), shine)))
             sizes = [len(piece[3]) for piece in pieces]
             ends = np.cumsum(sizes).tolist()
             coats = []
@@ -7236,9 +7255,22 @@ class Renderer3D:
                 pygame.draw.circle(surface, (255, 244, 200),
                                    (x, y), max(1, int(2 * pulse)))
 
+    def _draw_amulet_glow(self, surface, level, item) -> None:
+        """Its green light is seen from far down the bridge."""
+        spot = self.camera.project((item.x / TILE, item.y / TILE, 1.25))
+        if spot is None or (int(item.x // TILE), int(item.y // TILE)) not in level.visible:
+            return
+        pulse = 0.5 + 0.5 * math.sin(self.time * 2.2)
+        glow = _soft_glow(110, amulet.STAGES[0].color, 3 + round(2 * pulse))
+        surface.blit(glow, (int(spot[0]) - 110, int(spot[1]) - 110),
+                     special_flags=pygame.BLEND_RGB_ADD)
+
     def _draw_enchant_auras(self, surface, level, player) -> None:
         """Pulsing coloured halo under every enchanted item on the floor."""
         for item in level.items:
+            if item.key == amulet.KEY:
+                self._draw_amulet_glow(surface, level, item)
+                continue
             enchant = visible_enchantment(item.key, player)
             if enchant is None:
                 continue

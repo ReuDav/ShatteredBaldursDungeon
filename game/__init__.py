@@ -1,3 +1,3 @@
 """Shattered Baldurs' Dungeon - a native real-time-with-pause dungeon crawler."""
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"

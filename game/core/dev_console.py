@@ -35,7 +35,7 @@ from game.data.items import (
 
 COMMANDS: tuple[str, ...] = ("add", "remove", "set", "goto", "points", "maxtree",
                              "subclass", "spawn", "kill", "vision", "tp", "heal",
-                             "effect", "seed", "godmode", "dm", "experienced",
+                             "effect", "amulet", "ending", "seed", "godmode", "dm", "experienced",
                              "nocooldown", "cooldown_off", "cooldown_on", "clear", "help")
 SET_FIELDS: tuple[str, ...] = ("hp", "stamina", "xp", "gold", "level")
 MAX_LINES = 80
@@ -45,7 +45,8 @@ HELP = (
     "Tab / Shift+Tab: következő / előző találat · PageUp / PageDown: lapozás",
     "add <tárgy>[+N] [db] - hozzáadás · remove <tárgy> [db] - elvétel",
     "set <hp|stamina|xp|gold> <érték> · set level <1-30> - szint fel vagy le",
-    "goto <1-26> - ugrás szintre",
+    "goto <1-27> - ugrás szintre",
+    "amulet [0-3] - az Amulett nálad, az átok foka (zöld, sárga, narancs, piros) · ending - záró jelenet",
     "points <db> [kör 1-5] - képességpont (5 = alkaszt)",
     "maxtree - a teljes képességfa kimaxolása",
     "subclass <név> - váltás a kasztod két útja között",
@@ -172,7 +173,7 @@ class DevConsole:
             return starts or [cmd for cmd in COMMANDS if word.lower() in cmd]
         command = head.strip().lower()
         if command == "goto":
-            return [str(floor) for floor in range(1, 27) if str(floor).startswith(word.strip())]
+            return [str(floor) for floor in range(1, 28) if str(floor).startswith(word.strip())]
         entries = {
             "add": lambda: item_entries(player),
             "remove": lambda: item_entries(player, owned=player is not None),
@@ -494,6 +495,10 @@ def run_command(game, line: str) -> str:
         return dev_cheats.vision(game)
     if command == "tp":
         return dev_cheats.teleport(game, args)
+    if command == "amulet":
+        return dev_cheats.give_amulet(game, args)
+    if command == "ending":
+        return dev_cheats.ending(game)
     if command == "seed":
         return f"Seed: {getattr(game, 'seed', '?')} · {getattr(game, 'floor', '?')}. szint"
     if command == "set":
@@ -524,8 +529,8 @@ def run_command(game, line: str) -> str:
                 blocker()
             return "Dojo mód: nincs további szint."
         if not args or not args[0].isdigit():
-            return "Használat: goto <1-26>"
-        floor = max(1, min(26, int(args[0])))
+            return "Használat: goto <1-27>"
+        floor = max(1, min(27, int(args[0])))
         load = getattr(game, "load_floor", None)
         if not callable(load):
             return "A szintváltás itt nem érhető el."

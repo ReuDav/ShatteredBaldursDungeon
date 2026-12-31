@@ -58,11 +58,11 @@ class _AlwaysProcRng:
 
 
 class TestViewerFloors(unittest.TestCase):
-    def test_all_26_floors_load(self):
+    def test_all_27_floors_load(self):
         game = make_viewer_game(seed=4242, depth=1)
         viewer = game.viewer
         self.assertIsNotNone(viewer)
-        for floor in range(1, 27):
+        for floor in range(1, 28):
             viewer.change_floor(floor)
             with self.subTest(floor=floor):
                 self.assertEqual(game.floor, floor)
@@ -84,8 +84,8 @@ class TestViewerFloors(unittest.TestCase):
         viewer.change_floor(0)
         self.assertEqual(game.floor, 1)
         viewer.change_floor(99)
-        self.assertEqual(game.floor, 26)
-        self.assertEqual(viewer.MAX_FLOOR, 26)
+        self.assertEqual(game.floor, 27)
+        self.assertEqual(viewer.MAX_FLOOR, 27)
 
 
 class TestViewerStamina(unittest.TestCase):
@@ -201,7 +201,9 @@ class TestViewerStairsAndJumps(unittest.TestCase):
         self.assertEqual(game.floor, 6)
         viewer.change_floor(26)
         game._use_stairs("down")
-        self.assertEqual(game.floor, 26)
+        self.assertEqual(game.floor, 27)
+        game._use_stairs("down")
+        self.assertEqual(game.floor, 27)
         self.assertTrue(game.player.viewer_invulnerable)
 
     def test_standing_on_the_down_stairs_descends(self):
@@ -222,7 +224,7 @@ class TestViewerStairsAndJumps(unittest.TestCase):
         viewer.handle_key(pygame.K_HOME)
         self.assertEqual(game.floor, 1)
         viewer.handle_key(pygame.K_END)
-        self.assertEqual(game.floor, 26)
+        self.assertEqual(game.floor, 27)
         # Direct jump: J + number + Enter.
         viewer.handle_key(pygame.K_j)
         viewer.handle_key(pygame.K_1, "1")

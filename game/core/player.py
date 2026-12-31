@@ -132,6 +132,7 @@ class Player(Entity):
         self.bonus_points: dict[int, int] = {}
         #: Halls floors whose demon spawner this hero has destroyed.
         self.spawners_destroyed: set[int] = set()
+        self.ascent = None          # the climb with the amulet (game.core.amulet)
         # Food still to be found: Eldugott elemózsia (chests) or Természet
         # kincse (berries in the grass).
         self.ration_stock = 0
