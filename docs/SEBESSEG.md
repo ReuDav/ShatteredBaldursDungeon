@@ -84,6 +84,31 @@ Séta közben a 25. szinten kb. 1600–1950 mozgó sokszög készült képenkén
 
 Ezek nem vethetők össze a fenti táblázatokkal, mert a gép közben más programokat is futtatott. A 2., 18. és 26. szinten a különbség a mérési szóráson belül maradt.
 
+## 1.10.0: videókártyás festés és terhelésfigyelő
+
+Felváltva mérve ugyanazon a gépen, séta közben, 1920×1080-ra nagyítva, rejtett ablakban (2026-12-31).
+
+| Szint | FPS (középérték) 1.9.0 | most | Lassú képek (p95) 1.9.0 | most |
+| ---: | ---: | ---: | ---: | ---: |
+| 2. | 52 | 69 | 39 | 52 |
+| 8. | 53 | 68 | 43 | 50 |
+| 13. | 57 | 66 | 44 | 48 |
+| 16. | 54 | 62 | 43 | 48 |
+| 18. | 54 | 71 | 39 | 47 |
+| 19. | 58 | 69 | 32 | 42 |
+| 21. | 43 | 55 | 35 | 40 |
+| 26. | 59 | 65 | 43 | 45 |
+
+A 25. szint most 53 FPS, a lassú képek 41 FPS-esek; a korábbi mérésben a középérték 40 volt.
+
+- `gpu_painter.py`: a sorba rendezett lapokat a pygame-mel együtt szállított SDL egyetlen hívással a videókártyára küldi, majd visszaolvassa a kész képet. Csak a futó játék kapcsolja be (`Game.go_live`). Hiba esetén, vagy ha a processzor gyorsabb, a régi festő dolgozik tovább.
+- `load_guard.py`: ha egy kép munkája tartósan 14,5 ms fölött van, lépésenként elhagyja a távoli morzsákat, a sötét emlékek apró lapjait és a távoli csempék faragását; 10,5 ms alatt visszaadja.
+- A lények, a hős és a kellékek lapjai végig numpy-tömbök maradnak, nem lesz belőlük Python-lista.
+- Terheléskor a nagyítás más szálon fut, amíg a következő kép készül. Ez egy képkockányi (16 ms) késést ad.
+- Égő könyvtárban képenként legfeljebb három polc lángja épül újra.
+
+A belső felbontás csökkentése nem segít: a költség a lapok számával nő, nem a képpontokéval.
+
 ## Amit kipróbáltam és elvetettem
 
 - **SDL háromszögrajzolás** egy hívással: lassabb volt (6,7 ms a 4,9 helyett), és több szálon sem gyorsult.

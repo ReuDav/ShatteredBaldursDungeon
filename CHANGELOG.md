@@ -3,6 +3,58 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.10.0 – készülőben
+
+### Új felszerelés-képernyő
+
+- Teljes képernyős, faragott kő és arany keret, középen a nagy, forgatható hőssel. Körülötte a felszerelés, alatta a páncélosztály, az életerő, a THAC0 és a sebzés, és hogy miből áll össze.
+- Jobbra a hátizsák 3×8 hellyel, lapokra osztva, alatta a kijelölt tárgy nagy képe és leírása, legalul pedig a lábad előtt heverő tárgyak.
+- **Mindent húzni lehet:** hátizsákból a helyére, a hősre, a gyorshelyekre vagy a földre, és vissza. Ami elfogadja a tárgyat, világít.
+- A dobófegyvereknek tegez, a következő fegyvereknek gyorshely jutott; a sorrendjük a Q gomb sorrendje.
+- A kesztyű, a köpeny, a csizma és az öv helye már megvan, de ilyen felszerelés még nincs.
+
+### Gyűrűk és nyakláncok
+
+- Hat gyűrű és négy nyaklánc, állandó hatással. Két gyűrű és egy nyaklánc viselhető; két egyforma gyűrű is összeadódik.
+- Minden régióban legalább egy lapul egy ládában, a boltosnál pedig mindig van egy.
+
+### Súly
+
+- Minden tárgynak súlya van, a teherbírást az erő adja. Túlterhelve 25%-kal, a határ 125%-a fölött 50%-kal lassabb a hős, és nem tud futni.
+- Az amulett, az Ankh, a kulcsok, a fejlesztési tekercs és az erőital nem nyom semmit.
+
+### Fejlesztett fegyverek kinézete
+
+- Minden sima fegyver külalakja változik a fejlesztéssel: +1-nél nemesebb acélt, sötét vereteket és vörös követ, +2-nél aranyozást, szárnyas keresztvasat és zöld követ, +3-tól kékes acélt, szarvakat és izzó rúnákat kap.
+- Csak azonosított fegyveren látszik. Kézben, földön, röptében és az ikonokon is ugyanaz.
+- A híres fegyverek (rúnapenge, orgyilkospenge, hadikasza, kőkesztyű, erőkocka) és az ostor megtartják a saját kinézetüket.
+
+### Fejlesztett páncélok, sisakok és pajzsok kinézete
+
+- Ugyanez a páncélokon, sisakokon és pajzsokon is: +1, +2 és +3 mind más külalakot ad, a hősön, a földön, a hátizsák figuráján és az ikonokon is.
+- A legendás darabok (epikus páncél, epikus pajzs, agancsos sisak) nem változnak.
+- Sárkánypajzs: teljesen új modell. Domború, lefelé csúcsosodó pajzs fémszegéllyel és arany sárkánnyal, a négy szintje négy külön színben.
+- Nagypajzs: új, szögletes, ívelt modell. Simán acélpántos deszka ovális dudorral, +1-nél világos keresztpánt öt dudorral, +2-nél zöld-arany csillag, +3-nál lila mezőben arany griff.
+- A páncélok és pajzsok ikonja és tollrajza elölről mutatja őket; eddig a hátuljuk látszott.
+
+### Kiegyensúlyozott harc
+
+- A páncél nem tesz többé sérthetetlenné: 0 alatt a páncélosztálynak csak minden második pontja számít, és -8 a legjobb érték. A szörnyek a mélységgel egyre jobban találnak.
+- Nehéz páncélban kevesebb ügyesség érvényesül, a nagy pajzsok pedig kicsit lassítják a csapást.
+- Minden fegyver sebzése és sebessége összehangolva: a jobb fokú fegyver erősebb, a gyors fegyver nem hízik aránytalanul az erőtől és a fejlesztéstől.
+- A fegyver találati bónusza eddig kétszer számított, ez javítva.
+- A tárgyvizsgáló kiírja a támadási sebességet is.
+
+### Gyorsabb játék
+
+- A 3D-lapokat a videókártya festi, ha van megfelelő; ha nincs, minden a régi módon megy tovább.
+- Terheléskor a játék a legkevésbé látható részleteket hagyja el (távoli morzsák, sötétben lévő emlékek).
+- Új modellt kaptak a parázsló repedések, a kihunyt tüzek és Tengu csapdái.
+
+### Yendor Amulettje
+
+- Új forma: arany kereszt négy színes kő között. A záró jelenetek is ehhez készültek, egy új közeli képpel.
+
 ## 1.9.0 – 2026-12-31
 
 ### Az Amulett Csarnoka (27. szint)

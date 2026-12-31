@@ -164,6 +164,16 @@ def effective_ac(base: int = BASE_AC, armor_mod: int = 0, dex_bonus: int = 0, mi
     return int(base) + int(armor_mod) - int(dex_bonus) + int(misc)
 
 
+#: No armour class gets better than this.
+BEST_AC = -8
+
+
+def soften_ac(raw: int) -> int:
+    """Below zero only every second point of armour class counts."""
+    raw = int(raw)
+    return raw if raw >= 0 else max(BEST_AC, -((1 - raw) // 2))
+
+
 def dex_ac_bonus(dex: int) -> int:
     """Positive DEX modifier lowers (improves) AC."""
     return ability_mod(dex)

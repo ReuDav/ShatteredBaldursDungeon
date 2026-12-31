@@ -543,7 +543,8 @@ class TestGearIdentificationAndUpgradeTop(unittest.TestCase):
         player = game.player
         player.add_item("dagger+1", 1)
         player.add_item("upgrade_scroll", 1)
-        game._apply_upgrade(("weapon", player.weapon_key))
+        player.add_item("greatsword", 1)     # better, yet it stays behind
+        game._apply_upgrade(("weapon", "dagger+1"))
         upgraded = player.last_upgraded_key
         self.assertTrue(upgraded)
         game.show_inventory = True

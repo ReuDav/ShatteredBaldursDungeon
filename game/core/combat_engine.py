@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import amulet, class_talents, demon_spawner, mob_brain, plants, talents, traps, wands
+from game.core import amulet, class_talents, demon_spawner, jewels, mob_brain, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -1396,6 +1396,8 @@ class CombatEngine:
             return wands.zap(self, key, None)
         if item.kind == "seed":
             return plants.throw_seed(self, key, (player.x, player.y))
+        if item.kind in ("ring", "necklace"):
+            return False                        # worn, never used up
         if key in SCROLL_KEYS:
             player.statuses.remove(BUBBLE_KEY)      # reading breaks the bubble
         harmful = is_throwable_potion(key)
@@ -2114,7 +2116,7 @@ class CombatEngine:
             ac=target.ac_eff,
             str_hit_mod=str_mod,
             prof_bonus=prof,
-            misc_bonus=misc + style.hit_bonus + (0 if attacker.is_player else 0),
+            misc_bonus=misc + (0 if style.hit_counted else style.hit_bonus),
             mode=self.rules["attack_mode"],
             nat20_auto_hit=self.rules["nat20_auto_hit"],
             nat1_auto_miss=self.rules["nat1_auto_miss"],
@@ -2727,6 +2729,8 @@ class CombatEngine:
                 if show:
                     self.add_floating(target.x, target.y - 38, "VASGYOMOR", (214, 226, 240))
                 return 0
+        if target.is_player and damage_type in ("poison", "fire", "burn"):
+            amount *= jewels.share(target, "poison" if damage_type == "poison" else "fire")
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         if getattr(target, "is_mirror_image", False):

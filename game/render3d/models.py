@@ -15,7 +15,7 @@ import math
 import sys
 
 from game.config import YOG_MODEL_SCALE
-from game.data.items import (SCROLL_RUNES, THROWN_WEAPONS, item_visual,
+from game.data.items import (ARMORS, SCROLL_RUNES, SHIELDS, THROWN_WEAPONS, is_helm, item_visual,
                              split_upgrade)
 from game.render3d.helmet_models import HELMETS, ground_model
 from game.render3d.mob_models import MOB_BUILDERS
@@ -229,10 +229,30 @@ _ARMOR_BUILDERS = {
 }
 
 
+def worn_stem(key: str | None) -> tuple[str, int]:
+    """``plate@2`` -> ``("plate", 2)``; also takes ordinary item keys (look 0)."""
+    plain, _, look = str(key or "").partition("@")
+    return split_upgrade(plain)[0], int(look or 0)
+
+
+def _dressed_layer(builder, slot: str, stem: str, look: int):
+    """The worn layer with the look of its upgrade."""
+    if builder is None or not look:
+        return builder
+
+    def build() -> Mesh:
+        key = (slot, stem, look)
+        if key not in _DRESSED_CACHE:
+            from game.render3d.armor_looks import dress_gear
+            _DRESSED_CACHE[key] = dress_gear(builder(), stem, slot, look)
+        return _DRESSED_CACHE[key]
+    return build
+
+
 def _armor_builder(key: str | None):
-    """Armour overlay for a base key; an upgraded copy reuses the base mesh."""
-    base, _level = split_upgrade(key or "")
-    return _ARMOR_BUILDERS.get(base)
+    """Armour overlay for a base key, with the look of its upgrade."""
+    base, look = worn_stem(key)
+    return _dressed_layer(_ARMOR_BUILDERS.get(base), "armor", base, look)
 
 
 def _antler_guard_helm_overlay() -> Mesh:
@@ -262,9 +282,9 @@ _HELM_BUILDERS = {
 
 
 def _helm_builder(key: str | None):
-    """Helmet overlay builder for a base key (upgrades reuse the base mesh)."""
-    base, _level = split_upgrade(key or "")
-    return _HELM_BUILDERS.get(base)
+    """Helmet overlay builder for a base key, with the look of its upgrade."""
+    base, look = worn_stem(key)
+    return _dressed_layer(_HELM_BUILDERS.get(base), "helm", base, look)
 
 
 def _armor_cloth() -> Mesh:
@@ -423,8 +443,21 @@ _ARMOR_BUILDERS.update({
 })
 
 
+#: Shields with a module of their own: every look, on the ground and on the arm.
+_BOARDS = frozenset(("kite", "large_shield"))
+
+
+def _shield_board(key: str):
+    from game.render3d import kite_shield, tower_shield
+    return kite_shield if key == "kite" else tower_shield
+
+
 def _shield_overlay(key: str | None) -> Mesh | None:
-    key = split_upgrade(key or "")[0]
+    key, look = worn_stem(key)
+    if key in _BOARDS:
+        return _shield_board(key).on_the_arm(look)
+    if look:
+        return _dressed_layer(lambda: _shield_overlay(key), "shield", key, look)()
     if key == "buckler":
         wood = (128, 96, 60)
         mesh = Mesh()
@@ -433,17 +466,6 @@ def _shield_overlay(key: str | None) -> Mesh | None:
                  offset=(-0.33, 0.0, 0.0))
         mesh.add(sphere(0.055, 0.055, 0.055, GOLD, segments=6, rings=3,
                         z0=0.55), offset=(-0.37, 0.0, 0.0))
-        return mesh
-    if key == "kite":
-        color = (116, 96, 148)
-        mesh = Mesh()
-        mesh.add(box(0.07, 0.34, 0.30, color, z0=0.48), offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.07, 0.24, 0.14, shade(color, 1.10), z0=0.34),
-                 offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.07, 0.10, 0.08, shade(color, 0.86), z0=0.26),
-                 offset=(-0.33, 0.0, 0.0))
-        mesh.add(box(0.03, 0.05, 0.40, GOLD, z0=0.36),
-                 offset=(-0.37, 0.0, 0.0))
         return mesh
     if key == "round_shield":
         # A real round shield, assembled around its own centre and only then
@@ -517,34 +539,6 @@ def _shield_overlay(key: str | None) -> Mesh | None:
             mesh.add(box(0.024, 0.30, 0.030, (92, 66, 40), z0=z),
                      offset=(0.042, 0.0, 0.0))
         return mesh.translated((-0.33, 0.0, 0.58))
-    if key == "large_shield":
-        steel = (148, 144, 150)
-        light = (188, 186, 178)
-        gold = (188, 158, 84)
-        leather = (92, 66, 40)
-        mesh = Mesh()
-        mesh.add(box(0.065, 0.40, 0.50, steel, z0=-0.25))
-        mesh.add(box(0.082, 0.42, 0.040, light, z0=0.225))
-        mesh.add(box(0.082, 0.42, 0.040, shade(steel, 0.82), z0=-0.265))
-        mesh.add(box(0.082, 0.040, 0.50, light, z0=-0.25),
-                 offset=(0.0, 0.19, 0.0))
-        mesh.add(box(0.082, 0.040, 0.50, light, z0=-0.25),
-                 offset=(0.0, -0.19, 0.0))
-        for sign in (-1, 1):
-            mesh.add(box(0.082, 0.24, 0.045, shade(steel, 0.94))
-                     .rotated_y(sign * 0.58),
-                     offset=(0.0, sign * 0.10, -0.315))
-        mesh.add(box(0.032, 0.060, 0.46, gold, z0=-0.23),
-                 offset=(-0.045, 0.0, 0.0))
-        mesh.add(sphere(0.072, 0.042, 0.072, shade(gold, 1.12), segments=8,
-                        rings=4, z0=-0.072), offset=(-0.050, 0.0, 0.0))
-        for z in (-0.16, 0.0, 0.16):
-            mesh.add(sphere(0.018, 0.012, 0.018, light, segments=5, rings=3,
-                            z0=z), offset=(-0.045, 0.0, 0.0))
-        for z in (-0.12, 0.12):
-            mesh.add(box(0.024, 0.34, 0.042, leather, z0=z),
-                     offset=(0.048, 0.0, 0.0))
-        return mesh.translated((-0.33, 0.0, 0.56))
     if key == "greatshield":
         steel = (150, 146, 152)
         light = (196, 192, 184)
@@ -2285,16 +2279,7 @@ def _build_item_buckler(color: Color, accent: Color | None = None) -> Mesh:
 
 
 def _build_item_kite(color: Color, accent: Color | None = None) -> Mesh:
-    mesh = Mesh()
-    mesh.add(box(0.36, 0.06, 0.30, color, z0=0.18))
-    mesh.add(wedge(0.36, 0.06, 0.22, shade(color, 1.1), z0=0.0).rotated_z(math.pi / 2),
-             offset=(0.0, 0.0, 0.30))
-    mesh.add(box(0.05, 0.02, 0.40, GOLD, z0=0.12), offset=(0.0, -0.04, 0.0))
-    mesh.add(sphere(0.045, 0.03, 0.04, GOLD, segments=6, rings=3, z0=0.30))
-    for sign in (-1, 1):
-        mesh.add(box(0.04, 0.03, 0.44, shade(color, 0.7), z0=0.06),
-                 offset=(sign * 0.17, 0.0, 0.0))
-    return mesh
+    return _shield_board("kite").on_the_ground()
 
 
 def _standing_shield(width: float, height: float, face: Color, trim: Color,
@@ -2357,8 +2342,7 @@ def _build_item_medium_shield(color: Color, accent: Color | None = None) -> Mesh
 
 
 def _build_item_large_shield(color: Color, accent: Color | None = None) -> Mesh:
-    return _standing_shield(0.42, 0.64, (148, 144, 150), (188, 186, 178),
-                            (188, 158, 84))
+    return _shield_board("large_shield").on_the_ground()
 
 
 def _build_item_hide(color: Color, accent: Color | None = None) -> Mesh:
@@ -4342,6 +4326,10 @@ for _scroll_key, _scroll_rune in SCROLL_RUNES.items():
 from game.render3d.trap_models import TRAP_BUILDERS, build_sheep  # noqa: E402
 
 _BUILDERS["sheep"] = build_sheep
+
+from game.render3d.jewel_models import BUILDERS as _JEWEL_BUILDERS  # noqa: E402
+
+_BUILDERS.update(_JEWEL_BUILDERS)
 from game.render3d.chest_models import BUILDERS as _CHEST_BUILDERS  # noqa: E402
 
 _BUILDERS.update(_CHEST_BUILDERS)
@@ -4376,6 +4364,20 @@ def build_model(sprite: str, color: Color = (180, 160, 130),
     cached = _MODEL_CACHE.get(key)  # type: ignore[arg-type]
     if cached is not None:
         return cached
+    if "@" in sprite:                       # an upgraded piece: item_sword@2
+        plain, _, look = sprite.partition("@")
+        stem = plain.removeprefix("item_")
+        if stem in _BOARDS:
+            mesh = _shield_board(stem).on_the_ground(int(look))
+        elif stem in ARMORS or stem in SHIELDS:
+            from game.render3d.armor_looks import dress_gear
+            slot = "shield" if stem in SHIELDS else "helm" if is_helm(stem) else "armor"
+            mesh = dress_gear(build_model(plain, color, accent), stem, slot, int(look))
+        else:
+            from game.render3d.upgrade_looks import dress
+            mesh = dress(build_model(plain, color, accent), stem, int(look))
+        _MODEL_CACHE[key] = mesh  # type: ignore[index]
+        return mesh
     mesh = None
     try:
         from game.render3d import asset_registry
@@ -4789,7 +4791,23 @@ def build_weapon_in_hand(weapon_key: str, color: Color) -> Mesh:
     return mesh
 
 
-__all__ = ["build_model", "has_model", "build_player_geared", "build_player_parts",
+_DRESSED_CACHE: dict[tuple[str, int, Color], Mesh] = {}
+
+
+def build_dressed_in_hand(weapon_key: str, look: int, color: Color) -> Mesh:
+    """The held weapon with the look of its upgrade (see ``weapon_look``)."""
+    # Looked up now: later modules replace ``build_weapon_in_hand``.
+    mesh = globals()["build_weapon_in_hand"](weapon_key, color)
+    if not look:
+        return mesh
+    key = (str(weapon_key), int(look), tuple(color))
+    if key not in _DRESSED_CACHE:
+        from game.render3d.upgrade_looks import dress
+        _DRESSED_CACHE[key] = dress(mesh, split_upgrade(str(weapon_key))[0], look)
+    return _DRESSED_CACHE[key]
+
+
+__all__ = ["build_model", "has_model", "build_dressed_in_hand", "build_player_geared", "build_player_parts",
            "build_mirror_copy",
            "build_weapon_in_hand", "two_handed_grip_delta",
            "TWO_HANDED_HELD_SCALE", "build_tall_grass", "model_for_entity",

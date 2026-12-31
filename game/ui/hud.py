@@ -14,6 +14,7 @@ from game.core.dew import (
 from game.core.dice_and_rules import ability_mod
 from game.core import amulet, class_talents
 from game.core.talents import prep_level
+from game.data.weights import burden
 from game.data.plants import is_seed
 from game.data.wands import is_wand, recharge_time, wand_lines, wand_summary
 from game.ui.alchemy_panel import draw_alchemy_panel
@@ -24,10 +25,11 @@ from game.core.keybinds import ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS, ke
 from game.core.save_txt import list_slots, save_block_reason
 from game.core.gladiator import (COMBO_DEFS, COMBO_TIMEOUT, unlocked_combos)
 from game.data.abilities import ability_damage_text
+from game.data.jewelry import JEWELRY
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
                             PROFICIENCY_CATEGORIES, PROFICIENCY_MAX,
                             proficiency_rank,
-                            SHIELDS, WEAPONS, curse_level, damage_range_text,
+                            SHIELDS, WEAPONS, curse_level, weapon_damage_text,
                             enchantment_of, gear_curse_visible,
                             armor_value_known, gear_fully_identified, gear_row_blue,
                             gear_visible_upgrade,
@@ -42,10 +44,10 @@ from game.data.item_lore import (item_description,
                                  unknown_potion_description)
 from game.paths import save_dir
 from game.render3d.preview import YAW as AMULET_YAW
-from game.render3d.preview import draw_character_preview, draw_item_preview
+from game.render3d.preview import draw_character_preview, draw_item_preview, face_pose
 from game.ui import theme as T
 from game.ui.inventory_panel import draw_inventory_panel
-from game.ui.item_grid import ItemGrid, item_category
+from game.ui.item_grid import ItemGrid, PagedGrid, item_category
 from game.ui.living_portrait import LivingPortrait
 from game.ui.portraits import class_portrait, portrait_or_badge
 
@@ -249,7 +251,13 @@ class HUD:
         self.inventory_panel = pygame.Rect(0, 0, 0, 0)
         # Separate super ability panel under the backpack, plus the 1-6
         # hold-to-swap selector overlay.
-        self.super_panel = pygame.Rect(0, 0, 0, 0)
+        self.inventory_close_rect = pygame.Rect(0, 0, 0, 0)
+        # (rect, place, index, key) of quiver, quick weapons and quick items;
+        # (rect, item) on the ground; (rect, slot) of places without gear yet.
+        self.inventory_quick: list[tuple] = []
+        self.inventory_ground: list[tuple] = []
+        self.inventory_reserved: list[tuple] = []
+        self.inventory_focus: str | None = None     # the item described on the right
         self.super_slot_rects: list[tuple[pygame.Rect, int]] = []
         self.quick_swap_slot_rects: list[tuple[pygame.Rect, int]] = []
         self.quick_swap_item_rows: list[tuple[pygame.Rect, str]] = []
@@ -265,7 +273,7 @@ class HUD:
         self.inventory_grid_rect = pygame.Rect(0, 0, 0, 0)
         self.inventory_yaw = 0.0
         # The backpack and both halves of the counter scroll by category.
-        self.bag_grid = ItemGrid(5)
+        self.bag_grid = PagedGrid(8, 3, 69)
         self.shop_buy_grid = ItemGrid(5, cell_height=64)
         self.shop_sell_grid = ItemGrid(5, cell_height=64)
         self.shop_hover: tuple[str | None, str] | None = None
@@ -339,6 +347,13 @@ class HUD:
                 return slot
         return None
 
+    def inventory_quick_at(self, pos):
+        """(place, index, key) of a quiver, quick weapon or quick item place."""
+        return next((row[1:] for row in self.inventory_quick if row[0].collidepoint(pos)), None)
+
+    def inventory_ground_at(self, pos):
+        return next((item for rect, item in self.inventory_ground if rect.collidepoint(pos)), None)
+
     def super_slot_at(self, pos):
         for rect, index in self.super_slot_rects:
             if rect.collidepoint(pos):
@@ -393,8 +408,12 @@ class HUD:
         if border is not None:
             pygame.draw.rect(surface, border, rect, 1)
 
-    def _grid_icon(self, surface, kind: str, key: str, player, rect: pygame.Rect) -> None:
-        """Draw only the item icon inside a grid cell (cached 3D preview)."""
+    def _grid_icon(self, surface, kind: str, key: str, player, rect: pygame.Rect,
+                   front: bool = False) -> None:
+        """Draw only the item icon inside a grid cell (cached 3D preview).
+
+        ``front`` turns armour, shields and jewellery towards the viewer.
+        """
         base = player.gear_base(key)
         if kind == "weapon":
             entry = WEAPONS.get(base)
@@ -423,8 +442,12 @@ class HUD:
                     signature = visual_signature(key, player)
                     if signature is not None:
                         coat = signature[0]
-            draw_item_preview(surface, inner, sprite, color,
-                              -0.2 if kind == "helm" else 0.55,
+            pose = -0.2 if kind == "helm" else 0.55
+            if kind in ("armor", "shield"):
+                pose = face_pose(base, 0.22 if front else 0.45)
+            elif base in JEWELRY or base == "amulet":
+                pose = -0.42
+            draw_item_preview(surface, inner, sprite, color, pose,
                               enchant=coat, slant=(kind == "weapon"))
         except Exception:
             pygame.draw.circle(surface, color, inner.center,
@@ -681,15 +704,15 @@ class HUD:
         self.talent_rects = []
         self.talent_badge_rect = self.talent_learn_rect = \
             self.talent_close_rect = pygame.Rect(0, 0, 0, 0)
-        self._draw_viewport_overlays(surface, game, mouse_pos)
-        self._draw_bottom_bar(surface, game, mouse_pos)
+        if not game.show_inventory:             # it covers all of this
+            self._draw_viewport_overlays(surface, game, mouse_pos)
+            self._bottom_bar(surface, game, mouse_pos)
         if game.state == "playing" and getattr(game.player, "is_gladiator", False):
             self._draw_combo_bar(surface, game, mouse_pos)
         if game.debug:
             self._draw_debug(surface, game)
         if game.show_inventory:
             self._draw_inventory(surface, game, mouse_pos)
-            self._draw_super_panel(surface, game, mouse_pos)
         if getattr(game, "quick_swap_slot", None) is not None:
             self._draw_quick_swap(surface, game, mouse_pos)
         if getattr(game, "shop_open", False):
@@ -700,7 +723,7 @@ class HUD:
             self._draw_game_menu(surface, game, mouse_pos)
         if getattr(game, "show_keys", False):
             self._draw_keybinds(surface, game, mouse_pos)
-        if game.toast_timer > 0 and game.toast_text:
+        if game.toast_timer > 0 and game.toast_text and not game.show_inventory:
             self._draw_toast(surface, game)
         if game.popup is not None:
             self._draw_popup(surface, game, mouse_pos)
@@ -972,6 +995,8 @@ class HUD:
     def _talent_chips(player) -> list[tuple[str, tuple[int, int, int]]]:
         """Shield points, preparation and momentum beside the status effects."""
         chips = []
+        if burden(player):
+            chips.append(("Túlterhelve", (236, 110, 84)))
         if getattr(player, "barrier", 0.0) >= 1.0:
             chips.append((f"Pajzspont {int(player.barrier)}", (150, 206, 240)))
         level = prep_level(player)
@@ -988,6 +1013,38 @@ class HUD:
         return chips
 
     # ------------------------------------------------------------------
+    #: The running game sets it: an unchanged bar is drawn 20 times a second.
+    keep_bar = False
+    _bar_kept: tuple | None = None
+    _BAR_LISTS = ("slot_rects", "super_slot_rects", "quick_swap_slot_rects", "top_buttons", "combo_rects",
+                  "kensai_slots")
+
+    def _bottom_bar(self, surface, game, mouse_pos) -> None:
+        """The bar below the view: drawn afresh, or the picture of a moment ago."""
+        player, area = game.player, pygame.Rect(0, VIEW_H, LOGICAL_W, HUD_H)
+        if not self.keep_bar or mouse_pos[1] >= VIEW_H - 4 or game.state != "playing":
+            self._bar_kept = None               # under the mouse it must answer at once
+            self._draw_bottom_bar(surface, game, mouse_pos)
+            return
+        state = (id(game.level), player.hp, player.max_hp, player.level, player.weapon_key,
+                 player.usable_talent_points(), surface.get_size())
+        kept = self._bar_kept
+        # A frame that is slow already leaves the bar to the next one.
+        due = kept is None or kept[0] != state or kept[1] <= (-6 if game.renderer.heavy else 0)
+        if due:
+            before = {name: len(getattr(self, name)) for name in self._BAR_LISTS}
+            self._draw_bottom_bar(surface, game, mouse_pos)
+            made = {name: getattr(self, name)[count:] for name, count in before.items()}
+            picture = kept[2] if kept is not None and kept[2].get_size() == area.size else surface.subsurface(area).copy()
+            picture.blit(surface, (0, 0), area)
+            self._bar_kept = [state, 2, picture, made, self.talent_badge_rect]
+            return
+        kept[1] -= 1
+        surface.blit(kept[2], area.topleft)
+        for name, rows in kept[3].items():
+            getattr(self, name).extend(rows)
+        self.talent_badge_rect = kept[4]
+
     def _draw_bottom_bar(self, surface, game, mouse_pos) -> None:
         player = game.player
         T.stone_background(surface, (0, VIEW_H, LOGICAL_W, HUD_H), T.PANEL)
@@ -1461,42 +1518,6 @@ class HUD:
     def _draw_inventory(self, surface, game, mouse_pos) -> None:
         draw_inventory_panel(self, surface, game, mouse_pos)
 
-    def _draw_super_panel(self, surface, game, mouse_pos) -> None:
-        """Separate super ability panel below the backpack.
-
-        Clicking a slot selects it; clicking a second slot swaps the two
-        abilities, so the player can arrange the three superpowers freely.
-        """
-        player = game.player
-        panel = pygame.Rect(226, 668, 828, 46)
-        self.super_panel = panel
-        T.panel(surface, panel, (24, 20, 17), T.GOLD_DIM, 2)
-        T.text(surface, "SZUPERKÉPESSÉGEK", (panel.x + 12, panel.y + 5), 12,
-               T.GOLD, bold=True)
-        selected = getattr(game, "super_slot_selected", None)
-        x = panel.x + 156
-        for index, key in enumerate(player.super_slots[:4]):
-            ability = player.abilities.get(key)
-            rect = pygame.Rect(x, panel.y + 6, 116, 34)
-            hover = rect.collidepoint(mouse_pos)
-            active = selected == index
-            T.panel(surface, rect, (54, 42, 28) if active else
-                    ((40, 34, 26) if hover else (30, 26, 21)),
-                    T.GOLD_BRIGHT if active or hover else T.GOLD_DIM, 1)
-            if ability is not None:
-                self._draw_icon(surface, key, pygame.Rect(rect.x + 3, rect.y + 4, 26, 26),
-                                True, ability.icon)
-                T.text(surface, ability.name[:14], (rect.x + 37, rect.y + 10), 10,
-                       T.PARCHMENT)
-            x += 122
-        hint = ("Válassz két helyet a cseréhez" if selected is None
-                else f"{selected + 1}. hely kiválasztva")
-        T.text(surface, hint, (panel.right - 12, panel.y + 14), 10,
-               T.PARCHMENT_DIM, align="right")
-        for index, _key in enumerate(player.super_slots[:4]):
-            self.super_slot_rects.append((pygame.Rect(panel.x + 156 + index * 122,
-                                                      panel.y + 6, 116, 34), index))
-
     def _draw_quick_swap(self, surface, game, mouse_pos) -> None:
         """1-6 hold selector: replace one quick slot with a backpack item."""
         player = game.player
@@ -1875,7 +1896,7 @@ class HUD:
             else:
                 hit = entry.hit_bonus + upgrade - curse
                 thac0 = max(1, player.thac0 - player.proficiency_thac0_bonus(key) - hit)
-                stat_line = (f"THAC0 {thac0} · {damage_range_text(entry.dice, upgrade, curse=curse)} · "
+                stat_line = (f"THAC0 {thac0} · {weapon_damage_text(entry, upgrade, curse)} · "
                              f"támadás {hit:+d} · "
                              f"hatótáv {max(1.0, entry.reach - min(0.2, 0.1 * curse)):.1f}")
                 if owned:
@@ -2106,7 +2127,7 @@ class HUD:
                               f"{recharge_time(key):.2f} mp")
                 elif kind == "weapon":
                     weapon = WEAPONS[base]
-                    detail = (f"{damage_range_text(weapon.dice, level, curse=curse)} · "
+                    detail = (f"{weapon_damage_text(weapon, level, curse)} · "
                               f"támadás +{weapon.hit_bonus + level - curse}")
                 else:
                     entry = (ARMORS if kind in ("armor", "helm") else SHIELDS)[base]
@@ -2182,7 +2203,7 @@ class HUD:
             level = max(upgrade, curse)
             if kind == "weapon":
                 entry = WEAPONS[base]
-                detail = (f"{damage_range_text(entry.dice, upgrade, curse=curse)} · "
+                detail = (f"{weapon_damage_text(entry, upgrade, curse)} · "
                           f"támadás +{entry.hit_bonus + upgrade - curse}")
             else:
                 entry = (ARMORS if kind in ("armor", "helm") else SHIELDS)[base]

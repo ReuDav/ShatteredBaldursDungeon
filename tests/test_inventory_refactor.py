@@ -74,7 +74,7 @@ class TestInventoryRefactor(unittest.TestCase):
         self.assertGreater(hud.inventory_model_rect.width, 100)
         self.assertGreater(hud.inventory_model_rect.height, 100)
         for rect, _kind, _key, _name in hud.inventory_rows:
-            self.assertGreaterEqual(rect.x, hud.inventory_panel.x + 24 + 300)
+            self.assertGreaterEqual(rect.x, hud.inventory_panel.centerx)
         self.assertEqual(SLOT_DISPLAY_NAMES["shield"], "Pajzs / bal kéz")
 
     def test_hero_stage_drag_rotates_the_model(self):
@@ -173,6 +173,7 @@ class TestInventoryRefactor(unittest.TestCase):
 
     def test_category_tabs_filter_the_backpack(self):
         self.game.player.add_item("plate", 1)
+        self.game.player.add_item("dagger", 1)
         self.game.player.add_item("heal_potion", 1)
         self.game.draw()
         tabs = {category: rect for rect, category in self.game.hud.bag_grid.tabs}
@@ -198,7 +199,9 @@ class TestInventoryRefactor(unittest.TestCase):
         self.assertEqual(self.game.player.armor_key, "plate")
 
     def test_closing_inventory_clears_any_pointer_drag(self):
-        row_rect, _kind = _row(self.game, "cloth")
+        self.game.player.add_item("plate", 1)
+        self.game.draw()
+        row_rect, _kind = _row(self.game, "plate")
         self.game._inventory_pointer_down(row_rect.center, 1)
         self.assertIsNotNone(self.game._inv_ptr)
         self.game._on_key(pygame.K_ESCAPE)

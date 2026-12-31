@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 
 from game.config import TILE
-from game.core import amulet
+from game.core import amulet, jewels
 from game.core.dice_and_rules import BASE_AC, STAT_KEYS
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.player import Player
@@ -62,7 +62,12 @@ from game.data.items import (
     with_curse,
     with_tag,
 )
+from game.data.jewelry import FIELDS, slot_fits
 from game.paths import save_dir
+
+#: Optional lines for worn jewellery -> player field, and field -> slot.
+JEWEL_LINES = {slot.upper(): name for slot, name in FIELDS.items()}
+JEWEL_SLOTS = {name: slot for slot, name in FIELDS.items()}
 
 #: Version of the line oriented payload (unchanged, so the parser stays the
 #: same for in-memory round trips).
@@ -352,6 +357,7 @@ class SaveData:
     talent_bonus: dict[int, int] = field(default_factory=dict)
     demon_spawners: tuple[int, ...] = ()
     ascent: str = ""
+    jewels: dict[str, str] = field(default_factory=dict)
     ration_stock: int = 0
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
@@ -453,6 +459,9 @@ def serialize_game(game) -> str:
         # Only once a demon spawner has fallen: the floors it hung on.
         *(["DEMON_SPAWNERS=" + ",".join(str(int(floor)) for floor in sorted(fallen))]
           if (fallen := getattr(player, "spawners_destroyed", None)) else []),
+        # Only what is worn.
+        *(f"{line}={worn}" for line, field in JEWEL_LINES.items()
+          if (worn := getattr(player, field, None))),
         # Only while the amulet is being carried up.
         *([f"ASCENT={player.ascent.to_text()}"] if getattr(player, "ascent", None) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
@@ -1092,6 +1101,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         demon_spawners=tuple(sorted({int(chunk) for chunk in raw.get("DEMON_SPAWNERS", "").split(",")
                                      if chunk.strip().isdigit() and 21 <= int(chunk) <= 25})),
         ascent=raw.get("ASCENT", ""),
+        jewels={field: raw[line].strip() for line, field in JEWEL_LINES.items() if raw.get(line)},
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1134,7 +1144,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", *JEWEL_LINES, "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1256,6 +1266,11 @@ def apply_save(game, data: SaveData) -> None:
         if key and enchantment_of(key) is not None
     }
     player.inventory = dict(data.items)
+    for name, slot in JEWEL_SLOTS.items():
+        key = (getattr(data, "jewels", None) or {}).get(name)
+        setattr(player, name, key if slot_fits(slot, key) else None)
+    player.jewel_hp = jewels.total(player, "hp")        # already part of the saved life
+    jewels.settle(player)
     # The reusable Dew Vial is always carried (older saves predate it).
     player.inventory.setdefault("dew_vial", 1)
     if player.item_count("ankh") <= 0:

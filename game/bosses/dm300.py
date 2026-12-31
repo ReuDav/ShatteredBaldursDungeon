@@ -188,7 +188,7 @@ class DM300(Boss):
             sprite="dm300",
             max_hp=max_hp,
             ac=0,
-            thac0=20,
+            thac0=16,
             dice=Dice(2, 6, 13),              # 15-25 melee damage
             reach=2.1,
             windup=0.55,

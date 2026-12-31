@@ -30,6 +30,7 @@ from game.data.items import (CONSUMABLES, PROFICIENCY_CATEGORIES,  # noqa: E402
                              item_visual, proficiency_category,
                              proficiency_rank)
 from game.data.zones import zone_for  # noqa: E402
+from game.data.items import WEAPONS, upgrade_damage
 from game.game import Game  # noqa: E402
 from game.render3d.models import build_model  # noqa: E402
 
@@ -304,7 +305,7 @@ class TestKensai(unittest.TestCase):
                     + player.damage_bonus())
         self.assertEqual(5000 - target.hp, expected)
         # Sanity: the dagger +3 band's upper limit is used, not a random roll.
-        self.assertGreaterEqual(expected, 8)
+        self.assertEqual(expected, 5 + upgrade_damage(WEAPONS["dagger"], 3) + player.damage_bonus())
 
     def test_kai_uses_max_while_normal_hits_roll(self):
         level, player, engine = fresh_engine()

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import random
 import zlib
 
 from game.core.dice_and_rules import (
     BASE_AC,
+    BEST_AC,
     Dice,
     DiceRoller,
     LEVEL_XP,
@@ -15,11 +17,12 @@ from game.core.dice_and_rules import (
     dex_ac_bonus,
     effective_ac,
     level_for_xp,
+    soften_ac,
     xp_to_next_level,
 )
 from game.core.entities import AttackStyle, Entity
 from game.core.gladiator import COMBO_TIMEOUT
-from game.core import class_talents
+from game.core import class_talents, jewels
 from game.core.talent_state import TalentState
 from game.data.abilities import abilities_for_class
 from game.data.classes import DEFAULT_CLASS, SUBCLASSES, base_class_key, hero_class
@@ -29,6 +32,7 @@ from game.data.talents import (SUBCLASS_TIER, TALENTS, TIER_LEVELS, ability_at_r
 from game.data.items import (
     ARMORS,
     CONSUMABLES,
+    DEX_LIMIT,
     MAX_UPGRADE,
     NO_ARMOR,
     POTION_KEYS,
@@ -39,6 +43,7 @@ from game.data.items import (
     proficiency_rank,
     SCROLL_KEYS,
     SHIELDS,
+    SHIELD_DRAG,
     STARTER_INVENTORY,
     STARTER_WEAPONS,
     UNARMED,
@@ -55,12 +60,16 @@ from game.data.items import (
     proficiency_bonuses,
     proficiency_category,
     split_upgrade,
+    swing_weight,
     thrown_durability,
+    upgrade_damage,
     upgraded_key,
     weapon_is_two_handed,
     with_curse,
     with_enchantment,
 )
+from game.data import weights
+from game.data.jewelry import JEWELRY
 from game.data.spd_parity import GEAR_ID_MAX_STEPS, GEAR_ID_MIN_STEPS
 
 
@@ -169,6 +178,11 @@ class Player(Entity):
         self.proficiency_points = 0
         self.weapon_proficiency: dict[str, int] = {}
         self.proficiency_pending = False
+        # Worn jewellery and the life it lends (see game.core.jewels).
+        self.ring_key_1: str | None = None
+        self.ring_key_2: str | None = None
+        self.necklace_key: str | None = None
+        self.jewel_hp = 0
         self.weapons = list(chosen.weapons) or list(STARTER_WEAPONS)
         self.weapon_key = chosen.weapon
         self.armor_key = chosen.armor
@@ -361,7 +375,8 @@ class Player(Entity):
         if self.shield is not None:
             missing = max(0, self.shield_str_req() - self.strength)
             shield_mod += min(3, missing)
-        dex_bonus = dex_ac_bonus(self.stats["DEX"])
+        dex_bonus = min(dex_ac_bonus(self.stats["DEX"]),
+                        DEX_LIMIT.get(self.gear_base(self.armor_key), 99))
         status_mod = self.statuses.ac_mod
         # The Tempered enchantment is passive: worn armour and a held shield
         # each grant one extra point of protection (descending AC).
@@ -381,6 +396,7 @@ class Player(Entity):
             "status": status_mod,
             "misc": self.misc_ac + enchant_mod - class_talents.armour_bonus(self),
             "gear": self.gear_bonus_total("ac"),
+            "jewel": jewels.total(self, "ac"),
             "proficiency": -self.proficiency_defense(),
         }
 
@@ -418,7 +434,7 @@ class Player(Entity):
             base = max(base, 2.0)       # the greater speed counts, no product
         if self.t.wall > 0.0:
             base *= 0.6
-        return base * (1.0 + self.t.hunt)
+        return base * (1.0 + self.t.hunt) * weights.speed_share(self)
 
     def take_damage(self, amount: int) -> int:
         """Viewer mode: the hero never loses HP, whatever the source."""
@@ -565,7 +581,8 @@ class Player(Entity):
         if self.godmode:
             return self.alive and not self.statuses.stunned
         return (self.alive and not self.statuses.stunned
-                and not self.stamina_exhausted and self.stamina > 0.5)
+                and not self.stamina_exhausted and self.stamina > 0.5
+                and not weights.burden(self))
 
     def tick_stamina(self, dt: float, sprinting: bool = False) -> None:
         """Drain while sprinting, refill while the hero is not running."""
@@ -592,7 +609,7 @@ class Player(Entity):
         if self.stamina_delay > 0.0:
             return
         self.stamina = min(self.max_stamina,
-                           self.stamina + self.STAMINA_REGEN * dt)
+                           self.stamina + self.STAMINA_REGEN * jewels.share(self, "stamina") * dt)
         if self.stamina >= min(self.max_stamina, self.STAMINA_RECOVER):
             self.stamina_exhausted = False
 
@@ -613,15 +630,22 @@ class Player(Entity):
 
     @property
     def ac_eff(self) -> int:
+        """Armour class in play: below zero more armour helps less and less."""
+        if self.is_kensai:              # his skill, not armour, protects him
+            return max(BEST_AC, self.ac_raw)
+        return soften_ac(self.ac_raw)
+
+    @property
+    def ac_raw(self) -> int:
         # A Kensai wears no armour and no helmet: his AC is 0, and only his
         # own talents improve it.
         if self.is_kensai:
-            return -class_talents.armour_bonus(self)
+            return -class_talents.armour_bonus(self) + jewels.total(self, "ac")
         parts = self.ac_parts()
         return effective_ac(
             parts["base"],
             parts["armor"] + parts["helm"] + parts["shield"]
-            + parts["misc"] + parts["gear"] + parts.get("proficiency", 0),
+            + parts["misc"] + parts["gear"] + parts["jewel"] + parts.get("proficiency", 0),
             -parts["dex"],
             parts["status"],
         )
@@ -638,6 +662,10 @@ class Player(Entity):
         )
         if parts.get("gear"):
             text += f" {parts['gear']:+d} összhang"
+        if parts.get("jewel"):
+            text += f" {parts['jewel']:+d} ékszer"
+        if self.ac_eff != self.ac_raw:
+            text += f" (nyers {self.ac_raw}, 0 alatt minden második pont számít)"
         return text
 
     # ------------------------------------------------------ Kensai proficiency
@@ -722,6 +750,8 @@ class Player(Entity):
         if curse:
             name += f" (átkozott -{curse})"
         pace = 1.0 - 0.05 * self.talent("quick_hands")
+        if not weapon.ranged and self.active_shield_key:
+            pace *= SHIELD_DRAG.get(self.gear_base(self.active_shield_key), 1.0)
         return AttackStyle(
             name=name,
             dice=self.upgraded_dice(),
@@ -736,6 +766,7 @@ class Player(Entity):
             damage_type=weapon.damage_type,
             status_key=weapon.status_key,
             color=weapon.color,
+            hit_counted=True,
         )
 
     # ------------------------------------------------------- weapon upgrades
@@ -755,7 +786,7 @@ class Player(Entity):
         if not bonus and not curse:
             return weapon.dice
         return Dice(weapon.dice.count, weapon.dice.sides,
-                    weapon.dice.bonus + bonus - curse)
+                    weapon.dice.bonus + upgrade_damage(weapon, bonus) - curse)
 
     def upgrade_weapon(self, key: str) -> int:
         """Raise one weapon copy by a level, keeping it a separate item."""
@@ -943,14 +974,16 @@ class Player(Entity):
                 self.statuses.hit_bonus + self.weapon.hit_bonus
                 + self.weapon_upgrade() - self.weapon_curse()
                 + self.weapon_strength_penalty()
-                + self.gear_bonus_total("hit")
+                + self.gear_bonus_total("hit") + jewels.total(self, "hit")
                 + self.proficiency_hit_bonus())
 
     def damage_bonus(self) -> int:
         enchant = enchantment_of(self.weapon_key)
         tempered = 1 if enchant is not None and enchant.key == "tempered" else 0
-        return (ability_mod(self.strength) + self.statuses.damage_bonus
-                + self.gear_bonus_total("damage") + tempered)
+        personal = (ability_mod(self.strength) + self.statuses.damage_bonus
+                    + jewels.total(self, "damage") + tempered)
+        return (math.floor(personal * swing_weight(self.weapon) + 0.5)
+                + self.gear_bonus_total("damage"))
 
     def crit_multiplier(self, base: int = 2) -> int:
         """Critical hits scale with raw strength (STR 18 -> x3)."""
@@ -1038,6 +1071,8 @@ class Player(Entity):
             if key in self.weapons and key != self.weapon_key:
                 self.weapons.remove(key)
                 self.weapon_upgrades.pop(key, None)
+        if key in JEWELRY:
+            jewels.settle(self)
         return True
 
     # ----------------------------------------------------------------- hunger
@@ -1081,7 +1116,7 @@ class Player(Entity):
             return 0
         if dt <= 0:
             return 0
-        self.hunger += dt
+        self.hunger += dt * jewels.share(self, "hunger")
         state = self.hunger_state
         damage = 0
         if state == "starving":
@@ -1093,7 +1128,7 @@ class Player(Entity):
                 self.starving_interval = random.uniform(*self.STARVING_DAMAGE_INTERVAL)
             return damage
         self.starving_timer = 0.0
-        self.regen_timer += dt
+        self.regen_timer += dt * jewels.share(self, "regen")
         window = self.SATIATED_REGEN if state == "satiated" else self.HUNGRY_REGEN
         while self.regen_timer >= self.regen_interval:
                 self.regen_timer -= self.regen_interval
@@ -1451,6 +1486,8 @@ class Player(Entity):
         if self.last_equip_error:
             return ""
         base, _level = split_upgrade(key)
+        if key in JEWELRY:
+            return key if jewels.put_on(self, key) else ""
         if base in WEAPONS:
             if key not in self.weapons:
                 self.weapons.append(key)
@@ -1676,7 +1713,7 @@ class Player(Entity):
             return
         lost, base = self.level - level, hero_class(self.hero_class)
         # Nobody remembers the single rolls: life shrinks in proportion.
-        grown = max(0, self.max_hp - base.max_hp)
+        grown = max(0, self.max_hp - self.jewel_hp - base.max_hp)
         self.max_hp -= round(grown * lost / (self.level - 1))
         self.hp = min(self.hp, self.max_hp)
         self.max_stamina -= self.STAMINA_PER_LEVEL * lost

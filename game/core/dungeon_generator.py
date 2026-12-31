@@ -22,6 +22,7 @@ from game.core.world import (
 )
 from game.data.bestiary import make_monster, maybe_rare_variant
 from game.data import spd_parity as parity
+from game.data.jewelry import CHEST_CHANCE, JEWELRY
 from game.data.items import (
     FOOD_KEYS, GEAR_POOLS, POTION_KEYS, ROLL_SCROLL_KEYS, SCROLL_KEYS, SHIELDS,
     WEAPONS, ARMORS, weighted_food_key, weighted_potion_key, weighted_scroll_key,
@@ -343,6 +344,7 @@ class DungeonGenerator:
         self._settle_keys_and_altars(level, floor)
         self._place_secret_rooms(level, floor)
         self._balance_loot(level, floor)
+        self._hide_jewels(level, floor)
         self._secure_needs(level, floor)
         self._finalize_telemetry(level, zone, floor)
         self._hang_demon_spawner(level)
@@ -5582,6 +5584,33 @@ class DungeonGenerator:
         level.next_uid += 1
         level.entities.append(monster)
 
+    def _hide_jewels(self, level: Level, floor: int) -> None:
+        """A ring or necklace in one chest of every region, rarely in others.
+
+        Runs last and on its own random stream: no other thing on the floor
+        moves because of it.
+        """
+        rng = random.Random(derive_seed(self.seed, floor) ^ 0x6E3B17)
+        chests = [chest for chest in level.chests if not chest.diamond_locked]
+        for chest in chests:
+            if rng.random() < CHEST_CHANCE:
+                chest.loot.append(rng.choice(sorted(JEWELRY)))
+        region = (floor - 1) // 5
+        pick = random.Random(derive_seed(self.seed, 700 + region)).randrange(1, 5)
+        if floor != region * 5 + pick:
+            return
+        key = rng.choice(sorted(JEWELRY))
+        if chests:
+            rng.choice(chests).loot.append(key)
+            return
+        for _ in range(60):                 # a floor without a single chest
+            room = rng.choice(level.rooms)
+            tx, ty = rng.randrange(room.x, room.x + room.w), rng.randrange(room.y, room.y + room.h)
+            x, y = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+            if level.tile(tx, ty) == FLOOR and level.can_stand(x, y, 11) and room is not level.shop_room:
+                level.drop_item(key, "consumable", x, y)
+                return
+
     def _chest_loot(self, level: Level, rng: random.Random,
                     items: tuple[int, int], *, food: float | None = None,
                     scroll: float | None = None) -> list[str]:
@@ -6169,6 +6198,8 @@ class DungeonGenerator:
         wand_rng = random.Random(derive_seed(level.seed + 7340612, level.floor))
         if len(keys) > 1 and wand_rng.random() < SHOP_CHANCE:
             keys = [keys[0], roll_wand(wand_rng, 0), *keys[1:]][:len(edge_tiles)]
+        if len(keys) > 6:                   # one piece of jewellery on the last pedestal
+            keys[-1] = random.Random(derive_seed(level.seed + 4490177, level.floor)).choice(sorted(JEWELRY))
         stock: list[dict] = []
         for key, (tx, ty) in zip(keys, edge_tiles):
             if (key in SHOP_FORBIDDEN_KEYS or is_cursed(key)

@@ -16,7 +16,7 @@ from game.core.dice_and_rules import ability_mod
 from game.data.item_lore import (class_restriction_text, item_description,
                                  unknown_potion_description)
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
-                             curse_level, damage_range_text, dice_range,
+                             curse_level, weapon_damage_text,
                              armor_value_known, gear_fully_identified, visible_enchantment, is_helm,
                              is_potion, is_scroll, item_display_color,
                              item_display_name, split_upgrade, thrown_durability)
@@ -66,10 +66,10 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         else:
             thac0 = 20 - hit
             strength = 10
-        low, high = dice_range(entry.dice, upgrade, curse)
         stats.append(f"THAC0: {thac0} (alacsonyabb a jobb)")
-        stats.append(f"{damage_range_text(entry.dice, upgrade, curse=curse)}")
+        stats.append(f"{weapon_damage_text(entry, upgrade, curse)}")
         stats.append(f"Támadás bónusz: {hit:+d} · hatótáv: {entry.reach:.1f} csempe")
+        stats.append(f"Támadási sebesség: {1.0 / entry.cooldown:.1f} ütés/mp".replace(".", ","))
         req = int(getattr(entry, "str_req", 0))
         if req:
             gap = max(0, req - int(strength))

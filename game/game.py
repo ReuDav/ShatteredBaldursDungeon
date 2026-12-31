@@ -28,7 +28,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, amulet, class_talents, demon_spawner, plants, talents, wands
+from game.core import alchemy, amulet, class_talents, demon_spawner, jewels, plants, talents, wands
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -48,20 +48,24 @@ from game.data.items import (
     ARMORS, CONSUMABLES, MAX_UPGRADE, POTION_KEYS, PROFICIENCY_NAMES,
     PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
     SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
-    is_thrown_weapon,
+    is_potion, is_thrown_weapon,
     gear_curse_visible, gear_row_blue, visible_key, with_curse,
     item_base_name, item_buy_price, item_category, item_display_name,
     item_is_equipment, item_name, item_sell_price, split_upgrade, upgraded_key,
     weapon_is_two_handed,
 )
+from game.data import weights
+from game.data.jewelry import FIELDS, JEWELRY
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
 from game.render3d.hero_death import HeroDeath
 from game.render3d.camera import DEFAULT_DISTANCE, LOOKAHEAD_MAX
+from game.render3d.gpu_painter import GpuPainter
 from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD, boss_bar_engaged
-from game.ui.inventory_panel import (SLOT_DISPLAY_NAMES, equipment_slot_kind,
-                                     equipped_key_for_slot, slot_allows_item)
+from game.ui.inventory_panel import (GROUND_AREA, RESERVED_SLOTS, SLOT_DISPLAY_NAMES,
+                                     equipment_slot_kind, equipped_key_for_slot, fits_slot,
+                                     quick_weapons, quiver, slot_allows_item)
 from game.ui.item_examiner import ItemExaminer, examine_kind
 from game.ui.main_menu import MainMenu, MainMenuExitMode
 from game.ui.minimap import Minimap
@@ -118,6 +122,7 @@ class FramePacer:
 
 
 #: The run is over: only the end screen's buttons listen.
+RINGS = ("ring_1", "ring_2")
 ENDED = ("dead", "victory", "escaped", "crowned")
 
 
@@ -132,6 +137,7 @@ class Game:
         gc.set_threshold(100_000, 30, 30)
         pygame.init()
         self._present_pool = None
+        self._scaling, self._spare_canvas = None, None
         # The run does not exist yet, but property setters used while the
         # settings load (camera_mode in "free") already look at the hero.
         self.player = None
@@ -386,6 +392,7 @@ class Game:
         value = bool(value)
         if value == self.fullscreen:
             return
+        self._finish_scaling()
         if value:
             try:
                 w, h = self.screen.get_size()
@@ -471,6 +478,7 @@ class Game:
         width = max(640, int(width or 0))
         height = max(400, int(height or 0))
         if self.screen.get_size() != (width, height):
+            self._finish_scaling()
             self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
         self._configure_viewport()
 
@@ -774,6 +782,7 @@ class Game:
         self.show_covers = True
         frames = 0
         pacer = FramePacer(FPS)
+        self.go_live()
         while self.running:
             dt_ms = pacer.wait()
             frame_started = time.perf_counter()
@@ -788,9 +797,9 @@ class Game:
                 break
             self.update(dt)
             self.draw()
-            self.present()
-            pygame.display.flip()
+            self.show_frame()
             frame_ms = (time.perf_counter() - frame_started) * 1000.0
+            self.renderer.load.note(frame_ms)
             self._frame_samples[self._frame_cursor] = frame_ms
             self._frame_cursor = (self._frame_cursor + 1) % len(self._frame_samples)
             self._frame_sample_count += 1
@@ -801,9 +810,19 @@ class Game:
                 break
         self._teardown_after_run()
 
+    def go_live(self) -> None:
+        """Savings that only a running game needs (tools and tests draw plainly)."""
+        self.hud.keep_bar = True
+        if self.renderer.gpu is None:
+            self.renderer.gpu = GpuPainter.create()
+
     def _teardown_after_run(self) -> None:
         """Stop pooled audio/render resources; skip disk flush on menu exit."""
         self.running = False
+        self._finish_scaling()
+        if self.renderer.gpu is not None:
+            self.renderer.gpu.close()
+            self.renderer.gpu = None
         self.audio.shutdown()
         if self._present_pool is not None:
             self._present_pool.shutdown()
@@ -891,7 +910,9 @@ class Game:
                     and event.type == pygame.MOUSEBUTTONDOWN:
                 self.ending.press()
                 continue
-            if event.type == pygame.QUIT:
+            if event.type in (pygame.QUIT, pygame.WINDOWCLOSE):
+                # The painter keeps a hidden window of its own, so closing the
+                # visible one may come as WINDOWCLOSE alone.
                 # The OS close button never quits instantly: it opens the
                 # Cancel / Save / Exit confirmation instead (menu or dungeon).
                 self.request_quit()
@@ -916,7 +937,7 @@ class Game:
                 # The minimap owns every pointer gesture over its panel:
                 # buttons, zoom wheel, pan drag, resize grip and click-travel.
                 if (self.mode == "playing" and self.level is not None
-                        and event.button in (1, 2, 3)
+                        and not self.show_inventory and event.button in (1, 2, 3)
                         and self.minimap.rect.collidepoint(self._mouse_logical())):
                     if self._minimap_mouse_down(self._mouse_logical(), event.button):
                         continue
@@ -1005,7 +1026,7 @@ class Game:
             return
         if self.mode == "playing" and self.level is not None:
             pos = self._mouse_logical()
-            if self.minimap.rect.collidepoint(pos):
+            if not self.show_inventory and self.minimap.rect.collidepoint(pos):
                 if self.minimap.handle_wheel(pos, 1 if direction > 0 else -1,
                                              player=self.player):
                     self.persist_settings()
@@ -1794,8 +1815,7 @@ class Game:
                     self.super_slot_selected = None
                     self.notify("Szuperképesség-helyek kicserélve")
                 return
-            rect = self.hud.inventory_panel
-            if not rect.collidepoint(pos) and not self.hud.super_panel.collidepoint(pos):
+            if self.hud.inventory_close_rect.collidepoint(pos):
                 self.show_inventory = False
                 self.super_slot_selected = None
                 self._inv_ptr = None
@@ -1816,6 +1836,8 @@ class Game:
                     self.examine_item(examine_kind(slot_key), slot_key)
                 else:
                     self.notify(f"{SLOT_DISPLAY_NAMES.get(slot, slot)}: üres hely.")
+                return
+            if self._click_inventory_place(pos, button):
                 return
             row = self.hud.inventory_row_at(pos)
             if row:
@@ -2506,15 +2528,21 @@ class Game:
             }
             return True
         row = hud.inventory_row_at(pos)
-        if row is not None:
-            kind, key = row
-            self._inv_ptr = {
-                "button": button, "origin": pos, "pos": pos,
-                "mode": "pending", "source": "grid", "slot": None,
-                "kind": kind, "key": key,
-            }
-            return True
-        return False
+        source, kind, key, item = "grid", *(row or (None, None)), None
+        if row is None:
+            place, item = hud.inventory_quick_at(pos), hud.inventory_ground_at(pos)
+            if item is not None:
+                source, key = "ground", item.key
+            elif place is not None and place[2] and self.player.item_count(place[2]) > 0:
+                source, key = place[0], place[2]
+        if key is None:
+            return False
+        self._inv_ptr = {
+            "button": button, "origin": pos, "pos": pos,
+            "mode": "pending", "source": source, "slot": None,
+            "kind": kind or examine_kind(key), "key": key, "item": item,
+        }
+        return True
 
     def _inventory_pointer_move(self, pos) -> None:
         ptr = self._inv_ptr
@@ -2539,17 +2567,119 @@ class Game:
         if mode == "rotate":
             return
         if mode == "item":
-            if ptr.get("source") == "grid":
-                slot = self.hud.inventory_slot_at(pos)
-                if slot is not None:
-                    self._inventory_drop_on_slot(slot, ptr.get("kind"),
-                                                 ptr.get("key"))
-            elif ptr.get("source") == "slot":
-                if self.hud.inventory_grid_rect.collidepoint(pos):
-                    self._inventory_unequip_slot(ptr.get("slot"))
+            self._inventory_drop(ptr, pos)
             return
         # A press that never moved is a normal inventory click.
         self._on_click(pos, button)
+
+    # -- one handler for every "from here to there" of the inventory ------
+    GROUND_REACH = 2.0
+
+    def items_at_feet(self) -> list:
+        """Loose things within two tiles, the nearest first."""
+        if self.level is None or self.player is None:
+            return []
+        reach, near = self.GROUND_REACH * TILE, []
+        for item in self.level.items:
+            gap = math.hypot(item.x - self.player.x, item.y - self.player.y)
+            if gap <= reach and item.key != amulet.KEY \
+                    and self.level.has_los((self.player.x, self.player.y), (item.x, item.y)):
+                near.append((gap, len(near), item))
+        return [item for _gap, _tie, item in sorted(near)[:8]]
+
+    def inventory_figure_takes(self, key: str) -> bool:
+        """Can this be put on, eaten or drunk by dropping it on the hero?"""
+        if equipment_slot_kind(key):
+            return not self.player.equip_block_reason(key)
+        return is_potion(key) or getattr(CONSUMABLES.get(key), "kind", "") == "food"
+
+    @staticmethod
+    def quick_item_takes(key: str) -> bool:
+        return split_upgrade(key)[0] in CONSUMABLES and key not in JEWELRY and key != amulet.KEY
+
+    def _inventory_drop(self, ptr: dict, pos) -> None:
+        """Let go of a dragged item: find out what lies under the cursor."""
+        hud, key, source = self.hud, ptr["key"], ptr["source"]
+        slot, place = hud.inventory_slot_at(pos), hud.inventory_quick_at(pos)
+        reserved = next((name for rect, name in hud.inventory_reserved if rect.collidepoint(pos)), None)
+        if source == "slot":
+            if slot is not None and slot != ptr["slot"]:
+                if slot in RINGS and ptr["slot"] in RINGS:
+                    jewels.swap_rings(self.player)
+                    self._sfx("item_pickup", 0.6)
+                else:
+                    self._inventory_refuse(slot, key)
+            elif hud.inventory_grid_rect.collidepoint(pos):
+                self._inventory_unequip_slot(ptr["slot"])
+            elif GROUND_AREA.collidepoint(pos):
+                self._drop_item(examine_kind(key), key)
+            return
+        to_ground = GROUND_AREA.collidepoint(pos)
+        if source == "ground":
+            if to_ground or ptr["item"] not in self.level.items:
+                return
+            if not self._pickup_item(ptr["item"], allow_dropped=True):
+                return
+        if slot is not None:
+            self._inventory_drop_on_slot(slot, ptr.get("kind"), key)
+        elif reserved is not None:
+            self.notify(f"{RESERVED_SLOTS[reserved]}: ilyen felszerelés még nincs.")
+        elif place is not None:
+            self._inventory_drop_on_quick(place, key)
+        elif hud.inventory_model_rect.collidepoint(pos):
+            if equipment_slot_kind(key):
+                self._equip_from_backpack(key)
+            elif self.inventory_figure_takes(key):
+                self._use_item(key)
+            else:
+                self.notify(f"{item_display_name(key, self.player)}: ezt nem lehet felvenni.")
+        elif to_ground:
+            self._drop_item(examine_kind(key), key)
+
+    def _inventory_drop_on_quick(self, place, key: str) -> None:
+        name, index, _there = place
+        player, weapon = self.player, equipment_slot_kind(key) == "weapon"
+        if name == "quick_item":
+            if self.quick_item_takes(key) and player.set_quick_slot(index, key):
+                self._sfx("item_pickup", 0.6)
+                self.notify(f"{index + 1}. gyorshely: {item_display_name(key, player)}")
+            else:
+                self.notify(f"{item_display_name(key, player)} nem tehető gyorshelyre.")
+        elif not weapon or is_thrown_weapon(key) != (name == "quiver"):
+            self.notify("A tegezbe dobófegyver való." if name == "quiver"
+                        else "Ide közelharci fegyver vagy íj való.")
+        elif key in player.weapons:
+            # The order of these places is the order of the Q key.
+            shown = quiver(player) if name == "quiver" else quick_weapons(player)
+            player.weapons.remove(key)
+            others = [other for other in shown if other != key]
+            at = player.weapons.index(others[index]) if index < len(others) else len(player.weapons)
+            player.weapons.insert(at, key)
+            self._sfx("item_pickup", 0.6)
+
+    def _click_inventory_place(self, pos, button: int) -> bool:
+        """A plain click on the quiver, a quick place, the ground or a spare slot."""
+        hud = self.hud
+        item, place = hud.inventory_ground_at(pos), hud.inventory_quick_at(pos)
+        reserved = next((name for rect, name in hud.inventory_reserved if rect.collidepoint(pos)), None)
+        examine = button == 2 or (button == 1 and pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        if item is not None:
+            self._pickup_item(item, allow_dropped=True)
+        elif reserved is not None:
+            self.notify(f"{RESERVED_SLOTS[reserved]}: ilyen felszerelés még nincs.")
+        elif place is None:
+            return False
+        elif place[2] and self.player.item_count(place[2]) > 0:
+            if examine:
+                self.examine_item(examine_kind(place[2]), place[2])
+            elif place[0] == "quick_item":
+                self._use_item(place[2])
+            else:
+                self._equip_from_backpack(place[2])
+        return True
+
+    def _inventory_refuse(self, slot: str, key: str) -> None:
+        self.notify(f"{item_display_name(key, self.player)} nem tehető ide: {SLOT_DISPLAY_NAMES.get(slot, slot)}.")
 
     def _inventory_drop_on_slot(self, slot: str, kind, key) -> bool:
         """Drag-and-drop from the backpack grid onto one equip slot."""
@@ -2557,15 +2687,14 @@ class Game:
         if player is None or not key:
             return False
         if slot_allows_item(player, slot, kind, key):
-            return bool(self._equip_from_backpack(key))
-        if equipment_slot_kind(key) == slot:
+            return bool(self._equip_from_backpack(key, slot))
+        if fits_slot(slot, key):
             reason = player.equip_block_reason(key)
             if reason:
                 self.notify(reason)
                 self.log.add(reason, "system")
                 return False
-        self.notify(f"{item_display_name(key, player)} nem tehető ide: "
-                    f"{SLOT_DISPLAY_NAMES.get(slot, slot)}.")
+        self._inventory_refuse(slot, key)
         return False
 
     def _inventory_unequip_slot(self, slot) -> bool:
@@ -2597,10 +2726,15 @@ class Game:
             self.log.add(f"Levett sisak: {item_display_name(key, player)}.",
                          "system")
             return True
+        if slot in FIELDS:
+            jewels.take_off(player, slot)
+            self._sfx("item_pickup", 0.6)
+            self.log.add(f"Levetted: {item_display_name(key, player)}.", "system")
+            return True
         self.notify("Csere csak másik darabbal.")
         return False
 
-    def _equip_from_backpack(self, key: str) -> bool:
+    def _equip_from_backpack(self, key: str, slot: str | None = None) -> bool:
         """Equip a piece and report whatever the game did on its own.
 
         A clean shield steps aside for a two-handed weapon, so the hero's
@@ -2611,7 +2745,11 @@ class Game:
         player = self.player
         if player is None:
             return False
-        changed = player.equip(key)
+        if key in JEWELRY:
+            player.last_equip_error = player.last_equip_note = ""
+            changed = jewels.put_on(player, key, slot)
+        else:
+            changed = player.equip(key)
         if changed:
             base = split_upgrade(key)[0]
             if base in SHIELDS:
@@ -4047,6 +4185,7 @@ class Game:
         player.inventory = {key: 1 for key in (*keep, amulet.KEY)
                             if player.item_count(key) > 0}
         player.blessed_ankhs = 0
+        jewels.settle(player)               # what stayed behind is no longer worn
 
         # Equipment that was lost is unequipped; the hero keeps a weapon so he
         # can never wake up unable to fight.
@@ -4424,6 +4563,9 @@ class Game:
         return True
 
     def _use_item(self, key: str) -> None:
+        if key in JEWELRY:
+            self._equip_from_backpack(key)
+            return
         if key == amulet.KEY:
             self._ask_about_amulet()
             return
@@ -5573,6 +5715,7 @@ class Game:
                 self.player.tick_use_cooldown(dt)
             return
         self.elapsed += dt
+        self._warn_of_burden()
         if self._scene_running():
             self.player.moving = self.player.sprinting = False
             self._clear_path()
@@ -6025,6 +6168,14 @@ class Game:
             self._clear_path()
             if destination is not None:
                 self._set_path(destination, interaction, marker)
+
+    def _warn_of_burden(self) -> None:
+        """Say it once whenever the load gets too heavy (an old save included)."""
+        now = weights.burden(self.player)
+        if now > getattr(self.player, "burden_told", 0):
+            self.log.add("Túlterhelve: lassabb vagy, és nem tudsz futni.", "warning")
+            self.notify("Túl sokat cipelsz! Tegyél le valamit.")
+        self.player.burden_told = now
 
     def _collect_loot(self) -> None:
         for item in list(self.level.items):
@@ -6745,9 +6896,18 @@ class Game:
         pygame lets other threads run while it scales.  Every band also reads
         the first row of the next one, so the bands meet without a seam.
         """
+        jobs = self._scaling_jobs()
+        if not jobs:
+            return False
+        list(self._present_pool.map(lambda job: pygame.transform.smoothscale(*job), jobs))
+        return True
+
+    def _scaling_jobs(self) -> list[tuple]:
+        """The four bands of the picture, or nothing when they would not fit."""
+        (cw, ch), (ww, wh) = self.canvas.get_size(), self.screen.get_size()
         bands = 4
         if ch % bands or wh % bands or wh <= ch or (os.cpu_count() or 1) < bands:
-            return False
+            return []
         pool = self._present_pool
         if pool is None:
             pool = self._present_pool = ThreadPoolExecutor(bands, "present")
@@ -6758,8 +6918,34 @@ class Game:
             jobs.append((self.canvas.subsurface((0, band * src, cw, rows)),
                          (ww, dst),
                          self.screen.subsurface((0, band * dst, ww, dst))))
-        list(pool.map(lambda job: pygame.transform.smoothscale(*job), jobs))
-        return True
+        return jobs
+
+    def show_frame(self) -> None:
+        """Put the picture on the screen; a crowded scene may do it in the background.
+
+        Scaling to the size of the window takes a few milliseconds.  Under load
+        it runs on other threads while the next picture is being made on a
+        second canvas, and the window then shows it one frame later.
+        """
+        self._finish_scaling()
+        size = self.canvas.get_size()
+        if self.renderer.load.level == 0 or self.mode == "menu" or not (jobs := self._scaling_jobs()):
+            self.present()
+            pygame.display.flip()
+            return
+        self._scaling = [self._present_pool.submit(pygame.transform.smoothscale, *job) for job in jobs]
+        other = self._spare_canvas
+        if other is None or other.get_size() != size:
+            other = pygame.Surface(size)
+        self.canvas, self._spare_canvas = other, self.canvas
+
+    def _finish_scaling(self) -> None:
+        """Wait for the picture that is still being scaled, and show it."""
+        jobs, self._scaling = self._scaling, None
+        if jobs:
+            for job in jobs:
+                job.result()
+            pygame.display.flip()
 
     def present(self) -> None:
         ww, wh = self.screen.get_size()
