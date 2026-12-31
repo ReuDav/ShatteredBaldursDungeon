@@ -2,13 +2,38 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from game.data.classes import base_class_key
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS, is_helm,
                              is_scroll, is_thrown_weapon, split_upgrade, weapon_is_two_handed)
 
-#: Pounds for each strength from 3 upwards (16 -> 120, as in the old rules).
-_CAPACITY = (20, 25, 30, 38, 46, 56, 68, 80, 85, 90, 95, 100, 110, 120, 140, 170, 200)
-OVER_SLOW, CRUSHED_SLOW = 0.75, 0.50
-CRUSHED = 1.25                  # share of the limit from which it gets worse
+#: Pounds a warrior carries at strength 10 to 25; the steps grow with it.
+_CAPACITY = (100, 108, 117, 127, 138, 150, 163, 177, 192, 208, 225, 243, 262, 282, 303, 325)
+_FIRST = 10
+#: What the other classes manage of that.
+BUILD = {"harcos": 1.0, "koborlo": 0.9, "zsivany": 0.8, "varazslo": 0.7}
+
+
+@dataclass(frozen=True)
+class Burden:
+    """One step of being overloaded, from ``share`` of the limit upwards."""
+    share: float
+    name: str
+    speed: float                # share of the walking speed that is left
+    attack: float = 1.0         # share of the attack speed that is left
+    hit: int = 0
+    text: str = ""
+
+
+#: Sprinting ends with the first pound over the limit.
+BURDENS = (
+    Burden(0.00, "Szabad", 1.0),
+    Burden(1.00, "Megterhelt", 0.85, text="15%-kal lassabb vagy, és nem tudsz futni."),
+    Burden(1.25, "Túlterhelt", 0.65, 0.90, text="35%-kal lassabban jársz, 10%-kal lassabban ütsz, nem tudsz futni."),
+    Burden(1.50, "Roskadozó", 0.40, 0.75, -2, "60%-kal lassabban jársz, 25%-kal lassabban ütsz, -2 találat."),
+    Burden(1.75, "Mozdulatlan", 0.0, 0.60, -4, "Moccanni sem bírsz! 40%-kal lassabban ütsz, -4 találat."),
+)
 
 _WEAPONS = {
     "dagger": 1, "poisoned_dagger": 1, "dirk": 1, "knuckleduster": 1, "wand": 1, "sling": 1, "whip": 2,
@@ -52,9 +77,20 @@ def item_weight(key: str) -> float:
     return 1.0 if kind == "wand" else 0.5
 
 
-def capacity(strength: int) -> int:
-    index = max(0, int(strength) - 3)
-    return _CAPACITY[index] if index < len(_CAPACITY) else 200 + 20 * (index - len(_CAPACITY) + 1)
+def capacity(strength: int, hero_class: str | None = "harcos") -> int:
+    """Pounds a hero can carry before the weight begins to tell."""
+    index = int(strength) - _FIRST
+    if index < 0:
+        whole = max(20, _CAPACITY[0] + 8 * index)
+    elif index < len(_CAPACITY):
+        whole = _CAPACITY[index]
+    else:
+        whole = _CAPACITY[-1] + 23 * (index - len(_CAPACITY) + 1)
+    return round(whole * BUILD.get(base_class_key(hero_class), 1.0))
+
+
+def limit_of(player) -> int:
+    return capacity(player.strength, getattr(player, "hero_class", None))
 
 
 def load_of(player) -> float:
@@ -62,19 +98,21 @@ def load_of(player) -> float:
 
 
 def burden(player) -> int:
-    """0 free, 1 overloaded, 2 crushed by the weight."""
+    """Which step of ``BURDENS`` the hero is on (0: free)."""
     if getattr(player, "godmode", False):
         return 0
-    share = load_of(player) / max(1, capacity(player.strength))
-    return 0 if share <= 1.0 else 1 if share <= CRUSHED else 2
+    share = load_of(player) / max(1, limit_of(player))
+    if share <= 1.0:
+        return 0
+    return max(index for index, step in enumerate(BURDENS) if share >= step.share)
 
 
-def speed_share(player) -> float:
-    return (1.0, OVER_SLOW, CRUSHED_SLOW)[burden(player)]
+def state_of(player) -> Burden:
+    return BURDENS[burden(player)]
 
 
 def pounds(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-__all__ = ["CRUSHED", "burden", "capacity", "item_weight", "load_of", "pounds", "speed_share"]
+__all__ = ["BUILD", "BURDENS", "Burden", "burden", "capacity", "item_weight", "limit_of", "load_of", "pounds", "state_of"]

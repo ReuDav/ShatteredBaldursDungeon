@@ -33,6 +33,7 @@ from game.data.items import (
     ARMORS,
     CONSUMABLES,
     DEX_LIMIT,
+    MAX_RING_UPGRADE,
     MAX_UPGRADE,
     NO_ARMOR,
     POTION_KEYS,
@@ -46,7 +47,6 @@ from game.data.items import (
     SHIELD_DRAG,
     STARTER_INVENTORY,
     STARTER_WEAPONS,
-    UNARMED,
     WEAPONS,
     GearRule,
     curse_level,
@@ -60,6 +60,7 @@ from game.data.items import (
     proficiency_bonuses,
     proficiency_category,
     split_upgrade,
+    strength_needed,
     swing_weight,
     thrown_durability,
     upgrade_damage,
@@ -69,7 +70,8 @@ from game.data.items import (
     with_enchantment,
 )
 from game.data import weights
-from game.data.jewelry import JEWELRY
+from game.data.jewelry import RINGS, is_jewel
+from game.data.strength import eased, grip_share
 from game.data.spd_parity import GEAR_ID_MAX_STEPS, GEAR_ID_MIN_STEPS
 
 
@@ -329,7 +331,7 @@ class Player(Entity):
 
     @property
     def weapon(self):
-        return WEAPONS.get(self.gear_base(self.weapon_key), UNARMED)
+        return WEAPONS.get(self.gear_base(self.weapon_key)) or jewels.fists(self)
 
     @property
     def is_gladiator(self) -> bool:
@@ -434,7 +436,7 @@ class Player(Entity):
             base = max(base, 2.0)       # the greater speed counts, no product
         if self.t.wall > 0.0:
             base *= 0.6
-        return base * (1.0 + self.t.hunt) * weights.speed_share(self)
+        return base * (1.0 + self.t.hunt) * jewels.walk_pace(self) * weights.state_of(self).speed
 
     def take_damage(self, amount: int) -> int:
         """Viewer mode: the hero never loses HP, whatever the source."""
@@ -568,6 +570,7 @@ class Player(Entity):
         """Found gold (never shop money), with the Tolvajösztön's share."""
         amount = int(amount)
         amount += amount * 10 * self.talent("thiefs_intuition") // 100
+        amount = int(round(amount * jewels.wealth(self)))
         self.gold += amount
         return amount
 
@@ -704,7 +707,7 @@ class Player(Entity):
         str_mod, prof, misc = self.hit_mods()
         need = self.effective_thac0() - int(target_ac) - (str_mod + prof + misc)
         need = max(2, min(20, need))
-        chance = (21 - need) / 20.0
+        chance = (21 - need) / 20.0 * grip_share(self.weapon_missing())
         return max(0.05, min(0.95, chance))
 
     def spend_proficiency_point(self, category: str) -> int:
@@ -752,6 +755,7 @@ class Player(Entity):
         pace = 1.0 - 0.05 * self.talent("quick_hands")
         if not weapon.ranged and self.active_shield_key:
             pace *= SHIELD_DRAG.get(self.gear_base(self.active_shield_key), 1.0)
+        pace /= jewels.attack_pace(self) * weights.state_of(self).attack
         return AttackStyle(
             name=name,
             dice=self.upgraded_dice(),
@@ -780,13 +784,15 @@ class Player(Entity):
         return int(self.weapon_upgrades.get(exact, self.weapon_upgrades.get(base, 0)))
 
     def upgraded_dice(self, key: str | None = None):
-        weapon = WEAPONS.get(self.gear_base(key or self.weapon_key), UNARMED)
+        weapon = WEAPONS.get(self.gear_base(key or self.weapon_key)) or jewels.fists(self)
         bonus = self.weapon_upgrade(key)
         curse = self.weapon_curse(key)
-        if not bonus and not curse:
+        # A ring of sharpshooting helps arrows, bolts and whatever is thrown.
+        aim = jewels.power(self, "sharpshooting") if weapon.ranged and weapon.key != "wand" else 0
+        if not bonus and not curse and not aim:
             return weapon.dice
         return Dice(weapon.dice.count, weapon.dice.sides,
-                    weapon.dice.bonus + upgrade_damage(weapon, bonus) - curse)
+                    weapon.dice.bonus + upgrade_damage(weapon, bonus) - curse + aim)
 
     def upgrade_weapon(self, key: str) -> int:
         """Raise one weapon copy by a level, keeping it a separate item."""
@@ -859,12 +865,12 @@ class Player(Entity):
                 + curse_level(key or self.armor_key))
 
     def armor_str_req(self, key: str | None = None) -> int:
-        """Upgrades also ease the strength requirement (one per two levels)."""
+        """Upgrades also ease the strength requirement (see ``strength.eased``)."""
         base, level = split_upgrade(key or self.armor_key)
         armor = ARMORS.get(base)
         if armor is None:
             return 0
-        return max(0, int(armor.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
+        return eased(armor.str_req, level)
 
     def shield_ac_mod(self, key: str | None = None) -> int:
         """Shield AC including its upgrade level (a +1 shield blocks one more).
@@ -883,7 +889,7 @@ class Player(Entity):
         shield = SHIELDS.get(base)
         if shield is None:
             return 0
-        return max(0, int(shield.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
+        return eased(shield.str_req, level)
 
     def helm_upgrade(self, key: str | None = None) -> int:
         return split_upgrade(key or self.helm_key or "")[1]
@@ -903,7 +909,7 @@ class Player(Entity):
         helm = ARMORS.get(base)
         if helm is None or helm.slot != "helm":
             return 0
-        return max(0, int(helm.str_req) - min(MAX_UPGRADE, max(0, level)) // 2)
+        return eased(helm.str_req, level)
 
     def helm_strength_penalty(self, key: str | None = None) -> int:
         missing = max(0, self.helm_str_req(key) - self.strength)
@@ -951,15 +957,15 @@ class Player(Entity):
         Heavy weapons stay usable at low STR, but every missing point costs
         -3 to hit: a STR 10 hero swinging a STR 15 broadsword fights at -15.
         """
-        weapon = WEAPONS.get(self.gear_base(key or self.weapon_key))
-        if weapon is None or not weapon.str_req:
-            return 0
-        missing = max(0, int(weapon.str_req) - self.strength)
-        return -3 * missing
+        return -3 * self.weapon_missing(key)
+
+    def weapon_missing(self, key: str | None = None) -> int:
+        """Points of strength the hero lacks for a weapon (0: a firm grip)."""
+        key = key or self.weapon_key
+        return max(0, strength_needed(key) - self.strength) if key else 0
 
     def weapon_meets_strength(self, key: str | None = None) -> bool:
-        weapon = WEAPONS.get(self.gear_base(key or self.weapon_key))
-        return weapon is None or self.strength >= int(weapon.str_req)
+        return not self.weapon_missing(key)
 
     def armor_strength_penalty(self, key: str | None = None) -> int:
         """AC penalty for wearing armour above the hero's strength."""
@@ -975,6 +981,7 @@ class Player(Entity):
                 + self.weapon_upgrade() - self.weapon_curse()
                 + self.weapon_strength_penalty()
                 + self.gear_bonus_total("hit") + jewels.total(self, "hit")
+                + weights.state_of(self).hit
                 + self.proficiency_hit_bonus())
 
     def damage_bonus(self) -> int:
@@ -983,28 +990,21 @@ class Player(Entity):
         personal = (ability_mod(self.strength) + self.statuses.damage_bonus
                     + jewels.total(self, "damage") + tempered)
         return (math.floor(personal * swing_weight(self.weapon) + 0.5)
-                + self.gear_bonus_total("damage"))
+                + self.gear_bonus_total("damage") + jewels.fist_bonus(self))
 
     def crit_multiplier(self, base: int = 2) -> int:
         """Critical hits scale with raw strength (STR 18 -> x3)."""
         return max(1, int(base) + max(0, ability_mod(self.strength)) // 4)
 
-    def swap_weapon(self) -> str:
-        if is_cursed(self.weapon_key):
-            # The cursed blade clings to the hand: break the curse first.
-            self.last_equip_error = f"{self.weapon.name}: átok - nem cserélhető."
-            return self.weapon.name
-        if len(self.weapons) < 2:
-            return self.weapon.name
-        index = self.weapons.index(self.weapon_key) if self.weapon_key in self.weapons else 0
-        order = self.weapons[index + 1:] + self.weapons[:index + 1]
-        self.weapon_key = next((key for key in order if self._path_allows(key)),
-                               self.weapon_key)
-        # Taking a new weapon in hand has the same immediate curse reveal as
-        # equipping it from the backpack.
-        self.reveal_enchantment(self.weapon_key)
-        self.reveal_gear_on_equip(self.weapon_key)
-        return self.weapon.name
+    def empty_hands(self) -> str | None:
+        """Put the weapon away and fight with bare fists; None when it clings."""
+        key = self.weapon_key
+        self.last_equip_error = ""
+        if key and is_cursed(key):
+            self.last_equip_error = f"{self.weapon.name}: átok - nem tehető le."
+            return None
+        self.weapon_key = None
+        return key
 
     # ------------------------------------------------------------- inventory
     # ------------------------------------------------------------ blessed Ankh
@@ -1071,7 +1071,7 @@ class Player(Entity):
             if key in self.weapons and key != self.weapon_key:
                 self.weapons.remove(key)
                 self.weapon_upgrades.pop(key, None)
-        if key in JEWELRY:
+        if is_jewel(key):
             jewels.settle(self)
         return True
 
@@ -1458,8 +1458,8 @@ class Player(Entity):
         if blocks <= 0.0:
             return
         for key in {self.weapon_key, self.armor_key, self.helm_key,
-                    self.shield_key}:
-            if not item_is_equipment(key):
+                    self.shield_key, self.ring_key_1, self.ring_key_2}:
+            if not key or not item_is_equipment(key):
                 continue
             if self.gear_fully_identified(key):
                 continue
@@ -1486,7 +1486,7 @@ class Player(Entity):
         if self.last_equip_error:
             return ""
         base, _level = split_upgrade(key)
-        if key in JEWELRY:
+        if is_jewel(key):
             return key if jewels.put_on(self, key) else ""
         if base in WEAPONS:
             if key not in self.weapons:
@@ -1532,6 +1532,16 @@ class Player(Entity):
             self.wand_charge[new_key] = min(left, recharge_time(new_key))
         self.quick_slots = [new_key if slot == key and self.item_count(key) <= 0
                             else slot for slot in self.quick_slots]
+        self.last_upgraded_key = new_key
+        return level + 1
+
+    def upgrade_ring(self, key: str) -> int:
+        """Raise one ring by a level; a worn one stays on the finger."""
+        base, level = split_upgrade(key)
+        if base not in RINGS or self.item_count(key) <= 0 or level >= MAX_RING_UPGRADE:
+            return 0
+        new_key = with_tag(upgraded_key(key, level + 1), key)
+        jewels.rekey(self, key, new_key)
         self.last_upgraded_key = new_key
         return level + 1
 
@@ -1586,6 +1596,11 @@ class Player(Entity):
                 self.armor_key = fallback
         elif base in SHIELDS and self.shield_key == key:
             self.shield_key = None
+        elif base in RINGS:
+            for field in ("ring_key_1", "ring_key_2"):
+                if getattr(self, field) == key:
+                    setattr(self, field, None)
+            jewels.settle(self)
         self.last_upgraded_key = new_key
         return new_key, curse, level
 
@@ -1619,6 +1634,12 @@ class Player(Entity):
             # visible at once (worn state, not a backpack pickup).
             self.reveal_gear_on_equip(cursed)
             return cursed
+        for ring in (self.ring_key_1, self.ring_key_2):
+            if ring and not is_cursed(ring):
+                cursed = with_curse(ring, max(1, level))
+                jewels.rekey(self, ring, cursed)
+                self.reveal_gear_on_equip(cursed)
+                return cursed
         # Nothing worn: the trap finds the first weapon or armour in the pack.
         for key in list(self.inventory):
             base = split_upgrade(key)[0]
@@ -1809,7 +1830,7 @@ class Player(Entity):
             self.attack_cooldown = 0.0
             self.use_cooldown = 0.0
         else:
-            rate = 2.0 if self.cooldown_rush > 0.0 else 1.0
+            rate = (2.0 if self.cooldown_rush > 0.0 else 1.0) * jewels.recharge_pace(self)
             self.wand_charge = {key: left - dt * rate for key, left in
                                 self.wand_charge.items() if left > dt * rate}
             for key in list(self.cooldowns):

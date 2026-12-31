@@ -12,7 +12,7 @@ import math
 import random
 
 from game.config import TILE
-from game.core import wands
+from game.core import jewels, wands
 from game.core.dice_and_rules import Dice, ability_mod, roll_damage
 from game.core.entities import AttackStyle, PendingAttack
 from game.core.status import make_effect
@@ -251,7 +251,7 @@ def decay_rate(player) -> float:
 
 def strength(player) -> int:
     raw = int(player.stats.get("STR", 10))
-    return raw * (100 + (0, 8, 13, 18)[player.talent("strongman")]) // 100
+    return max(3, raw * (100 + (0, 8, 13, 18)[player.talent("strongman")]) // 100 + jewels.power(player, "might"))
 
 
 def sight(player) -> int:
@@ -263,7 +263,7 @@ def durability_factor(player, key: str) -> float:
     factor = (1.0, 1.5, 1.75)[player.talent("durable_projectiles")]
     if base in TIPPED_DARTS:
         factor *= 1 + player.talent("durable_tips")
-    return factor
+    return factor * jewels.durability(player)
 
 
 def gear_id_rate(player, key: str) -> float:

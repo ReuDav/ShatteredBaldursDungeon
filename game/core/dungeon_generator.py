@@ -22,12 +22,13 @@ from game.core.world import (
 )
 from game.data.bestiary import make_monster, maybe_rare_variant
 from game.data import spd_parity as parity
-from game.data.jewelry import CHEST_CHANCE, JEWELRY
+from game.data.jewelry import (CHEST_CHANCE, NECKLACES, RINGS, VAULT_RING_CHANCE,
+                               roll_jewel, roll_ring)
 from game.data.items import (
     FOOD_KEYS, GEAR_POOLS, POTION_KEYS, ROLL_SCROLL_KEYS, SCROLL_KEYS, SHIELDS,
     WEAPONS, ARMORS, weighted_food_key, weighted_potion_key, weighted_scroll_key,
     ZONE_LOOT, shop_helmets, curse_level, split_upgrade, gear_drop, is_cursed, is_potion, is_scroll,
-    item_buy_price, item_category, item_visual, split_curse, upgraded_key,
+    item_buy_price, item_category, item_visual, split_curse, tag_found, upgraded_key,
     weighted_spawn_count, with_curse,
 )
 from game.data.traps import TRAP_TYPES, room_trap_key, weighted_trap_key
@@ -46,10 +47,9 @@ from game.core.map_profiles import (
     spd_reference,
 )
 
-#: Tiles of an ordinary floor.  Twice SPD's rooms at SPD's room sizes need more
-#: ground than the 60x44 of the old small 5x5 rooms.
-WIDTH = 72
-HEIGHT = 54
+#: Tiles of an ordinary floor: room for up to four times SPD's rooms.
+WIDTH = 100
+HEIGHT = 84
 
 #: Backwards-compatible alias: the room target is a fixed multiplier now.
 ROOM_COUNT_FACTOR = (ROOM_MULTIPLIER, ROOM_MULTIPLIER)
@@ -366,8 +366,9 @@ class DungeonGenerator:
                 (*level.traps, *level.chests, *level.bone_piles, *level.items)} \
             | set(level.torch_tiles) | DungeonGenerator._solid_decor_tiles(level)
         cx, cy = room.center
+        themed = [other for other in level.special_rooms.values() if other is not room]
         tiles = [tile for tile in sorted(open_tiles) if level.tile(*tile) == FLOOR
-                 and tile not in busy and level.can_stand(
+                 and tile not in busy and not any(other.contains(*tile) for other in themed) and level.can_stand(
                      (tile[0] + 0.5) * TILE, (tile[1] + 0.5) * TILE, 14)]
         if not tiles:
             return
@@ -2998,6 +2999,8 @@ class DungeonGenerator:
         wand_rng = random.Random(derive_seed(level.seed + 7340611, level.floor))
         if wand_rng.random() < VAULT_CHANCE:
             loot[-1] = roll_wand(wand_rng)
+        elif wand_rng.random() < VAULT_RING_CHANCE:
+            loot[-1] = tag_found(roll_ring(wand_rng), wand_rng)
         # SPD diamond/locked chest: never a normal Mimic; depth > 1 gives a
         # 1/10 Golden Mimic.
         golden = self._roll_locked_mimic(
@@ -3033,6 +3036,9 @@ class DungeonGenerator:
                      and room is not level.shop_room]
         if not rooms:
             return
+        if level.well is not None:                  # the healing well keeps its own room
+            wx, wy = int(level.well[0] // TILE), int(level.well[1] // TILE)
+            rooms = [room for room in rooms if not room.contains(wx, wy)] or rooms
         room = max(rooms, key=lambda r: r.w * r.h)
         spot = self._free_spot(level, room, 14, rng)
         if spot is None:
@@ -5594,12 +5600,12 @@ class DungeonGenerator:
         chests = [chest for chest in level.chests if not chest.diamond_locked]
         for chest in chests:
             if rng.random() < CHEST_CHANCE:
-                chest.loot.append(rng.choice(sorted(JEWELRY)))
+                chest.loot.append(tag_found(roll_jewel(rng), rng))
         region = (floor - 1) // 5
         pick = random.Random(derive_seed(self.seed, 700 + region)).randrange(1, 5)
         if floor != region * 5 + pick:
             return
-        key = rng.choice(sorted(JEWELRY))
+        key = tag_found(roll_jewel(rng), rng)
         if chests:
             rng.choice(chests).loot.append(key)
             return
@@ -6199,7 +6205,7 @@ class DungeonGenerator:
         if len(keys) > 1 and wand_rng.random() < SHOP_CHANCE:
             keys = [keys[0], roll_wand(wand_rng, 0), *keys[1:]][:len(edge_tiles)]
         if len(keys) > 6:                   # one piece of jewellery on the last pedestal
-            keys[-1] = random.Random(derive_seed(level.seed + 4490177, level.floor)).choice(sorted(JEWELRY))
+            keys[-1] = random.Random(derive_seed(level.seed + 4490177, level.floor)).choice((*RINGS, *NECKLACES))
         stock: list[dict] = []
         for key, (tx, ty) in zip(keys, edge_tiles):
             if (key in SHOP_FORBIDDEN_KEYS or is_cursed(key)

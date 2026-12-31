@@ -457,7 +457,7 @@ def depth_report_text(stats: dict, png_name: str) -> str:
     lines.append("")
     lines.append(f"- Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}")
     lines.append(f"- Room rule: 2.75x baseline (`ceil(baseline * 2.75)`, +175%)")
-    lines.append(f"- Loot rule: 1.35x baseline on standard floors; 0 chests / 0 ground loot on boss floors")
+    lines.append(f"- Loot rule: 1.69x baseline on standard floors; 0 chests / 0 ground loot on boss floors")
     lines.append(f"- Enemy rule: 1.55x baseline non-boss spawns")
     if depth == 10:
         lines.append("- Floor 10 hard assertion: Tengu's death must drop exactly one "
@@ -540,7 +540,7 @@ def depth_report_text(stats: dict, png_name: str) -> str:
     lines.append("## Loot verification")
     lines.append("")
     if stats["boss_floor"]:
-        lines.append("| Baseline Loot | Target (1.35x / 0 on boss floor) | Actual Loot | Ground items | Chests | Chest loot entries | Bone piles | Status |")
+        lines.append("| Baseline Loot | Target (1.69x / 0 on boss floor) | Actual Loot | Ground items | Chests | Chest loot entries | Bone piles | Status |")
         lines.append("|---:|---:|---:|---:|---:|---:|---:|---|")
         loot_ok = (stats["loot_items"] == 0 and stats["loot_chests"] == 0
                    and stats["loot_piles"] == 0 and stats["loot_scaled_mean"] == 0)
@@ -551,12 +551,12 @@ def depth_report_text(stats: dict, png_name: str) -> str:
             f"**{'PASS' if loot_ok else 'FAIL'} (hard zero: 0 chests, 0 ground loot)** |")
         lines.append("")
     else:
-        lines.append("| Baseline Loot | Target (1.35x) | Actual Loot | Ratio | Ground items | Chests | Chest loot entries | Bone piles | Status |")
+        lines.append("| Baseline Loot | Target (1.69x) | Actual Loot | Ratio | Ground items | Chests | Chest loot entries | Bone piles | Status |")
         lines.append("|---:|---:|---:|---:|---:|---:|---:|---:|---|")
         loot_status = "PASS" if stats["loot_pass_n"] == stats["n"] else (
             f"FAIL ({stats['n'] - stats['loot_pass_n']} seed(s) out of band)")
         lines.append(
-            f"| {_fmt(stats['loot_base_mean'], 2)} | {_fmt(stats['loot_base_mean'] * 1.35, 2)} | "
+            f"| {_fmt(stats['loot_base_mean'], 2)} | {_fmt(stats['loot_base_mean'] * 1.6875, 2)} | "
             f"{_fmt(stats['loot_scaled_mean'], 2)} | {_fmt(stats['loot_ratio'], 3)}x "
             f"(min {_fmt(stats['loot_ratio_min'], 2)}, max {_fmt(stats['loot_ratio_max'], 2)}) | "
             f"{_fmt(stats['loot_items'], 2)} | {_fmt(stats['loot_chests'], 2)} | "
@@ -714,13 +714,13 @@ def tuning_deltas(stats: dict) -> list[str]:
                     f"Level.drop_item(allow_boss=True).")
     else:
         loot_ratio = stats["loot_ratio"]
-        if abs(loot_ratio - 1.35) > 0.05 and loot_ratio > 0:
+        if abs(loot_ratio - 1.6875) > 0.05 and loot_ratio > 0:
             deltas.append(
-                f"Loot: measured ratio {_fmt(loot_ratio, 3)}x vs 1.35x target — adjust "
-                f"`LOOT_MULTIPLIER` by {_fmt(1.35 / loot_ratio, 3)}.")
+                f"Loot: measured ratio {_fmt(loot_ratio, 3)}x vs 1.69x target — adjust "
+                f"`LOOT_MULTIPLIER` by {_fmt(1.6875 / loot_ratio, 3)}.")
         else:
             deltas.append(
-                f"Loot: PASS — measured ratio {_fmt(loot_ratio, 3)}x against the 1.35x target; no delta needed.")
+                f"Loot: PASS — measured ratio {_fmt(loot_ratio, 3)}x against the 1.69x target; no delta needed.")
         ratio = stats["enemy_ratio"]
         if ratio < 1.50 and stats["enemy_target"] > 0:
             deltas.append(
@@ -824,7 +824,7 @@ def summary_report_text(per_depth: list[dict], depth_files: list[dict],
     lines.append(f"- Overall 100-seed pass/fail rate: **{total_pass}/{total_runs} = "
                  f"{100.0 * total_pass / max(1, total_runs):.2f}% pass**")
     lines.append(f"- Wall-clock runtime: {elapsed_s:.1f} s")
-    lines.append("- Rules: rooms `>= ceil(baseline * 2.75)` (+175%); loot `1.35x` "
+    lines.append("- Rules: rooms `>= ceil(baseline * 2.75)` (+175%); loot `1.69x` "
                  "(0 on boss floors); non-boss enemies `1.55x`; "
                  "`kill_all` every 60 s simulated, Godmode + infinite Mind Vision.")
     lines.append("")

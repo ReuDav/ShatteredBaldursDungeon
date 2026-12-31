@@ -22,9 +22,10 @@ from game.data.zones import boss_for, zone_for  # noqa: E402
 
 class TestNamedMultipliers(unittest.TestCase):
     def test_constants(self):
-        self.assertEqual(ROOM_MULTIPLIER_RANGE, (1.75, 2.0))
-        self.assertEqual(LOOT_MULTIPLIER, 1.25)
-        self.assertEqual(ENEMY_MULTIPLIER, 1.35)
+        # What 1.9.0 had, times the growth of 1.10.0.
+        self.assertEqual(ROOM_MULTIPLIER_RANGE, (1.75 * 1.75, 2.0 * 2.0))
+        self.assertAlmostEqual(LOOT_MULTIPLIER, 1.25 * 1.35)
+        self.assertAlmostEqual(ENEMY_MULTIPLIER, 1.35 * 1.25)
         self.assertEqual(SPECIAL_ENEMY_MULTIPLIER, 1.25)
         self.assertEqual(dg.LOOT_MULTIPLIER, LOOT_MULTIPLIER)
         self.assertEqual(dg.ENEMY_MULTIPLIER, ENEMY_MULTIPLIER)
@@ -33,8 +34,8 @@ class TestNamedMultipliers(unittest.TestCase):
         for floor in (f for f in range(1, 25) if f % 5):
             base = spd_reference(SPD_ROOMS, floor)
             targets = {room_count_target(zone_for(floor), seed, floor) for seed in range(60)}
-            self.assertGreaterEqual(min(targets), 1.75 * base)
-            self.assertLessEqual(max(targets), 2.0 * base)
+            self.assertGreaterEqual(min(targets), ROOM_MULTIPLIER_RANGE[0] * base)
+            self.assertLessEqual(max(targets), ROOM_MULTIPLIER_RANGE[1] * base)
             self.assertGreaterEqual(len(targets), 2, floor)
             self.assertEqual(room_count_target(zone_for(floor), 5, floor),
                              room_count_target(zone_for(floor), 5, floor))
@@ -43,7 +44,7 @@ class TestNamedMultipliers(unittest.TestCase):
         rng = random.Random(1234)
         for base in (3, 2, 1):
             values = [loot_scaled_amount(base, rng) for _ in range(4000)]
-            self.assertAlmostEqual(sum(values) / len(values), base * 1.25, delta=0.05)
+            self.assertAlmostEqual(sum(values) / len(values), base * LOOT_MULTIPLIER, delta=0.05)
             self.assertLessEqual(max(values) - min(values), 1)
         self.assertEqual(loot_scaled_amount(0, rng), 0)
         self.assertEqual(loot_scaled_amount(2, rng, multiplier=1.0), 2)
@@ -82,14 +83,14 @@ class TestGeneratorTelemetry(unittest.TestCase):
             elif not level.room_rule_exempt:
                 base = spd_reference(SPD_ROOMS, floor)
                 self.assertEqual(level.baseline_room_count, round(base))
-                self.assertEqual(level.target_min_room_count, math.ceil(1.75 * base))
+                self.assertEqual(level.target_min_room_count, math.ceil(ROOM_MULTIPLIER_RANGE[0] * base))
                 self.assertGreaterEqual(len(level.rooms), level.target_min_room_count)
-                self.assertGreaterEqual(level.room_increase_pct, 75.0)
+                self.assertGreaterEqual(level.room_increase_pct, 200.0)
                 self.assertEqual(level.scaled_loot_count, DungeonGenerator.loot_units(level))
                 self.assertEqual(level.target_enemy_count // 1,
                                  level.target_enemy_count)
                 self.assertAlmostEqual(level.target_enemy_count,
-                                       1.35 * spd_reference(SPD_MOBS, floor), delta=1.0)
+                                       ENEMY_MULTIPLIER * spd_reference(SPD_MOBS, floor), delta=1.0)
 
 
 if __name__ == "__main__":

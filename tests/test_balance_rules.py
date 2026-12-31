@@ -30,8 +30,11 @@ class TestArmour(unittest.TestCase):
 
     def test_better_armour_is_still_better(self):
         for floor in (6, 12, 18, 24):
-            costs = [B.cost(floor, B.hero(floor, "longsword", *kit))[1]
-                     for kit in (("cloth",), (*B.region_kit(floor), "steel_cap"), EPIC)]
+            costs = []
+            for kit in (("cloth",), (*B.region_kit(floor), "steel_cap"), EPIC):
+                hero = B.hero(floor, "longsword", *kit)
+                hero.stats["STR"] = 19              # strong enough for all of it
+                costs.append(B.cost(floor, hero)[1])
             self.assertGreater(costs[0], costs[1])
             self.assertGreater(costs[1] * 1.03, costs[2])
 
@@ -42,10 +45,17 @@ class TestArmour(unittest.TestCase):
             self.assertLess(B.cost(floor, own)[1], 0.8 * B.cost(floor, B.hero(floor, "longsword", *EPIC))[1])
 
 
+class TestStrength(unittest.TestCase):
+    def test_an_early_epic_find_is_too_heavy(self):
+        """Found on the sixth floor the best suit is hardly better than one's own."""
+        own = B.cost(6, B.hero(6, "sword", *B.region_kit(6), "steel_cap"))[1]
+        self.assertGreater(B.cost(6, B.hero(6, "sword", *EPIC))[1], 0.95 * own)
+
+
 class TestWeapons(unittest.TestCase):
     def test_higher_tiers_hit_harder(self):
         for level in (0, 12):
-            rows = {row[0]: row[2] for row in B.weapon_rows(24, level) if row[0] in MELEE}
+            rows = {row[0]: row[2] for row in B.weapon_rows(24, level, strength=20) if row[0] in MELEE}
             for two in (False, True):
                 group = [key for key in MELEE if weapon_is_two_handed(key) == two]
                 mean = {tier: [rows[k] for k in group if WEAPONS[k].tier == tier] for tier in range(1, 6)}

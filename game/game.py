@@ -28,7 +28,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, amulet, class_talents, demon_spawner, jewels, plants, talents, wands
+from game.core import alchemy, amulet, class_talents, demon_spawner, jewels, plants, talents, wands, wealth
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -49,13 +49,13 @@ from game.data.items import (
     PROFICIENCY_RANKS, SCROLL_KEYS, proficiency_rank,
     SHIELDS, WEAPONS, curse_level, is_cursed, is_helm, is_throwable_potion,
     is_potion, is_thrown_weapon,
-    gear_curse_visible, gear_row_blue, visible_key, with_curse,
+    dice_range, gear_curse_visible, gear_row_blue, visible_key, with_curse,
     item_base_name, item_buy_price, item_category, item_display_name,
-    item_is_equipment, item_name, item_sell_price, split_upgrade, upgraded_key,
+    item_is_equipment, item_name, item_sell_price, split_upgrade, upgrade_limit, upgraded_key,
     weapon_is_two_handed,
 )
 from game.data import weights
-from game.data.jewelry import FIELDS, JEWELRY
+from game.data.jewelry import FIELDS, is_jewel, is_ring
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
 from game.render3d.hero_death import HeroDeath
@@ -138,6 +138,7 @@ class Game:
         pygame.init()
         self._present_pool = None
         self._scaling, self._spare_canvas = None, None
+        self._crushed_told = -9.0
         # The run does not exist yet, but property setters used while the
         # settings load (camera_mode in "free") already look at the hero.
         self.player = None
@@ -1462,14 +1463,6 @@ class Game:
         if self._bound("log_filter", key):
             self.log.cycle_filter()
             return
-        if self._bound("swap_weapon", key):
-            name = self.player.swap_weapon()
-            self.log.add(f"Fegyvercsere: {name}.", "system")
-            new_key = self.player.weapon_key
-            if (new_key and is_cursed(new_key)
-                    and new_key not in self._cursed_announced):
-                self._on_cursed_acquired(new_key)
-            return
         if self._bound("interact", key):
             self._interact_nearby()
             return
@@ -2317,6 +2310,9 @@ class Game:
             return
         for key in chest.loot:
             self._give_item(key)
+        bonus = wealth.bonus_find(self.engine, chest.x, chest.y, wealth.CHEST)
+        if bonus:
+            self._give_item(bonus)
         if chest.gold:
             gold = self.player.gain_gold(chest.gold)
             self._sfx("gold", 0.85)
@@ -2595,7 +2591,7 @@ class Game:
 
     @staticmethod
     def quick_item_takes(key: str) -> bool:
-        return split_upgrade(key)[0] in CONSUMABLES and key not in JEWELRY and key != amulet.KEY
+        return split_upgrade(key)[0] in CONSUMABLES and not is_jewel(key) and key != amulet.KEY
 
     def _inventory_drop(self, ptr: dict, pos) -> None:
         """Let go of a dragged item: find out what lies under the cursor."""
@@ -2649,7 +2645,6 @@ class Game:
             self.notify("A tegezbe dobófegyver való." if name == "quiver"
                         else "Ide közelharci fegyver vagy íj való.")
         elif key in player.weapons:
-            # The order of these places is the order of the Q key.
             shown = quiver(player) if name == "quiver" else quick_weapons(player)
             player.weapons.remove(key)
             others = [other for other in shown if other != key]
@@ -2727,12 +2722,31 @@ class Game:
                          "system")
             return True
         if slot in FIELDS:
-            jewels.take_off(player, slot)
+            if jewels.take_off(player, slot) is None:
+                self.notify(player.last_equip_error)
+                self.log.add(player.last_equip_error, "system")
+                return False
             self._sfx("item_pickup", 0.6)
             self.log.add(f"Levetted: {item_display_name(key, player)}.", "system")
             return True
+        if slot == "weapon":
+            return self._lay_down_weapon()
         self.notify("Csere csak másik darabbal.")
         return False
+
+    def _lay_down_weapon(self) -> bool:
+        """The weapon goes into the backpack; the fists take over."""
+        player = self.player
+        key = player.empty_hands()
+        if key is None:
+            self.notify(player.last_equip_error)
+            self.log.add(player.last_equip_error, "system")
+            return False
+        self._sfx("item_pickup", 0.6)
+        low, high = dice_range(player.weapon.dice)
+        self.log.add(f"Elraktad: {item_display_name(key, player)}. Puszta kézzel harcolsz.", "system")
+        self.notify(f"Puszta kéz · sebzés {max(1, low + player.damage_bonus())}–{max(1, high + player.damage_bonus())}")
+        return True
 
     def _equip_from_backpack(self, key: str, slot: str | None = None) -> bool:
         """Equip a piece and report whatever the game did on its own.
@@ -2745,7 +2759,7 @@ class Game:
         player = self.player
         if player is None:
             return False
-        if key in JEWELRY:
+        if is_jewel(key):
             player.last_equip_error = player.last_equip_note = ""
             changed = jewels.put_on(player, key, slot)
         else:
@@ -2809,6 +2823,11 @@ class Game:
         equipped = ((kind == "weapon" and key == player.weapon_key)
                     or (kind == "armor" and key == player.armor_key)
                     or worn_shield or worn_helm)
+        if is_ring(key) and is_cursed(key) and count <= jewels.worn_count(player, key):
+            reason = f"{item_display_name(key, player)}: az átok nem engedi levenni - előbb törd meg."
+            self.notify(reason)
+            self.log.add(reason, "system")
+            return False
         if equipped and count <= 1:
             if is_cursed(key):
                 reason = (f"{item_display_name(key, player)}: az átok nem engedi "
@@ -2816,9 +2835,10 @@ class Game:
                 self.notify(reason)
                 self.log.add(reason, "system")
                 return False
-            if not worn_shield and not worn_helm:
-                # The hero always keeps a weapon and an armour on: the shield
-                # and the optional helmet may leave without a replacement.
+            if kind == "weapon":
+                player.weapon_key = None        # bare fists from here on
+            elif not worn_shield and not worn_helm:
+                # Body armour needs a replacement; everything else may go.
                 self.notify("Az egyetlen felszerelt példány nem dobható el.")
                 return False
             # A clean shield or helmet is taken off first, then dropped, so the
@@ -2826,7 +2846,7 @@ class Game:
             if worn_shield:
                 player.stow_shield()
                 self._sfx("shield_off", 0.7)
-            else:
+            elif worn_helm:
                 player.helm_key = None
                 self._sfx("helm_off", 0.7)
         fx, fy = player.facing
@@ -4563,7 +4583,7 @@ class Game:
         return True
 
     def _use_item(self, key: str) -> None:
-        if key in JEWELRY:
+        if is_jewel(key):
             self._equip_from_backpack(key)
             return
         if key == amulet.KEY:
@@ -4957,7 +4977,8 @@ class Game:
         for kind, key in (("weapon", player.weapon_key),
                           ("armor", player.armor_key),
                           ("helm", player.helm_key),
-                          ("shield", player.shield_key)):
+                          ("shield", player.shield_key),
+                          ("ring", player.ring_key_1), ("ring", player.ring_key_2)):
             if key and is_cursed(key) and gear_curse_visible(key, player) \
                     and key not in seen:
                 seen.add(key)
@@ -4972,6 +4993,8 @@ class Game:
                     kind = "helm" if is_helm(base) else "armor"
                 elif base in SHIELDS:
                     kind = "shield"
+                elif is_ring(base):
+                    kind = "ring"
                 else:
                     continue
                 seen.add(key)
@@ -5045,7 +5068,7 @@ class Game:
                 known = base in player.identified_potions
             elif base in SCROLL_KEYS:
                 known = base in player.identified_scrolls
-            elif base in WEAPONS or base in ARMORS or base in SHIELDS:
+            elif item_is_equipment(key):
                 known = player.gear_fully_identified(key)
             else:
                 continue
@@ -5199,7 +5222,7 @@ class Game:
         if kind != "weapon" and key not in self.player.inventory:
             self._close_upgrade_menu()
             return
-        current = (split_upgrade(key)[1] if kind == "wand" else
+        current = (split_upgrade(key)[1] if kind in ("wand", "ring") else
                    self.player.weapon_upgrade(key) if kind == "weapon"
                    else self.player.armor_upgrade(key))
         if is_cursed(key):
@@ -5226,9 +5249,10 @@ class Game:
                 return
             if gear_curse_visible(key, self.player):
                 self.log.add("Fejlesztés: az átok megmaradt.", "system")
-        if current >= MAX_UPGRADE:
-            self.notify(f"{item_name(key)}: +{MAX_UPGRADE} a max.")
-            self.log.add(f"{item_name(key)}: +{MAX_UPGRADE} a max.", "system")
+        top = upgrade_limit(split_upgrade(key)[0])
+        if current >= top:
+            self.notify(f"{item_name(key)}: +{top} a max.")
+            self.log.add(f"{item_name(key)}: +{top} a max.", "system")
             self._close_upgrade_menu()
             return
         if not self.player.consume("upgrade_scroll"):
@@ -5242,6 +5266,9 @@ class Game:
             name = WANDS[split_upgrade(key)[0]].name
             perfect = (f"erősebb hatás, töltés "
                        f"{recharge_time(self.player.last_upgraded_key):.2f} mp")
+        elif kind == "ring":
+            level = self.player.upgrade_ring(key)
+            name, perfect = item_name(split_upgrade(key)[0]), "erősebb hatás"
         elif kind == "weapon":
             level = self.player.upgrade_weapon(key)
             name = WEAPONS[self.player.gear_base(key)].name
@@ -6111,6 +6138,15 @@ class Game:
             side += 1
         if keys[self.keybinds.key("move_left") or 0]:
             side -= 1
+        if (forward or side or self.path) and weights.burden(self.player) == len(weights.BURDENS) - 1:
+            # Crushed by the load: not a step until something is put down.
+            self._clear_path()
+            self.player.tick_stamina(dt)
+            if self.engine.time - self._crushed_told > 2.5:
+                self._crushed_told = self.engine.time
+                self.notify("Mozdulni sem bírsz! Tegyél le valamit (I: hátizsák).")
+                self.engine.add_floating(self.player.x, self.player.y - 36, "TÚL NEHÉZ", (236, 120, 96))
+            return
         if forward or side:
             # Camera-relative movement: W is always "away from the camera" on
             # screen, whatever the current yaw is.  Both basis vectors are
@@ -6173,8 +6209,9 @@ class Game:
         """Say it once whenever the load gets too heavy (an old save included)."""
         now = weights.burden(self.player)
         if now > getattr(self.player, "burden_told", 0):
-            self.log.add("Túlterhelve: lassabb vagy, és nem tudsz futni.", "warning")
-            self.notify("Túl sokat cipelsz! Tegyél le valamit.")
+            step = weights.BURDENS[now]
+            self.log.add(f"{step.name}: {step.text}", "warning")
+            self.notify(f"{step.name}! {step.text}")
         self.player.burden_told = now
 
     def _collect_loot(self) -> None:

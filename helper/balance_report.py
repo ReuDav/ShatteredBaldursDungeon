@@ -25,6 +25,7 @@ from game.core.map_profiles import ENEMY_MULTIPLIER, SPD_MOBS, spd_reference  # 
 from game.core.player import Player  # noqa: E402
 from game.data import spd_parity as parity  # noqa: E402
 from game.data.bestiary import make_monster  # noqa: E402
+from game.data.strength import grip_share  # noqa: E402
 from game.data.items import ARMORS, SHIELDS, WEAPONS, is_helm, is_thrown_weapon, weapon_is_two_handed  # noqa: E402
 
 SPAWNS = parity._DEPTH_SPAWN_WEIGHTS
@@ -82,6 +83,8 @@ def hero_dps(player, enemy) -> float:
         extra = style.hit_bonus if DOUBLE_COUNTED else 0
         chance = _d20_hit_chance(player.effective_thac0() - enemy.ac_eff, str_mod + prof + misc + extra, True, True)
         damage, crit = average(style.dice) + player.damage_bonus(), 0.05
+        if player.weapon_missing():                 # too heavy: half the blows, no critical one
+            chance, crit = chance * grip_share(player.weapon_missing()), 0.0
     normal = max(0.0, max(1.0, damage) - enemy.flat_dr)
     dice = style.dice.count * (style.dice.sides + 1) / 2 * (player.crit_multiplier() - 1)
     return (normal * chance + crit * dice) * (1 - enemy.resist_pct) / max(style.cooldown, style.windup)
@@ -131,11 +134,13 @@ def region_kit(floor: int) -> tuple[str, str]:
     return next((armor, shield) for last, armor, shield in REGULAR if floor <= last)
 
 
-def weapon_rows(floor: int, level: int) -> list[tuple]:
+def weapon_rows(floor: int, level: int, strength: int | None = None) -> list[tuple]:
+    """Every weapon on this floor; ``strength`` replaces the usual one."""
     armor, shield = region_kit(floor)
     rows = []
     for key, weapon in WEAPONS.items():
         player = hero(floor, key, armor, shield, "steel_cap", up=(level, 0, 0))
+        player.stats["STR"] = strength or player.strength
         dps = sum(share * hero_dps(player, enemy) for enemy, share in enemies(floor))
         rows.append((key, weapon.tier, dps, *cost(floor, player)))
     return sorted(rows, key=lambda row: row[4])

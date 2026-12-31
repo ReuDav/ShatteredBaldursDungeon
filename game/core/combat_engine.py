@@ -30,9 +30,10 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import amulet, class_talents, demon_spawner, jewels, mob_brain, plants, talents, traps, wands
+from game.core import amulet, class_talents, demon_spawner, jewels, mob_brain, plants, talents, traps, wands, wealth
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
+from game.data.strength import grip_share
 from game.data.wands import is_wand
 from game.core.status import (CHILL_SECONDS, HERO_FREEZE_LIMIT, HERO_FREEZE_SECONDS,
                               THAW_SECONDS, make_effect)
@@ -2120,7 +2121,9 @@ class CombatEngine:
             mode=self.rules["attack_mode"],
             nat20_auto_hit=self.rules["nat20_auto_hit"],
             nat1_auto_miss=self.rules["nat1_auto_miss"],
-            hit_multiplier=float(getattr(attacker, "attack_chance_multiplier", 1.0)),
+            hit_multiplier=float(getattr(attacker, "attack_chance_multiplier", 1.0))
+            * (jewels.hit_share(target) if target.is_player and not attacker.is_player else 1.0)
+            * (grip_share(attacker.weapon_missing()) if attacker is self.player else 1.0),
             evade_multiplier=(0.0 if getattr(target, "can_evade", True) is False
                               else float(getattr(target, "evade_multiplier", 1.0))),
         )
@@ -2162,6 +2165,8 @@ class CombatEngine:
 
         marked_bonus = class_talents.mark_bonus(target)
         crit = result.crit or force_crit or (strike is not None and strike.crit)
+        if attacker is self.player and attacker.weapon_missing():
+            crit = False                        # too heavy for the arm: never a perfect blow
         attacker.last_strike_time = self.time
         if crit:
             attacker.last_crit_time = self.time     # the portrait grins
@@ -2240,13 +2245,13 @@ class CombatEngine:
             return
         roll = self.rng.random()
         if effect == "lucky":
-            if roll < enchant.proc:
+            if roll < enchant.proc * jewels.enchant_luck(self.player):
                 gold = self.rng.randint(1, 4)
                 self.player.gold += gold
                 self.add_floating(target.x, target.y - 42, f"+{gold} arany",
                                   enchant.color)
             return
-        if roll >= enchant.proc:
+        if roll >= enchant.proc * jewels.enchant_luck(self.player):
             return
         if effect == "grim" and target.alive:
             extra = max(1, int(dealt * 0.6))
@@ -2411,6 +2416,14 @@ class CombatEngine:
                           style.dice, style.color, damage_type=style.damage_type,
                           label=label, ammo_key=ammo_key)
 
+    def _ring_dodge(self, hero) -> bool:
+        """A ring of evasion: some shots simply miss."""
+        found = jewels.hit_share(hero)
+        if found >= 1.0 or self.rng.random() < found:
+            return False
+        self.add_floating(hero.x, hero.y - 20, "KITÉRÉS", (190, 220, 240))
+        return True
+
     def _hit_with_projectile(self, projectile: Projectile, target: Entity) -> None:
         evade = float(getattr(target, "evade_multiplier", 1.0))
         if getattr(target, "is_mirror_image", False) \
@@ -2418,13 +2431,19 @@ class CombatEngine:
             # A mirror copy also slips past every fifth shot.
             self.add_floating(target.x, target.y - 20, "KITÉRÉS", (190, 220, 240))
             return
-        if target.is_player and talents.dodges(self, target):
+        if target.is_player and (talents.dodges(self, target) or self._ring_dodge(target)):
             return
         if class_talents.special_hit(self, projectile, target):
             return
         if getattr(projectile.source, "is_player", False) and mob_brain.parries(self, target):
             return
         hero = projectile.source if getattr(projectile.source, "is_player", False) else None
+        if hero is not None and (projectile.model_key or projectile.ammo_key):
+            missing = hero.weapon_missing(projectile.model_key)
+            if missing and self.rng.random() >= grip_share(missing):
+                self.add_floating(target.x, target.y - 20, "MELLÉ", (200, 190, 170))
+                self.log.add(f"{projectile.label}: mellé, gyenge hozzá a karod.", "combat")
+                return
         power = projectile.power
         if hero is not None:
             power *= class_talents.prey_factor(hero, target)
@@ -2729,8 +2748,8 @@ class CombatEngine:
                 if show:
                     self.add_floating(target.x, target.y - 38, "VASGYOMOR", (214, 226, 240))
                 return 0
-        if target.is_player and damage_type in ("poison", "fire", "burn"):
-            amount *= jewels.share(target, "poison" if damage_type == "poison" else "fire")
+        if talented:
+            amount *= jewels.damage_share(target, damage_type)
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         if getattr(target, "is_mirror_image", False):
@@ -3127,7 +3146,10 @@ class CombatEngine:
                          f"{item_display_name('meat', self.player)}.", "loot")
         if any(part.alive for part in getattr(target, "swarm_cluster", ())):
             return          # splitting a swarm must not multiply its loot
-        if self.roller.chance(0.16 + float(getattr(target, "loot_bonus", 0.0))):
+        bonus = wealth.bonus_find(self, drop[0], drop[1], wealth.KILL)
+        if bonus:
+            self.level.drop_item(bonus, item_category(bonus), drop[0], drop[1])
+        if self.roller.chance((0.16 + float(getattr(target, "loot_bonus", 0.0))) * min(1.0, jewels.wealth(self.player))):
             key = self.rng.choice(ZONE_LOOT[zone_for(self.level.floor).key])
             self.level.drop_item(key, item_category(key), drop[0], drop[1])
             self.log.add(f"Zsákmány: {item_display_name(key, self.player)}.", "loot")

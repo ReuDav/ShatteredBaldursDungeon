@@ -10,6 +10,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
+from game.data.strength import needed
 from game.core.player import Player  # noqa: E402
 from game.data.item_lore import ITEM_LORE  # noqa: E402
 from game.data.items import (  # noqa: E402
@@ -34,10 +35,11 @@ class TestHelmets(unittest.TestCase):
             with self.subTest(helmet=key):
                 entry = ARMORS[key]
                 self.assertTrue(is_helm(key))
-                self.assertEqual((entry.ac_mod, entry.str_req), (-1, 0))
+                self.assertEqual((entry.ac_mod, entry.str_req), (-1, needed(key, entry.tier)))
                 self.assertIn("Védelem: 1.", entry.description)
                 self.assertIn(key, ITEM_LORE)
                 hero = Player(0, 0, "harcos")
+                hero.stats["STR"] = 13          # enough for the closed ones too
                 hero.add_item(key)
                 self.assertEqual(hero.equip(key), key)
                 self.assertEqual(hero.ac_parts()["helm"], -1)

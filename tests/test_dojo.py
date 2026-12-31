@@ -245,6 +245,7 @@ class TestDojoScene(unittest.TestCase):
     def test_shop_sample_purchases_usable_on_training_dummy(self):
         game = _dojo()
         game.open_dojo_shop()
+        game.player.stats["STR"] = 18
         dummy = game.dojo_dummies[0]
         samples = (("club", "melee"), ("crossbow", "ranged"),
                    ("dart", "thrown"))

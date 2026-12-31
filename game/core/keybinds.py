@@ -37,7 +37,6 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("talents", "Képességfa", pygame.K_k),
     ("almanac", "Almanach", pygame.K_j),
     ("log_filter", "Naplószűrő", pygame.K_l),
-    ("swap_weapon", "Fegyvercsere", pygame.K_q),
     ("help", "Súgó", pygame.K_F1),
     ("menu", "Játékmenü / vissza", pygame.K_ESCAPE),
 )
@@ -54,7 +53,7 @@ KEY_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("combat", "Harc és képességek",
      ("interact", "search", "pickup_dropped", "drop_item", "throw_item", "attack",
       "ability_1", "ability_2", "item_heal", "ability_3", "item_holy",
-      "item_antidote", "swap_weapon")),
+      "item_antidote")),
     ("camera", "Kamera",
      ("camera_left", "camera_right", "camera_zoom_in", "camera_zoom_out",
       "camera_mode")),

@@ -50,18 +50,20 @@ def spd_reference(table: dict[int, float], floor: int) -> float:
     return table[max(depth for depth in table if depth <= max(1, floor))]
 
 
+#: 1.10.0 enlarged every ordinary floor once more: this much of what 1.9.0 had.
+GROWN_ROOMS, GROWN_LOOT, GROWN_ENEMIES, GROWN_RESPAWN = (1.75, 2.0), 1.35, 1.25, 1.25
 #: Rooms per floor: between these two multiples of SPD, rolled per seed.
-ROOM_MULTIPLIER_RANGE = (1.75, 2.0)
+ROOM_MULTIPLIER_RANGE = (1.75 * GROWN_ROOMS[0], 2.0 * GROWN_ROOMS[1])
 #: Their middle, for code and telemetry that want one number.
-ROOM_MULTIPLIER = 1.875
+ROOM_MULTIPLIER = sum(ROOM_MULTIPLIER_RANGE) / 2
 #: Retired compensation knob (kept for import compatibility).
 ROOM_EXTRA_COMPENSATION = 0.0
 #: Loot of an ordinary floor: loose items, chest contents and bone heaps.
-LOOT_MULTIPLIER = 1.25
+LOOT_MULTIPLIER = 1.25 * GROWN_LOOT
 #: Creatures of an ordinary floor.
-ENEMY_MULTIPLIER = 1.35
+ENEMY_MULTIPLIER = 1.35 * GROWN_ENEMIES
 #: Creatures come back this much faster than in SPD.
-RESPAWN_MULTIPLIER = 1.5
+RESPAWN_MULTIPLIER = 1.5 * GROWN_RESPAWN
 #: Special enemy multiplier: applies to the elite roll and the rare-variant
 #: roll of the generated monsters.
 SPECIAL_ENEMY_MULTIPLIER = 1.25

@@ -3,24 +3,24 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
-## 1.10.0 – készülőben
+## 1.10.0 – 2026. december 31.
 
 ### Új felszerelés-képernyő
 
 - Teljes képernyős, faragott kő és arany keret, középen a nagy, forgatható hőssel. Körülötte a felszerelés, alatta a páncélosztály, az életerő, a THAC0 és a sebzés, és hogy miből áll össze.
 - Jobbra a hátizsák 3×8 hellyel, lapokra osztva, alatta a kijelölt tárgy nagy képe és leírása, legalul pedig a lábad előtt heverő tárgyak.
 - **Mindent húzni lehet:** hátizsákból a helyére, a hősre, a gyorshelyekre vagy a földre, és vissza. Ami elfogadja a tárgyat, világít.
-- A dobófegyvereknek tegez, a következő fegyvereknek gyorshely jutott; a sorrendjük a Q gomb sorrendje.
+- A dobófegyvereknek tegez, a következő fegyvereknek gyorshely jutott.
 - A kesztyű, a köpeny, a csizma és az öv helye már megvan, de ilyen felszerelés még nincs.
 
 ### Gyűrűk és nyakláncok
 
-- Hat gyűrű és négy nyaklánc, állandó hatással. Két gyűrű és egy nyaklánc viselhető; két egyforma gyűrű is összeadódik.
+- Tizenkét gyűrű és négy nyaklánc, állandó hatással. Két gyűrű és egy nyaklánc viselhető; két egyforma gyűrű is összeadódik.
 - Minden régióban legalább egy lapul egy ládában, a boltosnál pedig mindig van egy.
 
 ### Súly
 
-- Minden tárgynak súlya van, a teherbírást az erő adja. Túlterhelve 25%-kal, a határ 125%-a fölött 50%-kal lassabb a hős, és nem tud futni.
+- Minden tárgynak súlya van, a teherbírást az erő adja. Aki túl sokat cipel, lassabb, és nem tud futni.
 - Az amulett, az Ankh, a kulcsok, a fejlesztési tekercs és az erőital nem nyom semmit.
 
 ### Fejlesztett fegyverek kinézete
@@ -36,6 +36,29 @@ A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDu
 - Sárkánypajzs: teljesen új modell. Domború, lefelé csúcsosodó pajzs fémszegéllyel és arany sárkánnyal, a négy szintje négy külön színben.
 - Nagypajzs: új, szögletes, ívelt modell. Simán acélpántos deszka ovális dudorral, +1-nél világos keresztpánt öt dudorral, +2-nél zöld-arany csillag, +3-nál lila mezőben arany griff.
 - A páncélok és pajzsok ikonja és tollrajza elölről mutatja őket; eddig a hátuljuk látszott.
+
+### Tizenkét gyűrű
+
+- Az eredeti játék mind a tizenkét gyűrűje: Pontosság, Ősi titkok, Elemek, Energia, Kitérés, Erő, Dühöngés, Sietség, Hatalom, Mesterlövész, Kitartás és Gazdagság. Főleg a gyémántzáras ládákban várnak, +10-ig fejleszthetők.
+- Lehetnek átkozottak: ilyenkor a hatásuk 0% vagy negatív, és nem jönnek le az ujjadról, amíg meg nem töröd az átkot.
+- A Gazdagság gyűrűjének plusz lelete forgó fénysugarakkal jelenik meg.
+- Puszta kézzel is harcolhatsz: húzd a fegyvert a hátizsákba. Az Erő gyűrűje az öklödet és az ökölfegyvereket erősíti.
+- A Q billentyűs fegyvercsere megszűnt: így nem kerülhet véletlenül átkozott fegyver a kezedbe.
+
+### Teherbírás
+
+- Minden kaszt másképp bírja a súlyt, és négy fokozat van: Megterhelt, Túlterhelt, Roskadozó, és 175% fölött Mozdulatlan.
+
+### Erőigény
+
+- A fegyverek, páncélok, sisakok és pajzsok erőigénye az SPD létráját követi: fokonként 10, 12, 14, 16 és 18, a dobófegyvereké eggyel kevesebb. A nagy fegyverek (csatabárd, nagy csatabárd, nagykard, hadikalapács) 20 erőt kérnek.
+- Egy +1-es darab 1, egy +3-as 2 ponttal kevesebbet kér.
+- Akinek kevés az ereje, sokkal ritkábban talál, és soha nem üt kritikusat. A hátizsák piros kerettel jelzi, mennyi kellene.
+
+### Nagyobb szintek
+
+- A szobák száma a korábbi 175–200%-a, a zsákmány 135%-a, az ellenfelek száma és visszatérése 125%-a.
+- A démonidéző már nem kerülhet a gyógyító kút termébe.
 
 ### Kiegyensúlyozott harc
 

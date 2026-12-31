@@ -20,7 +20,7 @@ from game.core.save_txt import load_game_file, save_game
 from game.data import weights
 from game.data.classes import CLASS_ORDER
 from game.data.items import ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS
-from game.data.jewelry import JEWELRY
+from game.data.jewelry import JEWELRY, is_jewel
 from game.game import Game
 from game.ui import inventory_panel as panel
 
@@ -81,13 +81,13 @@ class TestDragging(Screen):
         self.assertIn("worn_shortsword", self.shown())
 
     def test_rings_and_necklace(self):
-        self.give("ring_guard", "ring_wrath", "necklace_sun")
-        self.drag(self.row("ring_guard"), self.slot("ring_2"))
-        self.assertEqual((self.player.ring_key_1, self.player.ring_key_2), (None, "ring_guard"))
-        self.drag(self.row("ring_wrath"), panel.FIGURE.center)      # onto the hero: the empty finger
-        self.assertEqual(self.player.ring_key_1, "ring_wrath")
+        self.give("ring_evasion", "ring_force", "necklace_sun")
+        self.drag(self.row("ring_evasion"), self.slot("ring_2"))
+        self.assertEqual((self.player.ring_key_1, self.player.ring_key_2), (None, "ring_evasion"))
+        self.drag(self.row("ring_force"), panel.FIGURE.center)      # onto the hero: the empty finger
+        self.assertEqual(self.player.ring_key_1, "ring_force")
         self.drag(self.slot("ring_1"), self.slot("ring_2"))
-        self.assertEqual((self.player.ring_key_1, self.player.ring_key_2), ("ring_guard", "ring_wrath"))
+        self.assertEqual((self.player.ring_key_1, self.player.ring_key_2), ("ring_evasion", "ring_force"))
         self.drag(self.row("necklace_sun"), self.slot("ring_1"))    # refused
         self.assertIsNone(self.player.necklace_key)
         self.assertIn("nem tehető ide", self.game.toast_text)
@@ -98,17 +98,17 @@ class TestDragging(Screen):
         self.assertIn("necklace_sun", self.shown())
 
     def test_ground_both_ways(self):
-        self.give("ring_life", "bread")
-        self.player.equip("ring_life")
+        self.give("ring_might", "bread")
+        self.player.equip("ring_might")
         self.draw()
         self.drag(self.row("bread"), panel.GROUND[4].center)
         self.assertEqual([item.key for item in self.game.level.items], ["bread"])
         self.drag(self.slot("ring_1"), panel.GROUND[5].center)      # straight off the finger
         self.assertIsNone(self.player.ring_key_1)
         self.assertEqual(self.player.jewel_hp, 0)
-        spot = next(rect.center for rect, item in self.game.hud.inventory_ground if item.key == "ring_life")
+        spot = next(rect.center for rect, item in self.game.hud.inventory_ground if item.key == "ring_might")
         self.drag(spot, self.slot("ring_2"))
-        self.assertEqual(self.player.ring_key_2, "ring_life")
+        self.assertEqual(self.player.ring_key_2, "ring_might")
         spot = next(rect.center for rect, item in self.game.hud.inventory_ground if item.key == "bread")
         self.drag(spot, panel.BAG.center)
         self.assertEqual((self.player.item_count("bread"), self.game.level.items), (1, []))
@@ -190,13 +190,10 @@ class TestJewels(unittest.TestCase):
 
     def test_effects(self):
         plain = self.hero()
-        self.assertEqual(self.hero("ring_guard").ac_eff, plain.ac_eff - 1)
-        self.assertEqual(sum(self.hero("ring_sharp_eye").hit_mods()), sum(plain.hit_mods()) + 1)
-        self.assertEqual(self.hero("ring_wrath").damage_bonus(), plain.damage_bonus() + 2)
-        self.assertEqual(self.hero("ring_life", "necklace_bulwark").max_hp, plain.max_hp + 25)
+        self.assertEqual(self.hero("ring_might", "necklace_bulwark").max_hp, plain.max_hp + 16)
         self.assertEqual(self.hero("necklace_bulwark").ac_eff, plain.ac_eff - 1)
-        for key, field, wanted in (("ring_wind", "stamina", 1.5), ("necklace_hunter", "regen", 2.0),
-                                   ("necklace_pilgrim", "hunger", 2 / 3), ("ring_salamander", "fire", 0.5),
+        for key, field, wanted in (("necklace_hunter", "regen", 2.0),
+                                   ("necklace_pilgrim", "hunger", 2 / 3),
                                    ("necklace_sun", "poison", 0.5)):
             self.assertAlmostEqual(jewels.share(self.hero(key), field), wanted)
 
@@ -206,7 +203,7 @@ class TestJewels(unittest.TestCase):
         plain.tick_hunger(30.0)
         self.assertAlmostEqual(slow.hunger, plain.hunger * 2 / 3)
         level = DungeonGenerator(3).generate(1)
-        for key, kind in (("ring_salamander", "fire"), ("necklace_sun", "poison")):
+        for key, kind in (("necklace_sun", "poison"),):
             player = self.hero(key)
             player.hp = player.max_hp = 500
             level.entities[:] = [player]
@@ -214,30 +211,30 @@ class TestJewels(unittest.TestCase):
             self.assertEqual(player.hp, 480, key)
 
     def test_equal_rings_need_two_copies(self):
-        player = self.hero("ring_wrath")
-        self.assertEqual(player.equip("ring_wrath"), "")
+        player = self.hero("ring_force")
+        self.assertEqual(player.equip("ring_force"), "")
         self.assertIn("1 darab", player.last_equip_error)
-        player.add_item("ring_wrath")
-        self.assertEqual(player.equip("ring_wrath"), "ring_wrath")
-        self.assertEqual(jewels.total(player, "damage"), 4)
-        player.remove_item("ring_wrath")
-        self.assertEqual(jewels.worn_count(player, "ring_wrath"), 1)
+        player.add_item("ring_force")
+        self.assertEqual(player.equip("ring_force"), "ring_force")
+        self.assertEqual(jewels.power(player, "force"), 2)
+        player.remove_item("ring_force")
+        self.assertEqual(jewels.worn_count(player, "ring_force"), 1)
 
     def test_taking_the_ring_of_life_off_never_kills(self):
-        player = self.hero("ring_life")
+        player = self.hero("ring_might")
         whole = player.max_hp
         player.hp = 3
         jewels.take_off(player, "ring_1")
-        self.assertEqual((player.hp, player.max_hp), (3, whole - 15))
-        player.equip("ring_life")
+        self.assertEqual((player.hp, player.max_hp), (3, whole - 6))
+        player.equip("ring_might")
         self.assertEqual((player.hp, player.max_hp), (3, whole))
 
     def test_using_a_ring_never_uses_it_up(self):
-        player = self.hero("ring_guard")
+        player = self.hero("ring_evasion")
         level = DungeonGenerator(3).generate(1)
         level.entities[:] = [player]
-        CombatEngine(level, player, CombatLog(), seed=1).use_item("ring_guard")
-        self.assertEqual(player.item_count("ring_guard"), 1)
+        CombatEngine(level, player, CombatLog(), seed=1).use_item("ring_evasion")
+        self.assertEqual(player.item_count("ring_evasion"), 1)
 
 
 class TestWeight(unittest.TestCase):
@@ -251,23 +248,28 @@ class TestWeight(unittest.TestCase):
     def test_capacity_grows_with_strength(self):
         limits = [weights.capacity(value) for value in range(1, 26)]
         self.assertEqual(limits, sorted(limits))
-        self.assertEqual(weights.capacity(16), 120)
+        for hero in CLASS_ORDER:
+            limits = [weights.capacity(value, hero) for value in range(10, 26)]
+            self.assertEqual(limits, sorted(set(limits)), hero)
+        self.assertEqual([weights.capacity(10, hero) for hero in CLASS_ORDER], [100, 90, 70, 80])
 
     def test_starting_kits_fit(self):
         for hero in CLASS_ORDER:
             self.assertEqual(weights.burden(Player(0, 0, hero)), 0, hero)
 
-    def test_overload_slows_and_stops_sprinting(self):
+    def test_every_step_of_the_burden_costs_more(self):
         player = Player(0, 0, "harcos")
-        free = player.speed_multiplier
+        free, pace, hit = player.speed_multiplier, player.attack_style().cooldown, sum(player.hit_mods())
         self.assertTrue(player.can_sprint())
-        while weights.burden(player) < 1:
-            player.add_item("bread")
-        self.assertAlmostEqual(player.speed_multiplier, free * 0.75)
-        self.assertFalse(player.can_sprint())
-        while weights.burden(player) < 2:
-            player.add_item("bread")
-        self.assertAlmostEqual(player.speed_multiplier, free * 0.5)
+        for index, step in enumerate(weights.BURDENS[1:], start=1):
+            while weights.burden(player) < index:
+                player.add_item("bread")
+            self.assertGreaterEqual(weights.load_of(player), step.share * weights.limit_of(player))
+            self.assertAlmostEqual(player.speed_multiplier, free * step.speed)
+            self.assertAlmostEqual(player.attack_style().cooldown, pace / step.attack)
+            self.assertEqual(sum(player.hit_mods()), hit + step.hit)
+            self.assertFalse(player.can_sprint())
+        self.assertEqual(player.speed_multiplier, 0.0)
         player.godmode = True
         self.assertAlmostEqual(player.speed_multiplier, free)
 
@@ -279,13 +281,13 @@ class TestLootAndSave(Screen):
                 found = 0
                 for floor in range(region * 5 + 1, region * 5 + 5):
                     level = DungeonGenerator(seed).generate(floor)
-                    found += sum(key in JEWELRY for chest in level.chests for key in chest.loot)
-                    found += sum(item.key in JEWELRY for item in level.items)
+                    found += sum(is_jewel(key) for chest in level.chests for key in chest.loot)
+                    found += sum(is_jewel(item.key) for item in level.items)
                 self.assertGreaterEqual(found, 1, (seed, region))
 
     def test_save_round_trip_and_old_saves(self):
-        self.give("ring_life", "ring_guard", "necklace_bulwark")
-        for key in ("ring_life", "ring_guard", "necklace_bulwark"):
+        self.give("ring_might", "ring_evasion", "necklace_bulwark")
+        for key in ("ring_might", "ring_evasion", "necklace_bulwark"):
             self.player.equip(key)
         whole = self.player.max_hp
         with tempfile.TemporaryDirectory() as folder:
@@ -295,13 +297,13 @@ class TestLootAndSave(Screen):
             load_game_file(self.game, path)
             hero = self.game.player
             self.assertEqual((hero.ring_key_1, hero.ring_key_2, hero.necklace_key),
-                             ("ring_life", "ring_guard", "necklace_bulwark"))
-            self.assertEqual((hero.max_hp, hero.jewel_hp), (whole, 25))
+                             ("ring_might", "ring_evasion", "necklace_bulwark"))
+            self.assertEqual((hero.max_hp, hero.jewel_hp), (whole, 16))
             for slot in ("ring_1", "ring_2", "necklace"):
                 jewels.take_off(hero, slot)
             path = save_game(self.game, 2, directory=Path(folder))     # no jewel lines, as in older saves
             load_game_file(self.game, path)
-            self.assertEqual((self.game.player.max_hp, self.game.player.jewel_hp), (whole - 25, 0))
+            self.assertEqual((self.game.player.max_hp, self.game.player.jewel_hp), (whole - 16, 0))
 
 
 if __name__ == "__main__":

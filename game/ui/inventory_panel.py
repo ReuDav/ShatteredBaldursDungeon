@@ -20,10 +20,11 @@ from game.data import weights
 from game.data.items import (
     ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS, dice_range, upgrade_damage, gear_curse_visible,
     gear_fully_identified, gear_row_blue, gear_visible_upgrade, is_cursed, is_helm,
-    is_thrown_weapon, item_display_name, item_tier, item_unknown_for_player,
+    is_thrown_weapon, item_display_name, item_tier, item_unknown_for_player, strength_missing,
     split_tag, split_upgrade, thrown_durability, visible_key,
 )
-from game.data.jewelry import FIELDS, JEWELRY, slot_fits
+from game.data.jewelry import FIELDS, is_jewel, is_ring, jewel_of, slot_fits
+from game.data.strength import weak_grip_text
 from game.render3d.preview import draw_character_preview
 from game.ui import stone_frame as F
 from game.ui import theme as T
@@ -109,8 +110,8 @@ def equipment_slot_kind(key: str | None) -> str | None:
     """Which kind of place a piece of gear belongs to."""
     if not key:
         return None
-    if key in JEWELRY:
-        return JEWELRY[key].kind
+    if is_jewel(key):
+        return jewel_of(key).kind
     base = split_upgrade(key)[0]
     if base in WEAPONS:
         return "weapon"
@@ -122,7 +123,7 @@ def equipment_slot_kind(key: str | None) -> str | None:
 
 
 def fits_slot(slot: str, key: str | None) -> bool:
-    return slot_fits(slot, key) if key in JEWELRY else equipment_slot_kind(key) == slot
+    return slot_fits(slot, key) if is_jewel(key) else equipment_slot_kind(key) == slot
 
 
 def equipped_key_for_slot(player, slot: str) -> str | None:
@@ -140,7 +141,7 @@ def slot_allows_item(player, slot: str, kind: str | None, key: str) -> bool:
 
 def worn_copies(player, key: str) -> int:
     """How many copies the hero has on: they are not in the backpack."""
-    if key in JEWELRY:
+    if is_jewel(key):
         return jewels.worn_count(player, key)
     if key == player.weapon_key and is_thrown_weapon(key):
         return player.item_count(key)               # the whole bundle is in hand
@@ -148,7 +149,7 @@ def worn_copies(player, key: str) -> int:
 
 
 def quick_weapons(player) -> list[str]:
-    """The next blades after the one in hand, in the order of the Q key."""
+    """The next blades after the one in hand, in the order of the backpack."""
     return [key for key in player.weapons if key != player.weapon_key and player.item_count(key) > 0
             and not is_thrown_weapon(key)][:len(QUICK_WEAPONS)]
 
@@ -270,7 +271,7 @@ class _Painter:
     def item(self, rect, key: str, count: int = 0, tab: str = "") -> None:
         """Icon, wash and marks of one item in its place."""
         s, player, kind = self.s, self.player, examine_kind(key)
-        gear = kind in ("weapon", "armor", "shield", "helm")
+        gear = kind in ("weapon", "armor", "shield", "helm") or is_ring(key)
         unknown, level = item_unknown_for_player(key, player), gear_visible_upgrade(key, player)
         cursed = gear and is_cursed(key) and not unknown
         wash = (178, 38, 44, 122) if cursed else (150, 110, 214, 92) if unknown else \
@@ -291,6 +292,14 @@ class _Painter:
             T.text(s, "!", (rect.right - 5, rect.y + 2), 13, (250, 150, 140), bold=True, align="right")
         if count > 1:
             T.text(s, count, (rect.right - 5, rect.bottom - 17), 12, (250, 232, 170), bold=True, align="right")
+        if gear and strength_missing(key, player):
+            # Too heavy for this hero: a red frame and the strength it takes.
+            pygame.draw.rect(s, (214, 48, 40), rect.inflate(-2, -2), 2)
+            tag = pygame.Rect(rect.x + 2, rect.bottom - 17, 40 if rect.w > 53 else 34, 15)
+            pygame.draw.rect(s, (96, 14, 12), tag)
+            pygame.draw.rect(s, (214, 48, 40), tag, 1)
+            T.text(s, f"ERŐ {player.strength + strength_missing(key, player)}", tag.move(0, 1).midtop, 10 if rect.w > 53 else 9,
+                   (255, 196, 180), bold=True, align="center")
         left, most = thrown_durability(key, player)
         if most and rect.w > 53:
             T.text(s, f"{left}/{most}", (rect.x + 4, rect.bottom - 14), 9,
@@ -405,7 +414,7 @@ class _Painter:
         hud, player, s = self.hud, self.player, self.s
         hud.inventory_grid_rect = BAG
         T.text(s, f"{player.gold} arany", (1006, 26), 15, F.TITLE, bold=True, align="right")
-        load, limit = weights.load_of(player), weights.capacity(player.strength)
+        load, limit = weights.load_of(player), weights.limit_of(player)
         over = weights.burden(player) > 0
         T.text(s, f"{weights.pounds(load)} / {limit} font", (LOAD_BAR.centerx, 17), 14,
                WARN if over else F.TEXT, align="center")
@@ -462,7 +471,12 @@ class _Painter:
         T.text(s, _fit_text(info["title"], DETAIL.w - 28, 18, True), (DETAIL.x + 14, DETAIL.y + 8), 18,
                F.TITLE, bold=True)
         rows = [(line, UPGRADE_GREEN) for line in _facts(player, key, info)][:4]
-        text = T.wrap_text(JEWELRY[key].text if key in JEWELRY else info["description"], T.get_font(13), DETAIL.w - 28)
+        missing = strength_missing(key, player)
+        if missing:
+            rows.insert(0, (f"Kevés az erőd (-{missing})! " + (
+                weak_grip_text(missing).capitalize() if kind == "weapon" else f"Páncélosztály +{min(4, missing)}"), WARN))
+        text = T.wrap_text((f"{jewel_of(key).effect} {jewel_of(key).text}" if is_ring(key) else jewel_of(key).text)
+                           if is_jewel(key) else info["description"], T.get_font(13), DETAIL.w - 28)
         rows += [(line, F.TEXT) for line in text][:8 - len(rows)]
         for index, (line, color) in enumerate(rows):
             T.text(s, _fit_text(line, DETAIL.w - 28, 13), (DETAIL.x + 14, DETAIL.y + 34 + index * 18), 13, color)
@@ -473,8 +487,8 @@ class _Painter:
         if self.drag:
             text, color = f"{item_display_name(self.drag_key, player)}: engedd el egy világító helyen.", F.TITLE
         elif burden:
-            text, color = (("Túlterhelve: 25%-kal lassabb vagy, és nem tudsz futni.",
-                            "Összeroskadsz a súly alatt: feleakkora a sebességed.")[burden - 1]), WARN
+            step = weights.BURDENS[burden]
+            text, color = f"{step.name}: {step.text}", WARN
         elif self.game.toast_timer > 0 and self.game.toast_text:
             text = self.game.toast_text
         else:
@@ -540,7 +554,7 @@ def _numbers(player) -> list[tuple[tuple, tuple]]:
 
 def _facts(player, key: str, info: dict) -> list[str]:
     """The short, green lines: what the item does and what it weighs."""
-    facts = [JEWELRY[key].effect] if key in JEWELRY else [
+    facts = [jewels.effect_text(key, player)] if is_jewel(key) else [
         line for line in info["stats"] if not line.startswith(("Típus", "Erőszint-követelmény (STR): nincs"))][:3]
     count, weight = player.item_count(key), weights.item_weight(key)
     line = f"Súly: {weights.pounds(weight)} font" if weight else "Nincs súlya"

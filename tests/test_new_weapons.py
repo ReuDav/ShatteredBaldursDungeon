@@ -220,6 +220,7 @@ class TestThrownWeaponDurability(unittest.TestCase):
             with self.subTest(weapon=key):
                 _level, player, engine = fresh_engine(seed=11)
                 dummy = stationary_dummy(engine, player.x + 3 * TILE, player.y)
+                player.stats["STR"] = 18        # nothing here is too heavy
                 player.add_item(key, 1)
                 self.assertTrue(engine.throw_weapon(key, (dummy.x, dummy.y)))
                 self.assertTrue(advance_until_landed(engine))

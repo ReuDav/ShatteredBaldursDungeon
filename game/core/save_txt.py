@@ -62,12 +62,14 @@ from game.data.items import (
     with_curse,
     with_tag,
 )
-from game.data.jewelry import FIELDS, slot_fits
+from game.data.jewelry import FIELDS, modern_key, slot_fits
 from game.paths import save_dir
 
 #: Optional lines for worn jewellery -> player field, and field -> slot.
 JEWEL_LINES = {slot.upper(): name for slot, name in FIELDS.items()}
 JEWEL_SLOTS = {name: slot for slot, name in FIELDS.items()}
+#: What the weapon line says of a hero who fights with his fists.
+BARE_HANDS = "fists"
 
 #: Version of the line oriented payload (unchanged, so the parser stays the
 #: same for in-memory round trips).
@@ -485,7 +487,7 @@ def serialize_game(game) -> str:
     lines.append("WEAPON_UPGRADES=" + ",".join(
         f"{key}:{int(upgrades.get(key, 0))}" for key in player.weapons
     ))
-    lines.append(f"EQUIPPED_WEAPON={player.weapon_key}")
+    lines.append(f"EQUIPPED_WEAPON={player.weapon_key or BARE_HANDS}")
     lines.append(f"EQUIPPED_ARMOR={player.armor_key}")
     lines.append(f"EQUIPPED_HELM={getattr(player, 'helm_key', None) or ''}")
     lines.append(f"EQUIPPED_SHIELD={player.shield_key or ''}")
@@ -898,7 +900,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
     items: dict[str, int] = {}
     for chunk in items_raw:
         name, _, qty_part = chunk.partition("|")
-        name = name.strip()
+        name = modern_key(name.strip())
         quantity = 1
         if qty_part:
             qty_key, _, qty_value = qty_part.partition("=")
@@ -941,7 +943,9 @@ def parse_save(text: str, source: str = "") -> SaveData:
         weapon_upgrades[base] = max(weapon_upgrades.get(base, 0), level)
     equipped_weapon = raw.get("EQUIPPED_WEAPON", "").strip()
     eq_base, eq_level = split_upgrade(equipped_weapon)
-    if eq_base not in WEAPONS:
+    if equipped_weapon == BARE_HANDS:
+        equipped_weapon = ""
+    elif eq_base not in WEAPONS:
         equipped_weapon = weapons[0] if weapons else cls.weapon
         warnings.append("Fegyver hiányzik - alapfegyver.")
     else:
@@ -949,7 +953,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         level = max(eq_level, weapon_upgrades.get(upgraded_key(eq_base, eq_level), 0),
                     weapon_upgrades.get(eq_base, 0))
         equipped_weapon = _preserve_enchant(equipped_weapon, upgraded_key(eq_base, level))
-    if equipped_weapon not in weapons:
+    if equipped_weapon and equipped_weapon not in weapons:
         weapons.insert(0, equipped_weapon)
 
     equipped_armor = raw.get("EQUIPPED_ARMOR", "").strip()
@@ -1101,7 +1105,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         demon_spawners=tuple(sorted({int(chunk) for chunk in raw.get("DEMON_SPAWNERS", "").split(",")
                                      if chunk.strip().isdigit() and 21 <= int(chunk) <= 25})),
         ascent=raw.get("ASCENT", ""),
-        jewels={field: raw[line].strip() for line, field in JEWEL_LINES.items() if raw.get(line)},
+        jewels={field: modern_key(raw[line].strip()) for line, field in JEWEL_LINES.items() if raw.get(line)},
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1233,7 +1237,7 @@ def apply_save(game, data: SaveData) -> None:
     for key, upgrade_level in data.weapon_upgrades.items():
         if key in player.weapons:
             player.weapon_upgrades[key] = max(0, int(upgrade_level))
-    player.weapon_key = data.equipped_weapon
+    player.weapon_key = data.equipped_weapon or None
     player.armor_key = data.equipped_armor or ""
     if not player.armor_key and not player.is_kensai:
         player.armor_key = hero_class(data.hero_class).armor

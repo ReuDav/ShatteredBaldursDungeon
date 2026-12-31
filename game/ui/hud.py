@@ -25,8 +25,10 @@ from game.core.keybinds import ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS, ke
 from game.core.save_txt import list_slots, save_block_reason
 from game.core.gladiator import (COMBO_DEFS, COMBO_TIMEOUT, unlocked_combos)
 from game.data.abilities import ability_damage_text
-from game.data.jewelry import JEWELRY
-from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE,
+from game.core import jewels
+from game.data.jewelry import JEWELRY, is_ring
+from game.data.strength import weak_grip_text
+from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE, strength_needed, upgrade_limit,
                             PROFICIENCY_CATEGORIES, PROFICIENCY_MAX,
                             proficiency_rank,
                             SHIELDS, WEAPONS, curse_level, weapon_damage_text,
@@ -1267,8 +1269,8 @@ class HUD:
             if rect.collidepoint(mouse_pos):
                 self._tooltip(surface, mouse_pos, label, description, ready)
 
-        weapon_label = f"Fegyver: {item_display_name(player.weapon_key, player)}"
-        T.text(surface, f"{weapon_label}  [Q] csere", (444, 630), 12,
+        held = item_display_name(player.weapon_key, player) if player.weapon_key else "puszta kéz"
+        T.text(surface, f"Fegyver: {held}", (444, 630), 12,
                (232, 96, 86) if player.weapon_curse() else T.PARCHMENT_DIM)
         T.text(surface, "1-6: gyorshely (2,5 mp nyomva: csere) · Shift: futás",
                (444, 646), 11, T.PARCHMENT_DIM)
@@ -1901,12 +1903,11 @@ class HUD:
                              f"hatótáv {max(1.0, entry.reach - min(0.2, 0.1 * curse)):.1f}")
                 if owned:
                     stat_line += f" · készlet {owned}"
-                required = int(getattr(entry, "str_req", 0))
+                required, missing = strength_needed(key), player.weapon_missing(key)
                 if required:
-                    penalty = player.weapon_strength_penalty(key)
                     stat_line += f" · STR {required}"
-                    if penalty:
-                        stat_line += f" ({penalty:+d} találat)"
+                    if missing:
+                        stat_line += f" (hiányzik {missing}: {weak_grip_text(missing)})"
         elif kind in ("armor", "shield", "helm"):
             entry = (ARMORS if kind in ("armor", "helm") else SHIELDS).get(base)
             if entry is None:
@@ -1941,7 +1942,7 @@ class HUD:
                     ac, req = player.helm_ac_mod(key), player.helm_str_req(key)
                 else:
                     ac = (int(entry.ac_mod) - min(MAX_UPGRADE, upgrade) + curse)
-                    req = max(0, int(entry.str_req) - min(MAX_UPGRADE, upgrade) // 2)
+                    req = player.shield_str_req(key)
                 stat_line = f"{protection_text(ac, 0)} · "
                 if owned:
                     stat_line += f"készlet {owned} · "
@@ -2075,15 +2076,17 @@ class HUD:
                     [(key, "weapon") for key in player.weapons]
                     + [(key, "wand") for key in sorted(player.inventory)
                        if is_wand(key)]),
-                   ("Páncélok és pajzsok", []))
+                   ("Páncélok, pajzsok és gyűrűk", []))
         for key in sorted(player.inventory):
             base = player.gear_base(key)
             if player.item_count(key) > 0 and (base in ARMORS or base in SHIELDS):
                 columns[1][1].append((key, "helm" if is_helm(base) else
                                       ("armor" if base in ARMORS else "shield")))
+            elif player.item_count(key) > 0 and is_ring(key):
+                columns[1][1].append((key, "ring"))
         last_upgraded = getattr(player, "last_upgraded_key", None)
-        worn = {player.weapon_key, player.armor_key,
-                player.helm_key, player.shield_key}
+        worn = {player.weapon_key, player.armor_key, player.helm_key,
+                player.shield_key, player.ring_key_1, player.ring_key_2}
         worn.discard(None)
         for _title, entries in columns:
             # Worn / equipped pieces always sit at the very top of the grid,
@@ -2125,6 +2128,8 @@ class HUD:
                 if kind == "wand":
                     detail = (f"{wand_lines(key)[0]} · töltés "
                               f"{recharge_time(key):.2f} mp")
+                elif kind == "ring":
+                    detail = jewels.effect_text(key, player)
                 elif kind == "weapon":
                     weapon = WEAPONS[base]
                     detail = (f"{weapon_damage_text(weapon, level, curse)} · "
@@ -2132,8 +2137,8 @@ class HUD:
                 else:
                     entry = (ARMORS if kind in ("armor", "helm") else SHIELDS)[base]
                     detail = (f"{protection_text(entry.ac_mod, level, curse)} · "
-                              f"STR {max(0, int(entry.str_req) - level // 2)}")
-                if level >= MAX_UPGRADE:
+                              f"STR {strength_needed(key if level else base)}")
+                if level >= upgrade_limit(base):
                     detail += " · MAX"
                 T.text(surface, detail, (rect.x + 10, rect.y + 22), 10,
                        T.PARCHMENT_DIM)
@@ -2201,7 +2206,9 @@ class HUD:
             base = split_upgrade(key)[0]
             upgrade = gear_visible_upgrade(key, player)
             level = max(upgrade, curse)
-            if kind == "weapon":
+            if kind == "ring":
+                detail = jewels.effect_text(key, player)
+            elif kind == "weapon":
                 entry = WEAPONS[base]
                 detail = (f"{weapon_damage_text(entry, upgrade, curse)} · "
                           f"támadás +{entry.hit_bonus + upgrade - curse}")
@@ -2896,7 +2903,7 @@ class HUD:
             ("Minimap kattintás: séta a járható pontra", T.PARCHMENT),
             ("Space — aktív szünet", T.PARCHMENT),
             ("Szünetben a parancsok sorba állnak", T.PARCHMENT_DIM),
-            ("Q — fegyvercsere · E — ghoul-tetem", T.PARCHMENT),
+            ("E — ghoul-tetem · fegyvert a hátizsákban cserélsz", T.PARCHMENT),
             ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
             ("R — keresés (rejtett ajtók, csapdák) · J — almanach", T.PARCHMENT),
             ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
