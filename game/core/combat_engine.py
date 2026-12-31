@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import class_talents, mob_brain, plants, talents, traps, wands
+from game.core import class_talents, demon_spawner, mob_brain, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -485,7 +485,7 @@ class CombatEngine:
         self._update_necromancers(dt)
         self._update_raging_brutes(dt)
         self._update_necro_visuals(dt)
-        self._update_demon_spawner(dt)
+        demon_spawner.tick(self, dt)
         self._update_respawns(dt)
         self._update_floating(dt)
         self._update_visuals(dt)
@@ -521,6 +521,8 @@ class CombatEngine:
                 if entity.z < 0:
                     entity.z = 0.0
                 continue
+            if getattr(entity, "leap", None) is not None:
+                continue            # in the air, maybe over a chasm
             allowed = WATER_TILES if "aquatic" in getattr(entity, "traits", ()) else None
             if entity.z >= 0.0 and self.level.can_stand(entity.x, entity.y,
                                                         entity.radius, allowed=allowed):
@@ -891,7 +893,7 @@ class CombatEngine:
                       "interval": 0.4}
         elif key == "paralytic_gas":
             effect = {"kind": "paralytic", "life": 7.0,
-                      "radius": 2.8 * TILE, "color": (150, 196, 118),
+                      "radius": 2.8 * TILE, "color": (242, 208, 72),
                       "interval": 0.35}
         elif key == "corrosive_gas":
             effect = {"kind": "corrosive", "life": 8.0,
@@ -1045,14 +1047,14 @@ class CombatEngine:
                 elif kind == "paralytic":
                     entity.statuses.add(make_effect("stun", duration=0.8))
                     if entity.is_player:
-                        self.log.add("Bénító gáz: 3 mp kábultság.", "damage")
+                        self.log.add("Bénító gáz: amíg benne állsz, mozdulni sem tudsz.", "damage")
                 elif kind == "toxic":
                     if "undead" in getattr(entity, "traits", set()):
                         continue
-                    self.apply_damage(entity, 2 + self.level.floor // 3, "poison",
+                    self.apply_damage(entity, 1 + self.level.floor // 5, "poison",
                                       source, show=False)
                 elif kind == "corrosive":
-                    self.apply_damage(entity, 2 + self.level.floor // 3, "acid",
+                    self.apply_damage(entity, 1 + self.level.floor // 5, "acid",
                                       source, show=False)
             if expired:
                 if index < len(self.ground_effects) and self.ground_effects[index] is effect:
@@ -2592,6 +2594,9 @@ class CombatEngine:
     def _update_beams(self, dt: float) -> None:
         for beam in list(self.beams):
             beam.timer += dt
+            if beam.phase == "telegraph" and mob_brain.lost_charge(beam.source):
+                self.beams.remove(beam)
+                continue
             if beam.phase == "telegraph" and beam.timer >= beam.delay:
                 beam.phase = "fire"
                 beam.timer = 0.0
@@ -3868,6 +3873,7 @@ class CombatEngine:
                     return
                 self._face_aim(monster, (target.x, target.y))
                 angle = math.atan2(target.y - monster.y, target.x - monster.x)
+                mob_brain.start_charge(self, monster, 1.5)
                 self.spawn_beam(monster, angle, 12.0 * TILE, 1.5, style.dice,
                                 label="Gonosz szem sugara",
                                 color=(178, 128, 232), width=20,
@@ -4354,42 +4360,6 @@ class CombatEngine:
                 if len(self.bone_rituals) > 16:
                     del self.bone_rituals[:-16]
 
-    def _update_demon_spawner(self, dt: float) -> None:
-        """Demon halls: the red portal births one blood demon every 30-45 s.
-
-        The room is a fixed landmark, the timer is generous and the living
-        count is capped, so clearing the halls stays about pressure rather
-        than an endless spawn treadmill.
-        """
-        level = self.level
-        room = getattr(level, "demon_spawn_room", None)
-        if room is None or getattr(level.zone, "key", "") != "hell":
-            return
-        if getattr(level, "boss_floor", False):
-            return
-        level.demon_spawn_timer = float(getattr(level, "demon_spawn_timer", 0.0)) - dt
-        if level.demon_spawn_timer > 0:
-            return
-        multiplier = max(1.0, float(getattr(level, "spawn_multiplier", 1.0)))
-        level.demon_spawn_timer = self.rng.uniform(30.0, 45.0) / multiplier
-        limit = level.scaled_spawn_budget(int(getattr(level, "demon_spawn_limit", 3)))
-        living = sum(1 for entity in level.entities
-                     if entity.alive and
-                     getattr(entity, "template_key", "") == "blood_demon")
-        if living >= limit:
-            return
-        portal = getattr(level, "demon_portal", None)
-        if portal is None:
-            cx, cy = room.center
-            portal = ((cx + 0.5) * TILE, (cy + 0.5) * TILE)
-        demon = self.spawn_near("blood_demon", portal[0], portal[1], 2.2)
-        if demon is None:
-            return
-        demon.home = (portal[0], portal[1])
-        self.add_burst(portal[0], portal[1], (214, 58, 46), life=0.9, radius=2.2)
-        self.log.add("Vörös kapu: démoni harcos.",
-                     "boss")
-
     # --- SPD slow respawn ----------------------------------------------------
     def _room_graph(self) -> dict[int, set[int]]:
         """Real room adjacency through doors and corridors.
@@ -4646,6 +4616,8 @@ class CombatEngine:
                 else:
                     x, y = spot
         monster = make_monster(key, x, y, self.level.floor, elite=elite)
+        if key == demon_spawner.KEY:
+            monster.immobile = monster.no_ai = monster.gas_immune = True
         if monster.is_aquatic and not self.level.can_swim(
                 monster.x, monster.y, monster.radius):
             spot = self.level.snap_to_floor(monster.x, monster.y,

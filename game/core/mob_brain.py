@@ -19,8 +19,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from game.config import TILE
+from game.core import demon_spawner
 from game.core.dice_and_rules import Dice
 from game.core.status import make_effect
+from game.core.world import CHASM
 
 AROUND = tuple((dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy)
 #: Closest two bodies may stand to each other, in tiles.
@@ -37,6 +39,13 @@ SUCCUBI = ("succubus", "elite_succubus")
 WHIP_BLEED_CHANCE = 0.67
 #: Casters that hit with their hands when the hero stands next to them.
 HAND_TO_HAND = ("dwarf_warlock", "dwarf_evoker", "gnoll_shaman", "cultist", "abyss_mage", "wraith")
+#: Leap of a ripper: how often, how long it crouches and flies, how far it
+#: reaches, how close it must land to hit, and how long the wound bleeds.
+LEAP_WAIT, LEAP_CROUCH, LEAP_FLIGHT = (0.8, 1.7), 0.8, 0.42
+LEAP_RANGE, LEAP_HIT, LEAP_BLEED = (1.5, 6.0), 0.95, 12.0
+#: What an evil eye leaves behind: a seed that helps, or else two dewdrops.
+EYE_SEED_CHANCE = 0.67
+KIND_SEEDS = ("sungrass", "earthroot", "swiftthistle", "mageroyal", "starflower", "fadeleaf")
 ELEMENTALS = ("elemental_fire", "elemental_frost", "elemental_shock", "elemental_chaos")
 #: Never stolen: they decide a run or open something.
 KEPT = frozenset(("tengu_mask", "ankh", "upgrade_scroll", "strength_potion", "amulet", "alchemy_kit"))
@@ -123,11 +132,17 @@ def frame(engine, dt: float) -> None:
             task[1]()
     crowd = []
     hero = engine.player
+    _watch_hero(engine, hero, dt)
     for monster in engine.level.entities:
         clocks = getattr(monster, "clocks", None)
         if clocks:
             for name, left in clocks.items():
                 clocks[name] = max(0.0, left - dt)
+        charge = getattr(monster, "gathering", None)
+        if charge is not None:
+            charge[0] -= dt
+            if charge[0] <= 0.0 or not monster.alive:
+                monster.gathering = None
         if _is_hunter(engine, monster) and monster.distance_to(hero) < 9 * TILE:
             crowd.append(monster)
     _dash(engine, crowd, dt)
@@ -228,23 +243,23 @@ def _shift(level, monster, dx: float, dy: float) -> None:
 
 
 def _dash(engine, crowd, dt: float) -> None:
-    """A leaping creature is in the air for a third of a second."""
+    """A leaping creature flies over chasms too, and may come down in one."""
     for monster in crowd:
         leap = getattr(monster, "leap", None)
         if leap is None:
             continue
-        x, y, left = leap
+        x, y, left, whole = leap
         step = min(1.0, dt / max(dt, left))
         nx, ny = monster.x + (x - monster.x) * step, monster.y + (y - monster.y) * step
-        if monster.can_move_to(engine.level, nx, ny):
+        if engine.level.can_stand(nx, ny, monster.radius, allow_chasm=True):
             monster.x, monster.y = nx, ny
             left -= dt
         else:
             left = 0.0
-        monster.z = max(0.0, 0.9 * math.sin(min(1.0, left / 0.32) * math.pi)) if left > 0.0 else 0.0
-        monster.leap = (x, y, left) if left > 0.0 else None
-        if left <= 0.0 and engine.in_reach(monster, engine.player, monster.attack):
-            engine.begin_attack(monster, engine.player, replace(monster.attack, windup=0.10))
+        monster.z = max(0.0, 0.9 * math.sin(min(1.0, left / whole) * math.pi)) if left > 0.0 else 0.0
+        monster.leap = (x, y, left, whole) if left > 0.0 else None
+        if left <= 0.0:
+            _land(engine, monster)
 
 
 # ---------------------------------------------------------------------------
@@ -330,8 +345,15 @@ def decide(engine, monster, target, dist: float, style, has_los: bool) -> bool:
         return _vent(engine, monster, target, key)
     if key == "golem" and 2.4 < dist < 7.0 and _clock(monster, "pull") <= 0.0:
         return _pull(engine, monster, target)
-    if key == "ripper" and 1.9 < dist < 5.0 and _clock(monster, "leap") <= 0.0:
-        return _leap(engine, monster, target)
+    if key == "ripper":
+        if _clock(monster, "crouch") > 0.0:
+            return True
+        if "leap" not in getattr(monster, "clocks", {}):
+            _set_clock(monster, "leap", engine.rng.uniform(0.0, 0.4))
+        if LEAP_RANGE[0] < dist < LEAP_RANGE[1] and _clock(monster, "leap") <= 0.0:
+            return _leap(engine, monster, target)
+    if key == "evil_eye" and getattr(monster, "gathering", None) is not None:
+        return True
     return False
 
 
@@ -415,21 +437,81 @@ def _pull(engine, monster, target) -> bool:
     return True
 
 
+def _watch_hero(engine, hero, dt: float) -> None:
+    """How fast the hero really moves, whoever or whatever moves them."""
+    was, pace = getattr(engine, "hero_trail", ((hero.x, hero.y), (0.0, 0.0)))
+    if dt > 0.0:
+        vx, vy = (hero.x - was[0]) / dt, (hero.y - was[1]) / dt
+        if math.hypot(vx, vy) > 14 * TILE:          # a teleport is no run
+            vx = vy = 0.0
+        blend = min(1.0, dt * 8.0)
+        pace = (pace[0] + (vx - pace[0]) * blend, pace[1] + (vy - pace[1]) * blend)
+    engine.hero_trail = ((hero.x, hero.y), pace)
+
+
 def _leap(engine, monster, target) -> bool:
-    """The ripper crouches, then lands next to its prey."""
-    _set_clock(monster, "leap", engine.rng.uniform(3.0, 5.0))
-    engine.play_attack_anim(monster, 0.45, 0.35)
-    monster.attack_cooldown = max(monster.attack_cooldown, 0.45)
+    """The ripper crouches; a red cross shows where it will come down.
+
+    It aims where the hero is running to, even when that is a chasm.
+    """
+    _set_clock(monster, "leap", LEAP_CROUCH + LEAP_FLIGHT + engine.rng.uniform(*LEAP_WAIT))
+    level, (vx, vy) = engine.level, engine.hero_trail[1]
     x, y = target.x, target.y
-    engine.add_fx("gather", monster.x, monster.y, 0.45, (232, 48, 44), target=monster)
+    lead = LEAP_CROUCH * 0.6
+    for share in (1.0, 0.5):
+        nx, ny = target.x + vx * lead * share, target.y + vy * lead * share
+        if level.can_stand(nx, ny, monster.radius, allow_chasm=True) and level.has_los((monster.x, monster.y), (nx, ny)):
+            x, y = nx, ny
+            break
+    _set_clock(monster, "crouch", LEAP_CROUCH + LEAP_FLIGHT)
+    monster.ai_dir, monster.pending = None, None
+    flat = math.hypot(x - monster.x, y - monster.y) or 1.0
+    monster.facing = ((x - monster.x) / flat, (y - monster.y) / flat)
+    engine.play_attack_anim(monster, LEAP_CROUCH, 0.35)
+    monster.attack_cooldown = max(monster.attack_cooldown, LEAP_CROUCH + LEAP_FLIGHT)
+    engine.add_fx("leap_mark", x, y, LEAP_CROUCH + LEAP_FLIGHT, (236, 22, 18), owner=monster)
 
     def jump() -> None:
-        if not monster.alive or monster.statuses.stunned:
+        if not monster.alive or monster.statuses.stunned or monster.statuses.has("root"):
+            _set_clock(monster, "crouch", 0.0)
+            engine.fx[:] = [fx for fx in engine.fx if fx.get("owner") is not monster]
             return
-        dx, dy = monster.x - x, monster.y - y
-        far = math.hypot(dx, dy) or 1.0
-        monster.leap = (x + dx / far * TILE, y + dy / far * TILE, 0.32)
-    _later(engine, 0.45, jump)
+        monster.leap = (x, y, LEAP_FLIGHT, LEAP_FLIGHT)
+    _later(engine, LEAP_CROUCH, jump)
+    return True
+
+
+def _land(engine, monster) -> None:
+    """Down again: on the hero, beside them, or into the depths."""
+    level, hero = engine.level, engine.player
+    _set_clock(monster, "crouch", 0.0)
+    if hero.alive and hero.z < 0.5 and monster.distance_to(hero) <= LEAP_HIT * TILE:
+        hurt = max(1, engine.rng.randint(4, 14) + level.floor // 4 - hero.flat_dr)
+        dealt = engine.apply_damage(hero, hurt, "physical", monster, show=False)
+        engine.add_floating(hero.x, hero.y - 26, f"-{dealt}", (240, 96, 84))
+        engine.add_fx("slashx", hero.x, hero.y, 0.4, (236, 60, 44))
+        engine.trigger_shake(0.25, 0.25)
+        _hex(engine, hero, "bleed", LEAP_BLEED, "VÉRZÉS")
+        engine.log.add(f"{monster.name} rád ugrott: {LEAP_BLEED:.0f} mp vérzés.", "damage")
+        monster.attack_cooldown = 0.8
+    if not level.can_stand(monster.x, monster.y, monster.radius) \
+            and level.tile_at_px(monster.x, monster.y) == CHASM:
+        engine.log.add(f"{monster.name} a szakadékba ugrott.", "combat")
+        engine.apply_damage(monster, monster.hp + 9999, "physical", None, show=False)
+
+
+def start_charge(engine, monster, seconds: float) -> None:
+    """An evil eye gathers light; the pictures read ``gathering``."""
+    monster.gathering = [seconds, seconds]
+    monster.ai_dir = None
+    engine.play_attack_anim(monster, seconds, 0.45, "ranged")
+
+
+def lost_charge(source) -> bool:
+    """A dead or stunned eye never lets its ray go."""
+    if _key(source) != "evil_eye" or source.alive and not source.statuses.stunned:
+        return False
+    source.gathering = None
     return True
 
 
@@ -458,7 +540,7 @@ def struck(engine, attacker, target, dealt: int) -> None:
             _drink(engine, attacker, 5 + dealt)
         elif chance() < 1.0 / 3.0:
             engine._charm_hero(attacker, target)
-    elif key == "ripper" and chance() < 0.5:
+    elif key == "ripper" and chance() < 0.5 and not target.statuses.has("bleed"):
         _hex(engine, target, "bleed", 4.0, "VÉRZÉS")
     elif key == "albino_rat" and chance() < 0.5:
         _hex(engine, target, "bleed", 3.0, "VÉRZÉS", damage=1)
@@ -519,13 +601,20 @@ def _steal(engine, thief, hero, key: str) -> None:
 
 def wounded(engine, monster, dealt: int, source) -> None:
     """The hero has hurt this enemy."""
+    if _key(monster) == demon_spawner.KEY and dealt > 0:
+        demon_spawner.wounded(engine, monster, dealt)
     if getattr(monster, "stolen", None) and monster.alive and dealt > 0 and source is engine.player:
         gold = engine.player.gain_gold(engine.rng.randint(3, 9))
         engine.add_floating(monster.x, monster.y - 30, f"+{gold} ARANY", (236, 204, 104))
 
 
 def soak(monster, amount: float) -> float:
-    """Slimes swallow heavy blows: beyond 4 every point counts less and less."""
+    """Slimes swallow heavy blows: beyond 4 every point counts less and less.
+
+    The flesh of a demon spawner does the same beyond 19.
+    """
+    if _key(monster) == demon_spawner.KEY and amount > 19:
+        return 19.0 + (math.sqrt(8.0 * (amount - 19.0) + 1.0) - 1.0) / 2.0
     if _key(monster) in SLIMES and amount > 4:
         return 4.0 + (math.sqrt(8.0 * (amount - 4.0) + 1.0) - 1.0) / 2.0
     return amount
@@ -553,6 +642,21 @@ def fall(engine, monster, rises: bool = False) -> None:
         del engine.fallen[0]
 
 
+def _eye_loot(engine, monster) -> None:
+    from game.data.plants import SEED_PREFIX
+    level = engine.level
+    x, y = level.snap_to_floor(monster.x, monster.y, 8) or (monster.x, monster.y)
+    if engine.rng.random() < EYE_SEED_CHANCE:
+        level.drop_item(SEED_PREFIX + engine.rng.choice(KIND_SEEDS), "consumable", x, y)
+        return
+    tx, ty = int(x // TILE), int(y // TILE)
+    spots = [(tx + dx, ty + dy) for dx, dy in ((0, 0), *AROUND)
+             if level.can_stand((tx + dx + 0.5) * TILE, (ty + dy + 0.5) * TILE, 8)] or [(tx, ty)]
+    for i in range(2):
+        spot = spots[i % len(spots)]
+        level.floor_dewdrops.append({"tx": spot[0], "ty": spot[1], "variant": engine.rng.randrange(3)})
+
+
 def died(engine, monster) -> None:
     """Loot of a thief, the last burst of a skeleton."""
     item = getattr(monster, "stolen", None)
@@ -561,6 +665,10 @@ def died(engine, monster) -> None:
         spot = engine.level.snap_to_floor(monster.x, monster.y, 8) or (monster.x, monster.y)
         engine.level.drop_item(item, item_category(item), *spot)
         monster.stolen = None
+    if _key(monster) == demon_spawner.KEY:
+        demon_spawner.died(engine, monster)
+    if _key(monster) == "evil_eye":
+        _eye_loot(engine, monster)
     if _key(monster) == "skeleton":
         x, y = monster.x, monster.y
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from game.config import TILE
-from game.render3d import ability_fx
+from game.render3d import ability_fx, halls_fx
 from game.render3d.fist_fx import _luck
 
 TAU = math.tau
@@ -129,7 +129,8 @@ def _chaos(spot: _Spot, now: float) -> None:
     stage.glass(shapes)
 
 
-_AURA = {"elemental_fire": _fire, "elemental_frost": _frost, "elemental_shock": _shock, "elemental_chaos": _chaos}
+_AURA = {"elemental_fire": _fire, "elemental_frost": _frost, "elemental_shock": _shock, "elemental_chaos": _chaos,
+         "demon_spawner": halls_fx.orb_aura}
 
 
 def heart_shape(x: float, y: float, size: float, tilt: float = 0.0) -> list[tuple[int, int]]:
@@ -188,11 +189,15 @@ def draw(renderer, surface, level, player) -> None:
     stage = None
     for entity in level.entities:
         aura = _AURA.get(getattr(entity, "sprite", ""))
-        if aura is None or not entity.alive or not level.is_visible_px(entity.x, entity.y) \
+        charge = getattr(entity, "gathering", None)
+        if (aura is None and charge is None) or not entity.alive or not level.is_visible_px(entity.x, entity.y) \
                 or not renderer.camera.in_view((entity.x / TILE, entity.y / TILE, 0.5), 1.2):
             continue
         stage = stage or ability_fx._Stage(renderer, surface)
-        aura(_Spot(stage, entity), renderer.time + (getattr(entity, "uid", None) or 0) * 0.37)
+        if charge is not None:
+            halls_fx.eye_charge(_Spot(stage, entity), entity, 1.0 - max(0.0, charge[0]) / charge[1], renderer.time)
+        if aura is not None:
+            aura(_Spot(stage, entity), renderer.time + ((getattr(entity, "uid", None) or 0) % 97) * 0.37)
     if player is not None and player.alive and player.statuses.has("charm"):
         stage = stage or ability_fx._Stage(renderer, surface)
         charm_hearts(stage, player, renderer.time)

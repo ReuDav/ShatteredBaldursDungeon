@@ -17,7 +17,7 @@ import random
 
 from game.bosses.base import Boss
 from game.config import TILE, YOG_HITBOX_RADIUS, YOG_MODEL_SCALE
-from game.core import traps
+from game.core import demon_spawner, traps
 from game.core.dice_and_rules import Dice
 from game.core.entities import AttackStyle, Monster
 from game.core.world import FLOOR, WATER
@@ -650,7 +650,9 @@ class YogDzewa(Boss):
     def _summon(self, engine) -> None:
         if len(self.minions) >= self.MINION_LIMIT:
             return
-        key = "ripper" if engine.rng.random() < 0.25 else "yog_spawn"
+        # Fewer rippers for every demon spawner destroyed on the floors above.
+        share = demon_spawner.reinforcement_share(engine.player)
+        key = "ripper" if engine.rng.random() < 0.25 * share else "yog_spawn"
         minion = engine.spawn_near(key, self.x, self.y, 3.2, force_in_fov=True)
         if minion is not None:
             minion.provoked = True

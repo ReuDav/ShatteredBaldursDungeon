@@ -140,8 +140,8 @@ class TestFloor25And26YogAssignment(unittest.TestCase):
             self.assertFalse(any(isinstance(e, (YogDzewa, YogFist))
                                  for e in level25.entities))
             self.assertTrue(gen._connected(level25, level25.start, level25.stairs))
-            # Normal Halls progression floor: seeded water + real population.
-            self.assertGreater(getattr(level25, "reference_water_tiles", 0), 0)
+            # Normal Halls progression floor: many rooms + real population.
+            self.assertGreater(len(level25.rooms), 15)
             self.assertGreater(len(level25.entities), 0)
             # Floor 26: the one and only Yog-Dzewa encounter.
             level26 = gen.generate(26)

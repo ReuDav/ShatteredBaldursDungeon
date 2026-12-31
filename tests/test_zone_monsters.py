@@ -34,7 +34,7 @@ WIKI_POOLS: dict[str, set[str]] = {
 # Creatures that a room, a chest or a boss puts on the floor by name instead
 # of rolling the zone table: they may stand in any zone.
 SET_PIECE_SPAWNS = {"piranha", "mimic", "blood_demon", "bone_skeleton",
-                    "royal_ghoul", "yog_spawn", "demon_guard"}
+                    "royal_ghoul", "yog_spawn", "demon_guard", "demon_spawner"}
 
 # Never below the demon halls, not even by summoning.
 BANNED_BELOW_HELL = {"ripper", "scorpio", "acidic_scorpio"}

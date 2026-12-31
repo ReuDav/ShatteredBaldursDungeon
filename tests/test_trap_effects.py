@@ -117,11 +117,11 @@ class TestTrapEffects(unittest.TestCase):
             lost.append(before - player.hp)
         self.assertGreater(lost[-1], lost[0])
 
-    def test_confusion_gas_only_confuses(self):
+    def test_paralysing_gas_only_stuns(self):
         level, player, engine = scene()
         spring("confusion_gas", engine)
         pass_time(engine, 2.0)
-        self.assertTrue(player.statuses.has("confusion"))
+        self.assertTrue(player.statuses.has("stun"))
         self.assertEqual(player.hp, 400)
 
     def test_cold_slows_first_and_freezes_who_stays(self):

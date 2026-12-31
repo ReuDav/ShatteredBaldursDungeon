@@ -497,10 +497,18 @@ def _machine_walk(rig, time):
     return pose
 
 
+def _orb_idle(rig, time):
+    beat = math.sin(time * 2.3)
+    return dict(body=(0, 0, 0, 0, 0, .035 * math.sin(time * 1.6), 1.0 + .035 * beat),
+                shell=(8 * math.sin(time * .7), 0, 0, 0, 0, 0, 1.0 + .05 * math.sin(time * 4.6)),
+                crust=(0, 10 * math.sin(time * .9), 9 * math.sin(time * 1.1), 0, 0, 0, 1.0 - .05 * math.sin(time * 4.6)),
+                hole=(5 * math.sin(time * 1.3), 0, 9 * math.sin(time * .8)))
+
+
 FAMILIES = {"machine": (_machine_idle, _machine_walk), "man": (_man_idle, _man_walk), "beast": (_beast_idle, _beast_walk),
             "shell": (_shell_idle, _shell_walk), "flyer": (_fly_idle, _fly_idle),
             "snake": (_snake_idle, _snake_walk), "blob": (_blob_idle, _blob_walk),
-            "floater": (_float_idle, _float_walk), "fish": (_fish_idle, _fish_walk),
+            "floater": (_float_idle, _float_walk), "orb": (_orb_idle, _orb_idle), "fish": (_fish_idle, _fish_walk),
             "prop": (_still, _still)}
 
 
@@ -516,6 +524,7 @@ class Fall:
     wide: float = 1.0           # its spread on the floor
     fade: float = 1.0           # 1 solid .. 0 gone
     gore: float = 0.0           # share of the wound colour
+    blood: tuple = (74.0, 206.0, 40.0)
 
 
 _KNEES = dict(root=(0, 0, 0, 0, 0, -.15), legL=(8, 0, 0), shinL=(-84, 0, 0), legR=(-2, 0, 0), shinR=(-80, 0, 0),
@@ -651,9 +660,10 @@ def _swell(rig, u):
     if u < 0.45:
         k = _ease(u / 0.45)
         return Fall(dict(body=(0, 0, 0, 0, 0, .05 * k, 1.0 + 0.34 * k + 0.03 * math.sin(u * 90) * k)),
-                    gore=0.35 * k)
+                    gore=0.35 * k, blood=rig.options.get("blood", Fall.blood))
     t = (u - 0.45) / 0.55
-    return Fall({FREE: _pieces(rig, t, spread=0.75, hop=0.30, seed=3, shrink=0.45)}, gore=0.75)
+    return Fall({FREE: _pieces(rig, t, spread=0.75, hop=0.30, seed=3, shrink=0.45)}, gore=0.75,
+                blood=rig.options.get("blood", Fall.blood))
 
 
 def _puddle(rig, u):
@@ -784,9 +794,6 @@ def bend(rig: Rig, pose: Pose, arrays, flat: float = 1.0, wide: float = 1.0):
     return verts, normals, centers
 
 
-GORE = np.array((74.0, 206.0, 40.0))
-
-
 def stain(fall: Fall, colors, glow):
     """Ash and acid over the colours of a dying body."""
     if fall.grey > 0.0:
@@ -797,7 +804,7 @@ def stain(fall: Fall, colors, glow):
         rank = np.arange(len(colors)) * 7919 % 101 / 101.0
         hit = rank < fall.gore * 0.8
         colors = colors.copy()
-        colors[hit] = GORE * (0.70 + 0.15 * (np.arange(len(colors))[hit] % 3))[:, None]
+        colors[hit] = np.array(fall.blood) * (0.70 + 0.15 * (np.arange(len(colors))[hit] % 3))[:, None]
     return colors, glow
 
 

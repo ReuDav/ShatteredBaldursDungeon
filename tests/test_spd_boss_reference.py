@@ -56,12 +56,6 @@ class TestSPDBossReference(unittest.TestCase):
                         if (spec.boss_key == "dm300" and expected == "F"
                                 and actual == "A"):
                             return True
-                        # Floor 25 (depth_25 HallsBossLevel) is a normal Demon
-                        # Halls floor: seeded water pools replace plain floor
-                        # cells per seed, so water on a floor cell is allowed.
-                        if (spec.boss_key == "halls" and expected == "F"
-                                and actual == "A"):
-                            return True
                         return False
 
                     matched = sum(

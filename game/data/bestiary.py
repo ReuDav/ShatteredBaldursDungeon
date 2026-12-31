@@ -64,6 +64,10 @@ TEMPLATES: dict[str, MonsterTemplate] = {
                             16, (176, 88, 64), flat_dr=2, traits=("beast", "shell")),
     # A fast demon of the halls: low armour, but enough bite to punish a
     # hero who lets it close in.
+    # It never moves nor strikes; its rules live in game.core.demon_spawner.
+    "demon_spawner": MonsterTemplate("demon_spawner", "Démonidéző", "demon_spawner", 90, 9, 20, 0.0,
+                                     Dice(1, 4), 0.5, 1.0, 1.0, 15, (206, 34, 30), traits=("demon",),
+                                     ai_kind="stationary", aggro_range=0.0, fire_immune=True, scale=1.25),
     "ripper": MonsterTemplate("ripper", "Hasító démon", "ripper", 62, 8, 19, 3.3, Dice(2, 6, 2), 0.25, 0.9, 1.2,
                               44, (156, 72, 140), traits=("demon",), fire_immune=True, scale=0.95),
     "piranha": MonsterTemplate("piranha", "Vérszomjas pirája", "piranha", 18, 9, 20, 3.1, Dice(1, 4, 1), 0.18, 0.8, 1.0,
@@ -315,6 +319,7 @@ ENEMY_XP: dict[str, int] = {
     "succubus": 12,
     "elite_succubus": 15,
     "demon": 12,
+    "demon_spawner": 15,
     "hellhound": 12,
     "abyss_mage": 12,
     "blood_demon": 12,

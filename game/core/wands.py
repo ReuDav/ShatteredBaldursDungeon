@@ -84,6 +84,12 @@ def zap(engine, key: str, aim, target=None) -> bool:
     return True
 
 
+def in_hand(engine, player) -> str | None:
+    """The wand the hero holds up right now; a moment later the weapon is back."""
+    key = getattr(player, "zapping", None)
+    return key if key and 0.0 <= engine.time - player.zap_time < 0.65 else None
+
+
 def resolve(engine, player, pending) -> None:
     key = player.zapping
     if not key:
@@ -346,24 +352,53 @@ def _prismatic_light(z: Zap) -> None:
 
 
 def _corrosion(z: Zap) -> None:
+    """A lane of gas like DM-300's: it starts narrow and spreads sideways."""
     _hit, end = z.bolt(stop_at_aim=True)
-    z.beam_fx(end)
-    z.engine.ground_effects.append({
-        "kind": "wand_gas", "x": end[0], "y": end[1], "age": 0.0,
-        "life": z.stats["seconds"], "radius": z.stats["radius"] * TILE,
+    player = z.player
+    # The jet overshoots its mark by a tile, but no wall lets it through.
+    length = max(3.0 * TILE, math.hypot(end[0] - player.x, end[1] - player.y) + TILE)
+    end = z.world.raycast(player.x, player.y, math.atan2(z.uy, z.ux), length)[:2]
+    widest = 2.0 * z.stats["radius"]
+    effect = {
+        "kind": "wand_gas", "x0": player.x, "y0": player.y, "x": end[0], "y": end[1],
+        "age": 0.0, "life": z.stats["seconds"], "stage": -1,
+        "stages": (1.0, 1.0 + (widest - 1.0) * 0.55, widest), "stage_seconds": 1.0,
         "damage": z.stats["damage"][0], "timer": 0.0, "color": z.color,
-        "inside": set(), "source": z.player})
+        "inside": set(), "source": player}
+    _widen(z.engine, effect)
+    z.engine.ground_effects.append(effect)
+    z.engine.add_burst(player.x + z.ux * TILE, player.y + z.uy * TILE, z.color,
+                       life=0.5, radius=1.0)
+
+
+def _widen(engine, effect: dict) -> None:
+    """The next width of the lane, and the open tiles it reaches."""
+    stage = min(len(effect["stages"]) - 1, int(effect["age"] / effect["stage_seconds"]))
+    if stage == effect["stage"]:
+        return
+    effect["stage"] = stage
+    effect["radius"] = effect["stages"][stage] * 0.5 * TILE
+    lane = set(engine._toxic_cloud_tiles(effect))
+    seen = {(int(effect["x0"] // TILE), int(effect["y0"] // TILE))}
+    queue = list(seen)
+    while queue:                    # gas creeps around corners, not through walls
+        tx, ty = queue.pop()
+        for near in ((tx + 1, ty), (tx - 1, ty), (tx, ty + 1), (tx, ty - 1)):
+            if near in lane and near not in seen:
+                seen.add(near)
+                queue.append(near)
+    effect["tiles"] = sorted(seen)
 
 
 def update_gas(engine, effect: dict, dt: float) -> bool:
-    """Tick one corrosive cloud; False when it has faded."""
+    """Tick one corrosive lane; False when it has faded."""
+    _widen(engine, effect)
     effect["timer"] += dt
     if effect["timer"] >= 1.0 - 1e-9:
         effect["timer"] -= 1.0
         for foe in list(engine.level.entities):
-            if not foe.alive or foe.team == engine.player.team or math.hypot(
-                    foe.x - effect["x"], foe.y - effect["y"]) \
-                    > effect["radius"] + foe.radius:
+            if not foe.alive or foe.team == engine.player.team \
+                    or (int(foe.x // TILE), int(foe.y // TILE)) not in effect["tiles"]:
                 continue
             dealt = engine.apply_damage(foe, effect["damage"], "acid",
                                         effect["source"], show=False)

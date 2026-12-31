@@ -13,6 +13,7 @@ import random
 import pygame
 
 from game.config import TILE
+from game.render3d import halls_fx
 from game.render3d import talent_fx
 from game.render3d import plant_fx
 
@@ -529,16 +530,73 @@ def _puff(color, size: int):
         if len(_PUFFS) > 160:
             _PUFFS.clear()
         puff = _PUFFS[key] = pygame.Surface((size * 2, size * 2), pygame.SRCALPHA)
-        for step in range(6):
-            pygame.draw.circle(puff, (*_mix(_mix(color, (0, 0, 0), 0.35), color, step / 5.0),
-                                      36 + step * 30), (size, size),
-                               max(1, int(size * (1.0 - step / 6.0))))
+        rings = max(5, min(16, size // 4))
+        for step in range(rings):
+            u = (step + 1) / rings
+            pygame.draw.circle(puff, (*_mix(_mix(color, (0, 0, 0), 0.35), color, u),
+                                      int(200 * u * u * (3.0 - 2.0 * u))), (size, size),
+                               max(1, int(size * (1.0 - step / rings))))
     return puff
+
+
+def _gas_tiles(stage, tiles: dict, color) -> None:
+    """A thick bank of gas: a haze on the floor and big puffs rolling over it.
+
+    ``tiles`` holds how dense the gas is on every tile, from 0 to 1.
+    """
+    surface, now, camera = stage.surface, stage.time, stage.camera
+    px, py = camera.position[0], camera.position[1]
+    order = sorted((-(tx + 0.5 - px) ** 2 - (ty + 0.5 - py) ** 2, tx, ty) for tx, ty in tiles
+                   if camera.in_view((tx + 0.5, ty + 0.5, 0.4), 0.9))
+    for far, tx, ty in order:
+        dense = tiles[(tx, ty)]
+        if dense <= 0.02:
+            continue
+        seed = (tx * 73 + ty * 151) % 97
+        cx, cy, scale = tx + 0.5, ty + 0.5, stage.scale(tx + 0.5, ty + 0.5)
+        count = 4 if far > -30.0 else 3 if far > -80.0 else 2
+        for k in range(count):
+            phase = (now * 0.22 + k / count + seed / 97.0) % 1.0
+            angle = seed + k * 2.6 + now * 0.35
+            low = k == 0                        # the haze that never lifts
+            point = stage.at(cx + math.cos(angle) * 0.24, cy + math.sin(angle) * 0.24,
+                             0.16 if low else 0.18 + phase * 0.75)
+            if point is None:
+                continue
+            size = min(96, max(6, int(scale * (0.92 if low else 0.55 + 0.25 * phase))))
+            tone = _mix(color, (255, 255, 255), 0.10 * ((seed + k) % 3))
+            puff = _puff(tone, size - size % 6)
+            swell = 0.85 if low else math.sin((phase * 0.8 + 0.2) * math.pi)
+            puff.set_alpha(int(235 * dense * swell))
+            surface.blit(puff, (point[0] - puff.get_width() // 2,
+                                point[1] - puff.get_height() // 2))
+
+
+def draw_gas(renderer, surface, level, effect) -> None:
+    """Gas of a thrown bottle, of a wand or of DM-300; it fades to nothing."""
+    share = min(1.0, float(effect.get("age", 0.0)) / max(0.01, float(effect["life"])))
+    fade = min(1.0, (1.0 - share) * 1.7) * min(1.0, 0.45 + float(effect.get("age", 0.0)) * 1.4)
+    tiles = effect.get("tiles")
+    if tiles is None:
+        x, y, reach = effect["x"], effect["y"], effect["radius"]
+        span = range(-int(reach // TILE) - 1, int(reach // TILE) + 2)
+        tx, ty = int(x // TILE), int(y // TILE)
+        tiles = effect["tiles"] = [
+            (tx + ox, ty + oy) for oy in span for ox in span
+            if math.hypot((tx + ox + 0.5) * TILE - x, (ty + oy + 0.5) * TILE - y) <= reach
+            and not level.is_solid_tile(tx + ox, ty + oy)]
+    _gas_tiles(_Stage(renderer, surface), {tuple(spot): fade for spot in tiles if spot in level.visible},
+               tuple(effect.get("color") or (132, 180, 84)))
 
 
 def draw_field(renderer, surface, level, field) -> None:
     """Gas, flames, sparks, frost or cracks on every tile a trap still holds."""
     stage, kind, now = _Stage(renderer, surface), field["field"], renderer.time
+    if kind in ("toxic", "paralytic", "corrosive"):
+        # Thin at the rim, and thinner everywhere as the cloud is used up.
+        _gas_tiles(stage, {spot: min(1.0, amount / 8.0) for spot, amount in field["cells"].items()
+                           if spot in level.visible}, tuple(field["color"]))
+        return
     camera = renderer.camera
     color = tuple(field["color"])
     # Far tiles first, so that near flames stand in front of them.
@@ -550,21 +608,7 @@ def draw_field(renderer, surface, level, field) -> None:
             continue
         seed = (tx * 73 + ty * 151) % 97
         cx, cy, amount = tx + 0.5, ty + 0.5, field["cells"][(tx, ty)]
-        if kind in ("toxic", "confusion", "corrosive"):
-            dense = min(1.0, 0.35 + amount / 14.0)
-            for k in range(2):
-                phase = (now * 0.3 + k / 2.0 + seed / 97.0) % 1.0
-                angle = seed + k * 2.6 + now * 0.45
-                x, y = cx + math.cos(angle) * 0.24, cy + math.sin(angle) * 0.24
-                point = stage.at(x, y, 0.12 + phase * 0.6)
-                if point is None:
-                    continue
-                size = min(54, max(6, int(stage.scale(x, y) * 0.44)))
-                puff = _puff(color, size - size % 3)
-                puff.set_alpha(int(175 * dense * math.sin((phase * 0.8 + 0.2) * math.pi)))
-                surface.blit(puff, (point[0] - puff.get_width() // 2,
-                                    point[1] - puff.get_height() // 2))
-        elif kind == "fire":
+        if kind == "fire":
             for k in range(3):
                 angle = seed + k * 2.1
                 x, y = cx + math.cos(angle) * 0.25, cy + math.sin(angle) * 0.25
@@ -634,7 +678,7 @@ def _blast(stage, fx, x, y, u):
 _DRAW = {"motes": _motes, "blast": _blast, "beam": _beam, "rocks": _rocks, "question": _question, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
          "nova": _nova, "bolt": _bolt, "slashx": _slashx, "smoke": _smoke, "step": _step,
          "trap": _trap, "mark": _mark, "gather": _gather, "wave": _wave, "flash": _flash,
-         **talent_fx.DRAW, **plant_fx.DRAW}
+         **talent_fx.DRAW, **plant_fx.DRAW, **halls_fx.DRAW}
 
 
 _FACES = {"crack": _crack_faces, "nova": _nova_faces, "trap": _trap_faces}

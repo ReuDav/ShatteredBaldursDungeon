@@ -93,8 +93,7 @@ ZONES: tuple[ZoneConfig, ...] = (
         wall=(48, 30, 29), floor=(64, 38, 33), floor_alt=(54, 32, 29),
         accent=(210, 90, 44), water=(90, 30, 24), ambient=(255, 120, 70),
         fog=(14, 5, 5), room_count=11,
-        # The blood demon comes from the spawner chamber's portal, never from
-        # this table.
+        # Rippers also crawl out of the floor's demon spawner.
         monsters=(("succubus", 3), ("elite_succubus", 1), ("evil_eye", 3), ("scorpio", 2),
                   ("acidic_scorpio", 2), ("ripper", 3)),
         traps=("blazing", "storm", "grim", "explosive", "ooze",
@@ -114,9 +113,8 @@ ZONES: tuple[ZoneConfig, ...] = (
 )
 
 # Depths 5/10/15/20 are the regional boss floors and floor 26 is the sole
-# Yog-Dzewa chamber. Floor 25 is a normal final Demon Halls floor rebuilt from
-# the depth_25 reference maps: it carries zero Yog-Dzewa spawns, triggers,
-# lock or boss music.
+# Yog-Dzewa chamber. Floor 25 is a normal Demon Halls floor with a
+# laboratory: it carries zero Yog-Dzewa spawns, triggers, lock or boss music.
 BOSS_FLOORS = {5: "goo", 10: "tengu", 15: "dm300", 20: "dwarf_king",
                26: "yog_dzewa"}
 
