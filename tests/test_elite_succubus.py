@@ -83,6 +83,25 @@ class TestTheFight(unittest.TestCase):
         self.assertGreater(max(far), 1.6)
         self.assertGreaterEqual(len(blows), 3)
 
+    def test_her_blows_hurt_more_and_two_in_three_bleed(self):
+        dealt, bled, blows = {}, 0, 900
+        for key in ("succubus", "elite_succubus"):
+            _level, player, engine = fresh_engine()
+            player.max_hp = player.hp = 10 ** 7
+            she = make_monster(key, player.x + TILE, player.y, 1)
+            hits = []
+            for _ in range(blows):
+                before = player.hp
+                player.statuses.clear_all()
+                engine._melee_attack(she, player, she.attack)
+                if player.hp < before:
+                    hits.append(before - player.hp)
+                    bled += key == "elite_succubus" and player.statuses.has("bleed")
+            dealt[key] = sum(hits) / len(hits)
+            count = len(hits)
+        self.assertAlmostEqual(dealt["elite_succubus"] / dealt["succubus"], 1.25, delta=0.12)
+        self.assertAlmostEqual(bled / count, 0.67, delta=0.08)
+
     def test_she_blinks_like_her_sisters(self):
         level, player, engine = fresh_engine()
         she = make_monster("elite_succubus", player.x + 4 * TILE, player.y, 22)
@@ -91,13 +110,26 @@ class TestTheFight(unittest.TestCase):
         self.assertLessEqual(she.distance_tiles(player), 2.0)
         self.assertGreater(she.blink_timer, 9.0)
 
+    def test_her_charm_lasts_fifteen_seconds(self):
+        for key, seconds in (("succubus", 10.0), ("elite_succubus", 15.0)):
+            level, player, engine = fresh_engine()
+            she = make_monster(key, player.x + TILE, player.y, 22)
+            level.entities.append(she)
+            engine._charm_hero(she, player)
+            self.assertEqual(she.charm_timer, seconds)
+            self.assertAlmostEqual(player.statuses.get("charm").duration, seconds)
+            player.attack_cooldown = 0.0
+            self.assertFalse(engine.player_attack(she))
+
 
 class TestHerPlace(unittest.TestCase):
     def test_stronger_and_rarer_than_a_succubus(self):
         elite, plain = TEMPLATES["elite_succubus"], TEMPLATES["succubus"]
         self.assertEqual(elite.name, "Elit Succubus")
         self.assertEqual(make_monster("elite_succubus", 0, 0, 22, elite=True).name, "Elit Succubus")
-        self.assertGreater(elite.hp, plain.hp)
+        self.assertEqual(elite.hp, plain.hp * 1.5)
+        self.assertEqual(elite.dice, plain.dice)
+        self.assertAlmostEqual(elite.damage_scale / plain.damage_scale, 1.25)
         self.assertGreater(elite.reach, plain.reach)
         self.assertGreater(elite.xp, plain.xp)
         for depth in range(1, 27):

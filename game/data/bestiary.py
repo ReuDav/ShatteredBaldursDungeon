@@ -143,11 +143,12 @@ TEMPLATES: dict[str, MonsterTemplate] = {
     # brighter, more muscular demon than the rank-and-file.
     "succubus": MonsterTemplate("succubus", "Succubus", "succubus", 66, 3, 16, 3.1, Dice(2, 8, 2), 0.28, 1.05, 1.45,
                                 86, (202, 86, 132), traits=("demon",), fire_immune=True, scale=1.05),
-    # She charms like her sisters, but strikes from two tiles away with a whip.
+    # She charms like her sisters, but strikes from two tiles away with a whip:
+    # 150% of their life, and 125% of their damage.
     "elite_succubus": MonsterTemplate("elite_succubus", "Elit Succubus", "elite_succubus",
-                                      104, 2, 14, 3.1, Dice(2, 8, 4), 0.42, 1.30, 2.2,
+                                      99, 2, 14, 3.1, Dice(2, 8, 2), 0.42, 1.30, 2.2,
                                       120, (232, 104, 168), traits=("demon",), fire_immune=True,
-                                      aggro_range=8.0, preferred_range=1.8, scale=1.10),
+                                      aggro_range=8.0, preferred_range=1.8, damage_scale=1.25, scale=1.10),
     "blood_demon": MonsterTemplate("blood_demon", "Vörös démoni harcos", "blood_demon",
                                    74, 3, 15, 3.0, Dice(2, 6, 3), 0.28, 1.05, 1.45,
                                    110, (206, 48, 44), damage_type="fire",

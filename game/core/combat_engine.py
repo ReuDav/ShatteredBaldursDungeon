@@ -66,6 +66,7 @@ HEAL_MIN_SCALE = 0.55
 SUCCUBUS_BLINK_COOLDOWN = 10.0
 SUCCUBUS_CHARM_CHANCE = 0.33
 SUCCUBUS_CHARM_DURATION = 10.0
+ELITE_CHARM_DURATION = 15.0
 
 # Scroll of Mirror Image: two copies per floor, 1 HP, 0.75 opacity.
 MIRROR_IMAGE_LIMIT = 2
@@ -3977,10 +3978,12 @@ class CombatEngine:
         return None
 
     def _charm_hero(self, succubus: Entity, player: Entity) -> None:
-        """Charm the hero: no melee blow on that succubus for ten seconds."""
-        player.statuses.add(make_effect("charm", duration=SUCCUBUS_CHARM_DURATION))
-        succubus.charm_timer = SUCCUBUS_CHARM_DURATION
-        self.log.add(f"{succubus.name} elcsábít: {SUCCUBUS_CHARM_DURATION:.0f} mp.", "combat")
+        """Charm the hero: no melee blow on that succubus for ten seconds, fifteen with an elite."""
+        elite = getattr(succubus, "template_key", "") == "elite_succubus"
+        seconds = ELITE_CHARM_DURATION if elite else SUCCUBUS_CHARM_DURATION
+        player.statuses.add(make_effect("charm", duration=seconds))
+        succubus.charm_timer = seconds
+        self.log.add(f"{succubus.name} elcsábít: {seconds:.0f} mp.", "combat")
         self.add_floating(player.x, player.y - 40, "ELCSÁBÍTVA",
                           (236, 120, 186))
 

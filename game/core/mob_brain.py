@@ -34,6 +34,7 @@ MONKS = ("dwarf_monk", "senior_monk")
 SPINNERS = ("cave_spinner", "spider")
 SLIMES = ("slime", "caustic_slime")
 SUCCUBI = ("succubus", "elite_succubus")
+WHIP_BLEED_CHANCE = 0.67
 #: Casters that hit with their hands when the hero stands next to them.
 HAND_TO_HAND = ("dwarf_warlock", "dwarf_evoker", "gnoll_shaman", "cultist", "abyss_mage", "wraith")
 ELEMENTALS = ("elemental_fire", "elemental_frost", "elemental_shock", "elemental_chaos")
@@ -451,7 +452,7 @@ def struck(engine, attacker, target, dealt: int) -> None:
         _drink(engine, attacker, dealt - 4)
         _set_clock(attacker, "flee", 0.7)       # it flutters off after every bite
     elif key in SUCCUBI:
-        if key == "elite_succubus" and chance() < 0.25:
+        if key == "elite_succubus" and chance() < WHIP_BLEED_CHANCE:
             _hex(engine, target, "bleed", 4.0, "VÉRZÉS")
         if target.statuses.has("charm"):
             _drink(engine, attacker, 5 + dealt)
