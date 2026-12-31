@@ -161,6 +161,29 @@ def charm_hearts(stage, hero, now: float) -> None:
     stage.glass(shapes)
 
 
+def snow_over(stage, hero, now: float) -> None:
+    """Snow sinks from above a numb hero's head and settles round his feet."""
+    spot, dust = _Spot(stage, hero), []
+    for i in range(6):                          # his breath of cold on the ground
+        v = (now * 0.4 + _luck(i)) % 1.0
+        dust.append(((206, 234, 250, int(90 * math.sin(math.pi * v))), spot.at(i * 1.05, 0.18 + 0.30 * v, 0.06), spot.px(0.10 + 0.08 * v)))
+    stage.glass(dust)
+    for i in range(26):
+        v = (now * (0.34 + 0.16 * _luck(i + 7)) + _luck(i + 31)) % 1.0
+        a, r = i * 2.399 + 0.5 * math.sin(now * 1.3 + i), 0.08 + 0.40 * _luck(i + 3)
+        point = spot.at(a, r + 0.05 * math.sin(now * 2 + i * 1.7), 2.15 - 2.10 * v)
+        if point is None:
+            continue
+        size = spot.px(0.030 + 0.028 * _luck(i + 50)) * min(1.0, 5.0 * v, 6.0 * (1.0 - v))
+        if size < 1.0:
+            continue
+        spin = now * (1.0 + _luck(i)) + i
+        for arm in range(3):
+            dx, dy = math.cos(spin + arm * math.pi / 3) * size, math.sin(spin + arm * math.pi / 3) * size
+            stage.line((248, 252, 255) if i % 3 else (190, 226, 250), (int(point[0] - dx), int(point[1] - dy)),
+                       (int(point[0] + dx), int(point[1] + dy)))
+
+
 def draw(renderer, surface, level, player) -> None:
     stage = None
     for entity in level.entities:
@@ -171,7 +194,10 @@ def draw(renderer, surface, level, player) -> None:
         stage = stage or ability_fx._Stage(renderer, surface)
         aura(_Spot(stage, entity), renderer.time + (getattr(entity, "uid", None) or 0) * 0.37)
     if player is not None and player.alive and player.statuses.has("charm"):
-        charm_hearts(stage or ability_fx._Stage(renderer, surface), player, renderer.time)
+        stage = stage or ability_fx._Stage(renderer, surface)
+        charm_hearts(stage, player, renderer.time)
+    if player is not None and player.alive and player.statuses.has("chill"):
+        snow_over(stage or ability_fx._Stage(renderer, surface), player, renderer.time)
 
 
-__all__ = ["draw", "heart_shape", "charm_hearts"]
+__all__ = ["draw", "heart_shape", "charm_hearts", "snow_over"]

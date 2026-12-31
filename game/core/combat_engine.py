@@ -34,7 +34,8 @@ from game.core import class_talents, mob_brain, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
-from game.core.status import make_effect
+from game.core.status import (CHILL_SECONDS, HERO_FREEZE_LIMIT, HERO_FREEZE_SECONDS,
+                              THAW_SECONDS, make_effect)
 from game.core.world import (
     CHASM, CHASM_TILES, DOOR, FLOOR, SLUDGE, SLUDGE_AGGRO_FACTOR, SOLID, Corpse,
     GroundItem, HazardField, LAVA, WATER, WATER_TILES,
@@ -94,7 +95,7 @@ SWARM_MAX_PARTS = 6
 SAVE_DANGER_NAMES = {
     "poison": "méreg", "burn": "égés", "corrosion": "maró nyálka",
     "bleed": "vérzés", "stun": "kábítás", "root": "gyökér",
-    "blind": "vakság", "slow": "lassulás", "weaken": "gyengülés",
+    "blind": "vakság", "slow": "lassulás", "chill": "dermedés", "weaken": "gyengülés",
     "marked": "megjelölés",
 }
 
@@ -1101,11 +1102,15 @@ class CombatEngine:
                                       (238, 118, 118))
 
             had_levitation = entity.is_player and entity.statuses.has("levitate")
+            chill = entity.statuses.get("chill")
             for effect, damage in entity.statuses.tick(dt):
                 self.apply_damage(entity, damage, effect.damage_type, None, show=False)
                 if entity is self.player:
                     self.log.add(f"{effect.name}: {damage} sebzés ({self.player.hp}/{self.player.max_hp} HP).",
                                  "damage")
+            if chill is not None and chill.potency and entity.alive \
+                    and not entity.statuses.has("chill"):
+                self.freeze_hero(entity)
             if had_levitation and not entity.statuses.has("levitate"):
                 self._resolve_levitation_expiry(entity)
 
@@ -2442,6 +2447,32 @@ class CombatEngine:
             self._proc_enchantment(hero, target, damage.final)
             class_talents.projectile_hit(self, hero, projectile, target)
 
+    def chill_hero(self, hero) -> bool:
+        """Cold creeps over the hero; two seconds later he stands in ice.
+
+        A second hit neither restarts nor prolongs it, and after a thaw the
+        cold leaves him alone for a while: he can always act in between.
+        """
+        if hero.statuses.has("freeze") or hero.statuses.has("chill") \
+                or getattr(hero, "godmode", False) or self.just_thawed(hero):
+            return False
+        hero.statuses.add(make_effect("chill", duration=CHILL_SECONDS, potency=1))
+        if hero.statuses.has("chill"):          # some heroes cannot be slowed
+            self.add_floating(hero.x, hero.y - 32, "DERMEDÉS", (196, 230, 250))
+            self.log.add("Dermesztő hideg kúszik rád, mindjárt megfagysz!", "damage")
+        return True
+
+    def just_thawed(self, hero) -> bool:
+        # The clock starts anew on every floor: an old mark means nothing there.
+        return 0.0 < getattr(hero, "thawed_until", 0.0) - self.time <= HERO_FREEZE_LIMIT + THAW_SECONDS
+
+    def freeze_hero(self, hero, seconds: float = HERO_FREEZE_SECONDS) -> None:
+        seconds = min(HERO_FREEZE_LIMIT, seconds)
+        hero.statuses.remove("chill")
+        hero.statuses.add(make_effect("freeze", duration=seconds))
+        hero.thawed_until = self.time + seconds + THAW_SECONDS
+        self.add_floating(hero.x, hero.y - 32, "FAGYÁS", (160, 214, 244))
+
     def _elemental_hit(self, projectile: Projectile, target: Entity) -> None:
         """The four elementals carry their own on-hit magic."""
         if not target.alive:
@@ -2452,10 +2483,8 @@ class CombatEngine:
                 target.statuses.add(make_effect("burn", duration=5.0))
                 self.add_floating(target.x, target.y - 32, "ÉGÉS", (240, 140, 60))
         elif key == "elemental_frost":
-            if target.is_player and not target.statuses.has("freeze"):
-                target.statuses.add(make_effect("freeze"))
-                self.add_floating(target.x, target.y - 32, "FAGYÁS",
-                                  (160, 214, 244))
+            if target.is_player:
+                self.chill_hero(target)
         elif key == "elemental_shock":
             # Blindness never stacks: a second hit does not restart the timer.
             if not target.statuses.has("blind"):

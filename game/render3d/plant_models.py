@@ -66,14 +66,20 @@ def _ring(count, length, width, rise, color, tip=None, z=0.0, turn=0.0, droop=0.
 
 
 def _sungrass():
-    tall = [(0.0, 0.0, 0.62)] + [(math.cos(a) * 0.17, math.sin(a) * 0.17, h) for a, h in
-                                 ((0.3, 0.52), (1.6, 0.46), (2.7, 0.55), (4.0, 0.44),
-                                  (5.2, 0.50))]
-    parts = _ring(7, 0.30, 0.045, 0.20, DEEP, GREEN, droop=0.06)
-    for x, y, h in tall:
-        parts += [_stalk(x * 0.4, y * 0.4, x, y, h, GREEN),
-                  _ball(0.036, h + 0.03, (92, 255, 62), x, y, 0.45, rz=0.055, segments=7,
-                        rings=5)]
+    """A healing herb: broad leaves, a tall sun-shaped blossom, two young ones."""
+    leaf, rib, sun = (30, 128, 48), (128, 214, 96), (255, 226, 92)
+    petal, tip = (76, 214, 58), (206, 255, 132)
+    parts = _ring(5, 0.44, 0.120, 0.17, leaf, rib, z=0.02, droop=0.13)
+    parts += _ring(4, 0.29, 0.095, 0.27, (46, 156, 62), rib, z=0.03, turn=0.55, droop=0.08)
+    for x, y, high, size in ((0.0, 0.0, 0.66, 1.0), (0.20, 0.10, 0.42, 0.56), (-0.17, 0.15, 0.36, 0.50)):
+        parts.append(_stalk(x * 0.35, y * 0.35, x, y, high, GREEN, 0.026 * (0.6 + 0.4 * size)))
+        # Two wreaths of petals round a warm heart that shines a little.
+        parts += _ring(8 if size == 1.0 else 5, 0.25 * size, 0.062 * size, 0.09 * size, petal, tip, z=high, x=x, y=y, glow=0.25)
+        if size == 1.0:
+            parts += _ring(5, 0.16, 0.055, 0.13, tip, WHITE, z=high + 0.01, turn=0.39, x=x, y=y, glow=0.35)
+        parts.append(_ball(0.062 * size, high + 0.045 * size, sun, x, y, 0.8, rz=0.045 * size, segments=6, rings=4))
+    for a in (0.9, 3.0, 5.1):                   # dewy buds between the leaves
+        parts.append(_ball(0.026, 0.20, tip, math.cos(a) * 0.23, math.sin(a) * 0.23, 0.55, segments=5, rings=3))
     return parts
 
 

@@ -260,8 +260,11 @@ def install(renderer) -> None:
         if full:
             # The cover on top wins over the floor it hides.
             (kind, z), e = max(full, key=lambda item: item[0][1] + (item[0][0] != "floor"))
-            tone = tuple(int(c / e[0]) for c in e[1:])
-            best = (z, self._scenery_tones.setdefault((kind, z), tone))
+            if kind == "carpet":        # the plain cloth itself, see ``_FIELD``
+                best = (z, renderer._carpet_field(bucket) or tuple(int(c / e[0]) for c in e[1:]))
+            else:
+                tone = tuple(int(c / e[0]) for c in e[1:])
+                best = (z, self._scenery_tones.setdefault((kind, z), tone))
         cache[tile] = bucket, (best, sides)
         return best, sides
 

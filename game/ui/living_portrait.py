@@ -35,7 +35,7 @@ HEAL_SECONDS = 1.4
 #: Effects that never touch the face itself keep their own little sign.
 DRAWN = frozenset({
     "herb_heal", "herb_armor", "time_bubble", "burn", "corrosion", "poison", "bleed",
-    "stun", "slow", "root", "cripple", "blind", "freeze", "confusion", "shield", "bless",
+    "stun", "slow", "chill", "root", "cripple", "blind", "freeze", "confusion", "shield", "bless",
     "weaken", "battle_cry", "kai", "marked", "death_mark", "poison_ward", "charm",
     "haste", "invisible", "terror", "levitate", "mind_vision", "enchant",
     "armor_break", "bark", "soul_mark", "hex", "sniper_mark",
@@ -207,7 +207,7 @@ class Mood:
         if self.hurt:
             return "pain"
         for key, face in (("burn", "scream"), ("battle_cry", "shout"), ("charm", "smitten"),
-                          ("blind", "worried"), ("confusion", "dizzy")):
+                          ("chill", "scared"), ("blind", "worried"), ("confusion", "dizzy")):
             if key in effects:
                 return face
         if self.joy and not self.hurt:
@@ -611,6 +611,10 @@ def _figure_effects(canvas, parts, look, kind, mood, effects) -> None:
             _shade(canvas, _box(x0, x1, y1 + 1, y1 + 3), (0.62, 0.55, 0.72))
     if "slow" in effects:
         _tint(canvas, figure, (92, 128, 190), 0.30)
+    if "chill" in effects:          # blue with cold, rime creeps up from below
+        _tint(canvas, figure, (120, 176, 226), 0.42 + 0.06 * math.sin(clock * 5))
+        rime = figure & (_noise(21, 4) > 0.62) & (np.arange(H)[:, None] > look.neck - 4)
+        _tint(canvas, rime, (236, 248, 255), 0.75)
     if "terror" in effects:
         _tint(canvas, face, (226, 222, 236), 0.42)
         for index, (dx, dy) in enumerate(((-16, -16), (15, -13), (18, 2))):
@@ -868,6 +872,18 @@ def _sparks(canvas, look, mood) -> None:
 _HEARTS = ((" h h ", "hwhhh", "hhhhh", " hhd ", "  d  "),
            (" hh hh ", "hwwhhhh", "hwhhhhh", "hhhhhhd", " hhhhd ", "  hhd  ", "   d   "),
            ("h h", "hhh", " d "))
+
+
+_FLAKES = ((" w ", "www", " w "), ("w w", " w ", "w w"), ("  w  ", " www ", "wwwww", " www ", "  w  "))
+
+
+def _snow(canvas, look, clock) -> None:
+    """Numb with cold: flakes sink past the face."""
+    for index in range(16):
+        life = (clock * (0.30 + 0.07 * (index % 4)) + index * 0.173) % 1
+        x = 6 + (index * 37) % 98 + 5 * math.sin(clock * 1.8 + index * 2.3)
+        _stamp(canvas, round(x), round(look.top - 4 + life * (VIEW + 4)), _FLAKES[index % 3],
+               {"w": (244, 251, 255)})
 
 
 def _love(canvas, look, clock, cx) -> None:
@@ -1168,6 +1184,8 @@ def paint(kind: str, mood: Mood, effects, ratio: float, barrier: bool = False) -
             _tint(out, edge, mood.glow, 0.7 * max(mood.joy / JOY_SECONDS,
                                                   mood.proud / PROUD_SECONDS))
             _sparks(out, look, mood)
+        if "chill" in effects:
+            _snow(out, look, mood.clock)
         if "freeze" in effects:
             _ice(out, look, mood.clock)
     left = (W - VIEW) // 2

@@ -5,22 +5,16 @@ teleports between floors and toggles God Mode.  The drawing lives in the HUD;
 this module only keeps the typed line, the history, the completion list and
 the command execution, so the logic runs and tests without pygame.
 
-Commands
---------
-    add <item> [count]
-    remove <item> [count]
-    set <hp | stamina | xp | gold> <value>
-    goto <1-26>
-    godmode
-    experienced
-    clear
-    help
+Names may be typed in part, from anywhere inside the name and without accents;
+Tab and Shift+Tab step through the matches.  ``help`` lists the commands.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
+from game.core import dev_cheats, dev_search
 from game.data.items import (
     ARMORS,
     CONSUMABLES,
@@ -39,11 +33,33 @@ from game.data.items import (
     thrown_durability,
 )
 
-COMMANDS: tuple[str, ...] = ("add", "remove", "set", "goto", "godmode",
-                             "dm", "experienced", "nocooldown",
-                             "cooldown_off", "cooldown_on", "clear", "help")
-SET_FIELDS: tuple[str, ...] = ("hp", "stamina", "xp", "gold")
-MAX_LINES = 6
+COMMANDS: tuple[str, ...] = ("add", "remove", "set", "goto", "points", "maxtree",
+                             "subclass", "spawn", "kill", "vision", "tp", "heal",
+                             "effect", "seed", "godmode", "dm", "experienced",
+                             "nocooldown", "cooldown_off", "cooldown_on", "clear", "help")
+SET_FIELDS: tuple[str, ...] = ("hp", "stamina", "xp", "gold", "level")
+MAX_LINES = 80
+#: Rows of answers the tab shows at once.
+VISIBLE_LINES = 8
+HELP = (
+    "Tab / Shift+Tab: következő / előző találat · PageUp / PageDown: lapozás",
+    "add <tárgy>[+N] [db] - hozzáadás · remove <tárgy> [db] - elvétel",
+    "set <hp|stamina|xp|gold> <érték> · set level <1-30> - szint fel vagy le",
+    "goto <1-26> - ugrás szintre",
+    "points <db> [kör 1-5] - képességpont (5 = alkaszt)",
+    "maxtree - a teljes képességfa kimaxolása",
+    "subclass <név> - váltás a kasztod két útja között",
+    "spawn <ellenfél> [db] · kill <all | ellenfél>",
+    "vision (map) - az egész szint felfedezése",
+    "tp - teleport ki/be: kattints a minimapra · tp <stairs|up|shop|boss>",
+    "heal - teljes gyógyulás · effect <hatás> [mp] · effect clear",
+    "seed - a pálya magja",
+    "godmode - Isten mód ki/be",
+    "nocooldown - nincs cooldown ki/be · cooldown_off · cooldown_on",
+    "experienced - minden tárgy azonosítása",
+    "dm300 phase | crystal | kill - DM-300 (15. szint)",
+    "clear - fül törlése",
+)
 
 
 def item_keys() -> list[str]:
@@ -52,51 +68,26 @@ def item_keys() -> list[str]:
             + list(CONSUMABLES) + list(KEYS))
 
 
-def item_names(player=None) -> list[str]:
-    """Player-facing names for the completion list and the commands."""
-    names: list[str] = []
-    for key in item_keys():
-        name = item_name(key)
-        if name not in names:
-            names.append(name)
-        if player is not None:
-            shown = item_display_name(key, player)
-            if shown not in names:
-                names.append(shown)
-    return names
-
-
-def item_choices(player=None) -> list[str]:
-    """Keys and names together, for the completion list."""
-    choices = item_keys()
-    for name in item_names(player):
-        if name not in choices:
-            choices.append(name)
-    return choices
+def item_entries(player=None, owned: bool = False) -> list[tuple]:
+    """``(key, names)`` of every item, or of what the hero carries."""
+    if owned:
+        bag = getattr(player, "inventory", {}) or {}
+        keys = [key for key in bag if player.item_count(key) > 0]
+        keys += [key for key in getattr(player, "weapons", ()) or ()
+                 if key not in keys and player.item_count(key) > 0]
+    else:
+        keys = item_keys()
+    out = []
+    for key in keys:
+        names = [item_display_name(key, player)] if player is not None else []
+        names += [name for name in (item_name(key), key) if name not in names]
+        out.append((key, tuple(names)))
+    return out
 
 
 def resolve_item(name: str, player=None) -> str | None:
-    """Find an item key from a key, an exact name or a unique name prefix."""
-    text = str(name or "").strip()
-    if not text:
-        return None
-    lowered = text.lower()
-    keys = item_keys()
-    if text in keys:
-        return text
-    if lowered in keys:
-        return lowered
-    pairs: list[tuple[str, str]] = [(key.lower(), key) for key in keys]
-    for key in keys:
-        pairs.append((item_name(key).lower(), key))
-        if player is not None:
-            pairs.append((item_display_name(key, player).lower(), key))
-    for label, key in pairs:
-        if label == lowered:
-            return key
-    matches = [key for label, key in pairs if label.startswith(lowered)]
-    unique = list(dict.fromkeys(matches))
-    return unique[0] if len(unique) == 1 else None
+    """The item meant by a key, a name or an unmistakable part of a name."""
+    return dev_search.pick(str(name or ""), item_entries(player))[0]
 
 
 @dataclass
@@ -107,20 +98,42 @@ class DevConsole:
     history: list[str] = field(default_factory=list)
     output: list[str] = field(default_factory=list)
     history_index: int = -1
+    scroll: int = 0                     # rows back from the newest answer
+    # Tab: the matches being stepped through, which one, and what stands
+    # before and after the name in the line.
+    matches: list[str] = field(default_factory=list)
+    match_index: int = -1
+    _frame: tuple[str, str] = ("", "")
 
     # --- editing ---------------------------------------------------------
     def type_char(self, char: str) -> None:
         if char and char.isprintable() and len(self.buffer) < 96:
             self.buffer += char
+            self._stop_stepping()
 
     def backspace(self) -> None:
         self.buffer = self.buffer[:-1]
+        self._stop_stepping()
+
+    def _stop_stepping(self) -> None:
+        self.matches, self.match_index = [], -1
+
+    def page(self, step: int) -> None:
+        """PageUp (+1) and PageDown (-1) through the answers."""
+        most = max(0, len(self.output) - VISIBLE_LINES)
+        self.scroll = max(0, min(most, self.scroll + step * (VISIBLE_LINES - 1)))
+
+    def rows(self) -> list[str]:
+        """The answers in sight, oldest first."""
+        end = len(self.output) - min(self.scroll, max(0, len(self.output) - VISIBLE_LINES))
+        return self.output[max(0, end - VISIBLE_LINES):end]
 
     def previous(self) -> None:
         if not self.history:
             return
         self.history_index = max(0, self.history_index - 1)
         self.buffer = self.history[self.history_index]
+        self._stop_stepping()
 
     def next_history(self) -> None:
         if not self.history:
@@ -128,54 +141,69 @@ class DevConsole:
         self.history_index = min(len(self.history), self.history_index + 1)
         self.buffer = ("" if self.history_index >= len(self.history)
                        else self.history[self.history_index])
+        self._stop_stepping()
 
     def say(self, text: str) -> None:
         self.output.append(str(text))
         del self.output[:-MAX_LINES]
 
     # --- IntelliSense ----------------------------------------------------
-    def suggestions(self, player=None) -> list[str]:
-        """Completions for the word (or name) the caret is on."""
-        text = self.buffer
-        if not text.strip():
-            return list(COMMANDS)
-        head, _, word = text.rpartition(" ")
-        lowered = word.lower()
-        if not head.strip():
-            return [cmd for cmd in COMMANDS if cmd.startswith(lowered)]
-        command = head.strip().split()[0].lower()
-        if command in ("add", "remove"):
-            names = [name for name in item_choices(player)
-                     if name.lower().startswith(lowered)]
-            return names
-        if command == "set":
-            return [name for name in SET_FIELDS if name.startswith(lowered)]
-        if command == "goto":
-            return [floor for floor in ("1", "5", "10", "16", "21", "26")
-                    if floor.startswith(lowered)]
-        return []
+    def _parts(self) -> tuple[str, str, str]:
+        """The line as (what stands before, the name being typed, the count)."""
+        text = self.buffer.lstrip()
+        command, space, rest = text.partition(" ")
+        if not space:
+            return "", command, ""
+        head = command + " "
+        if command.lower() == "set":
+            field_name, space, _value = rest.partition(" ")
+            return head, field_name, space + _value
+        # "add kard 3": the number belongs to the count, not to the name.
+        found = re.match(r"(.*\S)(\s+\d+\s*)$", rest)
+        if found and command.lower() in ("add", "remove", "spawn", "effect"):
+            return head, found[1], found[2]
+        return head, rest, ""
 
-    def complete(self, player=None) -> None:
-        """Tab: fill in the first match, or the common start of all matches."""
-        choices = self.suggestions(player)
-        if not choices:
+    def suggestions(self, player=None) -> list[str]:
+        """Matches for what is being typed, the best first."""
+        head, word, _tail = self._parts()
+        if not head:
+            starts = [cmd for cmd in COMMANDS if cmd.startswith(word.lower())]
+            return starts or [cmd for cmd in COMMANDS if word.lower() in cmd]
+        command = head.strip().lower()
+        if command == "goto":
+            return [str(floor) for floor in range(1, 27) if str(floor).startswith(word.strip())]
+        entries = {
+            "add": lambda: item_entries(player),
+            "remove": lambda: item_entries(player, owned=player is not None),
+            "set": lambda: [(name, (name,)) for name in SET_FIELDS],
+            "spawn": dev_cheats.monsters,
+            "kill": lambda: [("all", ("all",)), *dev_cheats.monsters()],
+            "effect": lambda: [("clear", ("clear",)), *dev_cheats.effects()],
+            "subclass": lambda: dev_cheats.paths(player),
+            "tp": lambda: [(key, (key,)) for key, _names in dev_cheats.PLACES],
+        }.get(command)
+        if entries is None:
+            return []
+        return [label for _rank, label, _key in dev_search.search(word, entries())]
+
+    def complete(self, player=None, step: int = 1) -> None:
+        """Tab: the next match; Shift+Tab (``step`` -1): the one before."""
+        if not self.matches:
+            head, _word, tail = self._parts()
+            self.matches = self.suggestions(player)
+            self._frame = head, tail
+            self.match_index = -1 if step > 0 else 0
+        if not self.matches:
             return
-        head, sep, word = self.buffer.rpartition(" ")
-        prefix = head + sep
-        lowered = word.lower()
-        if len(choices) == 1:
-            choice = choices[0]
-        else:
-            choice = choices[0]
-            for other in choices[1:]:
-                cut = 0
-                while (cut < len(choice) and cut < len(other)
-                       and choice[cut].lower() == other[cut].lower()):
-                    cut += 1
-                choice = choice[:cut]
-        if choice.lower() == lowered:
-            choice = choices[0]
-        self.buffer = prefix + choice
+        self.match_index = (self.match_index + step) % len(self.matches)
+        self.buffer = self._frame[0] + self.matches[self.match_index] + self._frame[1]
+
+    def shown_matches(self, player=None) -> tuple[list[str], int]:
+        """What the tab lists under the line, and which one is chosen (-1: none)."""
+        if self.matches:
+            return self.matches, self.match_index
+        return self.suggestions(player), -1
 
     # --- commands --------------------------------------------------------
     def submit(self, game) -> bool:
@@ -189,6 +217,7 @@ class DevConsole:
         line = self.buffer.strip()
         self.buffer = ""
         self.history_index = -1
+        self._stop_stepping()
         if not line:
             close = getattr(game, "close_console", None)
             if callable(close) and getattr(game, "show_console", False):
@@ -200,8 +229,13 @@ class DevConsole:
         self.say("> " + line)
         answer = run_command(game, line)
         if answer:
-            for row in answer.splitlines():
+            rows = answer.splitlines()
+            for row in rows:
                 self.say(row)
+            # A long answer is read from its beginning.
+            self.scroll = max(0, len(rows) - VISIBLE_LINES)
+        else:
+            self.scroll = 0
         return True
 
 EQUIP_SLOT_ATTRS: tuple[str, ...] = (
@@ -380,21 +414,7 @@ def run_command(game, line: str) -> str:
     if player is None:
         return "Nincs játékos: előbb indíts egy játékot."
     if command in ("help", "?"):
-        return "\n".join((
-            "add <tárgy> [db] - hozzáadás",
-            "remove <tárgy> [db] - elvétel",
-            "set <hp|stamina|xp|gold> <érték>",
-            "goto <1-26> - ugrás szintre",
-            "godmode - Isten mód ki/be",
-            "dm300 phase - DM-300 következő fázis (15. szint)",
-            "dm300 crystal - aktív kristály elpusztítása",
-            "dm300 kill - DM-300 legyőzése (dm kill)",
-            "experienced - minden tárgy azonosítása",
-            "nocooldown - Nincs cooldown (Képességek) ki/be",
-            "cooldown_off - cooldown kikapcsolása (nincs cooldown)",
-            "cooldown_on - cooldown visszakapcsolása",
-            "clear - fül törlése",
-        ))
+        return "\n".join(HELP)
     if command == "clear":
         console = getattr(game, "console", None)
         if console is not None:
@@ -439,9 +459,16 @@ def run_command(game, line: str) -> str:
             count = max(1, int(args.pop()))
         if not args:
             return f"Használat: {command} <tárgy> [db]"
-        key = resolve_item(" ".join(args), player)
+        wanted, plus = " ".join(args), ""
+        if command == "add":
+            found = re.match(r"(.*?)\s*\+(\d+)$", wanted)
+            if found:
+                wanted, plus = found[1], f"+{int(found[2])}"
+        key, others = dev_search.pick(wanted, item_entries(player, owned=command == "remove"))
         if key is None:
-            return f"Ismeretlen tárgy: {' '.join(args)}"
+            return dev_cheats._unclear(wanted, others)
+        if plus and item_is_equipment(key) and plus != "+0":
+            key += plus
         label = item_display_name(key, player)
         if command == "add":
             player.add_item(key, count)
@@ -449,9 +476,29 @@ def run_command(game, line: str) -> str:
         if not player.remove_item(key, count):
             return f"Nincs elég: {label} ({player.item_count(key)})"
         return f"Elvéve: {label} x{count} ({player.item_count(key)})"
+    if command == "points":
+        return dev_cheats.points(game, args)
+    if command == "maxtree":
+        return dev_cheats.maxtree(game)
+    if command == "subclass":
+        return dev_cheats.subclass(game, args)
+    if command == "heal":
+        return dev_cheats.heal(game)
+    if command == "effect":
+        return dev_cheats.effect(game, args)
+    if command == "spawn":
+        return dev_cheats.spawn(game, args)
+    if command == "kill":
+        return dev_cheats.kill(game, args)
+    if command in ("vision", "map"):
+        return dev_cheats.vision(game)
+    if command == "tp":
+        return dev_cheats.teleport(game, args)
+    if command == "seed":
+        return f"Seed: {getattr(game, 'seed', '?')} · {getattr(game, 'floor', '?')}. szint"
     if command == "set":
         if len(args) < 2 or args[0].lower() not in SET_FIELDS:
-            return "Használat: set <hp|stamina|xp|gold> <érték>"
+            return "Használat: set <hp|stamina|xp|gold|level> <érték>"
         field_name = args[0].lower()
         try:
             value = int(args[1])
@@ -466,6 +513,8 @@ def run_command(game, line: str) -> str:
         if field_name == "xp":
             player.xp = max(0, value)
             return f"XP: {player.xp}"
+        if field_name == "level":
+            return dev_cheats.set_level(game, value)
         player.gold = max(0, value)
         return f"Arany: {player.gold}"
     if command == "goto":

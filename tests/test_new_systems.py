@@ -14,6 +14,7 @@ from game.config import GAME_TITLE, TILE  # noqa: E402
 from game.core.keybinds import Keybinds  # noqa: E402
 from game.core.pathfinding import find_path  # noqa: E402
 from game.core.save_txt import list_slots, save_game  # noqa: E402
+from game.core.world import BonePile  # noqa: E402
 from game.game import Game  # noqa: E402
 from game.ui.portraits import class_portrait, has_portrait  # noqa: E402
 
@@ -107,6 +108,9 @@ class TestClickMoveAndProps(unittest.TestCase):
 
     def test_bone_pile_is_disturbed(self):
         game = self.game
+        if not game.level.bone_piles:       # not every floor has one
+            x, y = self._open_tile_near_player()
+            game.level.bone_piles.append(BonePile(x=x, y=y, gold=5))
         pile = game.level.bone_piles[0]
         game.player.x, game.player.y = pile.x, pile.y
         game._interact_nearby()

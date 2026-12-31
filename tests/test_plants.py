@@ -22,7 +22,7 @@ from game.data.bestiary import make_monster
 from game.data.items import CONSUMABLES, item_base_price, item_visual
 from game.data.plants import (BUBBLE_KEY, GRASS_SEED_CHANCE, HERB_ARMOR_KEY,
                               HERB_HEAL_KEY, PLANTS, SEED_KEYS, SEED_PLANTS, armor_block,
-                              heal_rate, is_seed, lotus_preservation, poison_dose,
+                              HEAL_PER_SECOND, WARDEN_SECONDS, is_seed, lotus_preservation, poison_dose,
                               random_plant)
 from game.data.zones import boss_for
 from game.game import Game
@@ -116,7 +116,7 @@ class TestSeeds(unittest.TestCase):
                                                                    player.y)))
         self.assertEqual(player.item_count("seed_icecap"), 4)
 
-    def test_a_trap_refuses_the_seed_a_chasm_swallows_it(self):
+    def test_a_trap_refuses_the_seed_and_no_seed_is_ever_lost(self):
         world, player, engine, (tx, ty) = scene()
         player.inventory["seed_icecap"] = 2
         level = DungeonGenerator(3).generate(2)
@@ -129,7 +129,12 @@ class TestSeeds(unittest.TestCase):
         world.tiles[ty][tx + 4] = CHASM
         player.use_cooldown = 0.0
         plants.throw_seed(engine, "seed_icecap", ((tx + 4.5) * TILE, player.y))
+        # Over a chasm it is not thrown at all: it stays in the pack.
         self.assertEqual((world.plants, len(world.items)), ({}, 1))
+        self.assertEqual(player.item_count("seed_icecap"), 1)
+        world.boss_floor = True             # nothing may lie on a boss floor
+        self.assertFalse(plants.throw_seed(engine, "seed_icecap", (trap.x, trap.y)))
+        self.assertEqual(player.item_count("seed_icecap"), 1)
 
     def test_new_plant_replaces_the_old_and_flattens_grass(self):
         world, player, engine, (tx, ty) = scene()
@@ -172,13 +177,40 @@ class TestEffects(unittest.TestCase):
         player.hp = 10
         tread(engine, player, "sungrass", (tx + 2, ty))
         run(engine, 10.0)
-        self.assertAlmostEqual(player.hp, 10 + 10 * heal_rate(110), delta=1.5)
+        self.assertAlmostEqual(player.hp, 10 + 10 * HEAL_PER_SECOND, delta=1.5)
+        # As many seconds as the hero's maximum life at that moment.
+        self.assertAlmostEqual(player.statuses.get(HERB_HEAL_KEY).remaining, 100.0, delta=0.5)
         put(player, (tx + 3, ty))
         run(engine, 0.1)
         self.assertFalse(player.statuses.has(HERB_HEAL_KEY))
         life = player.hp
         run(engine, 3.0)
         self.assertEqual(player.hp, life)
+
+    def test_the_warden_carries_the_herb_along_for_a_while(self):
+        world, player, engine, (tx, ty) = scene(hp=110)
+        player.hero_class, player.hp = "vador", 10
+        tread(engine, player, "sungrass", (tx + 2, ty))
+        put(player, (tx + 3, ty))
+        run(engine, WARDEN_SECONDS - 1.0)
+        self.assertTrue(player.statuses.has(HERB_HEAL_KEY))
+        self.assertGreater(player.hp, 16)
+        put(player, (tx + 2, ty))           # back again: the time away is forgotten
+        run(engine, 1.0)
+        put(player, (tx + 3, ty))
+        run(engine, WARDEN_SECONDS - 1.0)
+        self.assertTrue(player.statuses.has(HERB_HEAL_KEY))
+        run(engine, 1.5)
+        self.assertFalse(player.statuses.has(HERB_HEAL_KEY))
+
+    def test_every_step_on_a_plant_has_its_own_show(self):
+        from game.data.plants import PLANTS
+        from game.render3d.plant_fx import SHOWS
+        self.assertEqual(set(SHOWS), set(PLANTS))
+        self.assertEqual(len({show for show, _leaf in SHOWS.values()}), len(PLANTS))
+        world, player, engine, (tx, ty) = scene()
+        tread(engine, player, "mageroyal", (tx + 2, ty))
+        self.assertIn("mageroyal", [fx.get("plant") for fx in engine.fx])
 
     def test_earthroot_blocks_physical_blows_only(self):
         world, player, engine, (tx, ty) = scene()

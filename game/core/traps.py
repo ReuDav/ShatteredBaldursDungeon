@@ -91,6 +91,9 @@ def _afflict(engine, entity, key: str, seconds: float, **data) -> None:
         return
     if key in ("stun", "freeze") and getattr(entity, "is_boss", False):
         seconds *= 0.5
+    if key == "freeze" and entity.is_player:
+        engine.freeze_hero(entity, seconds)
+        return
     entity.statuses.add(make_effect(key, duration=seconds, **data))
 
 
@@ -222,16 +225,18 @@ def _touch_shock(engine, field, entity, amount) -> None:
 
 def _touch_frost(engine, field, entity, _amount) -> None:
     entity.statuses.remove("burn")
-    if entity.statuses.has("freeze"):
+    if entity.statuses.has("freeze") or entity.is_player and engine.just_thawed(entity):
         return
-    chill = entity.statuses.get("slow")
+    # The hero sees it coming: snow falls on him before the ice closes.
+    key = "chill" if entity.is_player else "slow"
+    chill = entity.statuses.get(key)
     cold = (chill.remaining if chill is not None else 0.0) + (
         6.0 if engine.level.is_water(entity.x, entity.y) else 4.0)
     if cold >= 11.0:
-        entity.statuses.remove("slow")
+        entity.statuses.remove(key)
         _afflict(engine, entity, "freeze", FREEZE_SECONDS)
-    else:
-        _afflict(engine, entity, "slow", cold)
+    elif chill is None or not chill.potency:
+        _afflict(engine, entity, key, cold)
 
 
 def _touch_fire(engine, field, entity, _amount) -> None:

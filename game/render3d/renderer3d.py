@@ -120,6 +120,33 @@ def _well_state(level):
     return tile, "well_wisdom" if step >= WELL_STEPS else f"well_wisdom_{step}", glow
 
 
+def _joined(entries) -> tuple:
+    """Several entries of ``_np_tile_entry`` as one."""
+    width = max(entry[1].shape[1] for entry in entries)
+    offset, corners, weights = 0, [], []
+    for entry in entries:
+        index, weight, lack = entry[1], entry[3], width - entry[1].shape[1]
+        if lack:
+            index = np.concatenate((index, np.repeat(index[:, -1:], lack, axis=1)), axis=1)
+            weight = np.concatenate((weight, np.zeros((len(weight), lack))), axis=1)
+        corners.append(index + offset)
+        weights.append(weight)
+        offset += len(entry[0])
+    whole = \
+        [None if k in (1, 3) else np.concatenate(column) for k, column in enumerate(zip(*entries))]
+    whole[1], whole[3] = np.concatenate(corners), np.concatenate(weights)
+    return tuple(whole)
+
+
+def _carpet_field(bucket):
+    """The colour of the plain cloth of a tile that a carpet covers entirely."""
+    areas: dict = {}
+    for face in bucket:
+        if face.kind == "carpet":
+            areas[face.color] = areas.get(face.color, 0.0) + Renderer3D._face_area(face)
+    return max(areas, key=areas.get) if sum(areas.values()) > 0.98 else None
+
+
 def _shelf_signature(shelf):
     variant = 1 + ((shelf.tx * 37 + shelf.ty * 61) % 3)
     if shelf.charred:
@@ -471,6 +498,12 @@ def play_weapon_attack_anim(category: str, progress_t: float) -> dict[str, float
 WALL_COURSES = ((0.0, 0.68, 0.88), (0.694, 0.674, 1.0))
 WALL_TOP = 1.368
 SHADE_REFRESH_HZ = 10.0
+_BLURRED = frozenset(("bookshelf", "door", "door_open"))
+#: What the hero remembers but does not see lies under a black veil this dense,
+#: lit evenly beforehand so that every place he has been to can still be made out.
+DARKNESS = 0.80
+MEMORY_LIGHT = 1.7
+FLAME_BEAT = 0.125      # seconds between two pictures of a burning shelf
 WELL_STEPS = 40                      # see scenery.WELL_STEPS
 _LIGHT_TINT = (1.02, 0.99, 0.92)     # warm torchlight
 # The finest dressing (ore veins, stalactites, embers, grates, runes) fades
@@ -486,6 +519,7 @@ _ANIM_WATER = 16
 _ANIM_LAVA = 32
 _ANIM_FALL = 64
 _ANIM_WELL = 128
+_FIELD = 256
 _ANIM_MASK = _ANIM_WATER | _ANIM_LAVA | _ANIM_FALL | _ANIM_WELL
 _ANIM_FLAGS = {"water": _ANIM_WATER, "lava": _ANIM_LAVA,
                "waterfall": _ANIM_FALL, "well": _ANIM_WELL}
@@ -1011,7 +1045,8 @@ class Renderer3D:
         self._swing_count = 0
         self._streaks: list = []
         self._static: list[StaticFace] = []
-        self._dynamic_quick = self._dynamic_quick_for = None
+        self._dynamic_quick = self._dynamic_quick_for = self._dynamic_calm = None
+        self._flames_drawn = -1.0
         self._trampled_info = self._trampled_level = None
         self._light_rows = self._eye = None
         self._static_level = None
@@ -1028,6 +1063,7 @@ class Renderer3D:
         self._np_tile_cache_far: dict[tuple[int, int], object] = {}
         self._np_tile_cache_lod: dict[tuple[int, int], object] = {}
         self._np_tile_cache_muted: dict[tuple[int, int], object] = {}
+        self._np_memory_blocks: dict[tuple[int, int], tuple] = {}
         self._active_room_key = None
         self._active_room_cache = frozenset()
         self._render_tiles_key = None
@@ -1231,28 +1267,24 @@ class Renderer3D:
 
     # ------------------------------------------------------------------
     def _active_room_tiles(self, level, player) -> frozenset:
-        """All tiles of the room that contains the hero (cached per room)."""
+        """What the hero sees now: the tiles in sight and the walls round them.
+
+        Everything else he knows lies in the dark (``DARKNESS``), his own room
+        behind a corner or a shelf included.
+        """
         tx, ty = int(player.x // TILE), int(player.y // TILE)
         topo = getattr(level, "topology_version", 0)
-        room = None
-        for candidate in getattr(level, "rooms", ()) or ():
-            if candidate.contains(tx, ty):
-                room = candidate
-                break
-        if room is None:
-            key = (id(level), "corridor", tx, ty,
-                   getattr(level, "fov_version", 0), topo)
-        else:
-            key = (id(level), room.x, room.y, room.w, room.h, topo)
+        key = (id(level), "corridor", tx, ty,
+               getattr(level, "fov_version", 0), topo)
         if key == self._active_room_key:
             return self._active_room_cache
-        if room is None:
-            tiles = frozenset(level.visible)
-        else:
-            tiles = frozenset(
-                (x, y)
-                for y in range(max(0, room.y), min(level.h, room.y + room.h))
-                for x in range(max(0, room.x), min(level.w, room.x + room.w)))
+        seen = set(level.visible)
+        for x, y in level.visible:
+            if level.tile(x, y) not in (WALL, DOOR):
+                # The line of sight misses the odd corner of a wall.
+                seen.update((x + ox, y + oy) for ox in (-1, 0, 1) for oy in (-1, 0, 1)
+                            if level.tile(x + ox, y + oy) == WALL)
+        tiles = frozenset(seen)
         self._active_room_key = key
         self._active_room_cache = tiles
         return tiles
@@ -1422,6 +1454,10 @@ class Renderer3D:
             cache[tile] = None
             return None
         tile_verts, bucket = packed
+        if muted:
+            # The undercoat already has the plain cloth of a carpet in its own
+            # colour; only the woven pattern goes on top.
+            bucket = [record for record in bucket if not record[4] & _FIELD]
         if not tile_verts or not bucket:
             cache[tile] = None
             return None
@@ -1479,6 +1515,7 @@ class Renderer3D:
             render_tiles = active_tiles | frozenset(visible_tiles or ())
         entries = []
         width = 4
+        memory: dict[tuple[int, int], list] = {}
         for tile in sorted(render_tiles):
             is_active = tile in active_tiles
             use_far = bool(
@@ -1488,9 +1525,19 @@ class Renderer3D:
             entry = self._np_tile_entry(tile, far=use_far, muted=not is_active)
             if entry is None:
                 continue
+            if not is_active:
+                memory.setdefault((tile[0] // 6, tile[1] // 6), []).append(entry)
+                continue
             entries.append(entry)
-            if entry[1].shape[1] > width:
-                width = entry[1].shape[1]
+        # Remembered tiles hardly ever change: they come in ready-made blocks,
+        # so a step of the hero does not join a thousand small arrays again.
+        for spot, parts in memory.items():
+            known = self._np_memory_blocks.get(spot)
+            if known is None or len(known[0]) != len(parts) \
+                    or any(a is not b for a, b in zip(known[0], parts)):
+                known = self._np_memory_blocks[spot] = parts, _joined(parts)
+            entries.append(known[1])
+        width = max([width, *(entry[1].shape[1] for entry in entries)])
         vparts = []
         iparts = []
         lparts = []
@@ -1613,15 +1660,13 @@ class Renderer3D:
         if getattr(self, "_frame_cutscene_override", False):
             # Full readable lighting for every cutscene floor and wall tile.
             brightness = np.maximum(brightness, 0.82)
+        muted = view.get("MUTE")
+        if muted is not None:
+            # Remembered: evenly lit, then veiled in ``_np_compute_colors``.
+            brightness = np.where(muted, np.maximum(brightness, MEMORY_LIGHT), brightness)
         r = np.minimum(255, (COL[:, 0] * brightness * 1.02).astype(np.int32))
         g = np.minimum(255, (COL[:, 1] * brightness * 0.99).astype(np.int32))
         b = np.minimum(255, (COL[:, 2] * brightness * 0.92).astype(np.int32))
-        muted = view.get("MUTE")
-        if muted is not None and bool(np.any(muted)):
-            # Discovered/occluded proxy: muted tint, never pure black.
-            r[muted] = (r[muted] * 0.55 + 26).astype(np.int32)
-            g[muted] = (g[muted] * 0.55 + 24).astype(np.int32)
-            b[muted] = (b[muted] * 0.50 + 22).astype(np.int32)
         self._np_lit = np.stack((r, g, b), axis=1)
         self._np_light_sig = light_sig
         return True
@@ -1677,6 +1722,10 @@ class Renderer3D:
                 colors[mask] = np.clip(
                     colors[mask].astype(np.float64) * factor,
                     0.0, 255.0).astype(np.int32)
+        muted = view.get("MUTE")
+        if muted is not None:
+            veiled = muted[order]
+            colors[veiled] = (colors[veiled] * (1.0 - DARKNESS)).astype(np.int32)
         # Packed 0xRRGGBB ints: pygame accepts them directly and they avoid
         # thousands of per-face colour lists on every projected frame.
         r = np.clip(colors[:, 0], 0, 255).astype(np.int32)
@@ -1755,7 +1804,8 @@ class Renderer3D:
                 & (max_x >= -margin) & (min_x <= sw + margin)
                 & (max_y >= -margin) & (min_y <= sh + margin)
                 # A speck of a pixel or two cannot be told from its neighbours.
-                & ((max_x - min_x) + (max_y - min_y) > 2)]
+                # Under the veil of memory that goes for small stones as well.
+                & ((max_x - min_x) + (max_y - min_y) > np.where(view["MUTE"][fi], 14, 2))]
         if len(fi) == 0:
             return empty
         c0, c1, c2, c3 = view["I_cols4"]
@@ -2714,9 +2764,12 @@ class Renderer3D:
         verts = []
         index_of = {}
         records = []
+        field = _carpet_field(bucket)
         for face in bucket:
             kind = face.kind
             flags = _ANIM_FLAGS.get(kind, 0)
+            if kind == "carpet" and face.color == field:
+                flags |= _FIELD
             if kind in FINE_DETAIL_KINDS:
                 flags |= _FINE
             elif kind in ("stairs", "stairs_down"):
@@ -2764,6 +2817,78 @@ class Renderer3D:
                 int(acc[offset + 2] / weight + 0.5),
                 int(acc[offset + 3] / weight + 0.5))
 
+    @staticmethod
+    def _uncovered(bucket) -> list:
+        """The faces of a tile without what is never seen.
+
+        That is the flagstones under a carpet and the masonry behind a shelf.
+        """
+        area, books = 0.0, {}
+        for face in bucket:
+            if face.kind == "carpet":
+                area += Renderer3D._face_area(face)
+            elif face.kind == "bookshelf":
+                side = (round(face.normal[0]), round(face.normal[1]))
+                books[side] = books.get(side, 0) + 1
+        hidden = {side for side, count in books.items() if count >= 8 and side != (0, 0)}
+        if area <= 0.99 and not hidden:
+            return bucket
+        return [face for face in bucket if not (
+            face.kind == "floor" and area > 0.99
+            or face.kind == "wall" and (round(face.normal[0]), round(face.normal[1])) in hidden)]
+
+    @classmethod
+    def _coarse_shelves(cls, bucket, tile) -> list:
+        """Books and door leaves from afar: three rows of two blurred colours.
+
+        A city floor has hundreds of shelves; without this every library the
+        hero has ever seen kept all its books.  Flames and ash stay as they are.
+        """
+        out, sides = [], {}
+        for face in bucket:
+            nx, ny, nz = face.normal
+            if face.kind not in _BLURRED or face.glow > 0.0 or abs(nz) > 0.3:
+                out.append(face)
+                continue
+            nx, ny = round(nx), round(ny)
+            # A leaf hangs behind its frame: the two stay apart.
+            layer = 0 if face.kind == "bookshelf" else round(face.center[0 if nx else 1] * 25)
+            sides.setdefault((face.kind, nx, ny, layer), []).append(face)
+        for (kind, nx, ny, _layer), faces in sides.items():
+            if len(faces) < 8 or bool(nx) == bool(ny):
+                out.extend(faces)
+                continue
+            along = 1 if nx else 0              # the axis the case runs along
+            deep = 1 - along
+            spots = [v for face in faces for v in face.verts]
+            low, high = min(v[along] for v in spots), max(v[along] for v in spots)
+            floor, top = min(v[2] for v in spots), max(v[2] for v in spots)
+            plane = (max if nx + ny > 0 else min)(v[deep] for v in spots)
+            if sum(map(cls._face_area, faces)) < 0.9 * (high - low) * (top - floor):
+                out.extend(faces)               # a frame round an opening
+                continue
+            cells = [[0.0] * 4 for _ in range(6)]
+            for face in faces:
+                weight = cls._face_area(face)
+                col = min(1, int(2 * (face.center[along] - low) / (high - low)))
+                row = min(2, int(3 * (face.center[2] - floor) / (top - floor)))
+                cell = cells[row * 2 + col]
+                cell[0] += weight
+                for i in range(3):
+                    cell[i + 1] += weight * face.color[i]
+            for index, cell in enumerate(cells):
+                if cell[0] <= 0.0:
+                    continue
+                a0, a1 = (low + (high - low) * (index % 2 + k) / 2 for k in (0, 1))
+                z0, z1 = (floor + (top - floor) * (index // 2 + k) / 3 for k in (0, 1))
+
+                def at(a, z):
+                    return (plane, a, z) if along else (a, plane, z)
+                ring = (at(a0, z0), at(a1, z0), at(a1, z1), at(a0, z1))
+                out.append(StaticFace(ring, cls._avg_color(cell, 0), (float(nx), float(ny), 0.0),
+                                      at((a0 + a1) / 2, (z0 + z1) / 2), tile, kind))
+        return out
+
     @classmethod
     def _coarse_faces(cls, bucket, tile) -> list:
         """Build the far Base proxy of one tile from its native faces.
@@ -2775,9 +2900,12 @@ class Renderer3D:
         Sparse legacy tiles (a single floor quad, a few wall courses) are
         already cheaper than a proxy and stay at full geometry.
         """
+        bucket = cls._uncovered(bucket)
         floor_faces = [face for face in bucket if face.kind == "floor"]
         wall_faces = [face for face in bucket if face.kind == "wall"]
         statue_faces = [face for face in bucket if face.kind == "statue"]
+        if any(face.kind in _BLURRED for face in bucket):
+            bucket = cls._coarse_shelves(bucket, tile)
         if not floor_faces and not wall_faces and not statue_faces:
             return bucket
         tx, ty = tile
@@ -3077,7 +3205,7 @@ class Renderer3D:
         for tile in dirty:
             bucket = buckets.get(tile, [])
             if bucket:
-                self._static_grid[tile] = self._pack_static(bucket)
+                self._static_grid[tile] = self._pack_static(self._uncovered(bucket))
                 self._static_grid_far[tile] = self._pack_static(
                     self._coarse_faces(bucket, tile))
             else:
@@ -3169,13 +3297,22 @@ class Renderer3D:
                  [(v.tx, v.ty, v.height, v.charred, v.burning > 0,
                    getattr(v, "trampled", False), tiles[v.ty][v.tx])
                   for v in getattr(level, "vegetation", ())],
-                 [(shelf.tx, shelf.ty, shelf.ox, shelf.oy, _shelf_signature(shelf),
+                 # Only fire and ash change a shelf; it never moves.
+                 [(shelf.charred, shelf.burning > 0 and _shelf_signature(shelf),
                    tiles[shelf.ty][shelf.tx])
                   for shelf in getattr(level, "bookshelves", ())],
                  dict(getattr(level, "burned_decor", {})), list(_plants_of(level)),
                  _well_state(level))
         if quick == self._dynamic_quick and old is self._dynamic_quick_for:
             return
+        # Every shelf burns in its own rhythm.  A whole library on fire would
+        # rebuild the scene in every frame: flames wait for the next beat,
+        # whatever else changes is shown at once.
+        calm = (quick[0], quick[1], [(ash, bool(fire), tile) for ash, fire, tile in quick[2]], *quick[3:])
+        if calm == self._dynamic_calm and old is self._dynamic_quick_for \
+                and 0.0 <= self.time - self._flames_drawn < FLAME_BEAT:
+            return
+        self._dynamic_calm, self._flames_drawn = calm, self.time
         new = self._dynamic_states(level)
         self._dynamic_quick = quick
         self._dynamic_quick_for = old if old == new else new
@@ -3202,7 +3339,7 @@ class Renderer3D:
             for shelf in shelves_by_tile.get(tile, ()):
                 self._append_bookshelf(replacements, shelf)
             for veg in veg_by_tile.get(tile, ()):
-                if level.tile(veg.tx, veg.ty) == FLOOR:
+                if level.tile(veg.tx, veg.ty) == FLOOR and tile not in level.carpets:
                     self._append_vegetation(replacements, veg, level.zone)
             for _kind, value in new.get(tile, (0, ()))[1]:
                 if _kind == "plant":
@@ -3240,7 +3377,7 @@ class Renderer3D:
             replace(tile, {"floor"}, built)
         for tile in dirty:
             bucket = buckets[tile]
-            self._static_grid[tile] = self._pack_static(bucket)
+            self._static_grid[tile] = self._pack_static(self._uncovered(bucket))
             self._static_grid_far[tile] = self._pack_static(
                 self._coarse_faces(bucket, tile))
             self._np_tile_cache.pop(tile, None)
@@ -3323,7 +3460,7 @@ class Renderer3D:
         for tile in dirty:
             bucket = buckets.get(tile, [])
             if bucket:
-                self._static_grid[tile] = self._pack_static(bucket)
+                self._static_grid[tile] = self._pack_static(self._uncovered(bucket))
                 self._static_grid_far[tile] = self._pack_static(
                     self._coarse_faces(bucket, tile))
             else:
@@ -3358,7 +3495,7 @@ class Renderer3D:
         self._static_faces_by_tile = {}
         for face in self._static:
             self._static_faces_by_tile.setdefault(face.tile, []).append(face)
-        self._static_grid = {tile: self._pack_static(bucket)
+        self._static_grid = {tile: self._pack_static(self._uncovered(bucket))
                              for tile, bucket in self._static_faces_by_tile.items()}
         self._static_grid_far = {
             tile: self._pack_static(self._coarse_faces(bucket, tile))
@@ -3609,7 +3746,7 @@ class Renderer3D:
                     break
                 if (tx * 7 + ty * 13) % 4:
                     continue
-                if level.tile(tx, ty) != FLOOR:
+                if level.tile(tx, ty) != FLOOR or (tx, ty) in level.carpets:
                     continue
                 wet = any(level.tile(tx + ox, ty + oy) == WATER
                           for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
@@ -3680,7 +3817,7 @@ class Renderer3D:
         # Character-high vegetation: regional tall grass, low trampled clumps
         # after the hero walks through and regional ash once burned away.
         for veg in getattr(level, "vegetation", ()):
-            if level.tile(veg.tx, veg.ty) != FLOOR:
+            if level.tile(veg.tx, veg.ty) != FLOOR or (veg.tx, veg.ty) in level.carpets:
                 continue
             self._append_vegetation(faces, veg, zone)
         for tile, key in _plants_of(level):
@@ -4287,13 +4424,13 @@ class Renderer3D:
         brightness = min(2.1, brightness + glow * 0.55)
         if getattr(self, "_frame_cutscene_override", False):
             brightness = max(brightness, 0.82)
+        if not visible:
+            brightness = max(brightness, MEMORY_LIGHT)
         r = min(255, int(base[0] * brightness * 1.02))
         g = min(255, int(base[1] * brightness * 0.99))
         b = min(255, int(base[2] * brightness * 0.92))
         if not visible:
-            r = int(r * 0.42)
-            g = int(g * 0.42)
-            b = int(b * 0.42)
+            r, g, b = (int(value * (1.0 - DARKNESS)) for value in (r, g, b))
         return (r, g, b)
 
     def _apply_fog(self, color: Color, depth: float, fog: Color) -> Color:
@@ -4543,16 +4680,17 @@ class Renderer3D:
         cutscene = self._frame_cutscene_override
         if cutscene:
             light = np.maximum(light, 0.82)
+        dark = None if visible is True else \
+            np.ones(len(shown), dtype=bool) if visible is False else ~visible[shown]
+        if dark is not None:
+            light = np.where(dark, np.maximum(light, MEMORY_LIGHT), light)
         shade_of = np.minimum(255.0, np.floor(colors[shown] * light[:, None] * _LIGHT_TINT))
-        if visible is False:
-            shade_of = np.floor(shade_of * 0.42)
-        elif visible is not True:
-            dim = np.flatnonzero(~visible[shown])
-            shade_of[dim] = np.floor(shade_of[dim] * 0.42)
         if not cutscene:
             amount = np.clip((depth - _FOG_START) / _FOG_SPAN, 0.0, _FOG_MAX)
             amount[amount <= _FOG_MIN_AMOUNT] = 0.0
             shade_of += (np.array(fog[:3]) - shade_of) * amount[:, None]
+        if dark is not None:
+            shade_of[dark] *= 1.0 - DARKNESS
         painted = map(tuple, np.maximum(shade_of, 0.0).astype(np.int32).tolist())
         if finish is not None:
             painted = [finish(face, color, center) for face, color, center

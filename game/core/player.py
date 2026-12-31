@@ -9,6 +9,8 @@ from game.core.dice_and_rules import (
     BASE_AC,
     Dice,
     DiceRoller,
+    LEVEL_XP,
+    MAX_LEVEL,
     ability_mod,
     dex_ac_bonus,
     effective_ac,
@@ -91,7 +93,7 @@ class Player(Entity):
 
     # Effects the healing well washes away.  Buffs (bless, shield, battle cry,
     # poison ward) survive: only the punishment effects are purged.
-    DEBUFF_KEYS = ("poison", "bleed", "burn", "corrosion", "slow", "root",
+    DEBUFF_KEYS = ("poison", "bleed", "burn", "corrosion", "slow", "chill", "root",
                    "blind", "weaken", "marked", "stun")
 
     def __init__(self, x: float, y: float, hero_class_key: str | None = None) -> None:
@@ -126,6 +128,8 @@ class Player(Entity):
         # Skill tree: learned ranks and the running state of the talents (the
         # rules live in game.core.talents).
         self.talents: dict[str, int] = {}
+        # Points beyond those of the level, by tier (only from the command tab).
+        self.bonus_points: dict[int, int] = {}
         # Food still to be found: Eldugott elemózsia (chests) or Természet
         # kincse (berries in the grass).
         self.ration_stock = 0
@@ -446,7 +450,7 @@ class Player(Entity):
         """Unspent points of one tier."""
         spent = sum(rank for key, rank in self.talents.items()
                     if TALENTS[key].tier == tier)
-        return max(0, earned_points(self.level, tier) - spent)
+        return max(0, earned_points(self.level, tier) + self.bonus_points.get(tier, 0) - spent)
 
     def usable_talent_points(self) -> int:
         """Points the hero could spend right now."""
@@ -490,6 +494,30 @@ class Player(Entity):
                        self.talent_points(talent.tier))
             if rank:
                 self.talents[talent.key] = rank
+        self.refresh_abilities()
+
+    def max_talents(self) -> int:
+        """Command tab: every talent at its last rank; returns the ranks learned."""
+        learned = 0
+        for tier in (*TIER_LEVELS, SUBCLASS_TIER):
+            tree = [talent for talent in available_talents(self.hero_class) if talent.tier == tier]
+            missing = sum(talent.max_rank for talent in tree) - earned_points(self.level, tier)
+            if missing > self.bonus_points.get(tier, 0):
+                self.bonus_points[tier] = missing
+            for talent in tree:
+                while self.learn_talent(talent.key):
+                    learned += 1
+        return learned
+
+    def _drop_unpaid_talents(self) -> None:
+        """Take back the last ranks the hero has no points for any more."""
+        for tier in (*TIER_LEVELS, SUBCLASS_TIER):
+            most = earned_points(self.level, tier) + self.bonus_points.get(tier, 0)
+            owned = [key for key in self.talents if TALENTS[key].tier == tier]
+            while owned and sum(self.talents[key] for key in owned) > most:
+                self.talents[owned[-1]] -= 1
+                if not self.talents[owned[-1]]:
+                    del self.talents[owned.pop()]
         self.refresh_abilities()
 
     def refresh_abilities(self) -> None:
@@ -1634,7 +1662,64 @@ class Player(Entity):
                 )
         return leveled
 
+    def set_level(self, level: int, roller: DiceRoller | None = None, log=None) -> None:
+        """Command tab: any level from 1 to 30, up or down."""
+        level = max(1, min(MAX_LEVEL, int(level)))
+        if level > self.level:
+            self.gain_xp(max(0, LEVEL_XP[level - 1] - self.xp), roller or DiceRoller(None), log)
+            return
+        self.xp = LEVEL_XP[level - 1]
+        if level == self.level:
+            return
+        lost, base = self.level - level, hero_class(self.hero_class)
+        # Nobody remembers the single rolls: life shrinks in proportion.
+        grown = max(0, self.max_hp - base.max_hp)
+        self.max_hp -= round(grown * lost / (self.level - 1))
+        self.hp = min(self.hp, self.max_hp)
+        self.max_stamina -= self.STAMINA_PER_LEVEL * lost
+        self.stamina = min(self.stamina, float(self.max_stamina))
+        self.thac0 = max(2, base.thac0 - (level - 1))
+        self.prof_bonus -= self.level // 3 - level // 3
+        if self.is_kensai:
+            unpaid = sum(level < step <= self.level for step in PROFICIENCY_LEVEL_STEPS)
+            free = min(unpaid, self.proficiency_points)
+            self.proficiency_points -= free
+            for _ in range(unpaid - free):
+                best = max(self.weapon_proficiency, key=self.weapon_proficiency.get, default=None)
+                if best is None:
+                    break
+                self.weapon_proficiency[best] -= 1
+                if self.weapon_proficiency[best] <= 0:
+                    del self.weapon_proficiency[best]
+            self.proficiency_pending = self.proficiency_points > 0
+        self.level = level
+        self._drop_unpaid_talents()
+
     # ---------------------------------------------------------- subclass path
+    def switch_path(self, key: str) -> bool:
+        """Command tab: the other path of the same class, as if chosen first."""
+        parent = base_class_key(self.hero_class)
+        if key not in SUBCLASSES or SUBCLASSES[key].parent != parent or key == self.hero_class:
+            return False
+        for talent in [name for name in self.talents if TALENTS[name].tier == SUBCLASS_TIER]:
+            del self.talents[talent]
+        # Undo what the old path has laid on the hero.
+        self.proficiency_points, self.proficiency_pending = 0, False
+        self.weapon_proficiency.clear()
+        self.statuses.immune = frozenset()
+        for effect in ("kai", "invisible"):
+            self.statuses.remove(effect)
+        self.t = TalentState()
+        self.prep_time = self.momentum = self.momentum_idle = self.freerun_left = 0.0
+        self.freerun_spent, self.cloak_active = 0, False
+        self.pending = None
+        self.hero_class = parent
+        self.become_subclass(key)
+        if self.is_kensai:
+            # The points of the levels he already has.
+            self.proficiency_points += sum(step <= self.level for step in PROFICIENCY_LEVEL_STEPS)
+        return True
+
     def become_subclass(self, key: str) -> bool:
         """Take one of the class's two Tengu-mask paths (no way back)."""
         if key not in SUBCLASSES or SUBCLASSES[key].parent != self.hero_class:
@@ -1663,7 +1748,7 @@ class Player(Entity):
 
     def _apply_path_traits(self) -> None:
         if self.slow_immune:
-            self.statuses.immune = frozenset(("slow", "root", "cripple"))
+            self.statuses.immune = frozenset(("slow", "chill", "root", "cripple"))
             for key in self.statuses.immune:
                 self.statuses.remove(key)
 

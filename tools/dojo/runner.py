@@ -513,7 +513,6 @@ class DojoGame(Game):
         self._dojo_overlay_size = (0, 0)
         self.dojo_hud_hits: list[tuple[pygame.Rect, str]] = []
         self.dojo_started = False
-        self.no_ability_cooldown = False
         self.dojo_settings_open = False
         self._dojo_block_events: list[str] = []
         self.loot_controller = LootInteractionController()
@@ -743,35 +742,6 @@ class DojoGame(Game):
         if self.no_ability_cooldown:
             self._apply_no_cooldown()
         return True
-
-    # ------------------------------------------------------------------
-    # No-cooldown setting (HUD, settings panel, F5, 0-console)
-    # ------------------------------------------------------------------
-    def _apply_no_cooldown(self) -> None:
-        player = getattr(self, "player", None)
-        engine = getattr(self, "engine", None)
-        if player is not None:
-            player.no_ability_cooldown = bool(self.no_ability_cooldown)
-            if self.no_ability_cooldown:
-                player.cooldowns.clear()
-                player.attack_cooldown = 0.0
-                player.use_cooldown = 0.0
-        if engine is not None:
-            engine.no_ability_cooldown = bool(self.no_ability_cooldown)
-            engine.player = player
-
-    def set_no_ability_cooldown(self, enabled: bool) -> bool:
-        """Turn the Dojo no-cooldown switch on/off with immediate effect."""
-        self.no_ability_cooldown = bool(enabled)
-        self._apply_no_cooldown()
-        state = "BE" if self.no_ability_cooldown else "KI"
-        message = f"Nincs cooldown (Képességek): {state}"
-        self.log.add(message, "system")
-        self.notify(message)
-        return self.no_ability_cooldown
-
-    def toggle_no_ability_cooldown(self) -> bool:
-        return self.set_no_ability_cooldown(not self.no_ability_cooldown)
 
     # ------------------------------------------------------------------
     # Shopkeeper NPC + free weapon shop (0 gold, identified, +0, no curse)

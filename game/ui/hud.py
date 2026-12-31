@@ -744,7 +744,7 @@ class HUD:
         console = getattr(game, "console", None)
         if console is None:
             return
-        height = 150
+        height = 218
         rect = pygame.Rect(0, LOGICAL_H - height, LOGICAL_W, height)
         panel = pygame.Surface(rect.size, pygame.SRCALPHA)
         panel.fill((10, 9, 14, 238))
@@ -752,11 +752,11 @@ class HUD:
         pygame.draw.line(surface, T.GOLD, (0, rect.y), (LOGICAL_W, rect.y), 2)
         font = T.get_mono_font(15)
         small = T.get_mono_font(12)
-        hint = ("PARANCSOK · Enter: futtatás (üres sor: bezárás) · Tab: "
-                "kiegészítés · Esc: bezárás")
+        hint = ("PARANCSOK · Enter: futtatás (üres sor: bezárás) · Tab / Shift+Tab: "
+                "találatok · PageUp / PageDown: lapozás · Esc: bezárás")
         surface.blit(small.render(hint, True, T.GOLD_DIM), (14, rect.y + 6))
         # Last answers, oldest first, just above the input line.
-        lines = list(getattr(console, "output", []))[-4:]
+        lines = console.rows()
         line_y = rect.y + 26
         for row in lines:
             image = font.render(str(row), True, T.PARCHMENT)
@@ -771,16 +771,22 @@ class HUD:
         if int(pygame.time.get_ticks() / 450) % 2 == 0:
             caret_x = 34 + font.size(buffer)[0]
             pygame.draw.rect(surface, T.GOLD_BRIGHT, (caret_x, input_y, 8, 16))
-        # IntelliSense: the matches for the current word, under the input.
-        try:
-            choices = console.suggestions(getattr(game, "player", None))
-        except Exception:
-            choices = []
-        if choices:
-            text = "  ".join(choices[:12])
-            if len(choices) > 12:
-                text += "  …"
-            surface.blit(small.render(text, True, T.TEAL), (14, rect.bottom - 22))
+        # The matches for the name being typed; the chosen one stands out and
+        # the row slides along with it.
+        choices, chosen = console.shown_matches(getattr(game, "player", None))
+        x, y = 14, rect.bottom - 22
+        first = max(0, chosen - 1)
+        if first:
+            x += surface.blit(small.render("… ", True, T.TEAL), (x, y)).width
+        for index in range(first, len(choices)):
+            image = small.render(choices[index], True, (20, 18, 14) if index == chosen else T.TEAL)
+            if x + image.get_width() > LOGICAL_W - 90:
+                surface.blit(small.render(f"… +{len(choices) - index}", True, T.GOLD_DIM), (x, y))
+                break
+            if index == chosen:
+                pygame.draw.rect(surface, T.GOLD_BRIGHT, (x - 4, y - 2, image.get_width() + 8, 18))
+            surface.blit(image, (x, y))
+            x += image.get_width() + 16
 
     # ------------------------------------------------------------------
     def _draw_viewport_overlays(self, surface, game, mouse_pos) -> None:
@@ -2300,6 +2306,26 @@ class HUD:
                (panel.centerx, panel.y + 62), 10, (128, 118, 98),
                align="center")
 
+    @staticmethod
+    def _draw_seed_tile(surface, game, world) -> None:
+        """The whole tile a seed would land on, coloured by what becomes of it."""
+        from game.core.plants import seed_target
+        (tx, ty), fate = seed_target(game.level, game.player, world)
+        color = {"grows": (112, 226, 92), "lies": (240, 196, 84), "no": (226, 72, 58)}[fate]
+        corners = [game.renderer.camera.project((tx + ox, ty + oy, 0.03))
+                   for ox, oy in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        if None in corners:
+            return
+        points = [(int(p[0]), int(p[1])) for p in corners]
+        box = pygame.Rect(min(p[0] for p in points), min(p[1] for p in points), 1, 1)
+        box.width = max(p[0] for p in points) - box.x + 1
+        box.height = max(p[1] for p in points) - box.y + 1
+        if box.width < 600 and box.height < 600:
+            glass = pygame.Surface(box.size, pygame.SRCALPHA)
+            pygame.draw.polygon(glass, (*color, 84), [(x - box.x, y - box.y) for x, y in points])
+            surface.blit(glass, box.topleft)
+        pygame.draw.polygon(surface, color, points, 2)
+
     def _draw_throw_aim(self, surface, game) -> None:
         """Preview the blast radius under the cursor while aiming a throw."""
         player = game.player
@@ -2308,6 +2334,8 @@ class HUD:
         color = (240, 186, 96)
         # The fire pool is a little tighter than the two gas clouds.
         wand, seed = is_wand(game.throw_aim), is_seed(game.throw_aim)
+        if seed:
+            self._draw_seed_tile(surface, game, world)
         radius = 0.45 if wand or seed else (2.5 if game.throw_aim == "liquid_flame" else 2.8)
         points = []
         for index in range(32):
@@ -2319,11 +2347,11 @@ class HUD:
                 points = []
                 break
             points.append((int(projected[0]), int(projected[1])))
-        if len(points) >= 3:
+        if len(points) >= 3 and not seed:
             pygame.draw.lines(surface, color, True, points, 2)
         T.text(surface, ("Kattints a célra: a pálca oda sül el · Esc: mégse" if wand
-                         else "Kattints a célmezőre: ott nő ki a növény. Magadra "
-                              "kattintva alád ülteted · Esc: mégse" if seed
+                         else "Zöld mező: itt kinő · sárga: a földön marad · piros: "
+                              "nem dobható. Magadra kattintva alád ülteted · Esc: mégse" if seed
                          else "Kattints a célmezőre: az ital a földhöz csapódik · "
                               "Esc: mégse"), (VIEW_W // 2, VIEW_H - 96), 14,
                (246, 214, 150), align="center")

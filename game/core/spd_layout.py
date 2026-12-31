@@ -628,6 +628,11 @@ def merge(tiles, rng, layout: Plan) -> int:
 #: Share of the map under water before walls are taken off, and how smooth.
 WATER_FILL = {"sewers": (0.30, 5), "prison": (0.30, 4), "caves": (0.30, 6),
               "dwarven": (0.30, 4), "hell": (0.15, 6)}
+#: SPD's own shares above drowned most rooms once walls are three-dimensional:
+#: this much of the map gets wet instead (lush floors: ``LUSH_WATER``), and no
+#: ordinary room has water on more than ``ROOM_WATER`` of its floor.
+WATER_SHARE = {"sewers": 0.11, "prison": 0.08, "caves": 0.12, "dwarven": 0.07, "hell": 0.04}
+LUSH_WATER, ROOM_WATER = 0.22, 0.22
 
 
 def patch(rng: "random.Random", width: int, height: int, fill: float,

@@ -293,6 +293,10 @@ class Game:
         self.shop_dismissed = False
         # Typed "godmode" cheat: invulnerable, endless stamina, 999 damage.
         self.godmode = False
+        # Command tab: no cooldowns, and a click on the minimap teleports.
+        self.no_ability_cooldown = False
+        self.teleport_mode = False
+        self._console_opening = False
         # NewFloorViewer: interactive all-floor inspector (see --new-floor-viewer).
         self.floor_viewer = False
         self.viewer: NewFloorViewer | None = None
@@ -533,6 +537,7 @@ class Game:
         self.shop_open = False
         self.shop_dismissed = False
         self.godmode = False
+        self.no_ability_cooldown = self.teleport_mode = False
         self.floor_viewer = False
         self.viewer = None
         self._god_buffer = ""
@@ -695,6 +700,7 @@ class Game:
                                    seed=self.seed * 100 + self.floor)
         self.engine.audio = self.audio
         self.engine.rules["attack_mode"] = self.attack_mode
+        self._apply_no_cooldown()
         class_talents.arrive(self.engine, party)
         from game.core import boss_diag
         self.last_floor_diag = boss_diag.run_floor_diagnostics(
@@ -1479,6 +1485,8 @@ class Game:
     def _on_key_up(self, key: int) -> None:
         if key == self._capture_release_key:
             self._capture_release_key = None
+        if key == pygame.K_0:
+            self._console_opening = False
         if self.show_console:
             # The command tab owns every key while it is open: an opening
             # 0 key-up or a held quick-slot key must never close or fire.
@@ -1967,6 +1975,12 @@ class Game:
         if tile is None:
             return False
         tx, ty = tile
+        if self.teleport_mode:
+            from game.core.dev_cheats import place
+            if place(self, (tx + 0.5) * TILE, (ty + 0.5) * TILE):
+                return True
+            self.notify("Ott nem lehet megállni.")
+            return False
         if (tx, ty) not in self.level.explored:
             self.notify("Felderítetlen terület.")
             return False
@@ -2791,6 +2805,7 @@ class Game:
         """Show the bottom command tab and pause the dungeon behind it."""
         self._console_previous_pause = self.paused
         self.show_console = True
+        self._console_opening = True        # until the opening key is let go
         self.paused = True
         self.console.buffer = ""
         self.console.history_index = -1
@@ -2889,10 +2904,11 @@ class Game:
 
     def _console_key(self, key: int, char: str = "") -> None:
         console = self.console
-        if key == pygame.K_0:
-            # The opening key (including key-repeat and key-up bleed-through)
-            # must never close the console or type a stray "0".
+        if key == pygame.K_0 and self._console_opening:
+            # The opening key and its auto-repeat must not type a stray "0";
+            # once it was let go it is a digit like the others (goto 10).
             return
+        self._console_opening = False
         if key == pygame.K_ESCAPE:
             self.close_console()
             return
@@ -2909,7 +2925,12 @@ class Game:
                 console.history_index = -1
             return
         if key == pygame.K_TAB:
-            console.complete(self.player)
+            back = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+            console.complete(self.player, -1 if back else 1)
+        elif key == pygame.K_PAGEUP:
+            console.page(1)
+        elif key == pygame.K_PAGEDOWN:
+            console.page(-1)
         elif key == pygame.K_BACKSPACE:
             console.backspace()
         elif key == pygame.K_UP:
@@ -2942,6 +2963,35 @@ class Game:
         """Debug 'experienced' command: reveal every item and refresh the UI."""
         from game.core.dev_console import run_experienced
         return run_experienced(self)
+
+    # ------------------------------------------------------------------
+    # No-cooldown setting (command tab; the Dojo adds F5 and a button)
+    # ------------------------------------------------------------------
+    def _apply_no_cooldown(self) -> None:
+        player = getattr(self, "player", None)
+        engine = getattr(self, "engine", None)
+        if player is not None:
+            player.no_ability_cooldown = bool(self.no_ability_cooldown)
+            if self.no_ability_cooldown:
+                player.cooldowns.clear()
+                player.attack_cooldown = 0.0
+                player.use_cooldown = 0.0
+        if engine is not None:
+            engine.no_ability_cooldown = bool(self.no_ability_cooldown)
+            engine.player = player
+
+    def set_no_ability_cooldown(self, enabled: bool) -> bool:
+        """Turn the no-cooldown switch on/off with immediate effect."""
+        self.no_ability_cooldown = bool(enabled)
+        self._apply_no_cooldown()
+        state = "BE" if self.no_ability_cooldown else "KI"
+        message = f"Nincs cooldown (Képességek): {state}"
+        self.log.add(message, "system")
+        self.notify(message)
+        return self.no_ability_cooldown
+
+    def toggle_no_ability_cooldown(self) -> bool:
+        return self.set_no_ability_cooldown(not self.no_ability_cooldown)
 
     # ------------------------------------------------------------------
     # God Mode (typed cheat)

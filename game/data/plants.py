@@ -40,13 +40,15 @@ class Plant:
 
 PLANTS: dict[str, Plant] = {plant.key: plant for plant in (
     Plant("sungrass", "Napfű", (52, 226, 46), 2,
-          "Lassan gyógyítja azt, aki rálép és rajta marad. Ha ellép róla, a "
-          "gyógyulás megszűnik."),
+          "Másodpercenként 1 életerőt gyógyít azon, aki rálép és rajta marad, "
+          "annyi másodpercig, amennyi akkor a maximális életereje. Ha ellép "
+          "róla, a gyógyulás megszűnik; a Vadőrön még 10 mp-ig hat."),
     Plant("fadeleaf", "Illólevél", (150, 160, 158), 2,
           "A szint egy véletlen pontjára teleportálja azt, aki rálép."),
     Plant("icecap", "Jégsüveg", (112, 180, 255), 2,
-          "Fagyos virágport pöffent: maga körül 1 csempén belül mindenkit "
-          "10 mp-re megfagyaszt, vízben 30-ra. Ütésre a jég megtörik."),
+          "Fagyos virágport pöffent maga körül 1 csempén belül: az ellenfelek "
+          "10 mp-re megfagynak, vízben 30-ra, a hős 2 mp dermedés után 4-re. "
+          "Ütésre a jég megtörik."),
     Plant("firebloom", "Tűzvirág", (255, 126, 10), 2,
           "Lángra lobbantja azt, aki rálép, és a környező füvet is."),
     Plant("sorrowmoss", "Szomorúmoha", (176, 108, 240), 2,
@@ -101,9 +103,11 @@ def random_seed(rng) -> str:
 
 
 # --- numbers of the effects ---------------------------------------------------
-def heal_rate(max_hp: int) -> float:
-    """Sungrass: HP per second.  A full bar takes 150·HP/(40+HP) seconds."""
-    return (40.0 + max_hp) / 150.0
+#: Sungrass heals one point a second, for as many seconds as its owner's
+#: maximum life when he stepped on it: a full bar, whoever he is.
+HEAL_PER_SECOND = 1.0
+#: The Warden may leave the herb's tile this long before it lets go of him.
+WARDEN_SECONDS = 10.0
 
 
 def poison_dose(floor: int) -> tuple[float, int]:

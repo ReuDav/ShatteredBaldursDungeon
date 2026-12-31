@@ -670,7 +670,7 @@ def dais(tiles: dict, tx: int, ty: int, height: float, color) -> Mesh:
 
 @lru_cache(maxsize=80)
 def bookshelf(variant: int, state: str, frame: int) -> Mesh:
-    """Shelf full of books in one relief; flames lick up in front of it.
+    """Shelf full of books, flat enough to be cheap; flames lick up in front of it.
 
     The game puts the origin 0.08 behind the wall face, so the case starts
     exactly there.  Its back shows when the room is seen from outside.
@@ -687,35 +687,24 @@ def bookshelf(variant: int, state: str, frame: int) -> Mesh:
     w, d, wall, tall = 0.48, 0.21, -0.08, 1.54
     kit.box(-w, w, -d, wall, 0.0, tall, wood, "tswe", top=light)
     kit.part()
-    # Frame and shelf edges at the front, the row of books set back a little.
-    bays = [(0.10, 0.43), (0.47, 0.80), (0.84, 1.15), (1.19, 1.46)]
-    edge, deep = 0.06, 0.05
-    for z0, z1 in ((0.0, 0.10), (0.43, 0.47), (0.80, 0.84), (1.15, 1.19), (1.46, tall)):
-        kit.front(["a"], {"a": light if z1 - z0 < 0.05 else wood}, -w + edge, w - edge,
-                  -d, z0, z1)
+    # A city floor holds hundreds of these: every face is a book, a board or
+    # a gap that can be told apart from the game camera, and none lie on top
+    # of each other.
+    bays = [(0.10, 0.52), (0.57, 0.97), (1.02, 1.44)]
+    edge = 0.05
+    for z0, z1 in ((0.0, 0.10), (0.52, 0.57), (0.97, 1.02), (1.44, tall)):
+        kit.front(["a"], {"a": light if z1 - z0 < 0.06 else wood}, -w + edge, w - edge, -d, z0, z1)
     for a, b in ((-w, -w + edge), (w - edge, w)):
-        for z0, z1 in ((0.0, 0.45), (0.45, 0.82), (0.82, 1.17), (1.17, tall)):
-            kit.front(["a"], {"a": light}, a, b, -d, z0, z1)
+        kit.front(["a"], {"a": light}, a, b, -d, 0.0, tall)
     kit.part()
-    for z0, z1 in bays:
-        columns = []
-        while len(columns) < 14:
-            color = "abcdef"[rng.randrange(6)]
-            columns += [(color, rng.randrange(3))] * (1 + rng.randrange(2))
-        rows = ["".join(c if y >= gap else "." for c, gap in columns[:14])
-                for y in range(6)]
-        rows = [row.replace(".", "o") for row in rows]
-        colors = dict(zip("abcdef", spines))
-        colors["o"] = dark
-        back = -d + deep
-        kit.front(rows, colors, -w + edge, w - edge, back, z0, z1)
-        # Floor and side cheeks of the bay.
-        kit.face(((-w + edge, -d, z0), (w - edge, -d, z0), (w - edge, back, z0),
-                  (-w + edge, back, z0)), shade(wood, 1.1))
-        kit.face(((-w + edge, -d, z0), (-w + edge, back, z0), (-w + edge, back, z1),
-                  (-w + edge, -d, z1)), shade(wood, 0.7))
-        kit.face(((w - edge, back, z0), (w - edge, -d, z0), (w - edge, -d, z1),
-                  (w - edge, back, z1)), shade(wood, 0.6))
+    for index, (z0, z1) in enumerate(bays):
+        colors = dict(zip("abcdef", spines), o=dark)
+        order = rng.sample("abcdef", 6)
+        widths = rng.sample((2, 2, 2, 2, 3, 3), 6)
+        short = set(rng.sample(range(6), 2))            # these leave a gap above
+        columns = [(color, k in short) for k, color in enumerate(order) for _ in range(widths[k])]
+        rows = ["".join("o" if low and y == 0 else color for color, low in columns) for y in range(5)]
+        kit.front(rows, colors, -w + edge, w - edge, -d + 0.03, z0, z1)
         kit.part()
     if state == "burning":
         phase = TAU * frame / 24.0

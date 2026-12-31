@@ -507,7 +507,7 @@ class Minimap:
             pygame.draw.circle(surface, (96, 150, 255) if level.well_kind == "wisdom"
                                else (236, 96, 100), (px, py), 4, 1)
 
-        mind_vision = player.statuses.has("mind_vision")
+        mind_vision = player.statuses.has("mind_vision") or getattr(level, "all_seen", False)
         boss = level.boss
         if boss is not None and getattr(boss, "alive", False) \
                 and not getattr(boss, "concealed", False) \
