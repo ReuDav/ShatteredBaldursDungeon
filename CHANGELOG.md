@@ -3,6 +3,36 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.8.0 – 2026-12-31
+
+### 25. szint
+
+- Ugyanolyan, sok szobás csarnok lett, mint a 21–24. szint. A nagy, ellenségekkel teli nyílt tér megszűnt.
+- Mindig van rajta szoba alkimista üsttel, hogy fel lehessen készülni Yog-Dzewára.
+
+### Démonidéző
+
+- A démoni csarnokok minden szintjén (21–25.) lebeg egy vörös húsgömb a saját termében. 12,5–32,5 másodpercenként hasító démon mászik ki belőle; egyszerre legfeljebb három él közülük.
+- Ha ütés közben az életereje 67%, majd 33% alá esik, akkor is előjön egy-egy démon.
+- Halálakor szétrobban, és a helyén egy nagy gyógyital marad.
+- Minden szétvert idéző 20%-kal csökkenti az esélyt, hogy a Yog-Dzewa elleni harcban szemsarjon és öklön kívül más ellenfél is megjelenjen. Ez a trón körül álló démonőrökre is igaz. Mind az öt elpusztítása után csak sarjak és öklök jönnek. A mentés megjegyzi, hol tartasz.
+
+### Ellenfelek
+
+- **Hasító démon:** 3 másodpercen belül a hősre ugrik. Vörös kereszt mutatja, hova érkezik; ha eltalál, 12 másodperc vérzést okoz. Oda céloz, amerre a hős fut, ezért szakadékba is ugorhat.
+- **Gonosz szem:** lövés előtt láthatóan feltöltődik, lila fény áramlik a szemébe. Ha közben meghal vagy elkábul, a sugár elmarad. Halálakor 67% eséllyel egy jótékony magot, különben két harmatcseppet hagy.
+
+### Gázok
+
+- A bénító, a mérgező és a maró gáz sűrűbb, és a végén fokozatosan elhalványul.
+- A mérgező és a maró gáz kb. feleannyit sebez, csapdából és eldobott italból is.
+- A bódító gáz csapdája **bénító gáz csapda** lett: 3 másodpercre megbénít, utána 4 másodperc marad kimenekülni.
+- A **Korrózió pálcája** keskeny gázsávot lő, amely oldalra szélesedik, mint a DM-300 mérgező gáza. Falon nem jut át.
+
+### Javítás
+
+- Szintváltás után a legutóbb használt pálca nem marad a hős kezében a fegyver helyett.
+
 ## 1.7.1 – 2026-12-31
 
 ### Új ellenfél: Elit Succubus

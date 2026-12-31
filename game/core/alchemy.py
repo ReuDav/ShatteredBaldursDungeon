@@ -114,5 +114,10 @@ def lab_floor(seed: int, floor: int) -> int:
     return region * 5 + (4 if late else 3)
 
 
+def has_lab(seed: int, floor: int) -> bool:
+    """Whether a pot stands here; always on the floor before Yog-Dzewa."""
+    return floor == 25 or floor == lab_floor(seed, floor)
+
+
 def pots(level) -> list[tuple[int, int]]:
     return [(p[0], p[1]) for p in level.decor_props if p[3] == "alchemy_pot"]

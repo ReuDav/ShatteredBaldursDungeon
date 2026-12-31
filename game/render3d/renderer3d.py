@@ -33,6 +33,7 @@ except Exception:  # pragma: no cover - exercised only without numpy
 
 from game import whip_settings
 from game.config import TILE, VIEW_H, VIEW_W
+from game.core import wands
 from game.core.world import (
     BOOKSHELF_BURN_SECONDS, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE,
     STAIRS, STATUE, WALL, WATER,
@@ -178,20 +179,6 @@ HERO_INVISIBLE_ALPHA = 64            # 0.25 opacity
 KEY_DIR = (-0.38, -0.46, 0.80)
 
 
-_GAS_PUFFS: dict[int, "pygame.Surface"] = {}
-
-
-def _gas_puff(size: int):
-    """A cached soft green blob for the poison lane."""
-    puff = _GAS_PUFFS.get(size)
-    if puff is None:
-        puff = pygame.Surface((size * 2, size * 2), pygame.SRCALPHA)
-        for step in range(6):
-            radius = max(1, int(size * (1.0 - step / 6.0)))
-            pygame.draw.circle(puff, (96 + step * 8, 150 + step * 10, 52 + step * 5,
-                                      40 + step * 34), (size, size), radius)
-        _GAS_PUFFS[size] = puff
-    return puff
 
 
 def hero_yaw(facing: tuple[float, float]) -> float:
@@ -4984,9 +4971,8 @@ class Renderer3D:
                                    getattr(player, "helm_key", None))
         weapon_key = getattr(player, "weapon_key", "sword")
         weapon_color = getattr(getattr(player, "weapon", None), "color", (210, 205, 185))
-        if getattr(player, "zapping", None) and self._engine is not None \
-                and self._engine.time - player.zap_time < 0.65:
-            weapon_key = player.zapping     # the wand is in hand while it fires
+        if self._engine is not None:
+            weapon_key = wands.in_hand(self._engine, player) or weapon_key
         weapon = None
         if weapon_key:
             try:
@@ -6833,31 +6819,6 @@ class Renderer3D:
                                  special_flags=pygame.BLEND_RGBA_ADD)
                     pygame.draw.circle(surface, (206, 255, 180), at, max(1, size // 2))
 
-    def _draw_gas_lane(self, surface, effect) -> None:
-        """DM-300's poison: puffs on every tile the lane covers."""
-        progress = min(1.0, float(effect["age"]) / max(0.01, float(effect["life"])))
-        fade = 1.0 - 0.6 * progress
-        for tx, ty in effect.get("tiles", ()):
-            if not self.camera.in_view((tx + 0.5, ty + 0.5, 0.3), 0.8):
-                continue
-            seed = (tx * 73 + ty * 151) % 97
-            for k in range(3):
-                phase = (self.time * 0.35 + k / 3.0 + seed / 97.0) % 1.0
-                angle = seed + k * 2.1 + self.time * 0.5
-                point = self.camera.project((tx + 0.5 + math.cos(angle) * 0.28,
-                                             ty + 0.5 + math.sin(angle) * 0.28,
-                                             0.10 + phase * 0.55))
-                edge = self.camera.project((tx + 0.5 + math.cos(angle) * 0.28 + 0.34,
-                                            ty + 0.5 + math.sin(angle) * 0.28,
-                                            0.10 + phase * 0.55))
-                if point is None or edge is None:
-                    continue
-                size = max(4, int(math.hypot(edge[0] - point[0], edge[1] - point[1])))
-                size = min(48, size - size % 3)
-                puff = _gas_puff(size)
-                puff.set_alpha(int(150 * fade * math.sin((phase * 0.8 + 0.2) * math.pi)))
-                surface.blit(puff, (int(point[0]) - size, int(point[1]) - size))
-
     def _draw_projectiles_3d(self, surface, level, engine) -> None:
         """Draw flying projectiles.
 
@@ -7071,8 +7032,8 @@ class Renderer3D:
             if effect["kind"] == "trap_field":
                 ability_fx.draw_field(self, surface, level, effect)
                 continue
-            if effect["kind"] == "toxic_cloud":
-                self._draw_gas_lane(surface, effect)
+            if effect["kind"] != "fire":
+                ability_fx.draw_gas(self, surface, level, effect)
                 continue
             if not level.is_visible_px(effect["x"], effect["y"]):
                 continue
@@ -7082,20 +7043,10 @@ class Renderer3D:
             # Frustum cull the whole cloud before projecting its rings/puffs.
             if not self.camera.in_view((ex, ey, 0.4), radius + 1.0):
                 continue
-            kind = effect["kind"]
             life = max(0.01, float(effect["life"]))
             progress = min(1.0, float(effect.get("age", 0.0)) / life)
             fade = 1.0 - 0.55 * progress
-            if kind == "fire":
-                color, inner = (242, 138, 54), (255, 198, 98)
-            elif kind == "paralytic":
-                color, inner = (150, 196, 118), (206, 232, 174)
-            elif kind == "corrosive":
-                color, inner = (163, 230, 53), (232, 255, 150)
-            elif kind == "wand_gas":
-                color, inner = effect["color"], mix(effect["color"], (255, 255, 255), 0.4)
-            else:
-                color, inner = (132, 180, 84), (178, 216, 128)
+            color, inner = (242, 138, 54), (255, 198, 98)
             ring_buffer = self._ground_ring_buffer
             for ring_index, factor in ((0, 1.0), (1, 0.62)):
                 ok = True
@@ -7114,62 +7065,42 @@ class Renderer3D:
                 tint = tuple(int(c * (0.35 + 0.65 * fade)) for c in color)
                 pygame.draw.lines(surface, tint, True, ring_buffer,
                                   2 + ring_index)
-            # Fire gets licking flame tongues; the gas clouds get drifting
-            # bubbles and puffs, so the two hazards read differently at once.
-            if kind == "fire":
-                for index in range(6):
-                    angle = index * math.tau / 6.0 + self.time * 0.8
-                    distance = radius * (0.24 + 0.26 * ((index * 37) % 10) / 10.0)
-                    bx = ex + math.cos(angle) * distance
-                    by = ey + math.sin(angle) * distance
-                    height = 0.62 + 0.42 * abs(math.sin(self.time * 5.0 + index))
-                    base = self.camera.project((bx, by, 0.04))
-                    tip = self.camera.project((bx, by, height))
-                    side = 0.07 + 0.03 * math.sin(self.time * 7.0 + index)
-                    left = self.camera.project((bx - side, by, 0.10))
-                    right = self.camera.project((bx + side, by, 0.10))
-                    if None in (base, tip, left, right):
-                        continue
-                    pygame.draw.polygon(surface, (242, 112, 36),
-                                        [(int(left[0]), int(left[1])),
-                                         (int(right[0]), int(right[1])),
-                                         (int(tip[0]), int(tip[1]))])
-                    pygame.draw.polygon(surface, (255, 218, 112),
-                                        [(int((left[0] + base[0]) / 2),
-                                          int((left[1] + base[1]) / 2)),
-                                         (int((right[0] + base[0]) / 2),
-                                          int((right[1] + base[1]) / 2)),
-                                         (int((tip[0] + base[0]) / 2),
-                                          int((tip[1] + base[1]) / 2))])
-            else:
-                for index in range(10):
-                    phase = (self.time * 0.42 + index / 10.0) % 1.0
-                    angle = index * 2.399 + self.time * 0.28
-                    distance = radius * (0.12 + 0.72 * ((index * 31) % 10) / 10.0)
-                    projected = self.camera.project((
-                        ex + math.cos(angle) * distance,
-                        ey + math.sin(angle) * distance,
-                        0.06 + phase * 0.62))
-                    if projected is None:
-                        continue
-                    fade = 1.0 - phase
-                    pygame.draw.circle(surface, color,
-                                       (int(projected[0]), int(projected[1])),
-                                       max(2, int(7 * fade)), 1)
-                    pygame.draw.circle(surface, inner,
-                                       (int(projected[0]), int(projected[1])),
-                                       max(1, int(3 * fade)))
+            # Licking flame tongues over the pool.
+            for index in range(6):
+                angle = index * math.tau / 6.0 + self.time * 0.8
+                distance = radius * (0.24 + 0.26 * ((index * 37) % 10) / 10.0)
+                bx = ex + math.cos(angle) * distance
+                by = ey + math.sin(angle) * distance
+                height = 0.62 + 0.42 * abs(math.sin(self.time * 5.0 + index))
+                base = self.camera.project((bx, by, 0.04))
+                tip = self.camera.project((bx, by, height))
+                side = 0.07 + 0.03 * math.sin(self.time * 7.0 + index)
+                left = self.camera.project((bx - side, by, 0.10))
+                right = self.camera.project((bx + side, by, 0.10))
+                if None in (base, tip, left, right):
+                    continue
+                pygame.draw.polygon(surface, (242, 112, 36),
+                                    [(int(left[0]), int(left[1])),
+                                     (int(right[0]), int(right[1])),
+                                     (int(tip[0]), int(tip[1]))])
+                pygame.draw.polygon(surface, (255, 218, 112),
+                                    [(int((left[0] + base[0]) / 2),
+                                      int((left[1] + base[1]) / 2)),
+                                     (int((right[0] + base[0]) / 2),
+                                      int((right[1] + base[1]) / 2)),
+                                     (int((tip[0] + base[0]) / 2),
+                                      int((tip[1] + base[1]) / 2))])
             for index in range(14):
                 phase = (self.time * (0.55 + (index % 3) * 0.12) + index / 14.0) % 1.0
                 angle = index * 2.399 + self.time * 0.35
                 distance = radius * (0.22 + 0.55 * ((index * 29) % 10) / 10.0)
-                z = 0.08 + phase * (0.60 if kind == "fire" else 0.85)
+                z = 0.08 + phase * 0.60
                 projected = self.camera.project((
                     ex + math.cos(angle) * distance,
                     ey + math.sin(angle) * distance, z))
                 if projected is None:
                     continue
-                size = max(1, int((5 if kind == "fire" else 4) * (1.0 - phase)))
+                size = max(1, int(5 * (1.0 - phase)))
                 tint = tuple(int(c * (0.45 + 0.55 * (1.0 - phase))) for c in inner)
                 pygame.draw.circle(surface, tint,
                                    (int(projected[0]), int(projected[1])), size)

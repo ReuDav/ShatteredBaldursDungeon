@@ -269,26 +269,6 @@ class TestDemons(unittest.TestCase):
             engine.apply_damage(monster, 5, "physical", player)
             self.assertLess(monster.hp, before, key)
 
-    def test_demon_spawner_births_a_blood_demon_every_30_to_45_seconds(self):
-        level, player, engine = make_engine(23)
-        self.assertIsNotNone(level.demon_spawn_room)
-        level.entities = [player]
-        level.demon_spawn_timer = 0.0
-        engine.update(0.05)
-        spawned = [e for e in level.entities
-                   if getattr(e, "template_key", "") == "blood_demon"]
-        self.assertEqual(len(spawned), 1)
-        self.assertGreaterEqual(level.demon_spawn_timer, 30.0)
-        self.assertLessEqual(level.demon_spawn_timer, 45.0)
-        self.assertTrue(spawned[0].fire_immune)
-        # The simultaneous living cap holds the pressure finite.
-        for _ in range(6):
-            level.demon_spawn_timer = 0.0
-            engine.update(0.05)
-        living = [e for e in level.entities
-                  if getattr(e, "template_key", "") == "blood_demon"]
-        self.assertLessEqual(len(living), level.demon_spawn_limit)
-
     def test_mages_do_not_end_up_inside_walls(self):
         level, player, engine = make_engine(21)
         mage = make_monster("abyss_mage", player.x + 3 * TILE,

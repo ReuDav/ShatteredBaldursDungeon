@@ -345,6 +345,40 @@ def slime(color: Color, accent: Color | None = None, q: float = 1.0) -> Mesh:
     return p.mesh()
 
 
+def demon_spawner(color: Color, accent: Color | None = None, q: float = 1.0) -> Mesh:
+    """A floating ball of raw flesh with a black hole that something looks out of."""
+    p = Puppet("orb", ("hop", "lash"), "swell", quality=q, air=.36, blood=(150.0, 10.0, 12.0))
+    z, r = .74, .300
+    p.bone("body", "root", (0, 0, z)).bone("shell", "body", (0, 0, z)).bone("crust", "body", (0, 0, z)).bone("hole", "body", (0, 0, z))
+    n = p.sides(16, 9)
+    p.put("body", ball((0, 0, z), r * .90, shade(color, .62), segments=n, rings=11 if p.fine else 6))
+    # Two coats of ragged flesh turn against each other.
+    for bone, count, reach, wide, tone in (("shell", 64, .150, .085, 1.0), ("crust", 46, .105, .105, .78)):
+        count = count if p.fine else count // 3
+        for i in range(count):
+            up = 1.0 - 2.0 * (i + .5) / count
+            turn, flat = i * 2.39996 + (.9 if bone == "crust" else 0), math.sqrt(1.0 - up * up)
+            d = (math.cos(turn) * flat, math.sin(turn) * flat, up)
+            if d[1] > .80:
+                continue                        # the mouth of the hole stays open
+            long = r * .86 + reach * (.62 + .38 * math.sin(i * 5.1))
+            base = tuple(v * r * .80 + c for v, c in zip(d, (0, 0, z)))
+            tip = tuple(v * long + c for v, c in zip((d[0] - d[1] * .25, d[1] + d[0] * .25, d[2]), (0, 0, z)))
+            hue = mix(shade(color, tone * (.82 + .30 * ((i * 7) % 5) / 4)), (255, 96, 60), .10 * (i % 3))
+            p.put(bone, spike(base, tip, wide * (1.0 if p.fine else 1.7), hue, sides=5 if p.fine else 3))
+    for ring, col, y, glow in ((.200, (108, 12, 14), .235, 0), (.155, (58, 6, 10), .262, 0), (.105, (16, 2, 4), .284, 0)):
+        disc = [(math.cos(math.tau * k / n) * ring * (1 + .10 * math.sin(k * 3.1)), y, z + math.sin(math.tau * k / n) * ring * (1 + .10 * math.sin(k * 2.3))) for k in range(n)]
+        p.put("hole", panel(disc[::-1], col))
+    for side in (-1, 1):                        # the ripper that waits inside
+        p.put("hole", glowing(ball((side * .038, .290, z + .012), .017, (255, 150, 40), segments=5, rings=3), 1.0))
+    if p.fine:
+        for i in range(7):                      # threads of blood hang from it
+            a = i * .9
+            x, y = math.cos(a) * .15, math.sin(a) * .15
+            p.put("body", tube([(x, y, z - .22), (x * 1.1, y * 1.1, z - .34), (x * 1.05, y * 1.05, z - .42 - .04 * (i % 3))], [.020, .012, .003], shade(color, .55), sides=4))
+    return p.mesh()
+
+
 def _lid(center, r: float, start: float, end: float, color: Color, sides: int, rings: int) -> Mesh:
     """Part of a ball around ``center`` that opens towards +Y (an eyelid)."""
     cx, cy, cz = center
@@ -533,6 +567,6 @@ def _element(kind: str):
 
 
 BUILDERS = {"rat": rat, "hellhound": hellhound, "crab": crab, "hermit_crab": hermit_crab, "scorpio": scorpio, "spider": spider, "bat": bat, "crawler": snake, "piranha": piranha,
-            "slime": slime, "evil_eye": evil_eye, "spawn": larva, "wraith": wraith, **{f"elemental_{kind}": _element(kind) for kind in _ELEMENTS}}
+            "slime": slime, "evil_eye": evil_eye, "demon_spawner": demon_spawner, "spawn": larva, "wraith": wraith, **{f"elemental_{kind}": _element(kind) for kind in _ELEMENTS}}
 
 __all__ = ["BUILDERS"]

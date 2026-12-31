@@ -161,8 +161,9 @@ _TRAPS: tuple[TrapType, ...] = (
           "továbbterjed."),
     _trap("storm", "Viharcsapda", "#1F2937", ("#2563EB", "#22D3EE", "#FEF08A"),
           "Villámló mező két csempén belül: hosszan bénít és sebez."),
-    _trap("confusion_gas", "Bódító gáz csapda", "#2D2638", ("#9B5DE5", "#E056FD"),
-          "Kábító gáz tölti meg a termet. Aki belélegzi, tántorog."),
+    _trap("confusion_gas", "Bénító gáz csapda", "#38331F", ("#F2D048", "#FFF0A0"),
+          "Bénító gáz tölti meg a termet. Aki belélegzi, három másodpercig "
+          "mozdulni sem tud; utána jut egy kis ideje kijutni."),
     _trap("toxic_gas", "Mérgező gáz csapda", "#263028", ("#39B54A", "#7ED957"),
           "Terjedő mérges gáz: másodpercenként sebez mindenkit, aki benne áll."),
     _trap("corrosive_gas", "Maró gáz csapda", "#2B3022",
@@ -264,8 +265,8 @@ def trap_damage(key: str, floor: int) -> tuple[int, int] | None:
         "blazing": _life(1, 3 + f // 4),
         "shocking": _life(0, 2 + f / 5),
         "storm": _life(0, 2 + f / 5),
-        "toxic_gas": _life(1 + f // 5, 1 + f // 5),
-        "corrosive_gas": _life(1 + f // 4, 2 + f // 2),
+        "toxic_gas": _life(0.5 + f / 9, 0.5 + f / 9),
+        "corrosive_gas": _life(0.6 + f / 9, 1 + f / 4),
         "ooze": _life(0.5, 1) if f <= 5 else _life(1 + f // 5, 1 + f // 5),
     }.get(key)
 

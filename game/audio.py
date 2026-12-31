@@ -191,6 +191,7 @@ SFX_ENEMY_PROFILE: dict[str, str] = {
     "cultist": "humanoid",
     "demon": "demon",
     "demon_guard": "demon",
+    "demon_spawner": "ooze",
     "dm100": "metal",
     "dm200": "metal",
     "dm201": "metal",

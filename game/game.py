@@ -28,7 +28,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, class_talents, plants, talents, wands
+from game.core import alchemy, class_talents, demon_spawner, plants, talents, wands
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -701,6 +701,7 @@ class Game:
         self.engine.audio = self.audio
         self.engine.rules["attack_mode"] = self.attack_mode
         self._apply_no_cooldown()
+        demon_spawner.thin_guards(self.level, self.player)
         class_talents.arrive(self.engine, party)
         from game.core import boss_diag
         self.last_floor_diag = boss_diag.run_floor_diagnostics(

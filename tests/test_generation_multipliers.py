@@ -79,7 +79,7 @@ class TestGeneratorTelemetry(unittest.TestCase):
                 # Boss floors carry 0 chests and 0 ground loot.
                 self.assertEqual((level.chests, level.items, level.bone_piles), ([], [], []))
                 self.assertEqual((level.scaled_loot_count, level.baseline_loot_count), (0, 0))
-            elif not level.room_rule_exempt and floor < 25:
+            elif not level.room_rule_exempt:
                 base = spd_reference(SPD_ROOMS, floor)
                 self.assertEqual(level.baseline_room_count, round(base))
                 self.assertEqual(level.target_min_room_count, math.ceil(1.75 * base))

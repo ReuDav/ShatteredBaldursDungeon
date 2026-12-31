@@ -62,7 +62,7 @@ WANDS: dict[str, Wand] = {wand.key: wand for wand in (
          "Fénysugár: vakít, feltárja a térképet és a csapdákat az útján. "
          "Élőholtat és démont harmadával jobban sebez."),
     Wand("wand_corrosion", "Korrózió pálcája", (214, 126, 79),
-         "Maró gázfelhőt lő a célpontra. A gázban állók folyamatosan "
+         "Maró gázsávot lő, amely oldalra szélesedik. A gázban állók folyamatosan "
          "sebződnek, és romlik a védelmük."),
     Wand("wand_living_earth", "Élő föld pálcája", (168, 118, 34),
          "Kőszilánkok: a sebzés pajzsponttá is válik rajtad. Ha elég kő "
@@ -230,7 +230,7 @@ def wand_lines(key: str, level: int | None = None) -> list[str]:
         "wand_disintegration": lambda: [f"Hatótáv: {n(s['reach'])} csempe, falon át"],
         "wand_prismatic_light": lambda: [
             f"Vakítás: {round(s['blind_chance'] * 100)}%, {n(s['blind'])} mp"],
-        "wand_corrosion": lambda: [f"Felhő: {n(s['radius'])} csempe, "
+        "wand_corrosion": lambda: [f"Gázsáv: {n(2 * s['radius'])} csempe széles, "
                                    f"{n(s['seconds'])} mp"],
         "wand_living_earth": lambda: [f"Kőőrző ennyi kőnél: {s['armor']}"],
         "wand_blast_wave": lambda: [f"Lökés: {n(s['push'])} csempe (mellette "

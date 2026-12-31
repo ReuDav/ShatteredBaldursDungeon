@@ -5,7 +5,7 @@ The maps are stored as compact coarse masks:
   B = bookshelf (solid wall), P = pillar, T = statue, D = door, A = water,
   G = grass/vegetation, S = entrance/exit marker, . = floor.
 
-Depth 10/15/20/25 are the per-tile majority layouts of all 100 seed
+Depth 10/15/20 are the per-tile majority layouts of all 100 seed
 maps in spd_analysis_output/maps. Depth 5 has no common grid between
 seeds (many dimensions); its reference is the modal 38x31 group and
 uses the MKZ-RVK-SCY map as representative. Generated floors match
@@ -254,51 +254,5 @@ BOSS_LAYOUTS: dict[int, BossLayoutSpec] = {
         stairs=(7, 6),
         boss_tile=(7, 32),
         arena=(0, 20, 17, 18),
-    ),
-    25: BossLayoutSpec(
-        floor=25,
-        # Final Demon Halls floor before the main boss: rebuilt from the
-        # depth_25 HallsBossLevel maps as a normal progression floor. It has
-        # no boss entity, no exit lock and no Yog-Dzewa trigger.
-        boss_key="halls",
-        reference="100-seed coarse-majority consensus, 32x32 (HallsBossLevel)",
-        rows=(
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWW.....WWWWWWWWWWWWW",
-            "WWWWWWWWW.WW.W.....WWWWWWWWWWWWW",
-            "WWWWWWWWW...............WWWWWWWW",
-            "WWWWWWWWW...............WWWWWWWW",
-            "WWWWWWWWW...WWWWWWWWW...WWWWWWWW",
-            "WWWWWWWWW...WWWWWWWWW...WWWWWWWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW........WW.....WW........WWW",
-            "WWWW........WW.....WW........WWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW.........................WWW",
-            "WWWW..WWW...............WWWWWWWW",
-            "WWWWWWWWW...............WWWWWWWW",
-            "WWWWWWWWW...............WWWWWWWW",
-            "WWWWWWWWW...............WWWWWWWW",
-            "WWWWWWWWWWWWWW.....W...WWWWWWWWW",
-            "WWWWWWWWWWWWWW.....WWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWW..W..WWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-            "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-        ),
-        start=(16, 25),
-        stairs=(16, 10),
-        boss_tile=(16, 15),
-        arena=(4, 10, 25, 12),
     ),
 }

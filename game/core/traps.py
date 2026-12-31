@@ -164,7 +164,7 @@ def update_field(engine, field: dict, dt: float) -> bool:
     cells = field["cells"]
     if kind == "pit":
         return _pit_turn(engine, field)
-    if kind in ("toxic", "confusion", "corrosive"):
+    if kind in ("toxic", "paralytic", "corrosive"):
         cells = field["cells"] = _spread_gas(level, cells)
     elif kind == "shock":
         edge = list(cells)
@@ -203,8 +203,17 @@ def _touch_toxic(engine, field, entity, _amount) -> None:
         _hurt(engine, entity, _roll(engine, low, high), "poison", armoured=False)
 
 
-def _touch_confusion(engine, field, entity, _amount) -> None:
-    _afflict(engine, entity, "confusion", 2.2)
+def _touch_paralytic(engine, field, entity, _amount) -> None:
+    """Stiff for three seconds, then four seconds to stagger out of the cloud."""
+    if getattr(entity, "gas_immune", False) or getattr(entity, "is_boss", False):
+        return
+    limber = field.setdefault("limber", {})
+    if field["age"] < limber.get(id(entity), -1.0) or entity.statuses.has("stun"):
+        return
+    limber[id(entity)] = field["age"] + STUN_SECONDS + 4.0
+    _afflict(engine, entity, "stun", STUN_SECONDS)
+    if entity.is_player:
+        engine.log.add("Bénító gáz: megmerevedsz.", "damage")
 
 
 def _touch_corrosive(engine, field, entity, _amount) -> None:
@@ -246,7 +255,7 @@ def _touch_fire(engine, field, entity, _amount) -> None:
     _afflict(engine, entity, "burn", 8.0, damage=max(1, round((low + high) / 2)))
 
 
-_FIELD_TOUCH = {"toxic": _touch_toxic, "confusion": _touch_confusion,
+_FIELD_TOUCH = {"toxic": _touch_toxic, "paralytic": _touch_paralytic,
                 "corrosive": _touch_corrosive, "shock": _touch_shock,
                 "frost": _touch_frost, "fire": _touch_fire}
 
@@ -623,7 +632,7 @@ _EFFECTS = {
     "frost": _field_trap("frost", 2, 20, "shatter"),
     "shocking": _field_trap("shock", 1, SHOCK_SECONDS, "lightning"),
     "storm": _field_trap("shock", 2, STORM_SECONDS, "lightning"),
-    "confusion_gas": _gas_trap("confusion", 300, 20),
+    "confusion_gas": _gas_trap("paralytic", 300, 20),
     "toxic_gas": _gas_trap("toxic", 300, 20),
     "corrosive_gas": _gas_trap("corrosive", 80, 5),
     "flock": _flock, "alarm": _alarm, "guardian": _guardian, "summoning": _summoning,

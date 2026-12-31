@@ -6,7 +6,7 @@
 
 - **Nincs mentődobás.** Akit eltalál, azt a képlet szerint sebzi; a páncél a lövedékek, a robbanás és a kőomlás sebzéséből von le.
 - **Átváltás:** az eredeti játék 1 köre itt 1 másodperc. A hősnek itt kb. másfélszer annyi életereje van, ezért minden sebzés **1,5×**. Így egy csapda ugyanakkora részét viszi el az életednek.
-- **Eltérés:** a bénító áram az eredeti 10 és 20 kör helyett 4 és 6 másodpercig tart, a kőomlás kábítása 3 másodperc, mert valós időben a teljes hossz halálos lenne. A gejzír nem hagy maradandó vizet.
+- **Eltérés:** a bénító áram az eredeti 10 és 20 kör helyett 4 és 6 másodpercig tart, a kőomlás kábítása 3 másodperc, mert valós időben a teljes hossz halálos lenne. A bénító gáz 3 másodpercre merevít meg, utána 4 másodpercig nem hat újra. A mérgező és a maró gáz kb. az eredeti felét sebzi. A gejzír nem hagy maradandó vizet.
 - **Rejtett csapdák:** minden lépésnél 40–30% eséllyel veszed észre őket két csempén belül (a Zsivány hármon), vagy biztosan az **R** kereséssel. Öt csapda sosem rejtőzik.
 - **Kattintásos mozgás:** a hős kikerüli az ismert csapdákat, ha van más út.
 - **Gáz, tűz, áram, fagy:** valódi, csempénként terjedő mezők. A szörnyeket is érik, a zárt ajtó megállítja őket, az áram a vízben továbbfut.
@@ -23,7 +23,7 @@ A szám a súly: a 4-es négyszer olyan gyakori, mint az 1-es. Az 1. szinten csa
 | Fagycsapda | – | – | 4 | 4 | 4 |
 | Villámcsapda | 4 | 4 | – | – | – |
 | Viharcsapda | – | – | 4 | 4 | 4 |
-| Bódító gáz csapda | 1 | 1 | 1 | – | – |
+| Bénító gáz csapda | 1 | 1 | 1 | – | – |
 | Mérgező gáz csapda | 4 | 4 | – | – | – |
 | Maró gáz csapda | – | – | 4 | 4 | 4 |
 | Nyájcsapda | 1 | 1 | – | – | – |
@@ -62,9 +62,9 @@ A **Robbanó csapda** csak aknamezőn és csapdafolyosón fordul elő.
 | **Fagycsapda** | Két csempén belül fagyos köd terjed. Lassít, majd jégbe zár. | – |
 | **Villámcsapda** | Szikrázó mező a szomszédos csempéken: megbénít és sebez. A vízben továbbterjed. | 0–4 / 0–7 / 0–10 |
 | **Viharcsapda** | Villámló mező két csempén belül: hosszan bénít és sebez. | 0–4 / 0–7 / 0–10 |
-| **Bódító gáz csapda** | Kábító gáz tölti meg a termet. Aki belélegzi, tántorog. | – |
-| **Mérgező gáz csapda** | Terjedő mérges gáz: másodpercenként sebez mindenkit, aki benne áll. | 2 / 4 / 8 |
-| **Maró gáz csapda** | Maró gáz: minél tovább maradsz benne, annál nagyobbat sebez. | 2–4 / 6–12 / 9–20 |
+| **Bénító gáz csapda** | Bénító gáz tölti meg a termet. Aki belélegzi, három másodpercig mozdulni sem tud; utána jut egy kis ideje kijutni. | – |
+| **Mérgező gáz csapda** | Terjedő mérges gáz: másodpercenként sebez mindenkit, aki benne áll. | 1 / 3 / 4 |
+| **Maró gáz csapda** | Maró gáz: minél tovább maradsz benne, annál nagyobbat sebez. | 1–2 / 3–6 / 5–10 |
 | **Nyájcsapda** | Bárányok teremnek körülötted. Nem bántanak, de hat másodpercig elállják az utat. | – |
 | **Riasztócsapda** | A harangszó a szint minden szörnyét rád uszítja. | – |
 | **Őrcsapda** | Riadót fúj, és kőőrök indulnak érted. Mélyebben több. | – |

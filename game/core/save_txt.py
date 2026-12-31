@@ -349,6 +349,7 @@ class SaveData:
     # Skill tree ranks, chests with hidden rations, shield points, quick bar.
     talents: dict[str, int] = field(default_factory=dict)
     talent_bonus: dict[int, int] = field(default_factory=dict)
+    demon_spawners: tuple[int, ...] = ()
     ration_stock: int = 0
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
@@ -447,6 +448,9 @@ def serialize_game(game) -> str:
         *(["TALENT_BONUS=" + ",".join(f"{tier}:{count}" for tier, count in sorted(bonus.items()))]
           if (bonus := {tier: int(count) for tier, count in
                         (getattr(player, "bonus_points", {}) or {}).items() if count > 0}) else []),
+        # Only once a demon spawner has fallen: the floors it hung on.
+        *(["DEMON_SPAWNERS=" + ",".join(str(int(floor)) for floor in sorted(fallen))]
+          if (fallen := getattr(player, "spawners_destroyed", None)) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
         f"BARRIER={int(getattr(player, 'barrier', 0))}",
         "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
@@ -1081,6 +1085,8 @@ def parse_save(text: str, source: str = "") -> SaveData:
         talent_bonus={tier: max(0, min(999, _int(chunk.split(":", 1)[1], "TALENT_BONUS")))
                       for chunk in raw.get("TALENT_BONUS", "").split(",") if ":" in chunk
                       and (tier := _int(chunk.split(":", 1)[0], "TALENT_BONUS")) in range(1, 6)},
+        demon_spawners=tuple(sorted({int(chunk) for chunk in raw.get("DEMON_SPAWNERS", "").split(",")
+                                     if chunk.strip().isdigit() and 21 <= int(chunk) <= 25})),
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1123,7 +1129,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "TALENT_BONUS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1231,6 +1237,7 @@ def apply_save(game, data: SaveData) -> None:
     player.proficiency_pending = player.is_kensai and player.proficiency_points > 0
     player.bonus_points = dict(getattr(data, "talent_bonus", {}) or {})
     player.restore_talents(getattr(data, "talents", {}) or {})
+    player.spawners_destroyed = set(getattr(data, "demon_spawners", ()) or ())
     player.ration_stock = (int(getattr(data, "ration_stock", 0))
                            if player.talent("cached_rations")
                            or player.talent("natures_bounty") else 0)
@@ -1309,9 +1316,9 @@ def apply_save(game, data: SaveData) -> None:
     px, py = game.player.x, game.player.y
     if not (math.isfinite(px) and math.isfinite(py)) or px < 0 or py < 0 or \
             px >= game.level.w * TILE or py >= game.level.h * TILE or (
-                game.level.tengu_fight is not None and not game.level.can_stand(
+                (game.level.tengu_fight is not None or game.floor == 25) and not game.level.can_stand(
                     px, py, game.player.radius)):
-        # Tengu's prison is another map after a save of an older version.
+        # Tengu's prison and floor 25 are other maps after an older save.
         game.level.ensure_on_floor(game.player)
     game.level.update_fov(game.player.x, game.player.y, force=True)
     game.renderer.focus(game.player)

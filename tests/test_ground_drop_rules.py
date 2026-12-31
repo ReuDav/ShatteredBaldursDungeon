@@ -105,7 +105,7 @@ class TestTelemetryNames(unittest.TestCase):
         generator = DungeonGenerator(seed=11)
         for floor in (1, 5, 10, 12, 15, 20, 25, 26):
             level = generator.generate(floor)
-            measured = round(spd_reference(SPD_ROOMS, floor)) if floor in (1, 12) \
+            measured = round(spd_reference(SPD_ROOMS, floor)) if floor in (1, 12, 25) \
                 else zone_for(floor).room_count         # boss floors keep their own
             self.assertEqual(level.BaselineRoomCount, measured)
             self.assertEqual(level.TargetMinRoomCount,

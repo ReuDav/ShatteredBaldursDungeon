@@ -1681,7 +1681,10 @@ class Level:
                 row = saved[uid]
                 _uid, hp, x, y, fx, fy = row[:6]
                 entity.hp = max(1, min(entity.max_hp, int(hp)))
-                entity.x, entity.y, entity.z = float(x), float(y), 0.0
+                # A floor that is built differently now keeps its own places.
+                if entity.can_move_to(self, float(x), float(y)):
+                    entity.x, entity.y = float(x), float(y)
+                entity.z = 0.0
                 entity.facing = (float(fx), float(fy))
                 if len(row) > 6:
                     entity.revive_count = max(0, int(row[6]))
@@ -1714,6 +1717,8 @@ class Level:
             key, x, y = row[0], row[1], row[2]
             dropped = bool(row[3]) if len(row) > 3 else False
             from game.data.items import item_category as _category
+            if self.is_solid_tile(int(float(x) // TILE), int(float(y) // TILE)):
+                x, y = self.snap_to_floor(float(x), float(y), 8, max_ring=60) or (x, y)
             self.items.append(GroundItem(x=float(x), y=float(y), key=key,
                                          category=_category(key), dropped=dropped))
         self.corpses = []

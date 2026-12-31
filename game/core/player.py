@@ -130,6 +130,8 @@ class Player(Entity):
         self.talents: dict[str, int] = {}
         # Points beyond those of the level, by tier (only from the command tab).
         self.bonus_points: dict[int, int] = {}
+        #: Halls floors whose demon spawner this hero has destroyed.
+        self.spawners_destroyed: set[int] = set()
         # Food still to be found: Eldugott elemózsia (chests) or Természet
         # kincse (berries in the grass).
         self.ration_stock = 0
