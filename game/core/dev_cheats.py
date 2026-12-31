@@ -120,6 +120,31 @@ def heal(game) -> str:
     return "Teljes gyógyulás." + (f" Elmúlt: {', '.join(dict.fromkeys(removed))}" if removed else "")
 
 
+def give_amulet(game, args) -> str:
+    """The amulet in the bag; a number sets how far its curse has grown."""
+    from game.core import amulet
+    player = game.player
+    if args and not (args[0].isdigit() and int(args[0]) < len(amulet.STAGES)):
+        return "Használat: amulet [0-3]   (0 zöld, 1 sárga, 2 narancs, 3 piros)"
+    if player.item_count(amulet.KEY) <= 0:
+        player.add_item(amulet.KEY)
+    ascent = amulet.begin(player)
+    if args:
+        ascent.stage = int(args[0])
+    game.final_boss_defeated = True         # the gate to the surface is open
+    amulet.arrive(game.engine)
+    return f"Nálad az Amulett, az átka {amulet.STAGES[ascent.stage].name}."
+
+
+def ending(game) -> str:
+    begin = getattr(game, "_begin_ending", None)
+    if not callable(begin) or getattr(game, "is_dojo_mode", False):
+        return "Itt nem érhető el."
+    game.close_console()
+    begin()
+    return "Záró jelenet."
+
+
 def effect(game, args) -> str:
     player = game.player
     if not args:

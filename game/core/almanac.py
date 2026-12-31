@@ -72,7 +72,7 @@ class Almanac:
     def load(self) -> None:
         try:
             data = json.loads(self.path().read_text(encoding="utf-8"))
-            self.found = {str(key): max(1, min(26, int(floor)))
+            self.found = {str(key): max(1, min(27, int(floor)))
                           for key, floor in dict(data.get("found", {})).items()
                           if key in _REAL}
             self.done = {str(key) for key in data.get("done", ()) if key in LASTING}

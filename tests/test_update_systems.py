@@ -267,6 +267,7 @@ class TestVaultAndFloorKey(unittest.TestCase):
             from collections import deque
             sx, sy = int(level.start[0] // TILE), int(level.start[1] // TILE)
             gx, gy = int(level.stairs[0] // TILE), int(level.stairs[1] // TILE)
+            level.open_exit_wall()      # floor 26: sealed until the boss dies
             seen = {(sx, sy)}
             queue = deque([(sx, sy)])
             reached = False

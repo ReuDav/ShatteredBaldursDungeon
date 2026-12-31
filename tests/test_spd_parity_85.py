@@ -471,7 +471,9 @@ class TestContainerLootAndPassageSafety(unittest.TestCase):
         for seed in (4242, 77):
             generator = DungeonGenerator(seed=seed)
             for floor in range(1, 27):
-                cls.levels.append((seed, floor, generator.generate(floor)))
+                level = generator.generate(floor)
+                level.open_exit_wall()      # floor 26: sealed until the boss dies
+                cls.levels.append((seed, floor, level))
 
     def test_no_loose_loot_on_or_beside_chests_and_bone_piles(self):
         from game.config import TILE

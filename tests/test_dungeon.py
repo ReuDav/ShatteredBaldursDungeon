@@ -57,6 +57,7 @@ class TestGeneration(unittest.TestCase):
 
     def test_start_and_stairs_are_walkable(self):
         for floor, level in self.levels.items():
+            level.open_exit_wall()          # floor 26: sealed until the boss dies
             sx = int(level.start[0] // TILE)
             sy = int(level.start[1] // TILE)
             gx = int(level.stairs[0] // TILE)

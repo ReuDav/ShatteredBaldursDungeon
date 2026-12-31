@@ -197,8 +197,19 @@ def place_boss_room_decor(renderer, faces, level) -> None:
     arena prop.
     """
     from game.data.zones import boss_for
+    from game.core import amulet_hall
     from game.render3d.boss_decor_props import build_boss_decor_prop
+    from game.render3d.models import build_model
 
+    if level.floor >= amulet_hall.HALL:
+        ring = build_boss_decor_prop(BOSS_ROOM_DECOR_KEYS["candle_cluster"])
+        for tx, ty in amulet_hall.CANDLES:
+            renderer._append_mesh(faces, ring, (tx, ty), (tx + 0.5, ty + 0.5, 0.0),
+                                  "candle_cluster", glow=0.40)
+        tx, ty = amulet_hall.AMULET_TILE
+        renderer._append_mesh(faces, build_model("pedestal"), (tx, ty),
+                              (tx + 0.5, ty + 0.5, 0.0), "pedestal", glow=0.10)
+        return
     boss_key = boss_for(level.floor)
     arena = getattr(level, "arena_room", None)
     if boss_key is None or arena is None:

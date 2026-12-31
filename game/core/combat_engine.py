@@ -30,7 +30,7 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import class_talents, demon_spawner, mob_brain, plants, talents, traps, wands
+from game.core import amulet, class_talents, demon_spawner, mob_brain, plants, talents, traps, wands
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.wands import is_wand
@@ -64,6 +64,8 @@ HEAL_MIN_SCALE = 0.55
 
 # Succubus: a demoness who blinks next to a hero she sees 3-6 tiles away, and
 # who has one chance in three to charm him while doing it.
+#: Tiles from which a chaser plans its long route rarely, one per frame.
+FAR_CHASE = 14.0
 SUCCUBUS_BLINK_COOLDOWN = 10.0
 SUCCUBUS_CHARM_CHANCE = 0.33
 SUCCUBUS_CHARM_DURATION = 10.0
@@ -324,6 +326,7 @@ class CombatEngine:
         self.blessed_ankh_fx: dict | None = None
         # SPD respawn clock: 50 turns, stops at region boss level + 3.
         self.respawn_timer = 0.0
+        self._far_plan_at = -1.0    # the last frame with a long route search
         # Cached once per tick: the up-stairs room is a safe pocket where
         # ordinary monsters neither enter nor attack (boss floors excepted).
         self._refuge = False
@@ -486,6 +489,7 @@ class CombatEngine:
         self._update_raging_brutes(dt)
         self._update_necro_visuals(dt)
         demon_spawner.tick(self, dt)
+        amulet.tick(self, dt)
         self._update_respawns(dt)
         self._update_floating(dt)
         self._update_visuals(dt)
@@ -3021,6 +3025,8 @@ class CombatEngine:
             and int(getattr(target, "revive_count", 0)) < 1
         mob_brain.fall(self, target, rises)
         mob_brain.died(self, target)
+        if not rises:
+            amulet.enemy_fell(self, target)
         if target.is_boss:
             handler = getattr(target, "on_death", None)
             if getattr(target, "defer_exit_unlock", False):
@@ -3048,7 +3054,12 @@ class CombatEngine:
                 self.play_boss_slain(target)
             if getattr(target, "final_boss", False):
                 self.victory = True
-                self.log.add("Yog-Dzewa elesett - a mélység megmenekült!", "boss")
+                self.log.add("Yog-Dzewa elesett!", "boss")
+                self.log.add("Mögötte a falban lejárat nyílt.", "boss")
+                gate = self.level.stairs
+                self.add_burst(gate[0], gate[1] - TILE * 0.5, (150, 116, 104), life=1.8, radius=2.2)
+                self.trigger_shake(0.9, 0.35)
+                self._sfx("gate_sink", 0.9)
             return
 
         # Ghouls rise exactly once.  A ghoul that already revived and dies
@@ -3414,6 +3425,15 @@ class CombatEngine:
         planned = float(getattr(monster, "ai_path_time", -99.0))
         stale = (path is None or goal is None or now - planned > 0.45
                  or math.hypot(tx - goal[0], ty - goal[1]) > 0.75 * TILE)
+        if stale and math.hypot(tx - monster.x, ty - monster.y) > FAR_CHASE * TILE:
+            # Called from afar by the amulet: the start of an old route is still
+            # good, and only one long search fits into a frame.
+            if path and (now - planned < 2.5 or self._far_plan_at == now):
+                stale = False
+            elif self._far_plan_at == now:
+                return None
+            else:
+                self._far_plan_at = now
         if stale:
             path = find_path(self.level, monster.x, monster.y, tx, ty,
                              monster.radius, allow_chasm=False,
@@ -4494,7 +4514,10 @@ class CombatEngine:
         level = self.level
         if getattr(level, "boss_floor", False):
             return
-        if self.player.level >= parity.respawn_max_hero_level(level.floor):
+        climbing = amulet.ascent_of(self.player) is not None \
+            and not amulet.calm_floor(level.floor)
+        if not climbing and \
+                self.player.level >= parity.respawn_max_hero_level(level.floor):
             return
         self.respawn_timer += dt
         if self.respawn_timer < parity.RESPAWN_COOLDOWN:

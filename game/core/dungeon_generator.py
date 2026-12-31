@@ -30,7 +30,7 @@ from game.data.items import (
     weighted_spawn_count, with_curse,
 )
 from game.data.traps import TRAP_TYPES, room_trap_key, weighted_trap_key
-from game.core import room_shapes, spd_layout
+from game.core import amulet, amulet_hall, room_shapes, spd_layout
 from game.core.alchemy import has_lab
 from game.core.demon_spawner import UID as DEMON_SPAWNER_UID
 from game.data.plants import (GARDEN_CHANCE, PLANT_ROOM_CHANCE, SECRET_GARDEN_CHANCE,
@@ -236,6 +236,8 @@ class DungeonGenerator:
         # The final chamber is hand-built: a room roll must never produce a
         # cramped hall with no space for Yog-Dzewa.
         level: Level | None = None
+        if floor >= amulet.HALL:
+            return amulet_hall.build(floor, zone, self.seed)
         if floor == 26:
             level = self._generate_final(floor, zone)
         elif floor in SPD_BOSS_LAYOUTS:
@@ -4531,6 +4533,8 @@ class DungeonGenerator:
         start_tile = (int(level.start[0] // TILE), int(level.start[1] // TILE))
         stair_tiles = [(int(pos[0] // TILE), int(pos[1] // TILE))
                        for pos in (level.stairs, level.stairs_up)]
+        if level.exit_wall in stair_tiles:      # sealed until Yog-Dzewa dies
+            stair_tiles.remove(level.exit_wall)
         for _ in range(len(level.rooms) + 4):
             self._clear_passage_obstacle(level, *start_tile)
             seen = self._walkable_region(level, level.start,
@@ -6756,15 +6760,12 @@ class DungeonGenerator:
         tiles = [[WALL for _ in range(WIDTH)] for _ in range(HEIGHT)]
         arena = Room(*self.FINAL_ARENA)
         start_room = Room(24, 1, 12, 4)
-        # One masonry row separates the exit chamber from the arena; its
-        # single opening is a real archway between solid wall blocks.
-        stair_room = Room(24, 37, 12, 5)
         # Two side shrines open off the hall, giving the chamber its full room
         # count and extra space around the arena.
         side_left = Room(2, 12, 5, 7)
         side_right = Room(53, 12, 5, 7)
         rng = random.Random(derive_seed(self.seed, floor))
-        for room in (arena, start_room, stair_room, side_left, side_right):
+        for room in (arena, start_room, side_left, side_right):
             self._carve_rect(tiles, room)
         # One-tile masonry gap between the entrance chamber and the hall, so
         # the doorway is flanked by real jambs on both sides.
@@ -6772,18 +6773,18 @@ class DungeonGenerator:
         for tx in (7, 52):
             for ty in (14, 15):
                 tiles[ty][tx] = FLOOR
-        # The exit chamber opens off the hall through one walled archway.
-        tiles[36][30] = FLOOR
+        # The block of the wall behind the eye that opens when it dies.
+        exit_wall = (30, arena.y + arena.h)
         up_stairs = ((start_room.center[0] + 0.5) * TILE,
                      (start_room.center[1] + 0.5) * TILE)
-        down_stairs = ((stair_room.center[0] + 0.5) * TILE,
-                       (stair_room.center[1] + 0.5) * TILE)
+        down_stairs = ((exit_wall[0] + 0.5) * TILE, (exit_wall[1] + 0.5) * TILE)
         start = ((start_room.center[0] + 1.5) * TILE,
                  (start_room.center[1] + 0.5) * TILE)
         level = Level(floor, zone, tiles,
-                      [start_room, arena, stair_room, side_left, side_right],
+                      [start_room, arena, side_left, side_right],
                       start, down_stairs, self.seed * 1000 + floor)
         level.stairs_up = up_stairs
+        level.exit_wall = exit_wall
         level.start_room = start_room
         level.stairs_room = arena
         level.arena_room = arena
@@ -6809,8 +6810,8 @@ class DungeonGenerator:
                              (cx + ox + pools.randint(-1, 1), cy + oy + pools.randint(-1, 1)),
                              pools.randint(16, 26), keep_clear_dx=7)
 
-        # Tower-high skull columns around the shrine.
-        for ox, oy in ((0, -12), (0, 12), (-16, -10), (16, -10),
+        # Tower-high skull columns around the shrine; none before the exit.
+        for ox, oy in ((0, -12), (-16, -10), (16, -10),
                        (-16, 10), (16, 10), (-16, 0), (16, 0),
                        (-10, -12), (10, -12), (-10, 12), (10, 12)):
             tx, ty = cx + ox, cy + oy
@@ -6850,7 +6851,8 @@ class DungeonGenerator:
         # Floor 26 is a boss floor: zero chests, zero loose loot, zero traps.
         self._place_boss(level, "yog_dzewa", arena, floor)
         level.sanitize_boss_floor()
-        if not self._connected(level, level.start, level.stairs):
+        before_exit = (level.stairs[0], level.stairs[1] - TILE)
+        if not self._connected(level, level.start, before_exit):
             return None
         level.update_fov(level.start[0], level.start[1], radius=12, force=True)
         return level

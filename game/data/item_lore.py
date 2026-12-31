@@ -173,6 +173,7 @@ ITEM_LORE.update({
     "enchantment": "A bűbáj tekercse ideiglenes mágikus élt varázsol a fegyver pengéjére.",
     "wipe_out": "A kiirtás tekercse porrá égeti a szint összes közönséges ellenfelét.",
     "tengu_mask": "A Tengu maszkja fémes, arcra illeszkedő álarc, amelynek T alakú vonalai a harcos sorsát döntik el.",
+    "amulet": "Yendor varázsló ebbe zárta a hatalmát. Amióta Yog-Dzewa őrizte, a követ átjárta a mélység éhsége.",
     "floor_key": "A szintkulcs csak a saját szintjének zárt ládáját nyitja, ezért nem szabad eldobni.",
     "diamond_key": "A gyémántkulcs hideg, metszett fogazata a gyémántzárba simul, és a titkos szobát nyitja.",
     "ankh": "Az Ankh passzív talizmán: halál helyett életre ébreszti a hőst, és két tárgyat meghagy. 20/20 Harmatfoliával megáldva fehér fénnyel villog, és halálkor az egész szint érintetlen marad, 70-100% életerővel és 5 mp halhatatlansággal.",

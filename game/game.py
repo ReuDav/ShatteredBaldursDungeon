@@ -28,7 +28,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, class_talents, demon_spawner, plants, talents, wands
+from game.core import alchemy, amulet, class_talents, demon_spawner, plants, talents, wands
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -115,6 +115,10 @@ class FramePacer:
         if self.deadline < now:
             self.deadline = now
         return elapsed_ms
+
+
+#: The run is over: only the end screen's buttons listen.
+ENDED = ("dead", "victory", "escaped", "crowned")
 
 
 class Game:
@@ -278,7 +282,8 @@ class Game:
         self.floor_states: dict[int, dict] = {}
         self.floor = 1
         self.mode = "menu"          # menu | playing
-        self.state = "menu"         # playing | dead | victory | escaped | menu
+        self.state = "menu"         # playing | dead | victory | escaped | ending | crowned | menu
+        self.ending = None          # the closing scenes (game.ui.ending)
         self.death_show: HeroDeath | None = None
         self._death_zoom = 0.0
         self._music_timer = 0.0
@@ -515,6 +520,7 @@ class Game:
         self.seed = seed
         self.mode = "playing"
         self.state = "playing"
+        self.ending = None
         self.levels = {}
         self.floor_states = {}
         self.floor_effects = {}
@@ -655,7 +661,7 @@ class Game:
         # A floor transition ends any running cutscene; the descent ticker
         # re-attaches its own dict for the fade-in phase.
         self.cutscene = None
-        self.floor = max(1, min(26, floor))
+        self.floor = max(1, min(amulet.HALL, floor))
         level = self.levels.get(self.floor)
         if level is None:
             level = self.generator.generate(self.floor)
@@ -742,8 +748,11 @@ class Game:
         self.throw_aim = None
         self.shop_open = False
         self.shop_dismissed = False
+        amulet.arrive(self.engine)
         if intro:
             self.log.add(f"--- {self.floor}. szint: {self.level.zone.name} ---", "system")
+            if self.floor == amulet.HALL and self.player.item_count(amulet.KEY) <= 0:
+                self.log.add("A híd túlsó végén valami zölden ragyog.", "system")
             boss_key = boss_for(self.floor)
             if boss_key:
                 self.log.add(BOSS_INTROS[boss_key], "boss")
@@ -877,6 +886,10 @@ class Game:
                 # The cover owns the input: a key or click only moves it on.
                 if event.type != pygame.MOUSEWHEEL:
                     self.transition.press()
+                continue
+            if self.state == "ending" and self.mode != "menu" \
+                    and event.type == pygame.MOUSEBUTTONDOWN:
+                self.ending.press()
                 continue
             if event.type == pygame.QUIT:
                 # The OS close button never quits instantly: it opens the
@@ -1098,6 +1111,10 @@ class Game:
         return self.keybinds.matches(action, key)
 
     def _on_key(self, key: int, char: str = "") -> None:
+        if self.state == "ending" and self.mode != "menu":
+            if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
+                self.ending.press()
+            return
         # The command tab owns every key while it is open.
         if self.show_console:
             self._console_key(key, char)
@@ -1264,6 +1281,8 @@ class Game:
                 if key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_1,
                            pygame.K_y):
                     self._popup_choice(buttons[0][0])
+                elif key == pygame.K_ESCAPE and self.popup.get("escape"):
+                    self._popup_choice(self.popup["escape"])
                 elif key in (pygame.K_ESCAPE, pygame.K_2, pygame.K_n,
                              pygame.K_m) or self._bound("menu", key):
                     self._popup_choice(buttons[-1][0])
@@ -1299,7 +1318,7 @@ class Game:
         if key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE) \
                 and self._skip_death_show():
             return
-        if key == pygame.K_r and self.state in ("dead", "victory", "escaped"):
+        if key == pygame.K_r and self.state in ENDED:
             if self._skip_death_show():
                 return
             self.start_new_game(base_class_key(self.player.hero_class)
@@ -1629,7 +1648,7 @@ class Game:
     def _on_click(self, pos, button: int = 1) -> None:
         # The end screen owns the whole window: its own two buttons are the
         # only thing a click may reach while the hero is dead or victorious.
-        if self.state in ("dead", "victory", "escaped"):
+        if self.state in ENDED:
             if self._skip_death_show(click=True):
                 return
             action = self.hud.end_screen_button_at(pos)
@@ -2451,6 +2470,8 @@ class Game:
         if getattr(item, "dropped", False) and not allow_dropped:
             self.notify("Eldobott tárgy: F = felvétel.")
             return False
+        if item.key == amulet.KEY:
+            return self._take_amulet(item)
         label = item_display_name(item.key, self.player)
         self._give_item(item.key)
         self.level.items.remove(item)
@@ -2640,6 +2661,10 @@ class Game:
             return False
         if key == "dew_vial":
             self.notify("A Harmatfiola nem dobható el.")
+            return False
+        if key == amulet.KEY:
+            self.notify("Az Amulett nem ereszt: nem tudod eldobni.")
+            self.log.add("Az Amulett visszaugrik a kezedbe.", "magic")
             return False
         worn_shield = kind == "shield" and key == player.shield_key
         worn_helm = kind == "helm" and key == player.helm_key
@@ -3106,6 +3131,9 @@ class Game:
         if equipped:
             self.notify("A viselt felszerelés egyetlen példánya nem adható el.")
             return False
+        if key == amulet.KEY:
+            self.notify("A boltos hátrahőköl: az Amulettet nem veszi meg.")
+            return False
         price = self._shop_sell_price(key)
         if not player.remove_item(key):
             return False
@@ -3431,7 +3459,7 @@ class Game:
                 self.show_popup("A lejárat zárva",
                                 "Amíg a főellenség él, a lejárat mágikusan lezárt.")
                 return
-            if self.floor >= 26:
+            if self.floor >= amulet.HALL:
                 return
             self.log.add(f"Lejártál a {self.floor + 1}. szintre.", "system")
             first = not self._floor_known(self.floor + 1)
@@ -3451,11 +3479,15 @@ class Game:
                     "Amíg a főellenség él, nem lehet felmenni. "
                     "Yog-Dzewa szeme tartja a kaput.")
                 return
+            self.log.add("A kapu kinyílt - feljutottál a felszínre!", "system")
+            if self.player.item_count(amulet.KEY) > 0:
+                self._begin_ending()
+                return
             self.state = "escaped"
             self._play_finale()
             self.paused = False
-            self.log.add("A kapu kinyílt - feljutottál a felszínre!", "system")
             return
+        amulet.leave_upwards(self.engine, self.floor)
         self.log.add(f"Felmentél a {self.floor - 1}. szintre.", "system")
         self.load_floor(self.floor - 1)
         self._start_transition("ascend")
@@ -4006,11 +4038,14 @@ class Game:
 
         lost: list[str] = []
         for key, count in list(player.inventory.items()):
+            if key == amulet.KEY:
+                continue                # nothing tears it from the hero
             if key in keep:
                 lost.extend([key] * max(0, int(count) - 1))
             else:
                 lost.extend([key] * max(0, int(count)))
-        player.inventory = {key: 1 for key in keep if player.item_count(key) > 0}
+        player.inventory = {key: 1 for key in (*keep, amulet.KEY)
+                            if player.item_count(key) > 0}
         player.blessed_ankhs = 0
 
         # Equipment that was lost is unequipped; the hero keeps a weapon so he
@@ -4389,6 +4424,9 @@ class Game:
         return True
 
     def _use_item(self, key: str) -> None:
+        if key == amulet.KEY:
+            self._ask_about_amulet()
+            return
         if key == "tengu_mask":
             self._use_tengu_mask()
             return
@@ -4453,6 +4491,77 @@ class Game:
             self._open_curse_menu()
             return
         self.engine.use_item(key)
+
+    # ------------------------------------------------------------------
+    # Yendor's amulet: end the run here, or carry it to the surface
+    # ------------------------------------------------------------------
+    def _take_amulet(self, item) -> bool:
+        if item not in self.level.items:
+            return False
+        self.level.items.remove(item)
+        self.player.add_item(amulet.KEY)
+        amulet.begin(self.player)
+        self._clear_path()
+        self._sfx("level_up", 0.9)
+        self.engine.add_burst(self.player.x, self.player.y, (120, 240, 150), life=1.8, radius=3.0)
+        self.log.add("Tiéd Yendor Amulettje!", "boss")
+        self._ask_about_amulet()
+        return True
+
+    def _ask_about_amulet(self) -> None:
+        player = self.player
+        if player is None or self.state != "playing" or player.item_count(amulet.KEY) <= 0:
+            return
+        ascent = amulet.begin(player)
+        self.show_inventory = False
+        if self.floor < amulet.HALL:
+            stage, left = amulet.STAGES[ascent.stage], amulet.left_to_kill(player, self.floor)
+            need = f" Ezen a szinten még {left} ellenséget kell legyőznöd." if left else ""
+            self.show_popup("Yendor Amulettje", f"Az átok színe: {stage.name}. {stage.effect}{need}")
+            return
+        self.show_choice_popup(
+            "Yendor Amulettje",
+            "Megszerezted, amiért lejöttél. Itt véget érhet a történeted, vagy felviheted az "
+            "Amulettet a felszínre. Eldobni nem tudod, és átok ül rajta: minden szinten győzz le "
+            "legalább 3 ellenséget, mielőtt továbbmész, különben az átok erősödik.",
+            (("climb", "Felviszem"), ("end", "Vége a játéknak")),
+            handler=self._on_amulet_choice)
+        self.popup["escape"] = "climb"      # a hasty key never ends the run
+
+    def _on_amulet_choice(self, action: str) -> None:
+        if action == "end":
+            self.state = "victory"
+            self._play_finale()
+            self.paused = False
+        elif action == "climb":
+            self.log.add("Elindulsz fölfelé az Amulettel.", "system")
+            self.log.add("Az átok a 20., 15., 10. és 5. szinten pihen.", "system")
+            self.notify("Vidd fel az Amulettet a felszínre!")
+
+    def _begin_ending(self) -> None:
+        """The hero steps out into the daylight with the amulet."""
+        from game.ui.ending import Ending
+        self.state = "ending"
+        self.paused = False
+        self.player.moving = self.player.sprinting = False
+        self._clear_path()
+        self.ending = Ending(self.player.hero_class)
+        self._play_finale()
+
+    def _draw_ending(self) -> None:
+        self.ending.draw(self.canvas)
+        self._cursor_kind = "arrow"
+        if self.state == "crowned":
+            ui = self._menu_overlay
+            if ui is None:
+                ui = self._menu_overlay = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
+            ui.fill((0, 0, 0, 0))
+            self.hud.draw_crowned(ui, self, self.mouse_pos, self.ending.over_for)
+            self._composite_menu_overlay(ui)
+            self._draw_cursor()
+
+    def _finish_ending(self) -> None:
+        self.state = "crowned"              # the feast goes on behind the words
 
     # ------------------------------------------------------------------
     # Tengu mask: final Warrior path (Gladiator / Kensai)
@@ -5341,6 +5450,7 @@ class Game:
 
     def to_main_menu(self) -> None:
         self.transition = None
+        self.ending = None
         self.mode = "menu"
         self.state = "menu"
         self.show_menu = False
@@ -5391,6 +5501,10 @@ class Game:
             # No drag or manual pan may survive an overlay opening.
             self._drag = None
         self.renderer.camera.update(dt)
+        if self.ending is not None:
+            self.ending.update(dt)
+            if self.state == "ending" and self.ending.done:
+                self._finish_ending()
         if self.state != "playing":
             if self.player is not None:
                 self.player.moving = False
@@ -5495,11 +5609,9 @@ class Game:
             self._music_timer = 0.5
             self._update_music()
         if self.engine.victory:
+            # The eye is gone, but the run goes on: the amulet waits below.
             self.final_boss_defeated = True
-            self.state = "victory"
-            self._play_finale()
-            self.paused = False
-        elif self.engine.player_dead or not self.player.alive:
+        if self.engine.player_dead or not self.player.alive:
             # The Ankh gets the first word: it revives the hero, drops the rest
             # of the loot in a green rucksack and resets the explored map.
             if not self._try_ankh_revival():
@@ -5922,6 +6034,9 @@ class Game:
                 continue
             if math.hypot(item.x - self.player.x, item.y - self.player.y) > 22:
                 continue
+            if item.key == amulet.KEY:
+                self._take_amulet(item)
+                continue
             label = item_display_name(item.key, self.player)
             self._give_item(item.key)
             self.level.items.remove(item)
@@ -5932,7 +6047,7 @@ class Game:
             return
         if self.level.boss_alive() and not self.floor_viewer:
             return
-        if self.floor >= 26:
+        if self.floor >= amulet.HALL:
             return
         if math.hypot(self.player.x - self.level.stairs[0],
                       self.player.y - self.level.stairs[1]) < 20:
@@ -6536,6 +6651,9 @@ class Game:
 
     def draw(self) -> None:
         self.canvas.fill((7, 7, 8))
+        if self.ending is not None and self.mode != "menu":
+            self._draw_ending()
+            return
         if self.mode == "menu" or self.level is None or self.player is None:
             # The menu owns the full canvas at any aspect ratio: no UI layer,
             # no side columns.  Mouse positions are canvas pixels here.

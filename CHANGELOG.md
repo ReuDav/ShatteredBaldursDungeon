@@ -3,6 +3,35 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.9.0 – 2026-12-31
+
+### Az Amulett Csarnoka (27. szint)
+
+- Yog-Dzewa halála már nem zárja le a játékot. Mögötte egy falblokk lejárattá alakul.
+- Lent hosszú híd vezet a semmi fölött egy gyertyákkal körülvett talapzathoz: ott lebeg **Yendor Amulettje**.
+- Felvételkor te döntesz: itt véget ér a játék, vagy felviszed az Amulettet a felszínre. Az Esc és az Enter a folytatást választja, így véletlenül nem érhet véget a játék.
+
+### Az átok
+
+- Az Amulettet nem lehet eldobni, eladni, ellopni, és az Ankh sem veszi el.
+- Fölfelé menet minden szinten legalább **3 ellenséget** kell legyőzni, mielőtt továbbmész. Különben az átok egy fokozattal erősebb lesz, és nem is gyengül vissza.
+- Fent egy Amulett alakú ikon mutatja a fokozatot és azt, hány ellenség hiányzik még:
+  - **zöld:** az átok alszik;
+  - **sárga:** időnként magadhoz hív egy ellenséget 35 mezőn belül, és mindegyik erősebb. Az életerő és a sebzés szorzói a Shattered Pixel Dungeon felfelé vezető kihívásából valók, a patkány tízszeres erejétől a skorpió 1,1-szereséig;
+  - **narancs:** 75 mező, az ellenségek 20%-kal gyorsabbak, a hős 20%-kal lassabb;
+  - **piros:** az egész szint tudja, hol vagy. Az ellenségek 35%-kal gyorsabbak, a hős 50%-kal lassabb, és másodpercenként 1–2 életerőt veszít.
+- A 20., 15., 10. és 5. szinten pihen az átok. Az első érkezéskor jóllaksz, minden negatív hatás elmúlik, és az életerőd teljes lesz.
+- A felfelé úton minden szintre új ellenségek kerülnek, hogy mindig legyen kit legyőzni.
+
+### Befejezés
+
+- Az Amulettel a felszínre érve négy jelenet következik: napfelkelte a kijáratnál, út a főmenü kastélyához, az Amulett átadása a királynak, végül éjszakai ünnep a városban.
+- A jelenetek szóközzel vagy kattintással továbbléptethetők. A hős a saját kasztja ruháját viseli.
+
+### Parancssor
+
+- `amulet [0-3]`: Amulett a megadott átokfokozattal. `ending`: a záró jelenetek. A `goto` már 27-ig megy.
+
 ## 1.8.0 – 2026-12-31
 
 ### 25. szint
