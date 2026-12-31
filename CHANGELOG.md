@@ -5,6 +5,17 @@ A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDu
 
 ## 1.7.1 – 2026-12-31
 
+### Új ellenfél: Elit Succubus
+
+- A démoni csarnokokban (21–25. szint) ritkán, 1% eséllyel jelenik meg a sima ellenfelek helyett. Rózsaszín haj, fekete tiara, tűsarkú cipő és fekete ostor.
+- Az ostor két csempéről is elér, és négyféleképpen csap: felülről, oldalról, alulról és visszakézből.
+- Életereje a sima succubus 150%-a, sebzése a 125%-a. Az ostor csapása 67% eséllyel vérzést okoz.
+- A hős mellé teleportál, és 15 másodpercre csábítja el. A sima succubusnál ez 10 másodperc.
+
+### Succubus
+
+- Új alak és új, fekete, fűzött felső. Járás és rúgás közben a szoknya a lábbal együtt mozog, a comb nem üt át rajta.
+
 ### Javítások
 
 - **Törp Metropolisz:** a könyvtáras, bejárt szintek kb. kétszer gyorsabbak. A könyvespolcok, a szőnyeg alatti padló és a már bejárt termek sokkal kevesebb számolást igényelnek, és az égő polcok sem akasztják meg a képet.
