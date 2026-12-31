@@ -10,6 +10,7 @@ import math
 import os
 import random
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -236,7 +237,7 @@ class TestArsenal(unittest.TestCase):
             armor = ARMORS[key]
             self.assertLess(armor.ac_mod, last_ac, key)
             last_ac = armor.ac_mod
-        self.assertEqual(ARMORS["plate"].str_req, 15)
+        self.assertEqual(ARMORS["plate"].str_req, 16)
         self.assertGreater(ARMORS["scale"].str_req, 0)
 
     def test_heavy_armor_below_strength_worsens_ac(self):
@@ -317,16 +318,19 @@ class TestDoorsAndPrison(unittest.TestCase):
                             and crypt.y - 1 <= ty <= crypt.y + crypt.h, (tx, ty))
 
 
+def _special_floors(seed: int) -> tuple[int, int, int]:
+    """(floors, lush ones, oversized ones) of one dungeon; runs in a worker."""
+    generator = DungeonGenerator(seed=seed)
+    levels = [generator.generate(floor) for floor in range(1, 27)]
+    return len(levels), sum(bool(level.lush) for level in levels), sum(level.room_scale > 1.0 for level in levels)
+
+
 class TestSpecialLevels(unittest.TestCase):
     def test_lush_and_oversized_rates(self):
-        lush = big = total = 0
-        for seed in range(40):
-            generator = DungeonGenerator(seed=9000 + seed)
-            for floor in range(1, 27):
-                level = generator.generate(floor)
-                total += 1
-                lush += bool(level.lush)
-                big += level.room_scale > 1.0
+        with ProcessPoolExecutor(4) as pool:
+            rows = list(pool.map(_special_floors, range(9000, 9040)))
+        total, lush, big = (sum(column) for column in zip(*rows))
+        self.assertEqual(total, 40 * 26)
         self.assertGreater(lush / total, 0.06)
         self.assertLess(lush / total, 0.15)
         self.assertGreater(big / total, 0.02)
@@ -543,7 +547,8 @@ class TestGearIdentificationAndUpgradeTop(unittest.TestCase):
         player = game.player
         player.add_item("dagger+1", 1)
         player.add_item("upgrade_scroll", 1)
-        game._apply_upgrade(("weapon", player.weapon_key))
+        player.add_item("greatsword", 1)     # better, yet it stays behind
+        game._apply_upgrade(("weapon", "dagger+1"))
         upgraded = player.last_upgraded_key
         self.assertTrue(upgraded)
         game.show_inventory = True

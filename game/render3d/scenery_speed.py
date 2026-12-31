@@ -45,7 +45,7 @@ def install(renderer) -> None:
     old_barricade = regional.barricade_mesh
 
     def build_model(sprite, *args, **kwargs):
-        state["cull"] = sprite not in OPEN_MODELS
+        state["cull"] = sprite.partition("@")[0] not in OPEN_MODELS
         if state["props"] and sprite not in MOVING_PROPS and (
                 sprite in SHOP_MODELS or sprite.startswith("item_")
                 or sprite == "stone_column"):
@@ -124,7 +124,7 @@ def install(renderer) -> None:
             if scale != 1.0:
                 mesh = mesh.scaled(scale)
             self._append_mesh(built, mesh, tile, (x, y, z), "shop", glow=glow,
-                              two_sided=sprite in OPEN_MODELS)
+                              two_sided=sprite.partition("@")[0] in OPEN_MODELS)
         return built
 
     def _sync_dynamic_cache(self, level):

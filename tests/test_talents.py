@@ -396,7 +396,7 @@ class TestSzabadfuto(unittest.TestCase):
     def test_dodge_counts_spare_strength_and_is_capped(self):
         _floor, hero, engine = rogue(path="szabadfuto", evasive_armor=3)
         hero.freerun_left = 5.0
-        hero.armor_key, hero.stats["STR"] = "chain", 16
+        hero.armor_key, hero.stats["STR"] = "chain", 18
         self.assertAlmostEqual(R.dodge_chance(hero), 0.27)
         hero.stats["STR"] = 60
         self.assertAlmostEqual(R.dodge_chance(hero), 0.60)

@@ -591,7 +591,8 @@ class AuditSession:
         else:
             loot_ratio = (round(loot_scaled / loot_baseline, 4)
                           if loot_baseline > 0 else 0.0)
-            loot_pass = bool(loot_scaled > 0 and 1.20 <= loot_ratio <= 1.50)
+            from game.core.map_profiles import LOOT_MULTIPLIER
+            loot_pass = bool(loot_scaled > 0 and 0.9 * LOOT_MULTIPLIER <= loot_ratio <= 1.12 * LOOT_MULTIPLIER)
 
         enemy_initial = self.initial_enemy_count
         enemy_baseline = int(getattr(level, "baseline_enemy_count", 0))

@@ -35,9 +35,10 @@ from game.data.items import (  # noqa: E402
     ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS, is_helm, item_display_color,
     item_visual,
 )
+from game.data.jewelry import JEWELRY  # noqa: E402
 from game.data.plants import is_seed, plant_of  # noqa: E402
 from game.render3d.models import build_model  # noqa: E402
-from game.render3d.preview import _render_item_preview  # noqa: E402
+from game.render3d.preview import _render_item_preview, face_pose  # noqa: E402
 from game.ui.item_illustrations import illustration_dir  # noqa: E402
 
 W, H = 420, 480
@@ -49,12 +50,15 @@ INK = (52, 34, 18)
 #: three-quarter turn so their depth is visible.
 POSE_BY_KIND = {
     "weapon": 0.0,
-    "armor": 3.14,
+    "armor": face_pose("", 0.12),
     "helm": -0.3,
-    "shield": 3.14,
+    "shield": face_pose("", 0.12),
     "consumable": 0.35,
     "key": 0.35,
 }
+#: Flat items whose face tells everything: turned almost to the viewer.
+POSE_BY_KEY = dict.fromkeys(("amulet", *JEWELRY), -0.45)
+POSE_BY_KEY.update((key, face_pose(key, 0.12)) for key in SHIELDS)
 
 
 def _blur(array: np.ndarray) -> np.ndarray:
@@ -83,7 +87,8 @@ def _render_shaded(key: str, kind: str) -> pygame.Surface:
     mesh = build_model(sprite, tuple(item_display_color(key, None)))
     if mesh.vertices and mesh.faces:
         _render_item_preview(surface, pygame.Rect(0, 0, *size), mesh,
-                             POSE_BY_KIND.get(kind, 0.35), False, None)
+                             POSE_BY_KEY.get(key, POSE_BY_KIND.get(kind, 0.35)),
+                             False, None)
     return surface
 
 

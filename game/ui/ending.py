@@ -1,7 +1,7 @@
 """The happy ending: out of the dungeon, up to the castle, a town at a feast.
 
-Four scenes in the pixel art of the start menu (320x180, enlarged): sunrise at
-the mouth of the dungeon, the road to the menu's own castle, the king's hall,
+Five scenes in the pixel art of the start menu (320x180, enlarged): sunrise at
+the mouth of the dungeon, the amulet in the hero's hands, the road to the menu's own castle, the king's hall,
 and the market square at night.  The feast goes on for as long as the end
 screen stands over it.
 """
@@ -16,16 +16,20 @@ import pygame
 
 from game.core.amulet import STAGES
 from game.data.classes import base_class_key
+from game.render3d.amulet_models import STONES
 from game.render3d.preview import YAW, draw_item_preview
 from game.ui import theme as T
-from game.ui.ending_people import GUARD, KING, QUEEN, hero_look, person, townsfolk
+from game.ui.ending_people import GUARD, KING, QUEEN, SKINS, hero_look, person, townsfolk
 from game.ui.menu_backdrop import _FIREWORK, H, W, MenuBackdrop, _mix
 
 GREEN = STAGES[0].color
+TURQUOISE, VIOLET, RED, LIME = STONES
+GOLD, PALE, DARK_GOLD = (232, 184, 76), (255, 230, 144), (150, 104, 40)
 FADE = 0.9
 LIFT = 13
 SCENES = (
     ("dawn", 11.0, "Huszonhét szint után újra érzed a szelet és a napfényt."),
+    ("stones", 6.5, "Négy kő, amelynek fényét a mélység sem tudta kioltani."),
     ("road", 11.5, "Az Amulettel a kezedben elindulsz a király kastélyába."),
     ("hall", 13.5, "Yendor Amulettje végre jó kezekbe kerül."),
     ("feast", 14.0, "Azon az éjszakán az egész város téged ünnepel."),
@@ -39,6 +43,30 @@ def _smooth(value: float) -> float:
 
 def _part(time: float, start: float, seconds: float) -> float:
     return _smooth((time - start) / seconds)
+
+
+def _roundel(size: int) -> pygame.Surface:
+    """The four-stone disc, set pixel by pixel so that it stays clear when tiny."""
+    disc = pygame.Surface((size, size), pygame.SRCALPHA)
+    middle, radius = (size - 1) / 2.0, size / 2.0
+    bar = 1 if size >= 18 else 0.5              # half the width of the cross
+    for py in range(size):
+        for px in range(size):
+            dx, dy = px - middle, py - middle
+            far = math.hypot(dx, dy)
+            if far > radius:
+                continue
+            if far > radius - max(1.2, size * 0.11):
+                color = PALE if dx + dy < -radius * 0.5 else DARK_GOLD if dx + dy > radius * 0.6 else GOLD
+            elif abs(dx) <= bar or abs(dy) <= bar:
+                color = PALE if min(dx, dy) < -bar and max(dx, dy) < bar else GOLD
+            else:
+                stone = (VIOLET if dx < 0 else TURQUOISE) if dy < 0 else (RED if dx < 0 else LIME)
+                corner = (dx % radius) + (dy % radius)      # light from the upper left
+                color = _mix(stone, (255, 255, 255), 0.45) if corner < radius * 0.75 else \
+                    _mix(stone, (20, 10, 40), 0.30) if corner > radius * 1.25 else stone
+            disc.set_at((px, py), color)
+    return disc
 
 
 class _Castle(MenuBackdrop):
@@ -68,6 +96,7 @@ class _Castle(MenuBackdrop):
         for x, y in ((253, 47), (300, 38)):
             canvas.fill(self._lit((120, 92, 64)), (x, y, 1, 12))
             self._flag(canvas, time, x, y, ((196, 44, 44), (240, 200, 92), (196, 44, 44)), 12)
+        canvas.blit(_roundel(13), (270, 98))        # the king's sign over the gate
 
 
 class Ending:
@@ -79,6 +108,7 @@ class Ending:
         self.done = False
         self.over_for = 0.0
         self._canvas = pygame.Surface((W, H))
+        self._ray_sheet = pygame.Surface((W, H))
         self._castle = _Castle()
         self._sheets: dict[str, pygame.Surface] = {}
         self._lights: dict[tuple, pygame.Surface] = {}
@@ -175,14 +205,29 @@ class Ending:
         self._light(canvas, x, y, size * 2, GREEN, 0.55 * power * pulse)
         gem = self._gem.get(size)
         if gem is None:
-            big = pygame.Surface((size * 4, size * 4), pygame.SRCALPHA)
-            draw_item_preview(big, big.get_rect(), "amulet_charm", GREEN, -YAW)
-            gem = self._gem[size] = pygame.transform.smoothscale(big, (size, size))
+            gem = self._gem[size] = _roundel(size)
         canvas.blit(gem, (int(x) - size // 2, int(y) - size // 2))
-        for index in range(6):
-            a = time * 0.9 + index * math.tau / 6
-            reach = size * (0.72 + 0.16 * math.sin(time * 2.0 + index))
-            canvas.fill((214, 255, 214), (int(x + math.cos(a) * reach), int(y + math.sin(a) * reach), 1, 1))
+        for index in range(8):                  # two sparks from every stone
+            a = time * 0.9 + index * math.tau / 8
+            reach = size * (0.74 + 0.16 * math.sin(time * 2.0 + index))
+            canvas.fill(_mix(STONES[index % 4], (255, 255, 255), 0.4),
+                        (int(x + math.cos(a) * reach), int(y + math.sin(a) * reach), 1, 1))
+
+    def _rays(self, canvas, x: float, y: float, time: float, reach: int, power: float) -> None:
+        """Four slowly turning fans of light, one in the colour of each stone."""
+        if power <= 0.0:
+            return
+        sheet = self._ray_sheet
+        sheet.fill((0, 0, 0))
+        for index in range(12):
+            a = time * 0.22 + index * math.tau / 12
+            for step in range(9, 0, -1):        # brighter towards the middle
+                far = step / 9.0
+                tone = tuple(int(c * power * 0.52 * (1.0 - far + 0.06) ** 1.3) for c in STONES[index % 4])
+                pygame.draw.polygon(sheet, tone, [(x, y)] + [
+                    (x + math.cos(a + side) * reach * far, y + math.sin(a + side) * reach * far)
+                    for side in (-0.11, 0.11)])
+        canvas.blit(sheet, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
 
     def _sheet(self, name: str, painter) -> pygame.Surface:
         sheet = self._sheets.get(name)
@@ -297,6 +342,7 @@ class Ending:
         depth = int(34 * (1.0 - out))           # still below the top step
         clip = pygame.Rect(40, 0, 180, 170)
         pose = "walk" if t < 4.0 or t > 8.2 else "raise" if t > 5.2 else "stand"
+        self._rays(canvas, x + 11, foot - 62, t, 84, _part(t, 5.2, 0.9))
         canvas.set_clip(clip if depth else None)
         person(canvas, self.hero, x, foot + depth, pose, t, scale=2)
         canvas.set_clip(None)
@@ -306,13 +352,73 @@ class Ending:
             canvas.blit(shade, (40, 112))
         if t > 5.2:
             lift = _part(t, 5.2, 0.9)
-            self._light(canvas, x + 11, foot - 62, 70, (255, 240, 180), 0.35 * lift)
-            self._amulet(canvas, x + 11, foot - 48 - 14 * lift, 18, t, lift)
+            self._amulet(canvas, x + 11, foot - 48 - 14 * lift, 19, t, lift)
         for index in range(18):                 # seeds of dandelion in the wind
             u = (t * 0.07 + index * 0.137) % 1.0
             canvas.fill((255, 250, 230), (int(u * W * 1.1), int(128 + 34 * math.sin(index * 2.1 + t * 0.6 + u * 6) * 0.6), 1, 1))
 
-    # ------------------------------------------- 2: to the castle of the menu
+    # ------------------------------------------------ 2: the amulet, close up
+    def _stones(self, canvas, t: float) -> None:
+        """It hangs over the hero's open hands against the morning sky."""
+        for row in range(0, H, 2):
+            canvas.fill(_mix((70, 92, 156), (250, 196, 148), row / H), (0, row, W, 2))
+        for index in range(5):
+            x = (index * 83 + t * (3.0 + index)) % (W + 110) - 100
+            y = 44 + index * 27 % 96
+            for part, wide in enumerate((44, 78, 60)):
+                canvas.fill(_mix(_mix((70, 92, 156), (250, 196, 148), y / H), (255, 246, 236), 0.35),
+                            (int(x + (78 - wide) / 2), y + part * 4, wide, 4))
+        come = _part(t, 0.2, 1.8)
+        x, y = W / 2, 92 + 26 * (1.0 - come) + 2.0 * math.sin(t * 1.5)
+        self._light(canvas, x, y + 10, 120, (255, 236, 190), 0.6 * come)
+        self._rays(canvas, x, y + 10, t, 190, 1.5 * come)
+        self._hands(canvas, 150 + 14 * (1.0 - come))
+        view = self._sheet("close", self._close_up)
+        canvas.blit(view, (int(x) - view.get_width() // 2, int(y) - view.get_height() // 2))
+        for index, stone in enumerate((VIOLET, TURQUOISE, LIME, RED)):  # they light up in turn
+            flash = max(0.0, 1.0 - abs(t - 2.2 - index * 0.55) / 0.5)
+            side, down = (-1, 1, 1, -1)[index], (-1, -1, 1, 1)[index]
+            sx, sy = x + side * 15, y + 18 + down * 14
+            self._light(canvas, sx, sy, 34, stone, 0.95 * flash)
+            for reach in range(1, int(9 * flash) + 1):
+                tone = _mix((255, 255, 255), stone, reach / 10.0)
+                for ox, oy in ((reach, 0), (-reach, 0), (0, reach), (0, -reach)):
+                    canvas.fill(tone, (int(sx + ox), int(sy + oy), 1, 1))
+        for index in range(20):
+            u = (t * 0.16 + index * 0.137) % 1.0
+            a = index * 2.4
+            canvas.fill(_mix(STONES[index % 4], (255, 255, 255), 0.5),
+                        (int(x + math.cos(a) * (26 + 74 * u)), int(y + 16 + math.sin(a) * (22 + 50 * u) - 18 * u),
+                         1 + (u < 0.4), 1 + (u < 0.4)))
+
+    @staticmethod
+    def _close_up() -> pygame.Surface:
+        """The real model with its chain, brought down to the scene's pixels."""
+        big = pygame.Surface((520, 560), pygame.SRCALPHA)
+        draw_item_preview(big, big.get_rect(), "item_amulet", GREEN, -YAW)
+        return pygame.transform.smoothscale(big, (104, 112))
+
+    def _hands(self, canvas, y: float) -> None:
+        """Two open hands reach in from below, in the hero's own sleeves."""
+        skin = SKINS[self.hero["skin"]]
+        shade, light = _mix(skin, (60, 24, 20), 0.28), _mix(skin, (255, 255, 255), 0.25)
+        cloth, trim = self.hero["cloth"], self.hero["trim"]
+        for side in (-1, 1):
+            def spot(dx, dy, s=side):
+                return (W / 2 + s * dx, y + dy)
+            pygame.draw.polygon(canvas, cloth, [spot(62, 12), spot(84, 2), spot(128, 40), spot(84, 44)])
+            pygame.draw.polygon(canvas, _mix(cloth, (0, 0, 0), 0.3), [spot(66, 18), spot(84, 24), spot(112, 44), spot(80, 44)])
+            pygame.draw.polygon(canvas, trim, [spot(56, 9), spot(80, -2), spot(86, 3), spot(62, 15)])
+            pygame.draw.polygon(canvas, shade, [spot(12, 14), spot(20, 21), spot(48, 20), spot(64, 12), spot(60, 4)])
+            pygame.draw.polygon(canvas, skin, [spot(14, 11), spot(24, 16), spot(46, 15), spot(66, 6), spot(58, -2), spot(38, 5)])
+            for finger in range(4):             # curled towards the middle
+                fx, fy = 8 + finger * 4, 13 - finger * 2
+                pygame.draw.line(canvas, shade, spot(fx + 14, fy + 3), spot(fx, fy - 2), 4)
+                pygame.draw.line(canvas, light if finger == 3 else skin, spot(fx + 14, fy + 2), spot(fx, fy - 3), 3)
+            pygame.draw.line(canvas, skin, spot(48, 0), spot(36, -10), 5)      # the thumb
+            pygame.draw.line(canvas, light, spot(47, -2), spot(37, -11), 1)
+
+    # ------------------------------------------- 3: to the castle of the menu
     def _road(self, canvas, t: float) -> None:
         self._castle.paint(canvas, t + 30.0)
         u = 0.04 + 0.90 * _part(t, 0.4, 10.0)
@@ -340,7 +446,7 @@ class Ending:
             canvas.fill(_mix(color, (255, 255, 255), 0.35),
                         (int(x + 6 * math.sin(t * 1.4 + phase)) % W, int(y + t * speed * 0.7) % H, 2, 1))
 
-    # ------------------------------------------------------ 3: the king's hall
+    # ------------------------------------------------------ 4: the king's hall
     def _hall_walls(self) -> pygame.Surface:
         hall = pygame.Surface((W, H))
         for row in range(H):
@@ -365,10 +471,7 @@ class Ending:
             hall.fill((120, 104, 98), (x - 3, 124, 20, 7))
             hall.fill((158, 38, 44), (x + 3, 26, 8, 40))
             hall.fill((236, 196, 92), (x + 3, 26, 8, 2))
-            for row in range(7):                # a diamond, for the amulet's stone
-                half = 3 - abs(row - 3)
-                hall.fill((236, 196, 92), (x + 7 - half, 40 + row, half * 2 + 1, 1))
-            hall.fill((150, 226, 150), (x + 6, 43, 3, 1))
+            hall.blit(_roundel(8), (x + 3, 42))
             for tip in range(4):
                 hall.fill((158, 38, 44), (x + 3 + tip, 66 + tip, 8 - tip * 2, 1))
         for row in range(128, H):               # polished floor, red carpet
@@ -391,6 +494,7 @@ class Ending:
         for x in (261, 275, 289):
             pygame.draw.circle(hall, (250, 214, 110), (x + 1, 80), 4)
         hall.fill((174, 128, 48), (258, 122, 38, 5))
+        hall.blit(_roundel(15), (270, 92))      # above the king's head
         return hall
 
     def _hall(self, canvas, t: float) -> None:
@@ -401,6 +505,7 @@ class Ending:
             shaft = self._sheet(f"beam{index}-{beam}", lambda p=points, b=beam: self._beam(p, b))
             canvas.blit(shaft, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
         joy = t > 9.4
+        self._rays(canvas, 247, 94, t, 230, 1.2 * _part(t, 8.2, 0.8))    # over the king's hand
         for index, look in enumerate(self._court):              # the court behind
             person(canvas, look, 14 + index * 31, 146 + index % 2 * 2,
                    ("cheer" if index % 2 else "clap") if joy else "stand", t + index * 0.31, scale=2)
@@ -425,8 +530,8 @@ class Ending:
             spot = (start[0] + (hands[0] - start[0]) * give,
                     start[1] + (hands[1] - start[1]) * give - 16 * math.sin(math.pi * give))
         flash = max(0.0, 1.0 - abs(t - 9.2) / 1.1)
-        self._light(canvas, *spot, 130, (150, 255, 170), 0.65 * flash)
-        self._amulet(canvas, *spot, 18, t, 0.7 + 0.5 * rises)
+        self._light(canvas, *spot, 130, (255, 244, 214), 0.5 * flash)
+        self._amulet(canvas, *spot, 19, t, 0.7 + 0.5 * rises)
         if joy:
             self._petals(canvas, t, 70)
 
@@ -436,7 +541,7 @@ class Ending:
         pygame.draw.polygon(shaft, (strength * 2, int(strength * 1.7), strength), points)
         return shaft
 
-    # ------------------------------------------------------ 4: the whole town
+    # ------------------------------------------------------ 5: the whole town
     @staticmethod
     def _roll_crowd(rng) -> list[tuple]:
         people = []
@@ -532,12 +637,13 @@ class Ending:
                 canvas.fill((255, 236, 150) if row < 2 else (255, 170, 60) if row < 5 else (222, 84, 38),
                             (int(x + 1 + sway) - wide // 2, 117 - row, wide, 1))
         self._light(canvas, 160, 104, 70, (255, 190, 110), 0.38)
+        self._rays(canvas, 156, 101, now, 78, 1.0)
         person(canvas, GUARD, 124, 134, "stand", now)
         person(canvas, GUARD, 196, 134, "stand", now, flip=True)
         person(canvas, QUEEN, 180, 134, "wave", now, rate=4.0, flip=True)
         person(canvas, KING, 166, 134, "raise", now, flip=True)
         person(canvas, self.hero, 146, 134, "cheer", now, rate=5.0)
-        self._amulet(canvas, 156, 101 + math.sin(now * 1.6), 14, now, 1.1)
+        self._amulet(canvas, 156, 101 + math.sin(now * 1.6), 17, now, 1.1)
         for foot, x, look, pose, phase, flip in self._crowd:
             hop = 2 * abs(math.sin(now * 4.4 + phase)) if pose == "cheer" else 0
             person(canvas, look, x, foot - hop, pose, now + phase, flip=flip)
@@ -567,7 +673,8 @@ class Ending:
             shot, u = int(local), local % 1.0
             rng = random.Random(shot * 11 + lane)
             x, top = rng.randrange(14, W - 14), rng.randrange(14, 58)
-            color = _FIREWORK[rng.randrange(len(_FIREWORK))]
+            color = _mix(STONES[(shot + lane) % 4], (255, 255, 255), 0.15) if lane % 2 else \
+                _FIREWORK[rng.randrange(len(_FIREWORK))]
             if u < 0.28:
                 y = int(120 - (120 - top) * (u / 0.28) ** 0.7)
                 canvas.fill((255, 224, 160), (x, y, 1, 3))

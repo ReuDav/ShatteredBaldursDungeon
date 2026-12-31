@@ -20,7 +20,7 @@ from collections import deque
 from itertools import count, islice, repeat
 import operator
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from types import SimpleNamespace
 
@@ -40,7 +40,7 @@ from game.core.world import (
     STAIRS, STATUE, WALL, WATER,
 )
 from game.data.items import (enchantment_of, visible_enchantment, find_item, item_display_color,
-                             item_visual, split_upgrade, weapon_category)
+                             item_visual, split_upgrade, weapon_category, weapon_look, worn_key)
 from game.render3d.camera import NEAR, Camera3D
 from game.render3d.decor_placement import (
     place_boss_room_decor, place_region_decors, place_regional_signs,
@@ -50,13 +50,15 @@ from game.render3d.geometry import (
     Color, Face, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
 )
 from game.render3d.chest_models import chest_model, facing_camera
+from game.render3d import gpu_painter
+from game.render3d.load_guard import LoadGuard
 from game.render3d.scenery_speed import OPEN_MODELS
 from game.render3d.enemy_lod import LOD_FAR_PX, LOD_NEAR_PX, LOD_SKIP_PX, select_enemy_mesh
 from game.render3d import mob_fx, mob_moves
 from game.render3d.mob_models import MOB_BUILDERS
 from game.render3d.mob_rig import added, blend
 from game.render3d.models import (
-    build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
+    build_dressed_in_hand, build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
 from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, hero_anim
@@ -167,6 +169,8 @@ except Exception:  # pragma: no cover
 # stands on it, so it is painted first, then the shadows, then all the rest.
 # These only shift the sort key; fog and light keep the true depth.
 GROUND_RANK = 500.0
+#: Thin things lying on the stones (soot, glowing cracks) come right after them.
+COVER_RANK, COVER_Z = 350.0, 0.02
 SHADOW_RANK = 250.0
 GROUND_MAX_Z = 0.03
 
@@ -492,6 +496,8 @@ _BLURRED = frozenset(("bookshelf", "door", "door_open"))
 DARKNESS = 0.80
 MEMORY_LIGHT = 1.7
 FLAME_BEAT = 0.125      # seconds between two pictures of a burning shelf
+#: Burning shelves rebuilt in one frame.
+FLAMES_AT_ONCE = 3
 WELL_STEPS = 40                      # see scenery.WELL_STEPS
 _LIGHT_TINT = (1.02, 0.99, 0.92)     # warm torchlight
 # The finest dressing (ore veins, stalactites, embers, grates, runes) fades
@@ -653,7 +659,7 @@ def _ground_item(key: str, player) -> tuple:
     except KeyError:
         color = (220, 180, 90)
     sprite = item_visual(key, player)
-    return _mesh_arrays(build_model(sprite, color)), sprite in OPEN_MODELS
+    return _mesh_arrays(build_model(sprite, color)), sprite.partition("@")[0] in OPEN_MODELS
 
 
 #: What the death scene borrows from this module.
@@ -1150,6 +1156,13 @@ class Renderer3D:
         # It stays at 1.0 until a frame is genuinely fill-rate bound; the
         # adaptive decor distance below is what protects the cave halls.
         self.render_scale = 1.0
+        self.load = LoadGuard()
+        self.gpu: gpu_painter.GpuPainter | None = None      # the running game sets it
+        self._card_frame, self._solids = False, []
+        self._hero_batch: list | None = None
+        self._props_kept: tuple | None = None
+        self._override_checks = 0
+        self.heavy, self._usual_time = False, 0.02      # was this frame slower than most?
         self._low_surface = pygame.Surface((int(VIEW_W * self.render_scale),
                                            int(VIEW_H * self.render_scale)))
         self._halo_canvas = pygame.Surface((int(VIEW_W * self.render_scale),
@@ -1182,6 +1195,10 @@ class Renderer3D:
 
     def _refresh_overrides(self) -> bool:
         """Drop cached meshes and static geometry when the override file changes."""
+        if self.gpu is not None:                # a running game: twice a second will do
+            self._override_checks += 1
+            if self._override_checks % 30:
+                return False
         sig = overrides_signature()
         if sig == self._overrides_sig:
             return False
@@ -1290,14 +1307,15 @@ class Renderer3D:
     def _render_tiles_for(self, level, explored, active_tiles, hero_tile,
                           explored_sig, room_key) -> frozenset:
         """Active room + discovered tiles near the hero; nothing unexplored."""
-        key = (id(level), hero_tile, room_key, explored_sig)
+        reach = self.load.thrift.reach
+        key = (id(level), hero_tile, room_key, explored_sig, reach)
         if key == self._render_tiles_key:
             return self._render_tiles
         hx, hy = hero_tile
         tiles = set(active_tiles)
         for tile in explored:
             tx, ty = tile
-            if abs(tx - hx) <= 18 and abs(ty - hy) <= 18:
+            if abs(tx - hx) <= reach and abs(ty - hy) <= reach:
                 tiles.add(tile)
         self._render_tiles_key = key
         self._render_tiles = frozenset(tiles)
@@ -1523,10 +1541,9 @@ class Renderer3D:
             entry = self._np_tile_entry(tile, far=use_far, muted=not is_active)
             if entry is None:
                 continue
-            if not is_active:
-                memory.setdefault((tile[0] // 6, tile[1] // 6), []).append(entry)
-                continue
-            entries.append(entry)
+            # Lit tiles in small blocks, remembered ones in larger ones.
+            spot = (tile[0] // 6, tile[1] // 6) if not is_active else (tile[0] // 3, tile[1] // 3, use_far)
+            memory.setdefault(spot, []).append(entry)
         # Remembered tiles hardly ever change: they come in ready-made blocks,
         # so a step of the hero does not join a thousand small arrays again.
         for spot, parts in memory.items():
@@ -1729,7 +1746,8 @@ class Renderer3D:
         r = np.clip(colors[:, 0], 0, 255).astype(np.int32)
         g = np.clip(colors[:, 1], 0, 255).astype(np.int32)
         b = np.clip(colors[:, 2], 0, 255).astype(np.int32)
-        return (r * 65536 + g * 256 + b).tolist()
+        packed = r * 65536 + g * 256 + b
+        return packed if self._card_frame else packed.tolist()
 
     def _np_animate_colors(self, view, np_static, fog, now) -> None:
         """Re-tint only the animated static faces; the rest stay cached."""
@@ -1742,6 +1760,16 @@ class Renderer3D:
         colors = np_static["colors"]
         for pos, val in zip(anim_idx.tolist(), packed):
             colors[pos] = val
+
+    def _too_small(self, view, fi):
+        """Size up to which a face is left out, one by one (see ``load_guard``)."""
+        thrift, limit = self.load.thrift, None
+        if thrift.far_speck:
+            tx, ty = self._thrift_focus
+            centers = view["CEN"][fi]
+            away = np.hypot(centers[:, 0] - tx, centers[:, 1] - ty)
+            limit = thrift.speck + thrift.far_speck * np.maximum(away - 3.0, 0.0)
+        return np.where(view["MUTE"][fi], thrift.dark_speck, thrift.speck if limit is None else limit)
 
     def _np_project(self, view, fog, opened_doors, boss_stairs_hidden, now):
         """Project, cull, shade, fog and depth-sort all visible static faces."""
@@ -1803,7 +1831,7 @@ class Renderer3D:
                 & (max_y >= -margin) & (min_y <= sh + margin)
                 # A speck of a pixel or two cannot be told from its neighbours.
                 # Under the veil of memory that goes for small stones as well.
-                & ((max_x - min_x) + (max_y - min_y) > np.where(view["MUTE"][fi], 14, 2))]
+                & ((max_x - min_x) + (max_y - min_y) > self._too_small(view, fi))]
         if len(fi) == 0:
             return empty
         c0, c1, c2, c3 = view["I_cols4"]
@@ -1815,7 +1843,8 @@ class Renderer3D:
                 / view["L"][rows]
         # The undercoat (scenery_speed) goes first; its real depth sets its fog.
         rank = depth + np.where(fi >= view.get("UNDER", len(I)), 1000.0,
-                                np.where(view["GROUND"][fi], GROUND_RANK, 0.0))
+                                np.where(view["GROUND"][fi], np.where(
+                                    view["CEN"][fi, 2] > COVER_Z, COVER_RANK, GROUND_RANK), 0.0))
         by_rank = np.argsort(-rank, kind="stable")
         order = fi[by_rank]
         rank = rank[by_rank]
@@ -1888,12 +1917,55 @@ class Renderer3D:
         The static faces between two moving ones go to pygame in one run.
         A face without an outline is the translucent layer of a creature.
         """
+        card = self.gpu
+        if card is None or self.render_scale < 0.999:
+            self._paint_by_hand(surface, np_static, faces)
+            return
+        started, on_card = time.perf_counter(), card.wanted
+        if not (on_card and self._paint_on_card(card, surface, np_static, faces)):
+            on_card = False
+            if self._solids:
+                self._unpack_solids(faces)
+                faces.sort(key=_FIRST_ITEM, reverse=True)
+            self._paint_by_hand(surface, np_static, faces)
+        card.note(on_card, time.perf_counter() - started)
+
+    def _paint_on_card(self, card, surface, np_static, faces) -> bool:
+        """The same picture from the graphics card; False when it cannot."""
+        layer = next((i for i, face in enumerate(faces) if face[1] is None), None)
+        behind = faces if layer is None else faces[:layer]
+        if layer is None:
+            return card.paint(surface, surface.get_clip(), *gpu_painter.merge(np_static, faces, self._solids))
+        # What lies in front of a translucent layer is painted after it.
+        cut = int(np.searchsorted(-np_static["rank"], -faces[layer][0], side="right"))
+        front = {**np_static, "flat": tuple(axis[cut * 4:] for axis in np_static["flat"]),
+                 "colors": np_static["colors"][cut:], "rank": np_static["rank"][cut:], "pts": None, "quads": None,
+                 "long": {row - cut: line for row, line in np_static["long"].items() if row >= cut}}
+        back = {**np_static, "flat": tuple(axis[:cut * 4] for axis in np_static["flat"]),
+                "colors": np_static["colors"][:cut], "rank": np_static["rank"][:cut], "quads": None,
+                "long": {row: line for row, line in np_static["long"].items() if row < cut}}
+        if not card.paint(surface, surface.get_clip(), *gpu_painter.merge(back, behind)):
+            return False
+        surface.blit(faces[layer][2], (self._alpha_ox, self._alpha_oy))
+        self._paint_by_hand(surface, front, faces[layer + 1:])
+        return True
+
+    def _unpack_solids(self, faces) -> None:
+        """The meshes meant for the card as ordinary faces (three or four corners)."""
+        for depths, quads, paints in self._solids:
+            colors = zip((paints >> 16).tolist(), (paints >> 8 & 255).tolist(), (paints & 255).tolist())
+            faces.extend(zip(depths.tolist(), quads.astype(np.int32).tolist(), colors))
+        self._solids = []
+
+    def _paint_by_hand(self, surface, np_static, faces) -> None:
+        """pygame paints the faces one after the other on the processor."""
         polygon = pygame.draw.polygon
         outlines = np_static["pts"]
         if outlines is None:
             outlines = self._outline_stream(np_static)
         # Pulling this iterator paints: no Python code runs between two calls.
-        stream = map(polygon, repeat(surface), np_static["colors"], outlines)
+        colors = np_static["colors"]
+        stream = map(polygon, repeat(surface), colors if isinstance(colors, list) else colors.tolist(), outlines)
         done = 0
         if faces:
             cuts = np.searchsorted(-np_static["rank"],
@@ -2055,6 +2127,9 @@ class Renderer3D:
             self._sync_level_visuals(level)
 
         self._eye = None                # the camera has settled for this frame
+        # Meshes go to the card as arrays, never as lists of points.
+        self._card_frame = bool(self.gpu is not None and self.gpu.settled and self.render_scale >= 0.999
+                                and not self.spectator)
         surface = self._begin_3d_frame(surface)
         surface.set_clip(pygame.Rect(0, 0, surface.get_width(),
                                     surface.get_height()))
@@ -2081,6 +2156,9 @@ class Renderer3D:
         # colour, so the camera orbit position, target and zoom never force
         # a re-light.  The light values already include the zoom-scaled
         # torches and the hero light, so they capture target/zoom changes.
+        if self.load.level > 1:                 # the hero's own light moves in small steps
+            static_lights = [replace(light, x=round(light.x * 4) / 4, y=round(light.y * 4) / 4)
+                             for light in static_lights]
         light_sig = tuple(
             (round(light.x, 1), round(light.y, 1), round(light.z, 1),
              round(light.intensity, 1), round(light.radius, 1))
@@ -2212,6 +2290,10 @@ class Renderer3D:
             # native detail.  Large halls drop more than half their static
             # faces while the floor/wall colours stay identical.
             lod_beyond = 4
+        thrift = self.load.thrift
+        if thrift.carving is not None and not self.spectator:
+            lod_beyond = min(lod_beyond or 99, thrift.carving)
+        self._thrift_focus = (px, py)
         detail_limit = (5.2 if zoom < 0.35 else 6.5) * self._detail_scale
         scenery_limit = 8.0 + 3.5 * zoom
         focus_t = (int(px), int(py))
@@ -2228,6 +2310,7 @@ class Renderer3D:
             focus_t,
             tuple(sorted(opened_doors)),
             cutscene_override,
+            self.load.level,
         )
         use_np = np is not None and not self.spectator
         np_static = None
@@ -2239,7 +2322,8 @@ class Renderer3D:
                 target = self.camera.target
                 lod_focus = (int(round(target[0])), int(round(target[1])))
             view_key = (self._static_version, vis_sig, explored_sig, room_key,
-                        focus_t, lod_beyond, lod_focus, cutscene_override)
+                        focus_t, lod_beyond, lod_focus, cutscene_override,
+                        self.load.thrift.reach)
             view = self._np_prepare_view(visible_tiles, view_key, lod_focus,
                                          active_tiles=active_tiles,
                                          render_tiles=render_tiles,
@@ -2472,6 +2556,7 @@ class Renderer3D:
 
         self._frame_groups = []
         self._frame_alpha = False
+        self._solids = []
         self._add_shadows(faces, level, player, lights, fog)
         self._add_entities(faces, level, engine, player, lights, fog, hover)
         self._add_items(faces, level, player, lights, fog)
@@ -2493,7 +2578,7 @@ class Renderer3D:
         # per-vertex scan when no scene cache can be used this frame.
         has_clear = self._frame_alpha
         groups = []
-        if (np_static is not None and not refreshed and not has_clear
+        if (np_static is not None and not refreshed and not has_clear and not self._card_frame
                 and not (surface.get_flags() & pygame.SRCALPHA)):
             cache = self._scene_cache
             cache_ok = (cache is not None and cache["np_static"] is np_static
@@ -2503,6 +2588,10 @@ class Renderer3D:
             if cache_ok or proj_hit:
                 groups = self._frame_group_boxes(faces)
 
+        if self._solids and (has_clear or np_static is None):
+            self._unpack_solids(faces)
+        if np_static is not None and not self._card_frame and not isinstance(np_static["colors"], list):
+            np_static["colors"] = np_static["colors"].tolist()
         faces.sort(key=_FIRST_ITEM, reverse=True)
         polygon = pygame.draw.polygon
         # Faintly translucent creatures (the black Goo) carry RGBA faces.
@@ -2514,7 +2603,7 @@ class Renderer3D:
             s_colors = np_static["colors"]
             if not has_clear:
                 cached = False
-                if (not refreshed
+                if (not refreshed and not self._card_frame
                         and not (surface.get_flags() & pygame.SRCALPHA)):
                     size = surface.get_size()
                     cache = self._scene_cache
@@ -2675,6 +2764,9 @@ class Renderer3D:
             self._draw_hover(surface, hover, level)
         surface.set_clip(None)
         self._end_3d_frame(surface)
+        spent = time.perf_counter() - now
+        self.heavy = spent > 1.15 * self._usual_time
+        self._usual_time += 0.05 * (min(spent, 0.05) - self._usual_time)
 
     def _begin_3d_frame(self, target):
         """Render this frame into the low-resolution 3D surface."""
@@ -3310,6 +3402,7 @@ class Renderer3D:
         if calm == self._dynamic_calm and old is self._dynamic_quick_for \
                 and 0.0 <= self.time - self._flames_drawn < FLAME_BEAT:
             return
+        only_flames = calm == self._dynamic_calm and old is self._dynamic_quick_for
         self._dynamic_calm, self._flames_drawn = calm, self.time
         new = self._dynamic_states(level)
         self._dynamic_quick = quick
@@ -3318,6 +3411,18 @@ class Renderer3D:
             return
         changed = {tile for tile in old.keys() | new.keys()
                    if old.get(tile) != new.get(tile)}
+        if only_flames and len(changed) > FLAMES_AT_ONCE:
+            # A burning library: a few shelves per frame, those in sight first.
+            seen = getattr(level, "visible", ())
+            waiting = sorted(changed, key=lambda tile: (tile not in seen, tile))[FLAMES_AT_ONCE:]
+            for tile in waiting:
+                changed.discard(tile)
+                if tile in old:
+                    new[tile] = old[tile]
+                else:
+                    new.pop(tile, None)
+            if any(tile in seen for tile in waiting):
+                self._dynamic_quick, self._flames_drawn = None, -99.0      # go on in the next frame
         buckets = self._static_faces_by_tile
         dirty: set[tuple[int, int]] = set()
 
@@ -4570,7 +4675,11 @@ class Renderer3D:
                 continue
             self._append_entity(faces, entity, level, lights, fog,
                                 active=active, batch=batch[bool(active)])
-        # All creatures go through the numbers together.
+        # All creatures go through the numbers together, and a plain hero too.
+        self._hero_batch = batch[True] if self._card_frame else None
+        single: list = []
+        self._append_entity(single, player, level, lights, fog, active=True)
+        self._hero_batch = None
         pieces = batch[True] + batch[False]
         if pieces:
             start = len(faces)
@@ -4580,7 +4689,7 @@ class Renderer3D:
                 np.arange(sum(sizes)) < sum(sizes[:len(batch[True])]))
             self._note_groups(start, painted, sizes)
         start = len(faces)
-        self._append_entity(faces, player, level, lights, fog, active=True)
+        faces.extend(single)
         if len(faces) > start:
             self._frame_groups.append((start, len(faces)))
         start = len(faces)
@@ -4647,7 +4756,8 @@ class Renderer3D:
         # Specks change nothing in the picture: drop them before the lighting.
         across, down = screen.T[:, ids.T]
         large = np.flatnonzero(across.max(axis=0) - across.min(axis=0)
-                               + down.max(axis=0) - down.min(axis=0) > SPECK)
+                               + down.max(axis=0) - down.min(axis=0)
+                               > max(SPECK, self.load.thrift.speck - 1))
         if len(large) < len(shown):
             shown, ids = shown[large], ids[large]
             if not len(shown):
@@ -4692,6 +4802,12 @@ class Renderer3D:
             shade_of += (np.array(fog[:3]) - shade_of) * amount[:, None]
         if dark is not None:
             shade_of[dark] *= 1.0 - DARKNESS
+        if self._card_frame and finish is None and not alpha:
+            whole = np.maximum(shade_of, 0.0).astype(np.int64)
+            quads, owner = gpu_painter.fan_rows(screen, ids, counts)
+            self._solids.append((depth[owner], quads,
+                                 (whole[:, 0] << 16 | whole[:, 1] << 8 | whole[:, 2])[owner]))
+            return shown
         painted = map(tuple, np.maximum(shade_of, 0.0).astype(np.int32).tolist())
         if finish is not None:
             painted = [finish(face, color, center) for face, color, center
@@ -4980,9 +5096,9 @@ class Renderer3D:
             return
         parts = build_player_parts(player.sprite, player.color,
                                    getattr(player, "accent_color", None),
-                                   getattr(player, "armor_key", None),
-                                   getattr(player, "active_shield_key", None),
-                                   getattr(player, "helm_key", None))
+                                   worn_key(getattr(player, "armor_key", None), player),
+                                   worn_key(getattr(player, "active_shield_key", None), player),
+                                   worn_key(getattr(player, "helm_key", None), player))
         weapon_key = getattr(player, "weapon_key", "sword")
         weapon_color = getattr(getattr(player, "weapon", None), "color", (210, 205, 185))
         if self._engine is not None:
@@ -4990,7 +5106,7 @@ class Renderer3D:
         weapon = None
         if weapon_key:
             try:
-                weapon = build_weapon_in_hand(weapon_key, weapon_color)
+                weapon = build_dressed_in_hand(weapon_key, weapon_look(weapon_key, player), weapon_color)
             except Exception:  # pragma: no cover - a bad item must never blank the hero
                 weapon = build_weapon_in_hand("sword", (210, 205, 185))
         two_hand_sep = (two_handed_grip_delta(weapon_key)
@@ -5317,6 +5433,9 @@ class Renderer3D:
                 part = owner[face]
                 return color if part is None else part(face, color, center)
 
+        if self._hero_batch is not None and finish_face is None and not ghost and visible is True:
+            self._hero_batch.extend(pieces)
+            return
         self._add_solid(faces, *_join_pieces(pieces), lights, fog, visible,
                         finish_face, ghost)
 
@@ -5385,10 +5504,12 @@ class Renderer3D:
                 place = (item.x / TILE, item.y / TILE, 0.16)
                 shine = 0.6
                 if item.key == amulet.KEY:          # it floats over its pedestal, front to us
-                    turned = np.array((-1.7, -1.7, 1.7))
-                    verts, centers, normals = verts * turned, centers * turned, normals * (-1, -1, 1)
-                    place, shine = (*place[:2], 0.86), 0.12
-                if sprite in OPEN_MODELS:
+                    # Mirrored, not turned: world y grows towards the viewer.
+                    turned = np.array((1.7, -1.7, 1.7))
+                    verts, centers, normals = verts * turned, centers * turned, normals * (1, -1, 1)
+                    place, shine = (*place[:2], 0.86), 0.0
+                    colors = colors * 0.62          # the candles stand very close
+                if sprite.partition("@")[0] in OPEN_MODELS:
                     # Seen from both sides: every face twice, once per side.
                     corners = np.concatenate((corners, corners))
                     counts, colors, glow, centers = (np.concatenate((part, part)) for part in (
@@ -5468,6 +5589,7 @@ class Renderer3D:
 
     def _add_props(self, faces, level, player, lights, fog) -> None:
         px, py = player.x / TILE, player.y / TILE
+        pieces: list[tuple] = []
 
         def append(owner, mesh, ox, oy, scale, tile, glow=0.0, lod="chest",
                    z_offset=0.0):
@@ -5481,24 +5603,8 @@ class Renderer3D:
             if lod and not active:
                 base = mesh.faces[0].color if mesh.faces else (120, 90, 60)
                 mesh = _lod_mesh(lod, base)
-            world = [(ox + vx * scale, oy + vy * scale, vz * scale + z_offset)
-                     for vx, vy, vz in mesh.vertices]
-            face_data = _mesh_face_data(mesh)
-            start = len(faces)
-            for face_index, face in enumerate(mesh.faces):
-                verts = tuple(world[i] for i in face.indices)
-                normal, local_center = face_data[face_index]
-                center = (ox + local_center[0] * scale, oy + local_center[1] * scale,
-                          local_center[2] * scale + z_offset)
-                projected = self.camera.project_face(verts)
-                if projected is None:
-                    continue
-                points, depth = projected
-                color = self._shade_dynamic(owner, face_index, face.color, normal,
-                                            center, lights, fog, active, glow, depth)
-                faces.append((depth, points, color))
-            if len(faces) > start:
-                self._frame_groups.append((start, len(faces)))
+            if mesh.faces:
+                pieces.append((mesh, ox, oy, z_offset, scale, glow, bool(active)))
 
         for chest in level.chests:
             if getattr(chest, "consumed", False):
@@ -5588,6 +5694,22 @@ class Renderer3D:
                                    item_display_color(stock_key, player))
                 append(entry, mesh, sx, sy, 0.85, tile, glow=0.22, lod="pile",
                        z_offset=0.70)
+        if pieces:
+            # They stand still: the joined arrays serve until one of them changes.
+            if self._props_kept is None or self._props_kept[0] != pieces:
+                placed, seen = [], []
+                for mesh, ox, oy, z_offset, scale, glow, active in pieces:
+                    verts, corners, counts, normals, centers, colors, own = _mesh_arrays(mesh)
+                    place = np.array((ox, oy, z_offset))
+                    placed.append((verts * scale + place, normals, centers * scale + place, corners,
+                                   counts, colors, np.full(len(own), glow)))
+                    seen.append(np.full(len(own), active))
+                self._props_kept = (pieces, _join_pieces(placed), np.concatenate(seen),
+                                    [len(piece[3]) for piece in placed])
+            _same, joined, seen, sizes = self._props_kept
+            start = len(faces)
+            painted = self._add_solid(faces, *joined, lights, fog, seen)
+            self._note_groups(start, painted, sizes)
 
     def _add_gates(self, faces, level, player, lights, fog) -> None:
         """Draw DM-300's sealing gates sliding smoothly into the ground.
@@ -6863,7 +6985,9 @@ class Renderer3D:
             cache = {}
             self._thrown_mesh_cache = cache
         model_key = projectile.model_key or projectile.ammo_key
-        key = (model_key, tuple(projectile.color))
+        thrower = getattr(self._engine, "player", None) if getattr(projectile, "team", "") == "player" else None
+        look = weapon_look(projectile.model_key, thrower) if projectile.model_key else 0
+        key = (f"{model_key}@{look}" if look else model_key, tuple(projectile.color))
         entry = cache.get(key)
         if entry is None:
             try:
@@ -6871,7 +6995,7 @@ class Renderer3D:
                     from game.data.items import find_item, item_visual
                     color = getattr(find_item(projectile.model_key), "color",
                                     projectile.color)
-                    mesh = build_model(item_visual(projectile.model_key), color)
+                    mesh = build_model(item_visual(projectile.model_key, thrower), color)
                 else:
                     # Ammunition names its own mesh directly (item_dart,
                     # item_sling_stone) and is never an inventory item.

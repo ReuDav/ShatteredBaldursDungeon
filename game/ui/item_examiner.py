@@ -16,10 +16,13 @@ from game.core.dice_and_rules import ability_mod
 from game.data.item_lore import (class_restriction_text, item_description,
                                  unknown_potion_description)
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS, WEAPONS,
-                             curse_level, damage_range_text, dice_range,
+                             curse_level, strength_needed, weapon_damage_text,
                              armor_value_known, gear_fully_identified, visible_enchantment, is_helm,
                              is_potion, is_scroll, item_display_color,
                              item_display_name, split_upgrade, thrown_durability)
+from game.core import jewels
+from game.data.jewelry import is_jewel
+from game.data.strength import weak_grip_text
 from game.data.plants import is_seed
 from game.data.wands import is_wand, recharge_time, wand_lines
 from game.ui import theme as T
@@ -66,14 +69,14 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         else:
             thac0 = 20 - hit
             strength = 10
-        low, high = dice_range(entry.dice, upgrade, curse)
         stats.append(f"THAC0: {thac0} (alacsonyabb a jobb)")
-        stats.append(f"{damage_range_text(entry.dice, upgrade, curse=curse)}")
+        stats.append(f"{weapon_damage_text(entry, upgrade, curse)}")
         stats.append(f"Támadás bónusz: {hit:+d} · hatótáv: {entry.reach:.1f} csempe")
-        req = int(getattr(entry, "str_req", 0))
+        stats.append(f"Támadási sebesség: {1.0 / entry.cooldown:.1f} ütés/mp".replace(".", ","))
+        req = strength_needed(key if full else base)
         if req:
             gap = max(0, req - int(strength))
-            extra = f" (hiányzó erőpontonként -3 találat)" if gap else ""
+            extra = f" - hiányzik {gap}: {weak_grip_text(gap)}" if gap else ""
             stats.append(f"Erőszint-követelmény (STR): {req}{extra}")
         else:
             stats.append("Erőszint-követelmény (STR): nincs")
@@ -117,6 +120,11 @@ def examine_details(game, kind: str | None, key: str) -> dict:
         entry = CONSUMABLES.get(base) or KEYS.get(base)
         count = player.item_count(key) if player is not None else 0
         stats.append(f"Készlet: {count}")
+        if is_jewel(key):
+            stats.append(f"Hatás: {jewels.effect_text(key, player)}")
+            if player is not None and not gear_fully_identified(key, player):
+                notes.append("Felvéve kiderül, hogy átkozott-e; a pontos hatás séta közben vagy "
+                             "azonosítástól. Az átkozott gyűrű nem ereszti az ujjadat.")
         if is_wand(key):
             stats += wand_lines(key)
             left = (player.wand_charge.get(key, 0.0) if player is not None else 0.0)

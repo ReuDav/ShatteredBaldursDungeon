@@ -248,7 +248,7 @@ class TestWhipUiAndStats(unittest.TestCase):
         self.assertEqual((weapon.dice.count, weapon.dice.sides, weapon.dice.bonus),
                          (1, 6, 2))
         self.assertEqual(weapon.hit_bonus, 1)
-        self.assertEqual(weapon.str_req, 0)
+        self.assertEqual(weapon.str_req, 12)
         self.assertFalse(weapon.ranged)
         self.assertEqual(dice_range(weapon.dice, 0), (3, 8))
         self.assertEqual(dice_range(weapon.dice, 2), (5, 10))

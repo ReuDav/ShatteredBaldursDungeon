@@ -91,11 +91,12 @@ class TestGameLoop(unittest.TestCase):
         game.update(0.02)
         self.assertEqual(game.floor, 6)
 
-    def test_weapon_swap(self):
+    def test_no_key_swaps_the_weapon(self):
+        """One careless key could put a cursed blade into the hand."""
         game = self.game
         first = game.player.weapon_key
         game._on_key(pygame.K_q)
-        self.assertNotEqual(game.player.weapon_key, first)
+        self.assertEqual(game.player.weapon_key, first)
 
 
 if __name__ == "__main__":

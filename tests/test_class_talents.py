@@ -899,10 +899,7 @@ class TestVadorAndMesterlovesz(unittest.TestCase):
         for key in ("greatsword", "quarterstaff", "dart", "wand"):
             hero.add_item(key)
             self.assertEqual(hero.equip(key), "", key)
-        hero.weapon_key = "sword"
-        for _ in range(12):
-            hero.swap_weapon()
-            self.assertTrue(K.sniper_allows(hero.weapon_key), hero.weapon_key)
+        self.assertTrue(K.sniper_allows(hero.weapon_key), hero.weapon_key)
         self.assertFalse(engine.throw_weapon("dart", (hero.x + 90, hero.y)))
 
     def test_choosing_the_sniper_puts_a_greatsword_away(self):
@@ -925,6 +922,7 @@ class TestVadorAndMesterlovesz(unittest.TestCase):
         for weapon, share in (("shortbow", 2 / 3), ("sling", 1.5), ("crossbow", None)):
             floor, hero, engine = hero_of("koborlo", "mesterlovesz")
             steady(engine)
+            hero.stats["STR"] = 14              # what the crossbow asks for
             hero.add_item(weapon)
             hero.weapon_key = weapon
             target = foe(floor, hero, 4.0, flat_dr=50)      # shots ignore armour

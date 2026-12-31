@@ -14,8 +14,9 @@ import math
 import pygame
 
 from game.render3d.geometry import Color, Mesh, mix, shade
-from game.render3d.models import (build_model, build_player_geared,
-                                  build_weapon_in_hand)
+from game.data.items import weapon_look, worn_key
+from game.render3d.models import (build_dressed_in_hand, build_model,
+                                  build_player_geared)
 
 YAW = math.radians(38.0)
 PITCH = math.radians(26.0)
@@ -23,6 +24,8 @@ LIGHT = (0.38, -0.52, 0.76)
 # Model height the preview box can show at most, in model units.  Only used
 # when a caller asks for relative sizes.
 PREVIEW_SPAN = 1.05
+#: How much farther a face turned away counts when the faces are sorted.
+AWAY_BIAS = 0.04
 
 
 # The HUD asks for the same spinning item icons every frame.  A rendered icon
@@ -78,6 +81,15 @@ def draw_item_preview(surface, rect: pygame.Rect, sprite: str,
         return rect
     surface.blit(cached, rect.topleft)
     return rect
+
+
+#: Round shields are modelled looking along X, everything else along Y.
+_SIDEWAYS = frozenset(("buckler", "round_shield", "epic_shield"))
+
+
+def face_pose(stem: str, turn: float = 0.22) -> float:
+    """The angle that shows the front of armour or a shield, turned a little."""
+    return turn - YAW + (math.pi / 2 if stem in _SIDEWAYS else 0.0)
 
 
 def _render_item_preview(surface, rect: pygame.Rect, mesh,
@@ -147,10 +159,10 @@ def _render_item_preview(surface, rect: pygame.Rect, mesh,
             factor += face.glow * 0.5
         depth = sum(v[2] for v in verts) / len(verts)
         # Two-sided parts (hoods, ears, rags) put a back face exactly on top
-        # of its front face; draw the one turned away first so it never
-        # covers its twin.  Real depth differences dwarf this tiny bias.
+        # of its front face, and thin boards nearly so; draw the one turned
+        # away well before, so it never covers what stands in front of it.
         if nz > 0.0:
-            depth += 1e-4
+            depth += AWAY_BIAS
         points = [to_screen(v) for v in verts]
         faces.append((depth, face.color, factor, points))
 
@@ -207,7 +219,8 @@ def avatar_mesh(sprite: str, color: Color, accent: Color | None,
         mesh.add(build_model(sprite, color, accent))
     if weapon_key:
         try:
-            weapon = build_weapon_in_hand(weapon_key, weapon_color)
+            plain, _, look = weapon_key.partition("@")
+            weapon = build_dressed_in_hand(plain, int(look or 0), weapon_color)
             # The hero's right hand sits at +X; the weapon mesh is already in
             # grip space, so one small offset puts it into the palm.
             mesh.add(weapon, offset=(0.32, -0.03, 0.53))
@@ -224,19 +237,19 @@ def _character_surface(width: int, height: int, sprite: str, color: Color,
                        accent: Color | None, weapon_key: str | None,
                        weapon_color: Color, armor_key: str | None,
                        shield_key: str | None, helm_key: str | None,
-                       yaw: float) -> pygame.Surface | None:
+                       yaw: float, close: bool = False) -> pygame.Surface | None:
     mesh = avatar_mesh(sprite, color, accent, weapon_key, weapon_color,
                        armor_key, shield_key, helm_key)
     if not mesh.vertices or not mesh.faces:
         return None
     surface = pygame.Surface((width, height), pygame.SRCALPHA)
     _render_character_preview(surface, pygame.Rect(0, 0, width, height),
-                              mesh, yaw)
+                              mesh, yaw, close)
     return surface
 
 
 def draw_character_preview(surface, rect: pygame.Rect, player,
-                           yaw: float = 0.0) -> pygame.Rect:
+                           yaw: float = 0.0, close: bool = False) -> pygame.Rect:
     """Draw the live, rotatable hero model inside ``rect``.
 
     The cache key includes every equipped slot, so equipping, swapping or
@@ -252,6 +265,9 @@ def draw_character_preview(surface, rect: pygame.Rect, player,
     accent_raw = getattr(player, "accent_color", None)
     accent = tuple(accent_raw) if accent_raw is not None else None
     weapon_key = getattr(player, "weapon_key", None) or None
+    look = weapon_look(weapon_key, player)
+    if look:                    # part of the cache key as well
+        weapon_key = f"{weapon_key}@{look}"
     weapon = getattr(player, "weapon", None)
     weapon_color = getattr(weapon, "color", (210, 205, 185))
     if not isinstance(weapon_color, (tuple, list)):
@@ -261,18 +277,50 @@ def draw_character_preview(surface, rect: pygame.Rect, player,
         shield_key = player.active_shield_key
     except Exception:
         shield_key = getattr(player, "shield_key", None)
-    armor_key = getattr(player, "armor_key", None) or None
-    helm_key = getattr(player, "helm_key", None) or None
+    shield_key = worn_key(shield_key, player)
+    armor_key = worn_key(getattr(player, "armor_key", None) or None, player)
+    helm_key = worn_key(getattr(player, "helm_key", None) or None, player)
     cached = _character_surface(
         rect.width, rect.height, sprite, color, accent, weapon_key,
-        weapon_color, armor_key, shield_key, helm_key, yaw)
+        weapon_color, armor_key, shield_key, helm_key, yaw, close)
     if cached is not None:
         surface.blit(cached, rect.topleft)
     return rect
 
 
+_SEAMS: dict[int, tuple] = {}
+
+
+def _seams(mesh: Mesh) -> dict[int, set[int]]:
+    """Edges inside one smooth plate: ``id(face)`` -> the sides without an outline."""
+    sides: dict[tuple, list] = {}
+    out: dict[int, set[int]] = {}
+    for face in mesh.faces:
+        if len(face.indices) < 3:
+            continue
+        p = [mesh.vertices[i] for i in face.indices]
+        a, b = [p[1][k] - p[0][k] for k in range(3)], [p[2][k] - p[0][k] for k in range(3)]
+        n = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+        size = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
+        n = (n[0] / size, n[1] / size, n[2] / size)
+        spots = [tuple(round(c * 2000) for c in q) for q in p]
+        for i, spot in enumerate(spots):
+            edge = tuple(sorted((spot, spots[(i + 1) % len(spots)])))
+            sides.setdefault(edge, []).append((face, i, n))
+        if size < 0.0005:                   # gems and fine lines would drown in ink
+            out[id(face)] = set(range(len(p)))
+    for near in sides.values():
+        if len(near) != 2:
+            continue
+        (one, i, n), (two, j, m) = near
+        if sum(x * y for x, y in zip(n, m)) > 0.97 and sum(abs(x - y) for x, y in zip(one.color, two.color)) < 40:
+            out.setdefault(id(one), set()).add(i)
+            out.setdefault(id(two), set()).add(j)
+    return out
+
+
 def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
-                              yaw: float) -> None:
+                              yaw: float, close: bool = False) -> None:
     """Fixed-scale orthographic showcase so dragging never zooms the hero."""
     ca, sa = math.cos(yaw), math.sin(yaw)
     pitch = math.radians(16.0)
@@ -286,7 +334,7 @@ def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
     # centred around mid-height 0.62 so the pedestal never reaches the slots.
     mid_z = 0.62
     scale = min((rect.height - 16.0) / (1.45 * cp),
-                (rect.width - 16.0) / 1.70)
+                (rect.width - 16.0) / (1.10 if close else 1.70))
     scale = max(4.0, scale)
 
     def to_screen(point) -> tuple[int, int]:
@@ -306,6 +354,12 @@ def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
                         (rect.centerx - shadow_w // 2, floor_y - 3,
                          shadow_w, 7), 1)
 
+    known = _SEAMS.get(id(mesh))
+    if known is None:
+        if len(_SEAMS) > 32:
+            _SEAMS.clear()
+        known = _SEAMS[id(mesh)] = (mesh, _seams(mesh))      # the mesh stays alive with its id
+    seams = known[1]
     faces = []
     for face in mesh.faces:
         if len(face.indices) < 3:
@@ -327,12 +381,14 @@ def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
             factor += face.glow * 0.45
         depth = sum(v[2] for v in verts) / len(verts)
         if nz > 0.0:
-            depth += 1e-4
+            depth += AWAY_BIAS
         points = [to_screen(v) for v in verts]
-        faces.append((depth, face.color, factor, points))
+        faces.append((depth, face.color, factor, points, seams.get(id(face), ())))
     faces.sort(key=lambda item: item[0], reverse=True)
     outline = (14, 12, 10)
-    for _depth, base_color, factor, points in faces:
+    for _depth, base_color, factor, points, hidden in faces:
         rendered = shade(base_color, min(1.65, factor))
         pygame.draw.polygon(surface, rendered, points)
-        pygame.draw.polygon(surface, outline, points, 1)
+        for i, point in enumerate(points):
+            if i not in hidden:
+                pygame.draw.line(surface, outline, point, points[(i + 1) % len(points)])

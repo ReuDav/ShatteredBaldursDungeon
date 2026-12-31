@@ -410,7 +410,7 @@ def _back(mesh: Mesh, kind: str, accent, back: float, cape: bool,
 def torso(models, kind: str, color, accent, armor_key) -> Mesh:
     mesh = Mesh()
     builder = models._armor_builder(armor_key)
-    stem = models.split_upgrade(armor_key or "")[0]
+    stem, look = models.worn_stem(armor_key)
     coat = stem == "robes"
     if not coat:
         # A long coat hides whatever would hang at the hips.
@@ -419,7 +419,7 @@ def torso(models, kind: str, color, accent, armor_key) -> Mesh:
         _tunic(mesh, kind, color, accent)
         _back(mesh, kind, accent, 0.146, True)
     else:
-        if coat and kind == "varazslo":
+        if coat and kind == "varazslo" and not look:
             # She wears the travelling coat in her own colours.
             mesh.add(_robes(shade(accent, 1.06), shade(accent, 0.72),
                             (44, 38, 74), hood=False))
@@ -463,7 +463,7 @@ def install(models) -> None:
         accent = accent or fallback
         armored = models._armor_builder(armor_key) is not None
         skull = head(kind, bool(helm_key), armored,
-                     models.split_upgrade(helm_key or "")[0] in CLOSED)
+                     models.worn_stem(helm_key)[0] in CLOSED)
         helm = models._helm_builder(helm_key)
         if helm is not None:
             skull.add(helm(), offset=(0.0, 0.0, 0.90))

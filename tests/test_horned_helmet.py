@@ -58,6 +58,7 @@ class TestHornedHelmetItem(unittest.TestCase):
             if key == "harcos":
                 self.assertIsNone(cls.shield, key)
         # The deer helmet is still ordinary loot the hero can wear.
+        warrior.stats["STR"] = 12
         warrior.add_item(HELM, 1)
         self.assertEqual(warrior.equip(HELM), HELM)
         self.assertEqual(warrior.helm_key, HELM)
@@ -65,6 +66,7 @@ class TestHornedHelmetItem(unittest.TestCase):
 
     def test_other_classes_can_equip_it_without_losing_body_armour(self):
         mage = Player(0, 0, "varazslo")
+        mage.stats["STR"] = 12
         mage.add_item(HELM)
         before_armor = mage.armor_key
         self.assertEqual(mage.equip(HELM), HELM)
@@ -75,6 +77,7 @@ class TestHornedHelmetItem(unittest.TestCase):
     def test_upgraded_helmet_scales_and_stays_equipped(self):
         warrior = Player(0, 0, "harcos")
         key = upgraded_key(HELM, 2)
+        warrior.stats["STR"] = 11               # an improved one asks for one less
         warrior.add_item(key)
         self.assertEqual(warrior.equip(key), key)
         self.assertEqual(warrior.helm_key, key)

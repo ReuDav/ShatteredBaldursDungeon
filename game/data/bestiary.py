@@ -6,6 +6,7 @@ slightly with depth so a floor-4 goblin is nastier than a floor-1 one.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 from game.core.dice_and_rules import Dice
@@ -404,6 +405,15 @@ def maybe_rare_variant(monster: Monster, rng, chance: float = 0.02) -> Monster:
     return monster
 
 
+def depth_aim(floor: int) -> int:
+    """Points of THAC0 a creature gains with depth.
+
+    Heroes find ever better armour, so the deep ones must aim better, or the
+    best suit would make its wearer untouchable.
+    """
+    return int(1.6 * math.sqrt(max(0, int(floor) - 1)) + 0.5)
+
+
 def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = False) -> Monster:
     template = TEMPLATES[key]
     # Depth and elite power scaling share one multiplier.
@@ -432,7 +442,7 @@ def make_monster(key: str, x: float, y: float, floor: int = 1, *, elite: bool = 
         team="enemy",
         max_hp=max(1, int(template.hp * power)),
         ac=template.ac - (1 if elite else 0),
-        thac0=template.thac0 - (1 if elite else 0),
+        thac0=max(1, template.thac0 - depth_aim(floor) - (1 if elite else 0)),
         speed=template.speed,
         radius=int(11 * template.scale) if template.scale != 1.0 else 11,
         color=color,
@@ -477,7 +487,7 @@ def make_mimic(x: float, y: float, floor: int = 1, rank: int = 0) -> Monster:
     mimic.max_hp = 40 + depth * 8
     mimic.hp = mimic.max_hp
     mimic.ac = max(1, 7 - depth // 9)
-    mimic.thac0 = max(6, 18 - depth // 4)
+    mimic.thac0 = max(6, 18 - depth_aim(depth))
     mimic.attack = replace(
         mimic.attack,
         dice=Dice(2, 6, 2 + depth // 5),

@@ -10,7 +10,7 @@ ground, in chests, in the save file and in the inventory tooltip.
 from __future__ import annotations
 
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from game.core.dice_and_rules import Dice
 from game.core.dew import (
@@ -18,6 +18,8 @@ from game.core.dew import (
     DEW_VIAL_KEY, DEW_VIAL_MAX, clamp_dew, dew_vial_sprite, dew_vial_stage,
 )
 from game.data import spd_parity as parity
+from game.data.jewelry import JEWELRY, RINGS
+from game.data.strength import eased, needed as strength_for
 from game.data.plants import PLANTS, SEED_KEYS, plant_of, seed_name
 from game.data.wands import (BASE_VALUE as WAND_VALUE, WAND_KEYS, WANDS, split_charge,
                              with_charge)
@@ -107,26 +109,26 @@ WEAPONS: dict[str, Weapon] = {
         hit_bonus=2, tier=1, description="Gyors, rövid pengéjű támadás. Sebzés: 2–5.",
     ),
     "poisoned_dagger": Weapon(
-        "poisoned_dagger", "Mérgezett tőr", Dice(1, 4, 2), windup=0.16, cooldown=0.55,
+        "poisoned_dagger", "Mérgezett tőr", Dice(1, 4, 1), windup=0.16, cooldown=0.62,
         reach=1.4, hit_bonus=2, damage_type="poison", status_key="poison",
         color=(150, 196, 118), tier=1,
-        description="Mérgezett penge – sebzés: 3–6, találatkor a méreg elleni mentődobás dönt. "
+        description="Mérgezett penge – sebzés: 2–5, találatkor a méreg elleni mentődobás dönt. "
                     "Több példány halmozódik a hátizsákban.",
     ),
     "rapier": Weapon(
-        "rapier", "Tőrkard", Dice(1, 6, 1), windup=0.18, cooldown=0.70, reach=1.9,
-        hit_bonus=2, str_req=10, color=(204, 208, 216), tier=1,
+        "rapier", "Tőrkard", Dice(1, 6, 1), windup=0.18, cooldown=0.75, reach=1.9,
+        hit_bonus=2, color=(204, 208, 216), tier=1,
         description="Karcsú, fürge szúrófegyver. Sebzés: 2–7, +2 találat, gyors cooldown.",
     ),
     "cudgel": Weapon(
-        "cudgel", "Bunkó", Dice(1, 6, 2), windup=0.38, cooldown=1.10, reach=1.6,
-        hit_bonus=0, str_req=9, color=(138, 104, 62), tier=1,
-        description="Vaskos fatuskó. Sebzés: 3–8, lassú, de megbízható.",
+        "cudgel", "Bunkó", Dice(1, 6, 3), windup=0.38, cooldown=1.10, reach=1.6,
+        hit_bonus=0, color=(138, 104, 62), tier=1,
+        description="Vaskos fatuskó. Sebzés: 4–9, lassú, de megbízható.",
     ),
     "club": Weapon(
-        "club", "Dorong", Dice(1, 6, 1), windup=0.36, cooldown=1.05, reach=1.7,
-        hit_bonus=0, str_req=9, color=(146, 112, 68), tier=1,
-        description="Egyszerű zúzófa, vasalt véggel. Sebzés: 2–7, olcsó és strapabíró.",
+        "club", "Dorong", Dice(1, 6, 2), windup=0.36, cooldown=0.95, reach=1.7,
+        hit_bonus=0, color=(146, 112, 68), tier=1,
+        description="Egyszerű zúzófa, vasalt véggel. Sebzés: 3–8, olcsó és strapabíró.",
     ),
     "mage_staff": Weapon(
         "mage_staff", "Máguspálca", Dice(1, 6, 2), windup=0.34, cooldown=0.95,
@@ -134,192 +136,189 @@ WEAPONS: dict[str, Weapon] = {
         description="Csillagvégű pálca – sebzés: 3–8 tűz, 2,0 csempe hatótáv.",
     ),
     "shortsword": Weapon(
-        "shortsword", "Rövidkard", Dice(1, 8), windup=0.26, cooldown=0.82, reach=1.8,
+        "shortsword", "Rövidkard", Dice(1, 8), windup=0.26, cooldown=0.76, reach=1.8,
         hit_bonus=1, color=(196, 200, 210), tier=1,
         description="Kiegyensúlyozott kard rövid pengével. Sebzés: 1–8, +1 találat.",
     ),
     "hand_axe": Weapon(
-        "hand_axe", "Kézicsatak", Dice(1, 8, 1), windup=0.34, cooldown=1.00, reach=1.6,
-        hit_bonus=0, str_req=10, color=(172, 168, 156), tier=1,
+        "hand_axe", "Kézicsatak", Dice(1, 8, 1), windup=0.34, cooldown=0.90, reach=1.6,
+        hit_bonus=0, color=(172, 168, 156), tier=1,
         description="Egykezes csatabárd. Sebzés: 2–9, széles csapás.",
     ),
     "spear": Weapon(
-        "spear", "Lándzsa", Dice(1, 10, 1), windup=0.32, cooldown=0.90, reach=2.55,
-        hit_bonus=1, str_req=11, color=(188, 172, 138), tier=2,
-        description="Hosszú nyelű szúrófegyver. Sebzés: 2–11, 2,55 csempe hatótáv. "
-                    "STR 11 alatt -3 találat / hiányzó erőpont.",
+        "spear", "Lándzsa", Dice(1, 10, 1), windup=0.32, cooldown=1.02, reach=2.55,
+        hit_bonus=1, color=(188, 172, 138), tier=2,
+        description="Hosszú nyelű szúrófegyver. Sebzés: 2–11, 2,55 csempe hatótáv. ",
     ),
     "knuckleduster": Weapon(
-        "knuckleduster", "Vasököl", Dice(1, 4, 1), windup=0.12, cooldown=0.42,
+        "knuckleduster", "Vasököl", Dice(1, 4, 1), windup=0.12, cooldown=0.52,
         reach=1.15, hit_bonus=2, color=(158, 156, 152), tier=1,
         description="Vasba öntött boxer – sebzés: 2–5, villámgyors, +2 találat. "
                     "Pajzs mellé is kényelmes.",
     ),
     # --- tier 2: prison ---------------------------------------------------
     "dirk": Weapon(
-        "dirk", "Tőrkés", Dice(1, 6, 2), windup=0.17, cooldown=0.52, reach=1.45,
+        "dirk", "Tőrkés", Dice(1, 6, 1), windup=0.17, cooldown=0.62, reach=1.45,
         hit_bonus=3, color=(178, 182, 190), tier=2,
-        description="Hosszú, keskeny tőr – sebzés: 3–8, +3 találat, villámgyors.",
+        description="Hosszú, keskeny tőr – sebzés: 2–7, +3 találat, villámgyors.",
     ),
     "quarterstaff": Weapon(
-        "quarterstaff", "Hosszúbot", Dice(1, 8, 1), windup=0.24, cooldown=0.78,
+        "quarterstaff", "Hosszúbot", Dice(1, 8, 2), windup=0.24, cooldown=0.80,
         reach=2.35, hit_bonus=1, color=(140, 106, 64), tier=2,
-        description="Kétkezes hosszúbot – sebzés: 2–9, nagy hatótáv, gyors forgatás.",
+        description="Kétkezes hosszúbot – sebzés: 3–10, nagy hatótáv, gyors forgatás.",
     ),
     "sword": Weapon(
-        "sword", "Kard", Dice(1, 8, 1), windup=0.30, cooldown=0.95, reach=1.85,
+        "sword", "Kard", Dice(1, 8, 3), windup=0.30, cooldown=0.94, reach=1.85,
         hit_bonus=1, color=(210, 205, 185), tier=3,
-        description="Kiegyensúlyozott kard. Sebzés: 2–9, 1,85 csempényi hatótáv.",
+        description="Kiegyensúlyozott kard. Sebzés: 4–11, 1,85 csempényi hatótáv.",
     ),
     "bastard_sword": Weapon(
-        "bastard_sword", "Fattyúkard", Dice(1, 10, 1), windup=0.34, cooldown=0.95,
-        reach=2.0, hit_bonus=1, str_req=12, color=(204, 206, 214), tier=3,
-        description="Hosszú markolatú, robusztus penge – sebzés: 2–11, egy vagy két "
+        "bastard_sword", "Fattyúkard", Dice(1, 10, 3), windup=0.34, cooldown=1.06,
+        reach=2.0, hit_bonus=1, color=(204, 206, 214), tier=3,
+        description="Hosszú markolatú, robusztus penge – sebzés: 4–13, egy vagy két "
                     "kézzel is forgatható.",
     ),
     "mace": Weapon(
-        "mace", "Buzogány", Dice(2, 4, 1), windup=0.40, cooldown=1.20, reach=1.85,
-        hit_bonus=0, str_req=11, color=(158, 158, 166), tier=3,
-        description="Lassú, de nagyot üt. Sebzés: 3–9.",
+        "mace", "Buzogány", Dice(2, 4, 4), windup=0.40, cooldown=1.10, reach=1.85,
+        hit_bonus=0, color=(158, 158, 166), tier=3,
+        description="Lassú, de nagyot üt. Sebzés: 6–12.",
     ),
     "morning_star": Weapon(
-        "morning_star", "Hajnalcsillag", Dice(2, 4, 2), windup=0.44, cooldown=1.22,
-        reach=1.9, hit_bonus=0, str_req=12, color=(164, 162, 168), tier=3,
-        description="Tüskés vaskosár a nyélen – sebzés: 4–10, nehéz, de mélyre hatol.",
+        "morning_star", "Hajnalcsillag", Dice(2, 4, 5), windup=0.44, cooldown=1.20,
+        reach=1.9, hit_bonus=0, color=(164, 162, 168), tier=3,
+        description="Tüskés vaskosár a nyélen – sebzés: 7–13, nehéz, de mélyre hatol.",
     ),
     "pickaxe": Weapon(
-        "pickaxe", "Csákány", Dice(1, 6, 3), windup=0.38, cooldown=1.02, reach=1.7,
-        hit_bonus=0, str_req=11, color=(142, 126, 96), tier=2,
-        description="Bányászcsákány – sebzés: 4–9, páncélt repeszt, és a kőfalat is "
+        "pickaxe", "Csákány", Dice(1, 6, 4), windup=0.38, cooldown=1.04, reach=1.7,
+        hit_bonus=0, color=(142, 126, 96), tier=2,
+        description="Bányászcsákány – sebzés: 5–10, páncélt repeszt, és a kőfalat is "
                     "tiszteli. Nehéz, de megbízható.",
     ),
     "scimitar": Weapon(
-        "scimitar", "Szablya", Dice(1, 8, 2), windup=0.26, cooldown=0.84, reach=1.9,
-        hit_bonus=1, str_req=11, color=(214, 208, 186), tier=2,
+        "scimitar", "Szablya", Dice(1, 8, 2), windup=0.26, cooldown=0.90, reach=1.9,
+        hit_bonus=1, color=(214, 208, 186), tier=2,
         description="Ívelt pengéjű szablya – sebzés: 3–10, gyors suhintás.",
     ),
     "sickle": Weapon(
-        "sickle", "Sarló", Dice(1, 6, 2), windup=0.22, cooldown=0.74, reach=1.6,
-        str_req=9, color=(172, 174, 180), tier=2,
+        "sickle", "Sarló", Dice(1, 6, 2), windup=0.22, cooldown=0.76, reach=1.6,
+        color=(172, 174, 180), tier=2,
         description="Rövid nyelű sarló – sebzés: 3–8, gyors, íves vágás.",
     ),
     "sai": Weapon(
-        "sai", "Sai", Dice(1, 4, 2), windup=0.14, cooldown=0.50, reach=1.4,
-        hit_bonus=3, str_req=10, color=(190, 194, 202), tier=3,
+        "sai", "Sai", Dice(1, 4, 2), windup=0.14, cooldown=0.55, reach=1.4,
+        hit_bonus=3, color=(190, 194, 202), tier=3,
         description="Kétágú villa – sebzés: 3–6, +3 találat, villámgyors, kitűnő hárításhoz.",
     ),
     "whip": Weapon(
-        "whip", "Ostor", Dice(1, 6, 2), windup=0.22, cooldown=0.72, reach=2.9,
+        "whip", "Ostor", Dice(1, 6, 2), windup=0.22, cooldown=0.92, reach=2.9,
         hit_bonus=1, color=(148, 100, 66), tier=2,
         description="Bőrostor – sebzés: 3–8, 2,9 csempe hatótáv - távolról csap.",
     ),
     "longsword": Weapon(
-        "longsword", "Hosszúkard", Dice(2, 4, 1), windup=0.34, cooldown=0.95, reach=2.0,
-        hit_bonus=1, str_req=13, color=(206, 208, 218), tier=4,
-        description="Nemesi pengéje. Sebzés: 3–9, 2,0 csempe hatótáv. "
-                    "STR 13 alatt -3 találat / hiányzó erőpont.",
+        "longsword", "Hosszúkard", Dice(2, 4, 4), windup=0.34, cooldown=0.98, reach=2.0,
+        hit_bonus=1, color=(206, 208, 218), tier=4,
+        description="Nemesi pengéje. Sebzés: 6–12, 2,0 csempe hatótáv. ",
     ),
     # --- tier 3: caves / dwarven -----------------------------------------
     "battle_axe": Weapon(
-        "battle_axe", "Csatabárd", Dice(1, 10, 2), windup=0.42, cooldown=1.12, reach=1.85,
-        hit_bonus=0, str_req=13, color=(184, 180, 168), tier=4,
-        description="Nehéz csatabárd – sebzés: 3–12, mély sebek.",
+        "battle_axe", "Csatabárd", Dice(2, 8, 2), windup=0.42, cooldown=1.12, reach=1.85,
+        hit_bonus=0, color=(184, 180, 168), tier=4,
+        description="Nehéz csatabárd – sebzés: 4–18, mély sebek.",
     ),
     "flail": Weapon(
-        "flail", "Láncos buzogány", Dice(2, 6, 1), windup=0.46, cooldown=1.24, reach=2.1,
-        hit_bonus=-1, str_req=14, color=(150, 146, 138), tier=3,
-        description="Láncon forgó golyó – sebzés: 3–13, de -1 találat (nehéz irányítani).",
+        "flail", "Láncos buzogány", Dice(2, 6, 3), windup=0.46, cooldown=1.18, reach=2.1,
+        hit_bonus=-1, color=(150, 146, 138), tier=3,
+        description="Láncon forgó golyó – sebzés: 5–15, de -1 találat (nehéz irányítani).",
     ),
     "runic_blade": Weapon(
         "runic_blade", "Rúnapenge", Dice(1, 10, 2), windup=0.30, cooldown=0.92, reach=2.0,
-        hit_bonus=1, str_req=12, damage_type="fire", color=(150, 196, 236), tier=3,
+        hit_bonus=1, damage_type="fire", color=(150, 196, 236), tier=3,
         description="Rúnákkal ékelt penge – sebzés: 3–12 tűz, +1 találat.",
     ),
     "assassins_blade": Weapon(
-        "assassins_blade", "Orgyilkos penge", Dice(1, 8, 2), windup=0.18, cooldown=0.64,
-        reach=1.55, hit_bonus=4, str_req=11, color=(84, 78, 104), tier=4,
+        "assassins_blade", "Orgyilkos penge", Dice(1, 8, 2), windup=0.18, cooldown=0.73,
+        reach=1.55, hit_bonus=4, color=(84, 78, 104), tier=4,
         description="Hullámos, sötét penge – sebzés: 3–10, +4 találat, orvul üt a legjobban.",
     ),
     "crossbow": Weapon(
-        "crossbow", "Számszeríj", Dice(1, 12, 1), windup=0.55, cooldown=1.60, reach=10.0,
-        ranged=True, projectile_speed=720.0, hit_bonus=2, str_req=12,
+        "crossbow", "Számszeríj", Dice(1, 12, 3), windup=0.55, cooldown=1.60, reach=10.0,
+        ranged=True, projectile_speed=720.0, hit_bonus=2,
         color=(166, 128, 74), tier=3,
-        description="Távoli, páncéltörő vessző – sebzés: 2–13, 10 csempe, lassú újratöltés.",
+        description="Távoli, páncéltörő vessző – sebzés: 4–15, 10 csempe, lassú újratöltés.",
     ),
     "light_crossbow": Weapon(
         "light_crossbow", "Kis számszeríj", Dice(1, 10, 2), windup=0.38, cooldown=1.50,
-        reach=8.5, ranged=True, projectile_speed=700.0, hit_bonus=1, str_req=9,
+        reach=8.5, ranged=True, projectile_speed=700.0, hit_bonus=1,
         color=(178, 146, 92), tier=2,
         description="Fürge, könnyű számszeríj – sebzés: 3–12, 8,5 csempe, "
                     "1,5 mp újratöltés, dárdát lő.",
     ),
     "heavy_crossbow": Weapon(
-        "heavy_crossbow", "Nagy számszeríj", Dice(2, 8, 4), windup=0.60, cooldown=2.75,
-        reach=11.0, ranged=True, projectile_speed=760.0, hit_bonus=1, str_req=13,
+        "heavy_crossbow", "Nagy számszeríj", Dice(2, 8, 10), windup=0.60, cooldown=2.75,
+        reach=11.0, ranged=True, projectile_speed=760.0, hit_bonus=1,
         color=(138, 108, 66), tier=4,
-        description="Vaskos, nehéz számszeríj – sebzés: 6–20, 11 csempe, "
+        description="Vaskos, nehéz számszeríj – sebzés: 12–26, 11 csempe, "
                     "2,75 mp újratöltés, nagy dárdát lő.",
     ),
     "katana": Weapon(
-        "katana", "Katana", Dice(2, 6, 1), windup=0.22, cooldown=0.68, reach=2.0,
-        hit_bonus=2, str_req=13, color=(214, 220, 228), tier=3,
-        description="Ívelt, éles penge – sebzés: 3–13, villámgyors vágások.",
+        "katana", "Katana", Dice(1, 10, 1), windup=0.22, cooldown=0.84, reach=2.0,
+        hit_bonus=2, color=(214, 220, 228), tier=3,
+        description="Ívelt, éles penge – sebzés: 2–11, villámgyors vágások.",
     ),
     "broadsword": Weapon(
-        "broadsword", "Pallos", Dice(2, 6, 1), windup=0.44, cooldown=1.18, reach=2.0,
-        hit_bonus=0, str_req=15, color=(198, 196, 204), tier=3,
-        description="Széles, nehéz pallos. Sebzés: 3–13, lassú, de nagyot sebez. "
-                    "STR 15 alatt -3 találat / hiányzó erőpont.",
+        "broadsword", "Pallos", Dice(2, 6, 3), windup=0.44, cooldown=1.17, reach=2.0,
+        hit_bonus=0, color=(198, 196, 204), tier=3,
+        description="Széles, nehéz pallos. Sebzés: 5–15, lassú, de nagyot sebez. ",
     ),
     # --- tier 4: demon halls / throne ------------------------------------
     "greatsword": Weapon(
-        "greatsword", "Nagykard", Dice(2, 8, 2), windup=0.50, cooldown=1.28, reach=2.3,
-        hit_bonus=0, str_req=16, color=(202, 206, 218), tier=4,
-        description="Kétkezes nagykard – sebzés: 4–18, hatalmas csapások.",
+        "greatsword", "Nagykard", Dice(2, 8, 4), windup=0.50, cooldown=1.26, reach=2.3,
+        hit_bonus=0, color=(202, 206, 218), tier=4,
+        description="Kétkezes nagykard – sebzés: 6–20, hatalmas csapások.",
     ),
     "war_hammer": Weapon(
-        "war_hammer", "Hadikalapács", Dice(2, 8, 1), windup=0.54, cooldown=1.36, reach=1.9,
-        hit_bonus=-1, str_req=16, color=(148, 148, 156), tier=5,
-        description="Páncéltörő hadikalapács – sebzés: 3–17, -1 találat, de brutális sebzés.",
+        "war_hammer", "Hadikalapács", Dice(2, 10, 3), windup=0.54, cooldown=1.25, reach=1.9,
+        hit_bonus=-1, color=(148, 148, 156), tier=5,
+        description="Páncéltörő hadikalapács – sebzés: 5–23, -1 találat, de brutális sebzés.",
     ),
     "light_hammer": Weapon(
-        "light_hammer", "Harci kalapács", Dice(1, 6, 2), windup=0.26, cooldown=0.84,
-        reach=1.55, hit_bonus=1, str_req=9, color=(164, 164, 172), tier=2,
+        "light_hammer", "Harci kalapács", Dice(1, 6, 2), windup=0.26, cooldown=0.78,
+        reach=1.55, hit_bonus=1, color=(164, 164, 172), tier=2,
         description="Könnyű, egykezes kalapács lapos ütőfejjel és hátsó csőrrel – "
                     "sebzés: 3–8, +1 találat, pajzs mellé is jó.",
     ),
     "wakizashi": Weapon(
-        "wakizashi", "Vakizasi", Dice(1, 8, 1), windup=0.22, cooldown=0.74, reach=1.65,
-        hit_bonus=2, str_req=9, color=(208, 212, 220), tier=2,
+        "wakizashi", "Vakizasi", Dice(1, 8, 1), windup=0.22, cooldown=0.80, reach=1.65,
+        hit_bonus=2, color=(208, 212, 220), tier=2,
         description="Rövid, ívelt szúrópenge – sebzés: 2–9, gyors, +2 találat.",
     ),
     "ninjato": Weapon(
         "ninjato", "Nindzsató", Dice(1, 8, 2), windup=0.26, cooldown=0.82, reach=1.8,
-        hit_bonus=1, str_req=10, color=(178, 182, 196), tier=3,
+        hit_bonus=1, color=(178, 182, 196), tier=3,
         description="Egyenes, ferdére vágott végű kard – sebzés: 3–10, +1 találat.",
     ),
     "glaive": Weapon(
-        "glaive", "Alabárd", Dice(2, 6, 2), windup=0.40, cooldown=1.10, reach=3.0,
-        hit_bonus=1, str_req=14, color=(190, 194, 204), tier=5,
+        "glaive", "Alabárd", Dice(2, 6, 3), windup=0.40, cooldown=1.08, reach=3.0,
+        hit_bonus=1, color=(190, 194, 204), tier=5,
         description="Bárdfej, döfőhegy és hátsó kampó egy hosszú rúdon – "
-                    "sebzés: 4–14, 3,0 csempe hatótáv.",
+                    "sebzés: 5–15, 3,0 csempe hatótáv.",
     ),
     "greataxe": Weapon(
-        "greataxe", "Nagy csatabárd", Dice(3, 6, 1), windup=0.58, cooldown=1.42, reach=2.0,
-        hit_bonus=-1, str_req=17, color=(178, 174, 162), tier=4,
-        description="Kétkezes óriásbárd – sebzés: 4–19, -1 találat, de lesújtó.",
+        "greataxe", "Nagy csatabárd", Dice(3, 6, 4), windup=0.58, cooldown=1.38, reach=2.0,
+        hit_bonus=-1, color=(178, 174, 162), tier=4,
+        description="Kétkezes óriásbárd – sebzés: 7–22, -1 találat, de lesújtó.",
     ),
     "stone_gauntlet": Weapon(
-        "stone_gauntlet", "Kőkesztyű", Dice(1, 6, 2), windup=0.14, cooldown=0.46,
-        reach=1.2, hit_bonus=2, str_req=12, color=(150, 148, 142), tier=5,
-        description="Kőlemezes kesztyű – sebzés: 3–8, villámgyors, +2 találat. "
+        "stone_gauntlet", "Kőkesztyű", Dice(1, 6, 3), windup=0.14, cooldown=0.56,
+        reach=1.2, hit_bonus=2, color=(150, 148, 142), tier=5,
+        description="Kőlemezes kesztyű – sebzés: 4–9, villámgyors, +2 találat. "
                     "Pajzs mellé is kényelmes.",
     ),
     "war_scythe": Weapon(
-        "war_scythe", "Háborús kasza", Dice(2, 8, 1), windup=0.48, cooldown=1.22, reach=2.9,
-        hit_bonus=0, str_req=15, damage_type="necrotic",
+        "war_scythe", "Háborús kasza", Dice(2, 8, 2), windup=0.48, cooldown=1.20, reach=2.9,
+        hit_bonus=0, damage_type="necrotic",
         color=(146, 138, 150), tier=4,
-        description="Halálos kasza – sebzés: 3–17 nekrotikus, széles ívben arat.",
+        description="Halálos kasza – sebzés: 4–18 nekrotikus, széles ívben arat.",
     ),
     # --- thrown / ranged weapons -----------------------------------------
     "dart": Weapon(
@@ -335,7 +334,7 @@ WEAPONS: dict[str, Weapon] = {
         description="Olajba mártott dárda – sebzés: 3–6 tűz, találatkor égés, 4 találatig bírja.",
     ),
     "shuriken": Weapon(
-        "shuriken", "Shuriken", Dice(1, 4, 2), windup=0.12, cooldown=0.48,
+        "shuriken", "Shuriken", Dice(1, 4, 2), windup=0.12, cooldown=0.64,
         reach=7.5, ranged=True, projectile_speed=760.0, hit_bonus=3,
         color=(198, 204, 212), tier=2, durability=5,
         description="Csillag alakú dobóvas – sebzés: 3–6, +3 találat, villámgyors, 5 találatig bírja.",
@@ -348,27 +347,27 @@ WEAPONS: dict[str, Weapon] = {
         description="Bénító méreggel bevont dárda – sebzés: 2–5, találatkor méreg, 4 találatig bírja.",
     ),
     "javelin": Weapon(
-        "javelin", "Hajítólándzsa", Dice(1, 8, 1), windup=0.30, cooldown=0.90,
-        reach=8.0, ranged=True, projectile_speed=640.0, hit_bonus=1, str_req=11,
+        "javelin", "Hajítólándzsa", Dice(1, 8, 3), windup=0.30, cooldown=0.90,
+        reach=8.0, ranged=True, projectile_speed=640.0, hit_bonus=1,
         color=(176, 156, 118), tier=4, durability=3,
-        description="Nehéz hajítólándzsa – sebzés: 2–9, 8 csempe, áthatol a sorokon, 3 találatig bírja.",
+        description="Nehéz hajítólándzsa – sebzés: 4–11, 8 csempe, áthatol a sorokon, 3 találatig bírja.",
     ),
     "tomahawk": Weapon(
-        "tomahawk", "Hajítóbalta", Dice(1, 6, 2), windup=0.26, cooldown=0.78,
+        "tomahawk", "Hajítóbalta", Dice(1, 6, 3), windup=0.26, cooldown=0.78,
         reach=7.5, ranged=True, projectile_speed=680.0, hit_bonus=1,
         color=(168, 142, 106), tier=4, durability=3,
-        description="Forgó hajítóbalta – sebzés: 3–8, 7,5 csempe, széles ívben repül, 3 találatig bírja.",
+        description="Forgó hajítóbalta – sebzés: 4–9, 7,5 csempe, széles ívben repül, 3 találatig bírja.",
     ),
     "boomerang": Weapon(
-        "boomerang", "Bumeráng", Dice(1, 6, 1), windup=0.24, cooldown=0.72,
+        "boomerang", "Bumeráng", Dice(1, 6, 2), windup=0.24, cooldown=0.72,
         reach=7.0, ranged=True, projectile_speed=560.0, hit_bonus=2,
         color=(150, 116, 72), tier=3, durability=4,
-        description="Visszatérő dobófa – sebzés: 2–7, +2 találat, kiszámíthatatlan ív, 4 találatig bírja.",
+        description="Visszatérő dobófa – sebzés: 3–8, +2 találat, kiszámíthatatlan ív, 4 találatig bírja.",
     ),
 
     # --- the rest of the thrown ladder ------------------------------------
     "throwing_knife": Weapon(
-        "throwing_knife", "Hajítókés", Dice(1, 4, 1), windup=0.16, cooldown=0.50,
+        "throwing_knife", "Hajítókés", Dice(1, 4, 1), windup=0.16, cooldown=0.56,
         reach=6.0, ranged=True, projectile_speed=720.0, hit_bonus=2,
         color=(176, 178, 184), tier=1, durability=4,
         description="Kiegyensúlyozott dobókés – sebzés: 2–5, +2 találat, 6 csempe, "
@@ -376,7 +375,7 @@ WEAPONS: dict[str, Weapon] = {
     ),
     "poisoned_throwing_knife": Weapon(
         "poisoned_throwing_knife", "Mérgezett hajítókés", Dice(1, 4, 1), windup=0.16,
-        cooldown=0.55, reach=6.0, ranged=True, projectile_speed=720.0, hit_bonus=1,
+        cooldown=0.62, reach=6.0, ranged=True, projectile_speed=720.0, hit_bonus=1,
         damage_type="poison", status_key="poison", color=(120, 176, 104), tier=2,
         durability=2,
         description="Zöld méreggel bekent dobókés – sebzés: 2–5, találatkor méreg, "
@@ -389,14 +388,14 @@ WEAPONS: dict[str, Weapon] = {
         description="Lecsiszolt kő – sebzés: 1–4, 5,5 csempe, 6 dobásig bírja.",
     ),
     "fishing_spear": Weapon(
-        "fishing_spear", "Horgászlándzsa", Dice(1, 6, 2), windup=0.24, cooldown=0.72,
-        reach=6.6, ranged=True, projectile_speed=600.0, str_req=10,
+        "fishing_spear", "Horgászlándzsa", Dice(1, 6, 2), windup=0.24, cooldown=0.78,
+        reach=6.6, ranged=True, projectile_speed=600.0,
         color=(186, 170, 132), tier=2, durability=5,
         description="Könnyű horgászlándzsa – sebzés: 3–8, 6,6 csempe, 5 dobásig bírja.",
     ),
     "throwing_club": Weapon(
         "throwing_club", "Hajítófütykös", Dice(1, 6, 1), windup=0.26, cooldown=0.80,
-        reach=6.0, ranged=True, projectile_speed=580.0, str_req=10,
+        reach=6.0, ranged=True, projectile_speed=580.0,
         color=(152, 140, 120), tier=2, durability=8,
         description="Kőfejű hajítófütykös – sebzés: 2–7, 6 csempe, 8 dobásig bírja.",
     ),
@@ -409,14 +408,14 @@ WEAPONS: dict[str, Weapon] = {
                     "2 dobásig bírja.",
     ),
     "throwing_spear": Weapon(
-        "throwing_spear", "Dobólándzsa", Dice(1, 8, 1), windup=0.28, cooldown=0.84,
-        reach=7.2, ranged=True, projectile_speed=640.0, hit_bonus=1, str_req=12,
+        "throwing_spear", "Dobólándzsa", Dice(1, 8, 2), windup=0.28, cooldown=0.84,
+        reach=7.2, ranged=True, projectile_speed=640.0, hit_bonus=1,
         color=(184, 170, 138), tier=3, durability=6,
-        description="Dobólándzsa – sebzés: 2–9, 7,2 csempe, 6 dobásig bírja.",
+        description="Dobólándzsa – sebzés: 3–10, 7,2 csempe, 6 dobásig bírja.",
     ),
     "kunai": Weapon(
-        "kunai", "Kunai", Dice(1, 6, 2), windup=0.16, cooldown=0.52,
-        reach=6.4, ranged=True, projectile_speed=700.0, hit_bonus=3, str_req=11,
+        "kunai", "Kunai", Dice(1, 6, 2), windup=0.16, cooldown=0.68,
+        reach=6.4, ranged=True, projectile_speed=700.0, hit_bonus=3,
         color=(178, 182, 192), tier=3, durability=4,
         description="Kisméretű szúrópenge – sebzés: 3–8, +3 találat, 6,4 csempe, "
                     "4 dobásig bírja.",
@@ -429,57 +428,56 @@ WEAPONS: dict[str, Weapon] = {
                     "5 dobásig bírja.",
     ),
     "heavy_boomerang": Weapon(
-        "heavy_boomerang", "Nehéz bumeráng", Dice(1, 8, 1), windup=0.26, cooldown=0.78,
-        reach=6.5, ranged=True, projectile_speed=600.0, hit_bonus=1, str_req=12,
+        "heavy_boomerang", "Nehéz bumeráng", Dice(1, 8, 2), windup=0.26, cooldown=0.78,
+        reach=6.5, ranged=True, projectile_speed=600.0, hit_bonus=1,
         color=(168, 132, 74), tier=4, durability=8,
-        description="Nehéz bumeráng – sebzés: 2–9, 6,5 csempe, 8 dobásig bírja.",
+        description="Nehéz bumeráng – sebzés: 3–10, 6,5 csempe, 8 dobásig bírja.",
     ),
     "trident": Weapon(
-        "trident", "Szigony", Dice(2, 6, 1), windup=0.32, cooldown=0.92,
-        reach=7.5, ranged=True, projectile_speed=620.0, str_req=13,
+        "trident", "Szigony", Dice(2, 6, 2), windup=0.32, cooldown=0.92,
+        reach=7.5, ranged=True, projectile_speed=620.0,
         color=(190, 194, 202), tier=5, durability=8,
-        description="Háromágú szigony – sebzés: 3–13, 7,5 csempe, 8 dobásig bírja.",
+        description="Háromágú szigony – sebzés: 4–14, 7,5 csempe, 8 dobásig bírja.",
     ),
     "throwing_hammer": Weapon(
-        "throwing_hammer", "Hajítókalapács", Dice(2, 6, 1), windup=0.30, cooldown=0.90,
-        reach=6.5, ranged=True, projectile_speed=600.0, hit_bonus=-1, str_req=13,
+        "throwing_hammer", "Hajítókalapács", Dice(2, 6, 2), windup=0.30, cooldown=0.90,
+        reach=6.5, ranged=True, projectile_speed=600.0, hit_bonus=-1,
         color=(160, 158, 152), tier=5, durability=10,
-        description="Hajítókalapács – sebzés: 3–13, -1 találat, 6,5 csempe, "
+        description="Hajítókalapács – sebzés: 4–14, -1 találat, 6,5 csempe, "
                     "10 dobásig bírja.",
     ),
     "force_cube": Weapon(
-        "force_cube", "Erőkocka", Dice(2, 6, 1), windup=0.34, cooldown=0.96,
-        reach=6.0, ranged=True, projectile_speed=540.0, str_req=14,
+        "force_cube", "Erőkocka", Dice(2, 6, 2), windup=0.34, cooldown=0.96,
+        reach=6.0, ranged=True, projectile_speed=540.0,
         color=(74, 70, 78), tier=5, durability=5,
-        description="Erőkocka – sebzés: 3–13, 6 csempe, 5 dobásig bírja. "
+        description="Erőkocka – sebzés: 4–14, 6 csempe, 5 dobásig bírja. "
                     "Súlya miatt lassan repül.",
     ),
 
     # --- ranged staples ---------------------------------------------------
     "bow": Weapon(
         "bow", "Vadász íj", Dice(1, 8, 1), windup=0.34, cooldown=1.05, reach=9.5,
-        ranged=True, projectile_speed=640.0, hit_bonus=1, str_req=12,
+        ranged=True, projectile_speed=640.0, hit_bonus=1,
         color=(166, 128, 74), tier=2,
-        description="Távoli nyílvessző – sebzés: 2–9, 9,5 csempe. "
-                    "STR 12 alatt -3 találat / hiányzó erőpont.",
+        description="Távoli nyílvessző – sebzés: 2–9, 9,5 csempe. ",
     ),
     "shortbow": Weapon(
         "shortbow", "Rövidíj", Dice(1, 6, 1), windup=0.28, cooldown=0.90, reach=8.5,
-        ranged=True, projectile_speed=660.0, hit_bonus=1, str_req=10,
+        ranged=True, projectile_speed=660.0, hit_bonus=1,
         color=(158, 118, 66), tier=2,
         description="Rövid, fürge íj – sebzés: 2–7, 8,5 csempe, gyors lövés.",
     ),
     "longbow": Weapon(
-        "longbow", "Hosszúíj", Dice(1, 8, 1), windup=0.36, cooldown=1.10, reach=10.0,
-        ranged=True, projectile_speed=680.0, hit_bonus=1, str_req=12,
+        "longbow", "Hosszúíj", Dice(1, 8, 2), windup=0.36, cooldown=1.08, reach=10.0,
+        ranged=True, projectile_speed=680.0, hit_bonus=1,
         color=(140, 100, 58), tier=3,
-        description="Magas, messzehordó íj – sebzés: 2–9, 10 csempe.",
+        description="Magas, messzehordó íj – sebzés: 3–10, 10 csempe.",
     ),
     "composite_longbow": Weapon(
-        "composite_longbow", "Összetett hosszúíj", Dice(1, 10, 1), windup=0.34,
-        cooldown=1.02, reach=10.5, ranged=True, projectile_speed=720.0, hit_bonus=2,
-        str_req=13, color=(176, 146, 96), tier=4,
-        description="Szaruval és inakkal erősített összetett íj – sebzés: 2–11, "
+        "composite_longbow", "Összetett hosszúíj", Dice(1, 10, 2), windup=0.34,
+        cooldown=1.04, reach=10.5, ranged=True, projectile_speed=720.0, hit_bonus=2,
+        color=(176, 146, 96), tier=4,
+        description="Szaruval és inakkal erősített összetett íj – sebzés: 3–12, "
                     "10,5 csempe, +2 találat.",
     ),
     "sling": Weapon(
@@ -690,26 +688,26 @@ SHIELDS: dict[str, Armor] = {
     "buckler": Armor("buckler", "Öklös pajzs", "shield", -1,
                      description="Kis, öklön hordott kerek pajzs, Védelem: 1.",
                      color=(140, 110, 70), tier=1),
-    "small_shield": Armor("small_shield", "Kispajzs", "shield", -1, str_req=9,
+    "small_shield": Armor("small_shield", "Kispajzs", "shield", -1,
                           description="Könnyű fapajzs bőrborítással, Védelem: 1.",
                           color=(136, 104, 64), tier=1),
-    "medium_shield": Armor("medium_shield", "Közepes pajzs", "shield", -2, str_req=11,
+    "medium_shield": Armor("medium_shield", "Közepes pajzs", "shield", -2,
                            description="Alkart és vállat fedő pajzs, Védelem: 2.",
                            color=(124, 100, 72), tier=2),
-    "round_shield": Armor("round_shield", "Kerek pajzs", "shield", -2, str_req=10,
+    "round_shield": Armor("round_shield", "Kerek pajzs", "shield", -2,
                           description="Fa és vas kerek pajzs, Védelem: 2.",
                           color=(132, 104, 64), tier=2),
-    "kite": Armor("kite", "Sárkánypajzs", "shield", -2, str_req=12,
+    "kite": Armor("kite", "Sárkánypajzs", "shield", -2,
                   description="Hegyes sárkánypajzs, Védelem: 2.", color=(120, 100, 150),
                   tier=3),
-    "large_shield": Armor("large_shield", "Nagypajzs", "shield", -3, str_req=13,
-                          description="Derékig érő, vasalt nagypajzs, Védelem: 3, STR 13.",
+    "large_shield": Armor("large_shield", "Nagypajzs", "shield", -3,
+                          description="Derékig érő, vasalt nagypajzs, Védelem: 3.",
                           color=(148, 144, 150), tier=3),
-    "greatshield": Armor("greatshield", "Csatapajzs", "shield", -4, str_req=15,
-                         description="Testet borító nagy pajzs, Védelem: 4, STR 15 kell hozzá.",
+    "greatshield": Armor("greatshield", "Csatapajzs", "shield", -4,
+                         description="Testet borító nagy pajzs, Védelem: 4.",
                          color=(150, 146, 152), tier=4),
-    "epic_shield": Armor("epic_shield", "Epikus pajzs", "shield", -5, str_req=16,
-                         description="Rúnákkal ékelt epikus pajzs, Védelem: 5, STR 16.",
+    "epic_shield": Armor("epic_shield", "Epikus pajzs", "shield", -5,
+                         description="Rúnákkal ékelt epikus pajzs, Védelem: 5.",
                          color=(176, 156, 206), tier=5),
 }
 
@@ -725,30 +723,30 @@ ARMORS: dict[str, Armor] = {
                    color=(122, 108, 86), tier=1),
     "leather": Armor("leather", "Bőrpáncél", "armor", -2,
                      description="Könnyű bőrvért, Védelem: 2.", color=(120, 88, 52), tier=2),
-    "studded": Armor("studded", "Szegecselt bőrvért", "armor", -3, str_req=11,
-                     description="Vasszegecsekkel megerősített bőr, Védelem: 3, STR 11.",
+    "studded": Armor("studded", "Szegecselt bőrvért", "armor", -3,
+                     description="Vasszegecsekkel megerősített bőr, Védelem: 3.",
                      color=(132, 96, 58), tier=2),
-    "hide": Armor("hide", "Állatbőr vért", "armor", -3, str_req=11,
-                  description="Vastag, rétegzett állatbőr, Védelem: 3, STR 11.",
+    "hide": Armor("hide", "Állatbőr vért", "armor", -3,
+                  description="Vastag, rétegzett állatbőr, Védelem: 3.",
                   color=(118, 86, 52), tier=2),
-    "chain": Armor("chain", "Láncing", "armor", -4, str_req=12,
-                   description="Láncszemekből font védelem, Védelem: 4, STR 12.",
+    "chain": Armor("chain", "Láncing", "armor", -4,
+                   description="Láncszemekből font védelem, Védelem: 4.",
                    color=(150, 150, 160), tier=3),
-    "scale": Armor("scale", "Pikkelypáncél", "armor", -5, str_req=13,
-                   description="Egymásra csúsztatott fém pikkelyek, Védelem: 5, STR 13.",
+    "scale": Armor("scale", "Pikkelypáncél", "armor", -5,
+                   description="Egymásra csúsztatott fém pikkelyek, Védelem: 5.",
                    color=(158, 140, 112), tier=3),
-    "splint": Armor("splint", "Sínes páncél", "armor", -5, str_req=13,
-                    description="Függőleges acélsínekkel erősített bőrvért, Védelem: 5, STR 13.",
+    "splint": Armor("splint", "Sínes páncél", "armor", -5,
+                    description="Függőleges acélsínekkel erősített bőrvért, Védelem: 5.",
                     color=(156, 152, 146), tier=3),
-    "plate": Armor("plate", "Lemezvért", "armor", -6, str_req=15,
-                   description="Nehéz, de kiváló védelem, Védelem: 6, STR 15.",
+    "plate": Armor("plate", "Lemezvért", "armor", -6,
+                   description="Nehéz, de kiváló védelem, Védelem: 6.",
                    color=(180, 175, 165), tier=4),
-    "full_plate": Armor("full_plate", "Teljes lemezvért", "armor", -7, str_req=16,
+    "full_plate": Armor("full_plate", "Teljes lemezvért", "armor", -7,
                         description="Fejtől térdig érő, domborított lemezvért, "
-                                    "Védelem: 7, STR 16.",
+                                    "Védelem: 7.",
                         color=(192, 188, 178), tier=5),
-    "epic_armor": Armor("epic_armor", "Epikus páncél", "armor", -8, str_req=16,
-                        description="Ősi rúnákkal erősített epikus vért, Védelem: 8, STR 16.",
+    "epic_armor": Armor("epic_armor", "Epikus páncél", "armor", -8,
+                        description="Ősi rúnákkal erősített epikus vért, Védelem: 8.",
                         color=(168, 150, 206), tier=5),
     # Fejsisak: saját slot, nem cseréli le a testpáncélt.  A szarvas sisak
     # ezüst búrával, ívelt csontszarvakkal és sötét arcnyílással jelenik meg.
@@ -785,6 +783,20 @@ ARMORS: dict[str, Armor] = {
                                            "csontszarvak és arany homlokpánt. Védelem: 1.",
                                color=(160, 164, 174), tier=2),
 }
+
+
+def _asking(table: dict) -> None:
+    """Fill in how much strength each piece asks for (``game.data.strength``)."""
+    for key, entry in table.items():
+        needed = strength_for(key, entry.tier, key in THROWN_WEAPONS)
+        text = entry.description
+        if needed > 10:
+            text = f"{text.rstrip()} Erőigény: {needed}."
+        table[key] = replace(entry, str_req=needed, description=text)
+
+
+for _table in (WEAPONS, SHIELDS, ARMORS):
+    _asking(_table)
 
 # Placeholder worn by a Kensai (who may wear no armour at all).
 NO_ARMOR = Armor("none", "Nincs páncél", "armor", 0,
@@ -1150,9 +1162,9 @@ ANCIENT = "eldritch"
 
 
 def item_is_equipment(key: str) -> bool:
-    """True for weapons, armour, shields and helmets."""
+    """True for weapons, armour, shields, helmets and rings."""
     base = split_upgrade(key)[0]
-    return base in WEAPONS or base in ARMORS or base in SHIELDS
+    return base in WEAPONS or base in ARMORS or base in SHIELDS or base in RINGS
 
 
 def gear_fully_identified(key: str, player) -> bool:
@@ -1178,7 +1190,7 @@ def gear_curse_visible(key: str, player) -> bool:
     # A currently worn/held cursed piece is always revealed immediately, even
     # in an older save that did not record the seen set yet.
     return any(getattr(player, attr, None) == key for attr in
-               ("weapon_key", "armor_key", "shield_key", "helm_key"))
+               ("weapon_key", "armor_key", "shield_key", "helm_key", "ring_key_1", "ring_key_2"))
 
 
 def visible_enchantment(key: str | None, player) -> Enchantment | None:
@@ -1562,6 +1574,13 @@ KEYS: dict[str, Consumable] = {
     ),
 }
 
+# Rings and necklaces are consumables to every table and list of the game;
+# only their kind says that they are worn (see game.core.jewels).  Rings are
+# gear besides: found unknown, sometimes cursed, and a scroll improves them.
+CONSUMABLES.update({jewel.key: Consumable(jewel.key, jewel.name, jewel.kind, None,
+                                          f"{jewel.effect.rstrip('.')}. {jewel.text}", jewel.color)
+                    for jewel in JEWELRY.values()})
+
 STARTER_INVENTORY = {
     "small_heal": 2,
     "heal_potion": 3,
@@ -1671,6 +1690,12 @@ UPGRADE_CHANCES = parity.SPD_UPGRADE_CHANCES
 
 # Hard ceiling of the Scroll of Upgrade.  Weapons and armour share it.
 MAX_UPGRADE = 20
+#: Rings grow by a factor per level, so they stop earlier.
+MAX_RING_UPGRADE = 10
+
+
+def upgrade_limit(base: str) -> int:
+    return MAX_RING_UPGRADE if base in RINGS else MAX_UPGRADE
 
 
 def split_upgrade(key: str) -> tuple[str, int]:
@@ -1687,7 +1712,7 @@ def split_upgrade(key: str) -> tuple[str, int]:
             continue
         base, _, tail = text.rpartition(marker)
         if base and tail.isdigit():
-            return base, max(0, min(MAX_UPGRADE, int(tail)))
+            return base, max(0, min(upgrade_limit(base), int(tail)))
     return text, 0
 
 
@@ -1695,12 +1720,49 @@ def upgraded_key(key: str, level: int) -> str:
     _base_key, enchant_key = split_enchant(key)
     base, _existing = split_upgrade(key)
     curse = curse_level(key)
-    level = max(0, min(MAX_UPGRADE, int(level)))
+    level = max(0, min(upgrade_limit(base), int(level)))
     result = f"{base}+{level}" if level else base
     result = with_enchantment(result, enchant_key) if enchant_key else result
     if base in WANDS:
         return with_charge(result, split_charge(key)[1])
     return with_tag(with_curse(result, curse) if curse else result, key)
+
+
+#: Seconds between two blows at which a flat bonus counts in full.
+_STEADY_PACE = 0.95
+
+
+def swing_weight(weapon) -> float:
+    """How much of a flat bonus one blow of this weapon carries.
+
+    Strength and upgrades add to every blow, so a weapon that strikes twice as
+    often would gain twice as much from them: a quick one carries less.
+    """
+    return max(0.5, min(2.8, float(weapon.cooldown) / _STEADY_PACE))
+
+
+def upgrade_damage(weapon, level: int) -> int:
+    """Extra damage of ``+level``: by pace, and better forged tiers gain more."""
+    level = max(0, int(level))
+    if not level:
+        return 0
+    return max(1, int(level * swing_weight(weapon) * (0.85 + 0.05 * weapon.tier) + 0.5))
+
+
+def strength_needed(key: str) -> int:
+    """Strength an exact piece of gear asks for, its upgrades included."""
+    base, level = split_upgrade(key)
+    entry = WEAPONS.get(base) or ARMORS.get(base) or SHIELDS.get(base)
+    return eased(entry.str_req, level) if entry is not None else 0
+
+
+def strength_missing(key: str, player) -> int:
+    """Points the hero lacks for a piece, as far as he knows its level."""
+    if player is None:
+        return 0
+    base = split_upgrade(key)[0]
+    known = key if gear_fully_identified(key, player) or gear_curse_visible(key, player) else base
+    return max(0, strength_needed(known) - player.strength)
 
 
 def dice_range(dice, upgrade: int = 0, curse: int = 0) -> tuple[int, int]:
@@ -1718,6 +1780,11 @@ def damage_range_text(dice, upgrade: int = 0, bonus: int = 0,
     low += int(bonus)
     high += int(bonus)
     return f"Sebzés: {low}–{high}"
+
+
+def weapon_damage_text(weapon, upgrade: int = 0, curse: int = 0) -> str:
+    """The damage band of a weapon with its upgrade level."""
+    return damage_range_text(weapon.dice, upgrade_damage(weapon, upgrade), curse=curse)
 
 
 def protection_text(ac_mod: int, upgrade: int = 0, curse: int = 0) -> str:
@@ -1791,6 +1858,7 @@ _CONSUMABLE_VALUES = {
     "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
     "floor_key": 0, "diamond_key": 0, "tengu_mask": 0, "amulet": 0,
+    **{jewel.key: jewel.value for jewel in JEWELRY.values()},
     **dict.fromkeys(WAND_KEYS, WAND_VALUE),
     **dict.fromkeys(SEED_KEYS, 10), "seed_starflower": 30,
 }
@@ -1838,8 +1906,10 @@ def item_base_price(key: str) -> int:
             value /= 2.0
         if level > 0:
             value *= (level + 1)
-    elif base in WANDS:
+    elif base in WANDS or base in RINGS:
         value *= level + 1
+        if curse > 0:
+            value /= 2.0
     if value <= 0:
         return 0
     return max(1, int(round(value)))
@@ -2009,6 +2079,12 @@ def upgrade_labels(upgrades: dict[str, int], limit: int = 3) -> list[str]:
     return labels
 
 
+#: The most dexterity a hero can use in heavy armour (light armour: no limit).
+DEX_LIMIT = {"hide": 3, "chain": 3, "scale": 2, "splint": 2, "plate": 1, "full_plate": 0, "epic_armor": 1}
+#: Heavy shields slow every blow a little.
+SHIELD_DRAG = {"large_shield": 1.05, "greatshield": 1.10, "epic_shield": 1.12}
+
+
 # One dedicated low-poly mesh per item key.  Every key in the four tables
 # resolves to its own builder in ``game.render3d.models._BUILDERS``.
 ITEM_MODEL_PREFIX = "item_"
@@ -2032,6 +2108,41 @@ def resolve_shortcut_icon(key: str, player=None) -> tuple[str, tuple[int, int, i
     the generic item mesh in the parchment tint, so a slot is never blank.
     """
     return item_visual(key, player), item_display_color(key, player)
+
+
+#: The first three upgrades change how a common weapon looks.
+MAX_WEAPON_LOOK = 3
+#: Famous pieces, and the whip with its own variants, always look the same.
+UNIQUE_LOOKS = frozenset(("runic_blade", "assassins_blade", "war_scythe", "stone_gauntlet",
+                          "force_cube", "whip"))
+
+
+def weapon_look(key: str | None, player) -> int:
+    """0 plain, 1-3 the look of its upgrade; nothing shows before it is identified."""
+    base = split_upgrade(key or "")[0]
+    if player is None or base not in WEAPONS or base in UNIQUE_LOOKS:
+        return 0
+    return max(0, min(MAX_WEAPON_LOOK, gear_visible_upgrade(key, player)))
+
+
+#: Legendary armour, helmets and shields keep their look as well.
+UNIQUE_GEAR_LOOKS = frozenset(("epic_armor", "epic_shield", "antler_guard_helm", "none"))
+
+
+def gear_look(key: str | None, player) -> int:
+    """The same for anything worn: a weapon, armour, a helmet or a shield."""
+    base = split_upgrade(key or "")[0]
+    if base in WEAPONS:
+        return weapon_look(key, player)
+    if player is None or base in UNIQUE_GEAR_LOOKS or (base not in ARMORS and base not in SHIELDS):
+        return 0
+    return max(0, min(MAX_WEAPON_LOOK, gear_visible_upgrade(key, player)))
+
+
+def worn_key(key: str | None, player) -> str | None:
+    """The key the hero's model is built from: ``plate@2`` for a known +2 plate."""
+    look = gear_look(key, player)
+    return f"{split_upgrade(key)[0]}@{look}" if look else key
 
 
 def item_visual(key: str, player=None) -> str:
@@ -2066,4 +2177,5 @@ def item_visual(key: str, player=None) -> str:
         # tooltip together.
         from game import whip_settings
         return whip_settings.whip_sprite()
-    return f"{ITEM_MODEL_PREFIX}{base}"
+    look = gear_look(key, player)
+    return f"{ITEM_MODEL_PREFIX}{base}" + (f"@{look}" if look else "")

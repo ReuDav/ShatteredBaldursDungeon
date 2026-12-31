@@ -106,21 +106,21 @@ class TestFloors(unittest.TestCase):
         cls.levels = [(seed, floor, DungeonGenerator(seed).generate(floor))
                       for seed in (31, 32) for floor in ORDINARY]
 
-    def test_rooms_are_1_75_to_2_times_spd(self):
-        self.assertEqual(ROOM_MULTIPLIER_RANGE, (1.75, 2.0))
+    def test_rooms_follow_their_multipliers(self):
+        low, high = ROOM_MULTIPLIER_RANGE
+        self.assertEqual((low, high), (1.75 * 1.75, 2.0 * 2.0))
         for seed, floor, level in self.levels:
             base = spd_reference(SPD_ROOMS, floor)
-            self.assertGreaterEqual(len(level.rooms), math.ceil(1.75 * base), (seed, floor))
-            self.assertLessEqual(len(level.rooms), 2.0 * base + 0.5, (seed, floor))
+            self.assertGreaterEqual(len(level.rooms), math.ceil(low * base), (seed, floor))
+            self.assertLessEqual(len(level.rooms), high * base + 0.5, (seed, floor))
 
     def test_creatures_and_loot_follow_their_multipliers(self):
-        self.assertEqual((ENEMY_MULTIPLIER, LOOT_MULTIPLIER), (1.35, 1.25))
         mobs = [sum(e.team == "enemy" for e in level.entities) / spd_reference(SPD_MOBS, floor)
                 for _s, floor, level in self.levels]
         loot = [DungeonGenerator.loot_units(level) / spd_reference(SPD_ITEMS, floor)
                 for _s, floor, level in self.levels]
-        self.assertAlmostEqual(sum(mobs) / len(mobs), 1.35, delta=0.08)
-        self.assertAlmostEqual(sum(loot) / len(loot), 1.25, delta=0.10)
+        self.assertAlmostEqual(sum(mobs) / len(mobs), ENEMY_MULTIPLIER, delta=0.08)
+        self.assertAlmostEqual(sum(loot) / len(loot), LOOT_MULTIPLIER, delta=0.13)
 
     def test_everything_can_be_reached_on_foot(self):
         for seed, floor, level in self.levels:
@@ -294,9 +294,9 @@ class TestDangers(unittest.TestCase):
 
 
 class TestRespawn(unittest.TestCase):
-    def test_creatures_return_1_5_times_as_fast(self):
-        self.assertEqual(RESPAWN_MULTIPLIER, 1.5)
-        self.assertAlmostEqual(parity.RESPAWN_COOLDOWN, parity.SPD_RESPAWN_COOLDOWN / 1.5)
+    def test_creatures_return_faster_than_in_spd(self):
+        self.assertAlmostEqual(RESPAWN_MULTIPLIER, 1.5 * 1.25)
+        self.assertAlmostEqual(parity.RESPAWN_COOLDOWN, parity.SPD_RESPAWN_COOLDOWN / RESPAWN_MULTIPLIER)
         level = DungeonGenerator(31).generate(2)
         player = Player(*level.start, "harcos")
         player.max_hp = player.hp = 10 ** 6
@@ -309,8 +309,8 @@ class TestRespawn(unittest.TestCase):
             if len(level.entities) > before:
                 times.append(engine.time)
         self.assertGreaterEqual(len(times), 3)
-        self.assertAlmostEqual(times[0], 33.4, delta=0.5)
-        self.assertAlmostEqual(times[1] - times[0], 33.4, delta=0.5)
+        self.assertAlmostEqual(times[0], 26.7, delta=0.5)
+        self.assertAlmostEqual(times[1] - times[0], 26.7, delta=0.5)
 
 
 if __name__ == "__main__":

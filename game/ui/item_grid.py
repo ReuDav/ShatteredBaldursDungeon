@@ -8,6 +8,8 @@ draw, so using up or dropping the last items never leaves an empty view.
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, SHIELDS,
@@ -20,6 +22,7 @@ CATEGORIES = (
     ("weapon", "Fegyver", "Fegyverek"),
     ("thrown", "Dobó", "Dobófegyverek"),
     ("armor", "Páncél", "Páncélok, sisakok, pajzsok"),
+    ("jewelry", "Ékszer", "Gyűrűk és nyakláncok"),
     ("potion", "Ital", "Italok"),
     ("scroll", "Tekercs", "Tekercsek"),
     ("wand", "Pálca", "Varázspálcák"),
@@ -41,6 +44,8 @@ def item_category(base: str) -> str:
         return "thrown" if is_thrown_weapon(base) else "weapon"
     if entry.kind == "food":
         return "food"
+    if entry.kind in ("ring", "necklace"):
+        return "jewelry"
     if entry.kind in ("wand", "seed"):
         return entry.kind
     if str(item_visual(base)).startswith("item_scroll"):
@@ -248,3 +253,65 @@ class ItemGrid:
         hot = self.dragging or self.thumb.collidepoint(mouse_pos)
         pygame.draw.rect(surface, T.GOLD if hot else T.GOLD_DIM,
                          self.thumb.inflate(-2, -2))
+
+
+class PagedGrid(ItemGrid):
+    """Whole pages of equal slots; the empty ones show too.
+
+    ``scroll`` and ``max_scroll`` count pages here, so the wheel, the keys and
+    the bar of the scrolling list work on it unchanged.
+    """
+
+    def __init__(self, columns: int, rows: int, cell: int, gap: int = 4) -> None:
+        super().__init__(columns, cell)
+        self.rows, self.GAP = rows, gap
+
+    def scroll_rows(self, rows: float) -> None:
+        self.scroll_by(math.copysign(max(1, round(abs(rows))), rows) if rows else 0)
+
+    def page(self, direction: int) -> None:
+        self.scroll_by(direction)
+
+    def _follow(self, mouse_y: int) -> None:
+        super()._follow(mouse_y)
+        self.scroll = self._target = float(round(self.scroll))
+
+    def draw(self, surface, area: pygame.Rect, entries, mouse_pos, draw_cell,
+             empty: str = "", draw_tab=None, tab_height: int = 24) -> object | None:
+        counts = {key: 0 for key, _tab, _heading in CATEGORIES}
+        for category, upgraded, _payload in entries:
+            counts[category] += 1
+            counts["upgraded"] += bool(upgraded)
+        self._order = ["all"] + [key for key, _t, _h in CATEGORIES if counts[key]]
+        if self.category not in self._order:        # its last item is gone
+            self.set_category("all")
+        labels = {"all": "Mind", **{key: tab for key, tab, _h in CATEGORIES}, "upgraded": "Fejlett"}
+        self.tabs, width = [], area.width / len(self._order)
+        for index, key in enumerate(self._order):
+            rect = pygame.Rect(int(area.x + index * width), area.y, int(width) - 3, tab_height - 2)
+            self.tabs.append((rect, key))
+            draw_tab(rect, labels[key], key == self.category, rect.collidepoint(mouse_pos))
+
+        if self.category == "all":
+            chosen = [p for _c, up, p in entries if up]
+            for key, _tab, _heading in CATEGORIES:
+                chosen += [p for c, up, p in entries if c == key and not up]
+        else:
+            chosen = [p for c, up, p in entries
+                      if (up if self.category == "upgraded" else c == self.category)]
+        size, step = self.columns * self.rows, self.CELL_H + self.GAP
+        self.view = pygame.Rect(area.x, area.y + tab_height + 6, self.columns * step - self.GAP,
+                                self.rows * step - self.GAP)
+        self.max_scroll = max(0, -(-len(chosen) // size) - 1)
+        self._target = max(0.0, min(float(self.max_scroll), self._target))
+        self.scroll = self._target
+        self._draw_bar(surface, (self.max_scroll + 1) * self.view.height, mouse_pos)
+        first, hovered = int(self.scroll) * size, None
+        for index in range(size):
+            cell = pygame.Rect(self.view.x + index % self.columns * step,
+                               self.view.y + index // self.columns * step, self.CELL_H, self.CELL_H)
+            payload = chosen[first + index] if first + index < len(chosen) else None
+            hover = payload is not None and not self.dragging and cell.collidepoint(mouse_pos)
+            draw_cell(cell, cell, payload, hover)
+            hovered = payload if hover else hovered
+        return hovered

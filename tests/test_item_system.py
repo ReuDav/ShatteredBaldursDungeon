@@ -220,7 +220,7 @@ class TestItemSystem(unittest.TestCase):
         keys = [key for _rect, _kind, key, _name in self.game.hud.inventory_rows]
         self.assertIn(cursed, keys)
 
-    def test_inventory_is_a_scrolling_five_column_icon_grid(self):
+    def test_inventory_is_a_paged_eight_column_icon_grid(self):
         player = self.game.player
         for key in list(WEAPONS)[:44]:
             player.add_item(key, 1)
@@ -228,7 +228,8 @@ class TestItemSystem(unittest.TestCase):
         self.game.draw()
         hud = self.game.hud
         self.assertGreater(hud.bag_grid.max_scroll, 0)
-        self.assertEqual(len({rect.x for rect, *_rest in hud.inventory_rows}), 5)
+        self.assertEqual(len({rect.x for rect, *_rest in hud.inventory_rows}), 8)
+        self.assertEqual(len(hud.inventory_rows), 24)
         top = [key for _rect, _kind, key, _name in hud.inventory_rows]
         self.assertEqual(len(top), len(set(top)))
         hud.bag_grid.scroll_to(True)

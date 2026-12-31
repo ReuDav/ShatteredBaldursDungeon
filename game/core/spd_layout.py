@@ -28,6 +28,8 @@ BRANCH_TUNNELS = (1, 1, 0)
 PATH_SHARE, PATH_EXTRA = 0.25, 3
 #: Failed plans before the rooms shrink by a sixteenth.
 SQUEEZE_AFTER = 25
+#: Failed branches after which the inside of the loop counts as full.
+CROWDED_AFTER = 12
 #: Chance that touching rooms are linked; every pair is rolled twice.
 EXTRA_LINK_CHANCE = 0.30
 
@@ -255,6 +257,7 @@ class _Builder:
         self.path_deck = _Deck(rng, PATH_TUNNELS)
         self.branch_deck = _Deck(rng, BRANCH_TUNNELS)
         self.cells: list[Cell] = []
+        self.crowded = False
         self.centres: dict[Cell, tuple[float, float]] = {}
 
     def put(self, old: Cell, new: Cell, angle: float) -> bool:
@@ -317,7 +320,9 @@ class _Builder:
         return True
 
     def _angle(self, cell: Cell) -> float:
-        """Branches tend to grow towards the inside of the loop."""
+        """Branches tend to grow towards the inside of the loop, while it has room."""
+        if self.crowded:
+            return self.rng.uniform(0.0, 360.0)
         centre = self.centres.get(cell)
         guesses = [self.rng.uniform(0.0, 360.0) for _ in range(5)]
         if centre is None:
@@ -333,6 +338,7 @@ class _Builder:
             while True:
                 if failures > 160:
                     return False
+                self.crowded = failures > CROWDED_AFTER
                 at, chain = rng.choice(hosts), []
                 for _ in range(self.branch_deck.draw()):
                     cell = self.connection()

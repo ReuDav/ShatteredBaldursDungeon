@@ -23,6 +23,8 @@ class AttackStyle:
     damage_type: str = "physical"
     status_key: str | None = None
     color: tuple[int, int, int] = (230, 210, 160)
+    #: ``hit_mods`` of the attacker already holds this hit bonus.
+    hit_counted: bool = False
 
 
 @dataclass

@@ -580,7 +580,8 @@ def _drink(engine, monster, amount: int) -> None:
 def _steal(engine, thief, hero, key: str) -> None:
     """One unworn thing of little fame changes hands; then he runs."""
     from game.data.items import KEYS, item_display_name, split_upgrade
-    worn = {getattr(hero, name, None) for name in ("weapon_key", "armor_key", "shield_key", "helm_key", "active_shield_key")}
+    worn = {getattr(hero, name, None) for name in ("weapon_key", "armor_key", "shield_key", "helm_key", "active_shield_key",
+                                                      "ring_key_1", "ring_key_2", "necklace_key")}
     pack = [item for item, count in hero.inventory.items()
             if count > 0 and item not in worn and item not in KEPT and item not in KEYS and split_upgrade(item)[1] < 1]
     if not pack:

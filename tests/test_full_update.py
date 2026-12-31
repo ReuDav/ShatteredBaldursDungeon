@@ -30,6 +30,7 @@ from game.core.world import CHASM, DOOR, PILLAR, RUBBLE, WALL  # noqa: E402
 from game.data.bestiary import make_monster  # noqa: E402
 from game.data.items import WEAPONS  # noqa: E402
 from game.data.zones import BOSS_FLOORS  # noqa: E402
+from game.ui.inventory_panel import worn_copies  # noqa: E402
 from game.game import Game  # noqa: E402
 from game.render3d.camera import MAX_DISTANCE, MIN_DISTANCE  # noqa: E402
 from game.render3d.renderer3d import Renderer3D  # noqa: E402
@@ -129,8 +130,9 @@ class TestInventoryScrolling(unittest.TestCase):
             for _frame in range(12):
                 game.hud.draw(game.canvas, game, (0, 0))
         self.assertEqual(grid.scroll, grid.max_scroll)
-        owned = {key for key in game.player.inventory
-                 if game.player.item_count(key) > 0 and key != "floor_key"}
+        # Worn single pieces hang on the hero, not in the backpack.
+        owned = {key for key in game.player.inventory if key != "floor_key"
+                 and game.player.item_count(key) > worn_copies(game.player, key)}
         self.assertLessEqual(owned, seen)
         game._wheel_zoom(500)
         for _frame in range(30):
@@ -188,7 +190,7 @@ class TestInventoryScrolling(unittest.TestCase):
         self._fill(game, 12)
         game.draw()
         panel = game.hud.inventory_panel
-        left_right_edge = panel.x + 24 + 300
+        left_right_edge = panel.centerx
         self.assertTrue(game.hud.inventory_rows)
         for rect, _kind, _key, _label in game.hud.inventory_rows:
             self.assertGreaterEqual(rect.x, left_right_edge)

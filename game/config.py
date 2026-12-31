@@ -52,7 +52,6 @@ KEYS = {
     "pause": ("space",),
     "inventory": ("i",),
     "log_filter": ("l",),
-    "swap_weapon": ("q",),
     "interact": ("e",),
     "help": ("f1",),
 }

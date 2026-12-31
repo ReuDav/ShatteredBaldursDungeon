@@ -319,7 +319,6 @@ tölthető be.
 | `7` | **ellenméreg ital** (méreg + maró nyálka eltávolítása, 30 mp védelem) |
 | `Space` | **aktív szünet** (RTwP) |
 | szünetben kattintás / 1–7 | parancs rögzítése; feloldáskor végrehajtás |
-| `Q` | fegyvercsere (a hátizsákban lévő fegyverek között) |
 | `E` | ghoul-tetem végleges megsemmisítése / közeli interakció |
 | `I` | felszerelés / hátizsák ablak: forgatható hősmodell, 7 felszerelési slot, jobb oldali 5×6-os (5×30-as) rács drag-and-drop-pal; `G` eldobás |
 | `K` | képességfa: szintlépésenként 1 pont (a Zsiványnál kész, lásd `docs/kepessegek/`) |
@@ -437,18 +436,18 @@ tölthető be.
   A hosszú fegyverek (rúdfegyverek, kétkezesek, hosszú íjak) a hős kezében
   legalább a magassága kétharmadát elérik.
 - **Páncélok (6 lépcső, STR-követelménnyel):** *Vászonvért* (0 AC),
-  *Keményített bőrvért* (−2), *Szegecselt bőrvért* (−3, STR 11), *Láncing*
-  (−4, STR 12), *Pikkelyvért* (−5, STR 13), *Törp lemezvért* (−6, STR 15).
+  *Keményített bőrvért* (−2), *Szegecselt bőrvért* (−3, STR 12), *Láncing*
+  (−4, STR 14), *Pikkelyvért* (−5, STR 14), *Törp lemezvért* (−6, STR 16).
   A hiányzó STR minden pontja +1 AC-t ront (max +4), és a karakter 3D
   modelljén a viselt páncélréteg (vászon/szegecs/pikkely) is megjelenik.
-- **Sisakok (11 féle, mind 1 védelem, erőigény nélkül):** *Szarvas sisak*,
+- **Sisakok (11 féle, mind 1 védelem, 12-es erőigény):** *Szarvas sisak*,
   *Egyszerű acélsisak*, *Nyitott acélsisak*, *Taréjos sisak*, *Taréjos őrsisak*,
   *Szárnyas katonasisak*, *Vörös szárnyú sisak*, *Törp szárnyas sisak*,
   *Csöbörsisak*, *Tollforgós zárt sisak*, *Szárnyas díszsisak*. Csak a kinézetük
   és az áruk más; a szarvas a legolcsóbb. A boltos mindig legalább három félét
   árul, köztük a szarvast. Modellek: `game/render3d/helmet_models.py`.
-- **Pajzsok:** *Kis pajzs* (−1), *Kerek pajzs* (−2, STR 10), *Sárkánypajzs*
-  (−2, STR 12), *Nagy pajzs* (−4, STR 15).
+- **Pajzsok:** *Kis pajzs* (−1), *Kerek pajzs* (−2, STR 12), *Sárkánypajzs*
+  (−2, STR 14), *Nagy pajzs* (−4, STR 16).
 
 ### Fegyver kézpozíciók és támadási animációk
 

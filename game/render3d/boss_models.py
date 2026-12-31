@@ -540,22 +540,32 @@ def bomb(variant: int = 0) -> Mesh:
     return kit.done()
 
 
-DARTS = (
-    ("aaaaaaa", "a.....a", "a..g..a", "a.ghg.a", "a..g..a", "a.....a", "aaaaaaa"),
-    ("aa...aa", "a..g..a", "..g.g..", ".g.h.g.", "..g.g..", "a..g..a", "aa...aa"),
-    (".aaaaa.", "a.g.g.a", "a.....a", "a..h..a", "a.....a", "a.g.g.a", ".aaaaa."),
-)
-
-
 @lru_cache(maxsize=8)
 def dart_trap(variant: int = 0) -> Mesh:
-    """Tengu's poison trap: one low plate.  Two dozen lie at once, so it is
-    far lighter than the forged traps of the other floors."""
-    kit, r, high = Kit(), 0.36, 0.045
-    kit.box(-r, r, -r, r, 0.0, high, (70, 74, 76), "nswe")
-    kit.plate(DARTS[variant], {"a": (104, 110, 112), ".": (44, 50, 50), "g": (74, 196, 84),
-                               "h": (176, 255, 150)},
-              (-r, -r, high), (2 * r, 0, 0), (0, 2 * r, 0), glow="gh")
+    """Tengu's poison trap: an eight-sided iron plate with needle slits around a
+    vial of venom.  Two dozen lie at once, so it stays lighter than the forged
+    traps of the other floors."""
+    kit, iron, well = Kit(), (84, 90, 94), (30, 36, 36)
+    venom, bright = (62, 186, 78), (176, 255, 150)
+    kit.loft([(0.0, 0.380), (0.050, 0.335), (0.036, 0.270)],
+             lambda ring, side: shade(iron, (0.96, 0.70)[ring] + 0.07 * (side % 2)), 8, top=well)
+    kit.part()
+    count = (4, 3, 5)[variant]
+    for index in range(count):
+        a = TAU * index / count + (0.0, 0.5, 0.26)[variant]
+        ca, sa = math.cos(a), math.sin(a)
+        near, far, half = (0.105, 0.235, 0.024) if variant < 2 else (0.150, 0.225, 0.018)
+
+        def at(r, side, z):
+            return ca * r - sa * side, sa * r + ca * side, z
+        # A slit with the needle's wet tip in it: two slopes that meet on top.
+        tip, foot = at(far, 0.0, 0.040), at(near, 0.0, 0.054)
+        kit.face((at(near, -half, 0.038), tip, foot), venom, 0.45)
+        kit.face((foot, tip, at(near, half, 0.038)), shade(venom, 0.72), 0.35)
+        kit.part()
+    wide, high = (0.075, 0.062, 0.095)[variant], (0.085, 0.105, 0.070)[variant]
+    kit.loft([(0.037, wide), (high * 0.72, wide * 0.80), (high, 0.0)],
+             lambda ring, side: shade(bright if ring else venom, 0.86 + 0.14 * (side % 2)), 6 if variant != 1 else 5, glow=0.8)
     return kit.done()
 
 
