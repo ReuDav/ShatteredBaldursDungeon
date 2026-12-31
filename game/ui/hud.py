@@ -918,6 +918,10 @@ class HUD:
         calm, left = amulet.calm_floor(game.floor), amulet.left_to_kill(player, game.floor)
         rect = pygame.Rect(*pos, 58, 74)
         T.panel(surface, rect, (24, 21, 18), stage.color, 2, inner=False)
+        for size in range(26, 8, -2):               # the curse shines behind it
+            glow = tuple(int(base + (tone - base) * 0.55 * (1.0 - size / 28.0))
+                         for base, tone in zip((24, 21, 18), stage.color))
+            pygame.draw.circle(surface, glow, (rect.centerx, rect.y + 29), size)
         draw_item_preview(surface, pygame.Rect(rect.x + 1, rect.y + 1, 56, 56), "amulet_charm",
                           stage.color, -AMULET_YAW)
         done = amulet.QUOTA - left

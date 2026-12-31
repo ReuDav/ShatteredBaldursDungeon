@@ -220,4 +220,4 @@ def person(canvas, look: dict, x: float, foot: float, pose: str = "stand", time:
                        int(foot) - FOOT * scale))
 
 
-__all__ = ["FOOT", "GUARD", "HEROES", "KING", "QUEEN", "hero_look", "person", "townsfolk"]
+__all__ = ["FOOT", "GUARD", "HEROES", "KING", "QUEEN", "SKINS", "hero_look", "person", "townsfolk"]

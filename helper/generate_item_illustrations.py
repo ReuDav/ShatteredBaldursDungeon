@@ -55,6 +55,8 @@ POSE_BY_KIND = {
     "consumable": 0.35,
     "key": 0.35,
 }
+#: Flat items whose face tells everything: turned almost to the viewer.
+POSE_BY_KEY = {"amulet": -0.45}
 
 
 def _blur(array: np.ndarray) -> np.ndarray:
@@ -83,7 +85,8 @@ def _render_shaded(key: str, kind: str) -> pygame.Surface:
     mesh = build_model(sprite, tuple(item_display_color(key, None)))
     if mesh.vertices and mesh.faces:
         _render_item_preview(surface, pygame.Rect(0, 0, *size), mesh,
-                             POSE_BY_KIND.get(kind, 0.35), False, None)
+                             POSE_BY_KEY.get(key, POSE_BY_KIND.get(kind, 0.35)),
+                             False, None)
     return surface
 
 

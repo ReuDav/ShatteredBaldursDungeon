@@ -1,7 +1,8 @@
-"""Yendor's amulet in three designs; ``CHOSEN`` is the one the game shows.
+"""Yendor's amulet in four designs; ``CHOSEN`` is the one the game shows.
 
 All hang upright and face the viewer (-Y).  The gem takes the colour that is
-passed in, so the same mesh shows every stage of the curse.
+passed in, so the same mesh shows every stage of the curse.  The four-stone
+disc keeps its own colours and shows the stage in the heart of its cross.
 """
 
 from __future__ import annotations
@@ -9,9 +10,9 @@ from __future__ import annotations
 import math
 
 from game.render3d.detail_kit import ball, glowing, hloft, spike, tube
-from game.render3d.geometry import Mesh, mix, shade
+from game.render3d.geometry import Face, Mesh, mix, shade
 
-CHOSEN = 1
+CHOSEN = 4
 
 GOLD = (236, 188, 74)
 BRIGHT = (255, 224, 132)
@@ -138,7 +139,104 @@ def rune(color, chain: bool = True) -> Mesh:
     return mesh
 
 
-DESIGNS = {1: sun, 2: eye, 3: rune}
+# --------------------------------------------------- 4: the four-stone disc
+#: Colour of each quarter, counter-clockwise from the upper right.
+STONES = ((62, 214, 196), (150, 98, 250), (250, 92, 116), (172, 226, 78))
+_Z = 0.205                      # height of the disc's middle
+_SIDES = 28
+
+
+def _facet(mesh: Mesh, points, color, hub, glow: float = 0.0) -> None:
+    """One flat face, turned away from ``hub``."""
+    a, b, c = points[:3]
+    u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
+    normal = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    middle = [sum(p[i] for p in points) / len(points) for i in range(3)]
+    if sum(normal[i] * (middle[i] - hub[i]) for i in range(3)) < 0:
+        points = points[::-1]
+    base = len(mesh.vertices)
+    mesh.vertices.extend(points)
+    mesh.faces.append(Face(tuple(range(base, base + len(points))), color, glow))
+
+
+def _around(radius: float, step: float, y: float):
+    a = math.tau * step / _SIDES
+    return math.cos(a) * radius, y, _Z + math.sin(a) * radius
+
+
+def _setting() -> Mesh:
+    """Rim, bed and back.  Small faces only: sorted by depth, one large cap
+    would be drawn over the stones."""
+    front, back, middle = (0.0, 0.30, _Z), (0.0, -0.30, _Z), (0.0, 0.01, _Z)
+    bands = (((0.186, -0.014), (0.200, 0.004), GOLD, middle),
+             ((0.200, 0.004), (0.194, 0.032), DEEP, middle),
+             ((0.158, -0.010), (0.186, -0.014), GOLD, front),
+             ((0.158, -0.010), (0.158, 0.010), DEEP, front),
+             ((0.105, 0.012), (0.160, 0.012), BRONZE, front),
+             ((0.050, 0.012), (0.105, 0.012), BRONZE, front),
+             ((0.0, 0.012), (0.050, 0.012), BRONZE, front),
+             ((0.130, 0.032), (0.194, 0.032), DEEP, back),
+             ((0.060, 0.032), (0.130, 0.032), DEEP, back),
+             ((0.0, 0.032), (0.060, 0.032), DEEP, back))
+    mesh = Mesh()
+    for i in range(_SIDES):
+        tone = 1.0 + 0.16 * math.sin(math.tau * (i + 0.5) / _SIDES)
+        for (r0, y0), (r1, y1), color, hub in bands:
+            points = [_around(r0, i, y0), _around(r0, i + 1, y0), _around(r1, i + 1, y1), _around(r1, i, y1)]
+            _facet(mesh, points if r0 else points[1:], shade(color, tone), hub)
+        mesh.add(tube([_around(0.178, i, -0.020), _around(0.178, i + 1, -0.020)], (0.0125, 0.0125),
+                      BRIGHT if i % 2 else GOLD, sides=5))
+    return mesh
+
+
+def _quarter(color, index: int, radius: float = 0.150, gap: float = 0.024) -> Mesh:
+    """A cut quarter: wide girdle, slanted crown, flat table."""
+    turn, first = math.pi / 2 * index, math.asin(gap / radius)
+    angles = [first + (math.pi / 2 - 2 * first) * i / 5 for i in range(6)]
+    line = [(gap, gap)] + [(math.cos(a) * radius, math.sin(a) * radius) for a in angles]
+    cx, cy = (sum(p[axis] for p in line) / len(line) for axis in (0, 1))
+
+    def place(point, size: float, y: float):
+        x, h = cx + (point[0] - cx) * size, cy + (point[1] - cy) * size
+        return (x * math.cos(turn) - h * math.sin(turn), y, _Z + x * math.sin(turn) + h * math.cos(turn))
+
+    mesh, hub, white = Mesh(), place((cx, cy), 0.0, 0.0), (255, 255, 255)
+    rows = [[place(p, size, y) for p in line] for size, y in ((1.0, -0.014), (0.97, -0.034), (0.62, -0.056))]
+    for low, high, glow in ((rows[0], rows[1], 0.15), (rows[1], rows[2], 0.35)):
+        for i in range(len(line)):
+            j = (i + 1) % len(line)
+            points = [low[i], low[j], high[j], high[i]]
+            # Light falls from the upper left.
+            tone = 1.0 + 4.5 * (sum(p[2] for p in points) / 4 - hub[2] + hub[0] - sum(p[0] for p in points) / 4)
+            _facet(mesh, points, mix(color, white, min(0.45, (tone - 1.0) * 0.9)) if tone > 1.0
+                   else shade(color, max(0.55, tone)), hub, glow)
+    _facet(mesh, rows[2], mix(color, white, 0.16), hub, 0.55)
+    x, y, z = place((cx, cy), 0.0, -0.058)
+    mesh.add(glowing(ball((x - 0.018, y, z + 0.020), 0.0085, white, ry=0.004, segments=6, rings=3), 1.0))
+    return mesh
+
+
+def quarters(color, chain: bool = True) -> Mesh:
+    """4: a gold cross between four stones; its small heart shows the curse."""
+    mesh, z = _setting(), _Z
+    for index, stone in enumerate(STONES):
+        mesh.add(_quarter(stone, index))
+    for (x0, z0), (x1, z1) in (((-0.168, z), (0.168, z)), ((0.0, z - 0.168), (0.0, z + 0.168))):
+        mesh.add(tube([(x0, -0.026, z0), (0.0, -0.044, z), (x1, -0.026, z1)], (0.016, 0.021, 0.016), GOLD, sides=6))
+    for index in range(4):                              # prongs, and beads on the cross
+        side = _SIDES / 4 * (index + 0.5)
+        mesh.add(tube([_around(0.176, side, -0.022), _around(0.160, side, -0.044), _around(0.140, side, -0.050)],
+                      (0.017, 0.014, 0.006), BRIGHT, sides=5))
+        mesh.add(ball(_around(0.180, _SIDES / 4 * index, -0.030), 0.019, BRIGHT, segments=6, rings=3))
+    mesh.add(ball((0, -0.052, z), 0.031, BRIGHT, ry=0.018, segments=8, rings=4))
+    mesh.add(glowing(ball((0, -0.064, z), 0.017, color, ry=0.012, segments=8, rings=4), 0.9))
+    mesh.add(tube([(0, 0.0, z + 0.186), (0, 0.0, z + 0.226)], (0.016, 0.022), BRIGHT, sides=6))
+    if chain:
+        mesh.add(_chain(z + 0.215, 0.155, z + 0.420))
+    return mesh
+
+
+DESIGNS = {1: sun, 2: eye, 3: rune, 4: quarters}
 
 
 def build(color, accent=None) -> Mesh:
@@ -150,4 +248,4 @@ def charm(color, accent=None) -> Mesh:
     return DESIGNS[CHOSEN](color, chain=False)
 
 
-__all__ = ["CHOSEN", "DESIGNS", "build", "charm", "eye", "rune", "sun"]
+__all__ = ["CHOSEN", "DESIGNS", "build", "charm", "eye", "quarters", "rune", "sun"]

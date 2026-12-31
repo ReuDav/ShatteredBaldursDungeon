@@ -5385,9 +5385,11 @@ class Renderer3D:
                 place = (item.x / TILE, item.y / TILE, 0.16)
                 shine = 0.6
                 if item.key == amulet.KEY:          # it floats over its pedestal, front to us
-                    turned = np.array((-1.7, -1.7, 1.7))
-                    verts, centers, normals = verts * turned, centers * turned, normals * (-1, -1, 1)
-                    place, shine = (*place[:2], 0.86), 0.12
+                    # Mirrored, not turned: world y grows towards the viewer.
+                    turned = np.array((1.7, -1.7, 1.7))
+                    verts, centers, normals = verts * turned, centers * turned, normals * (1, -1, 1)
+                    place, shine = (*place[:2], 0.86), 0.0
+                    colors = colors * 0.62          # the candles stand very close
                 if sprite in OPEN_MODELS:
                     # Seen from both sides: every face twice, once per side.
                     corners = np.concatenate((corners, corners))

@@ -124,7 +124,7 @@ class TestEnding(AmuletCase):
                 seen.append(game.ending.scene)
                 game.draw()
             game.update(1 / 20)
-        self.assertEqual(seen, ["dawn", "road", "hall", "feast"])
+        self.assertEqual(seen, ["dawn", "stones", "road", "hall", "feast"])
         self.assertEqual(game.state, "crowned")
         game.draw()
         self.assertEqual({action for _rect, action in game.hud.end_screen_buttons}, {"new_game", "exit"})
@@ -157,9 +157,9 @@ class TestEnding(AmuletCase):
 
 
 class TestModels(unittest.TestCase):
-    def test_three_designs(self):
+    def test_every_design(self):
         from game.render3d import amulet_models
-        self.assertEqual(sorted(amulet_models.DESIGNS), [1, 2, 3])
+        self.assertEqual(sorted(amulet_models.DESIGNS), [1, 2, 3, 4])
         self.assertIn(amulet_models.CHOSEN, amulet_models.DESIGNS)
         for build in amulet_models.DESIGNS.values():
             for color in ((92, 214, 112), (236, 58, 48)):
