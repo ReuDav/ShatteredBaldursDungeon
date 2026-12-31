@@ -1,7 +1,7 @@
 # Shattered Baldurs' Dungeon
 
 Natív, cross-platform (Linux + Windows) valós idejű 3D akció-RPG / dungeon
-crawler 26 szinttel, öt főellenséggel, aktív szünettel (RTwP) és D&D / AD&D 2e
+crawler 27 szinttel, öt főellenséggel, aktív szünettel (RTwP) és D&D / AD&D 2e
 ihletésű kockadobásos harccal. A játék **valódi 3D térben** fut: perspektív,
 felülnézetes követő kamera, részletes low-poly modellek, dinamikus
 fáklyafény, vetett árnyékok és köd – GPU/OpenGL és külső motor nélkül. A
@@ -12,7 +12,7 @@ valamint HUD- és játékmenü-mentés van.
 
 ![Shattered Baldurs' Dungeon – játék közben](docs/screenshot.png)
 
-> **26 szint · 5 főellenség · 4 kaszt · valós 3D · Pygame · Python 3.10+**
+> **27 szint · 5 főellenség · 4 kaszt · valós 3D · Pygame · Python 3.10+**
 
 ## Tartalomjegyzék
 
