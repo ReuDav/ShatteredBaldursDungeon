@@ -95,7 +95,7 @@ ZONES: tuple[ZoneConfig, ...] = (
         fog=(14, 5, 5), room_count=11,
         # The blood demon comes from the spawner chamber's portal, never from
         # this table.
-        monsters=(("succubus", 3), ("evil_eye", 3), ("scorpio", 2),
+        monsters=(("succubus", 3), ("elite_succubus", 1), ("evil_eye", 3), ("scorpio", 2),
                   ("acidic_scorpio", 2), ("ripper", 3)),
         traps=("blazing", "storm", "grim", "explosive", "ooze",
                "corrosive_gas", "warping", "gateway", "summoning", "cursing",

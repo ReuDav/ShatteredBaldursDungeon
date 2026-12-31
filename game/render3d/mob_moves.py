@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from game.render3d.lash import AT_REST, settle
 from game.render3d.mob_rig import FREE, Pose, Rig, added, blend, mirrored, posed
 
 
@@ -284,6 +285,63 @@ _SPIT = ((0.75, dict(body=(10, 0, 0, 0, -.04, .05), tail=(-30, 0, 0))),
          (1.4, dict(body=(20, 0, 0, 0, -.02, .08), tail=(-60, 0, 0, 0, .04, -.02))),
          (2.0, {}))
 
+#: A whip (``lash``: see ``game.render3d.lash``).  Over the head and straight down the middle.
+_CRACK = ((0.70, dict(chest=(16, 0, -22), head=(-10, 0, 14), armR=(176, -12, 0), foreR=(50, 0, 0), armL=(-16, 22, 0),
+                      foreL=(34, 0, 0), root=(0, 0, 0, 0, -.05, .01), legR=(-14, 0, 0), legL=(12, 0, 0),
+                      lash=(246, 0, 34, 0, 0, 0))),
+          (0.90, dict(chest=(-8, 0, 2), head=(2, 0, 0), armR=(132, 0, 6), foreR=(24, 0, 0), armL=(-28, 20, 0),
+                      foreL=(26, 0, 0), root=(0, 0, 0, 0, .05, -.01), legR=(8, 0, 0), legL=(-8, 0, 0),
+                      lash=(142, 0, 96, 0, 0, 0))),
+          (1.0, dict(chest=(-24, 0, 16), head=(12, 0, -8), armR=(84, 0, 10), foreR=(4, 0, 0), armL=(-38, 18, 0),
+                     foreL=(20, 0, 0), root=(0, 0, 0, 0, .12, -.03), legR=(24, 0, 0), shinR=(-22, 0, 0), legL=(-22, 0, 0),
+                     lash=(88, 0, 6, 0, 0, 0))),
+          (1.35, dict(chest=(-26, 0, 18), head=(12, 0, -8), armR=(62, 0, 12), foreR=(4, 0, 0), armL=(-34, 18, 0),
+                      root=(0, 0, 0, 0, .11, -.03), legR=(24, 0, 0), shinR=(-22, 0, 0), legL=(-22, 0, 0),
+                      lash=(66, 0, -10, 0, 30, 120))),
+          (2.0, dict(lash=AT_REST)))
+#: Level with the waist, from her right to her left.
+_SWEEP = ((0.70, dict(chest=(6, 0, -50), head=(0, 0, 36), armR=(58, -78, -10), foreR=(20, 0, 0), armL=(36, 14, 0),
+                      foreL=(46, 0, 0), root=(0, 0, 0, 0, -.04, 0), legR=(-18, 0, 0), legL=(14, 0, 0),
+                      lash=(84, -128, 0, -44, 0, 0))),
+          (0.90, dict(chest=(-4, 0, -6), head=(2, 0, 6), armR=(76, -40, 10), foreR=(10, 0, 0), armL=(4, 20, 0),
+                      foreL=(34, 0, 0), root=(0, 0, 0, 0, .05, -.01), legR=(6, 0, 0), legL=(-6, 0, 0),
+                      lash=(88, -34, 0, -74, 0, 0))),
+          (1.0, dict(chest=(-12, 0, 32), head=(6, 0, -24), armR=(84, -8, 30), foreR=(4, 0, 0), armL=(-28, 26, 0),
+                     foreL=(24, 0, 0), root=(0, 0, 0, 0, .11, -.02), legR=(22, 0, 0), shinR=(-18, 0, 0), legL=(-20, 0, 0),
+                     lash=(88, 4, 0, -8, 0, 0))),
+          (1.30, dict(chest=(-12, 0, 56), head=(6, 0, -42), armR=(74, 8, 56), foreR=(14, 0, 0), armL=(-26, 24, 0),
+                      root=(0, 0, 0, 0, .10, -.02), legR=(22, 0, 0), shinR=(-18, 0, 0), legL=(-20, 0, 0),
+                      lash=(80, 74, -10, 34, 0, 0))),
+          (2.0, dict(lash=AT_REST)))
+#: Back again across the body, from her left to her right.
+_BACKLASH = ((0.70, dict(chest=(4, 0, 46), head=(0, 0, -34), armR=(82, 10, 62), foreR=(64, 0, 0), armL=(-18, 18, 0),
+                         foreL=(30, 0, 0), root=(0, 0, 0, 0, -.03, 0), legR=(14, 0, 0), legL=(-14, 0, 0),
+                         lash=(92, 122, 0, 46, 0, 0))),
+             (0.90, dict(chest=(-4, 0, 14), head=(2, 0, -10), armR=(86, 0, 32), foreR=(26, 0, 0), armL=(-4, 20, 0),
+                         foreL=(30, 0, 0), root=(0, 0, 0, 0, .04, -.01), legR=(-2, 0, 0), legL=(4, 0, 0),
+                         lash=(94, 40, 0, 72, 0, 0))),
+             (1.0, dict(chest=(-8, 0, -20), head=(4, 0, 16), armR=(86, -24, -4), foreR=(4, 0, 0), armL=(30, 18, 0),
+                        foreL=(30, 0, 0), root=(0, 0, 0, 0, .11, -.02), legR=(-20, 0, 0), legL=(22, 0, 0), shinL=(-18, 0, 0),
+                        lash=(90, -2, 0, 8, 0, 0))),
+             (1.30, dict(chest=(-6, 0, -44), head=(4, 0, 32), armR=(70, -66, -14), foreR=(10, 0, 0), armL=(36, 16, 0),
+                         root=(0, 0, 0, 0, .10, -.02), legR=(-20, 0, 0), legL=(22, 0, 0), shinL=(-18, 0, 0),
+                         lash=(80, -78, -8, -34, 0, 0))),
+             (2.0, dict(lash=AT_REST)))
+#: From below: the whip runs over the floor and snaps up in front of the hero.
+_SNAKE = ((0.70, dict(chest=(10, 0, -30), head=(-4, 0, 24), armR=(-56, -14, 0), foreR=(16, 0, 0), armL=(44, 12, 0),
+                      foreL=(40, 0, 0), root=(0, 0, 0, 0, -.06, -.02), legR=(-18, 0, 0), legL=(16, 0, 0), shinL=(-12, 0, 0),
+                      lash=(-62, 0, -10, 0, 46, 0))),
+          (0.88, dict(chest=(-6, 0, 0), head=(2, 0, 2), armR=(10, -6, 0), foreR=(14, 0, 0), armL=(6, 14, 0),
+                      foreL=(34, 0, 0), root=(0, 0, 0, 0, .06, -.04), legR=(12, 0, 0), shinR=(-14, 0, 0), legL=(-10, 0, 0),
+                      lash=(30, 0, -36, 0, 34, 90))),
+          (1.0, dict(chest=(-12, 0, 22), head=(8, 0, -16), armR=(74, 0, 6), foreR=(6, 0, 0), armL=(-34, 16, 0),
+                     foreL=(20, 0, 0), root=(0, 0, 0, 0, .14, -.04), legR=(30, 0, 0), shinR=(-30, 0, 0), legL=(-28, 0, 0),
+                     lash=(72, 0, 34, 0, 10, 180))),
+          (1.35, dict(chest=(-4, 0, 26), head=(8, 0, -18), armR=(112, 0, 8), foreR=(16, 0, 0), armL=(-30, 16, 0),
+                      root=(0, 0, 0, 0, .12, -.03), legR=(28, 0, 0), shinR=(-28, 0, 0), legL=(-26, 0, 0),
+                      lash=(104, 0, 60, 0, 26, 260))),
+          (2.0, dict(lash=AT_REST)))
+
 #: Machines: a stamp of the front legs, a charge, a fist on a piston.
 _STOMP = ((0.75, dict(body=(24, 0, 0, 0, -.10, .14), leg0L=(34, -16, 0), leg0R=(34, 16, 0), shin0L=(18, 0, 0), shin0R=(18, 0, 0))),
           (1.0, dict(body=(-14, 0, 0, 0, .14, -.10), leg0L=(-18, 6, 0), leg0R=(-18, -6, 0), leg1L=(-10, 0, 0), leg1R=(-10, 0, 0))),
@@ -308,6 +366,7 @@ ATTACKS = dict(
     hook=_HOOK, hookL=tuple((t, mirrored(p)) for t, p in _HOOK), zap=_ZAP, summon=_SUMMON,
     pounce=_POUNCE, gnaw=_GNAW, pinch=_PINCH, pinchL=tuple((t, mirrored(p)) for t, p in _PINCH), crush=_CRUSH,
     sting=_STING, whip=_WHIP, swoop=_SWOOP, rake=_RAKE, strike=_STRIKE, sidewind=_SIDEWIND, hop=_HOP,
+    crack=_CRACK, sweep=_SWEEP, backlash=_BACKLASH, snake=_SNAKE,
     lash=_LASH, gaze=_GAZE, flare=_FLARE, swipe=_SWIPE, snap=_SNAP, roll=_ROLL, rear=_REAR, spit=_SPIT)
 
 
@@ -714,7 +773,7 @@ def dying(rig: Rig, share: float) -> Fall:
 def bend(rig: Rig, pose: Pose, arrays, flat: float = 1.0, wide: float = 1.0):
     """Vertices, normals and centres of ``arrays`` in this pose."""
     verts, corners, _counts, normals, centers = arrays[:5]
-    verts, normals, centers = posed(rig, pose, verts, normals, centers, corners)
+    verts, normals, centers = posed(rig, settle(rig, pose), verts, normals, centers, corners)
     soft = pose.get("squash")
     if soft is not None:
         wide, flat = wide * (1.0 + soft[3]), flat * (1.0 + soft[4])

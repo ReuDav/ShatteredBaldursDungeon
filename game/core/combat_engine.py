@@ -3930,7 +3930,7 @@ class CombatEngine:
         """
         player = self.player
         for monster in list(self.level.entities):
-            if not monster.alive or getattr(monster, "template_key", "") != "succubus":
+            if not monster.alive or getattr(monster, "template_key", "") not in mob_brain.SUCCUBI:
                 continue
             monster.charm_timer = max(
                 0.0, float(getattr(monster, "charm_timer", 0.0)) - dt)

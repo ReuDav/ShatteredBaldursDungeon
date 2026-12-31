@@ -408,12 +408,13 @@ _DEPTH_SPAWN_WEIGHTS: dict[int, dict[str, float]] = {
          "senior_monk": 5.0, "golem": 37.2},
     # Halls: 21: 2 succubus + eye; 22: succubus + eye;
     # 23: succubus + 2 eye + scorpio; 24-25: succubus + 2 eye + 3 scorpio
-    21: {"succubus": 66.7, "evil_eye": 33.3},
-    22: {"succubus": 50.0, "evil_eye": 50.0},
-    23: {"succubus": 25.0, "evil_eye": 50.0, "scorpio": 21.3, "acidic_scorpio": 3.7},
-    24: {"succubus": 16.0, "evil_eye": 32.0, "scorpio": 40.0,
+    # The elite succubus is our own: one spawn in a hundred.
+    21: {"succubus": 65.7, "elite_succubus": 1.0, "evil_eye": 33.3},
+    22: {"succubus": 49.0, "elite_succubus": 1.0, "evil_eye": 50.0},
+    23: {"succubus": 24.0, "elite_succubus": 1.0, "evil_eye": 50.0, "scorpio": 21.3, "acidic_scorpio": 3.7},
+    24: {"succubus": 15.0, "elite_succubus": 1.0, "evil_eye": 32.0, "scorpio": 40.0,
          "acidic_scorpio": 7.0, "ripper": 5.0},
-    25: {"succubus": 16.0, "evil_eye": 32.0, "scorpio": 40.0,
+    25: {"succubus": 15.0, "elite_succubus": 1.0, "evil_eye": 32.0, "scorpio": 40.0,
          "acidic_scorpio": 7.0, "ripper": 5.0},
     # Last floor: the Yog-Dzewa throne room keeps its demon guard.
     26: {"demon": 100.0},

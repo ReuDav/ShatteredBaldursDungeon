@@ -27,7 +27,7 @@ WIKI_POOLS: dict[str, set[str]] = {
     "dwarven": {"ghoul_dwarf", "dwarf_warlock", "dwarf_monk", "senior_monk",
                 "elemental_fire", "elemental_frost", "elemental_shock",
                 "elemental_chaos", "golem"},
-    "hell": {"succubus", "evil_eye", "scorpio", "acidic_scorpio", "ripper"},
+    "hell": {"succubus", "elite_succubus", "evil_eye", "scorpio", "acidic_scorpio", "ripper"},
     "final": {"demon"},
 }
 
