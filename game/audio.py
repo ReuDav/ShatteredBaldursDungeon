@@ -230,6 +230,7 @@ SFX_ENEMY_PROFILE: dict[str, str] = {
     "spectral_necromancer": "undead",
     "spider": "small",
     "succubus": "demon",
+    "elite_succubus": "demon",
     "swarm_of_flies": "small",
     "tengu": "boss",
     "wraith": "undead",

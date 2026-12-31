@@ -11,6 +11,7 @@ import math
 from game.render3d.detail_kit import ball, combine, glowing, loft, panel, shell, slab, spike, tube
 from game.render3d.geometry import Color, Mesh, mix, shade
 from game.render3d.mob_rig import Puppet
+from game.render3d.elite_succubus_model import build_elite_succubus
 from game.render3d.succubus_model import build_succubus
 
 STEEL, GOLD, LEATHER = (206, 212, 222), (232, 182, 58), (86, 58, 40)
@@ -853,7 +854,7 @@ def gnoll_shaman(color: Color, accent: Color | None = None, q: float = 1.0) -> M
 BUILDERS = {"dwarf_king": dwarf_king, "ghoul": ghoul, "ghoul_warden": ghoul, "ghoul_dwarf": ghoul, "zombie": zombie,
             "goblin": goblin, "skeleton": skeleton, "bone_skeleton": skeleton, "monk": monk, "senior_monk": senior_monk, "evoker": warlock,
             "dwarf": dwarf_guard, "dwarf_guard": dwarf_guard, "thief": thief, "bandit": bandit, "necromancer": necromancer,
-            "cultist": cultist, "abyss_mage": abyss_mage, "ripper": ripper, "succubus": build_succubus, "demon": demon,
+            "cultist": cultist, "abyss_mage": abyss_mage, "ripper": ripper, "succubus": build_succubus, "elite_succubus": build_elite_succubus, "demon": demon,
             "blood_demon": blood_demon, "golem": golem, "gnoll_shaman": gnoll_shaman}
 
 __all__ = ["BUILDERS"]

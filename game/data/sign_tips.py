@@ -94,7 +94,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
         "A démonok a tűzből születtek: a tűz nem sebez rajtuk, ezért más támadást használj.",
         "A hasító démon gyors és erősen üt; ne hagyd, hogy a hátad mögé kerüljön.",
         "A succubus elcsábít: tíz másodpercig nem tudod közelharcban megütni; addig lépj el, vagy lőj rá.",
-        "A succubus hirtelen a hős mellé teleportál; tarts körülötte szabad mozgásteret.",
+        "A succubus hirtelen a hős mellé teleportál; elit társa ostorral két csempéről is elér.",
         "A gonosz szem sugara előrejelzett vonalban csap le; a fal vagy oszlop mögé lépve kerüld el.",
         "Az óriás skorpió mérgez, a savas skorpió maró sebet ejt; mindkettő ellen védekezz.",
         "A maró gáz csapda savas sebet ejt; azonnal lépj ki a felhőből.",

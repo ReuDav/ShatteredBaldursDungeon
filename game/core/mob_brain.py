@@ -33,6 +33,8 @@ THIEVES = ("crazy_thief", "crazy_bandit")
 MONKS = ("dwarf_monk", "senior_monk")
 SPINNERS = ("cave_spinner", "spider")
 SLIMES = ("slime", "caustic_slime")
+SUCCUBI = ("succubus", "elite_succubus")
+WHIP_BLEED_CHANCE = 0.67
 #: Casters that hit with their hands when the hero stands next to them.
 HAND_TO_HAND = ("dwarf_warlock", "dwarf_evoker", "gnoll_shaman", "cultist", "abyss_mage", "wraith")
 ELEMENTALS = ("elemental_fire", "elemental_frost", "elemental_shock", "elemental_chaos")
@@ -42,7 +44,7 @@ KEPT = frozenset(("tengu_mask", "ankh", "upgrade_scroll", "strength_potion", "am
 #: Seconds the falling itself takes; everybody else needs ``FALL_SECONDS``.
 FALL_SECONDS = 0.95
 SLOW_FALLS = {"dwarf_king": 2.6, "golem": 1.5, "dm100": 1.4, "dm200": 1.7, "dm201": 1.7, "dm300": 2.4,
-              "yog": 2.6, "goo": 1.6, "tengu": 1.8, "succubus": 1.3, "skeleton": 1.1, "bone_skeleton": 1.1}
+              "yog": 2.6, "goo": 1.6, "tengu": 1.8, "succubus": 1.3, "elite_succubus": 1.3, "skeleton": 1.1, "bone_skeleton": 1.1}
 LIE_SECONDS, FADE_SECONDS = 1.6, 0.7
 
 
@@ -302,6 +304,11 @@ def decide(engine, monster, target, dist: float, style, has_los: bool) -> bool:
         return True
     if not has_los or target is not engine.player:
         return False
+    if key == "elite_succubus" and engine.in_reach(monster, target, style):
+        # The whip reaches over a comrade: no need to push into the front row.
+        if monster.attack_cooldown <= 0.0:
+            engine.begin_attack(monster, target, style)
+        return True
     if key in SPINNERS and 2.0 < dist < 6.5 and _clock(monster, "web") <= 0.0:
         _set_clock(monster, "web", 10.0)
         web = replace(style, name="Pókháló", ranged=True, projectile_speed=250.0, dice=Dice(1, 4), windup=0.5,
@@ -444,7 +451,9 @@ def struck(engine, attacker, target, dealt: int) -> None:
     elif key == "bat" and dealt > 4:
         _drink(engine, attacker, dealt - 4)
         _set_clock(attacker, "flee", 0.7)       # it flutters off after every bite
-    elif key == "succubus":
+    elif key in SUCCUBI:
+        if key == "elite_succubus" and chance() < WHIP_BLEED_CHANCE:
+            _hex(engine, target, "bleed", 4.0, "VÉRZÉS")
         if target.statuses.has("charm"):
             _drink(engine, attacker, 5 + dealt)
         elif chance() < 1.0 / 3.0:
