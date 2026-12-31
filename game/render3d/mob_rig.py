@@ -46,6 +46,8 @@ class Rig:
         self.pivot = np.array([joints[n][1] for n in self.names], float)
         self.pivots = [tuple(map(float, joints[n][1])) for n in self.names]
         self._basis = None
+        self.soft: dict[int, dict[str, float]] = {}     # cloth: vertex -> share of every bone
+        self.shared = np.zeros(0, np.int64)     # the faces of that cloth
         self.owner = np.array([self.index[name] for name in owner], np.int32)
         self.options = options
         self.height = 1.0
@@ -66,6 +68,12 @@ class Rig:
                 table[rows, owner * 4 + axis] = points[:, axis]
             solid = len(verts) + len(centers)       # normals only turn
             table[rows[:solid], owner[:solid] * 4 + 3] = 1.0
+            for vertex, shares in self.soft.items():
+                table[vertex] = 0.0
+                for name, share in shares.items():
+                    column = self.index[name] * 4
+                    table[vertex, column:column + 4] = (*(verts[vertex] * share), share)
+            self.shared = np.flatnonzero(np.isin(corners, list(self.soft)).any(axis=1))
             self._basis = (verts, table)
         return self._basis[1]
 
@@ -80,6 +88,7 @@ class Puppet:
         self.q = quality
         self.joints: dict[str, tuple] = {"root": (None, (0.0, 0.0, 0.0))}
         self.owner: list[str] = []
+        self.soft: dict[int, dict[str, float]] = {}
         self.out = Mesh()
 
     def bone(self, name: str, parent: str, pivot) -> "Puppet":
@@ -104,9 +113,19 @@ class Puppet:
             self.owner += [bone] * len(mesh.vertices)
         return self
 
+    def drape(self, bone: str, cloth: Mesh, shares) -> "Puppet":
+        """Cloth on ``bone`` that other bones pull along: ``shares(x, y, z)`` is ``{bone: 0..1}``."""
+        self.put(bone, cloth)
+        for i, place in enumerate(cloth.vertices, len(self.owner) - len(cloth.vertices)):
+            pull = {name: share for name, share in shares(*place).items() if share > 0.0}
+            if pull:
+                self.soft[i] = {bone: 1.0 - sum(pull.values()), **pull}
+        return self
+
     def mesh(self) -> Mesh:
         rig = Rig(self.family, self.attacks, self.ranged, self.death, self.joints,
                   self.owner, self.options)
+        rig.soft = self.soft
         rig.height = max(v[2] for v in self.out.vertices)
         self.out.rig = rig
         return self.out
@@ -211,7 +230,15 @@ def posed(rig: Rig, pose: Pose, verts, normals, centers, corners):
     bones = np.concatenate((turns.transpose(0, 2, 1), moves[:, None, :]), axis=1).reshape(-1, 3)
     out = rig.basis(verts, normals, centers, corners) @ bones
     first, second = len(verts), len(verts) + len(centers)
-    return out[:first], out[second:], out[first:second]
+    bent, turned, middles = out[:first], out[second:], out[first:second]
+    shared = rig.shared
+    if len(shared):         # no single bone knows how a face of bent cloth lies
+        ring = bent[corners[shared]]
+        middles[shared] = ring.mean(axis=1)
+        normal = np.cross(ring[:, 1] - ring[:, 0], ring[:, 2] - ring[:, 0])
+        normal += np.cross(ring[:, 2] - ring[:, 0], ring[:, -1] - ring[:, 0])
+        turned[shared] = normal / np.maximum(np.linalg.norm(normal, axis=1), 1e-9)[:, None]
+    return bent, turned, middles
 
 
 __all__ = ["Rig", "Puppet", "Pose", "REST", "blend", "added", "mirrored", "transforms", "posed"]
