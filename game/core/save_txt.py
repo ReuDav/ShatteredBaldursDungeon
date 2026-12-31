@@ -348,6 +348,7 @@ class SaveData:
     weapon_proficiency: dict[str, int] = field(default_factory=dict)
     # Skill tree ranks, chests with hidden rations, shield points, quick bar.
     talents: dict[str, int] = field(default_factory=dict)
+    talent_bonus: dict[int, int] = field(default_factory=dict)
     ration_stock: int = 0
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
@@ -442,6 +443,10 @@ def serialize_game(game) -> str:
         "TALENTS=" + ",".join(
             f"{key}:{int(rank)}" for key, rank in sorted(
                 (getattr(player, "talents", {}) or {}).items())),
+        # Only in the saves of a hero with points from the command tab.
+        *(["TALENT_BONUS=" + ",".join(f"{tier}:{count}" for tier, count in sorted(bonus.items()))]
+          if (bonus := {tier: int(count) for tier, count in
+                        (getattr(player, "bonus_points", {}) or {}).items() if count > 0}) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
         f"BARRIER={int(getattr(player, 'barrier', 0))}",
         "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
@@ -1073,6 +1078,9 @@ def parse_save(text: str, source: str = "") -> SaveData:
         talents={chunk.split(":", 1)[0].strip():
                  _int(chunk.split(":", 1)[1], "TALENTS")
                  for chunk in raw.get("TALENTS", "").split(",") if ":" in chunk},
+        talent_bonus={tier: max(0, min(999, _int(chunk.split(":", 1)[1], "TALENT_BONUS")))
+                      for chunk in raw.get("TALENT_BONUS", "").split(",") if ":" in chunk
+                      and (tier := _int(chunk.split(":", 1)[0], "TALENT_BONUS")) in range(1, 6)},
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1115,7 +1123,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1221,6 +1229,7 @@ def apply_save(game, data: SaveData) -> None:
         if cat in PROFICIENCY_NAMES and int(level) > 0
     }
     player.proficiency_pending = player.is_kensai and player.proficiency_points > 0
+    player.bonus_points = dict(getattr(data, "talent_bonus", {}) or {})
     player.restore_talents(getattr(data, "talents", {}) or {})
     player.ration_stock = (int(getattr(data, "ration_stock", 0))
                            if player.talent("cached_rations")

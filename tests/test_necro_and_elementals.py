@@ -138,9 +138,20 @@ class TestElementalMagic(unittest.TestCase):
         level, player, engine = make_engine(18)
         self.assertEqual(engine._elemental_hit(self._hit(engine, "elemental_frost"),
                                                player), None)
+        # First he goes numb, then the ice closes, never for more than 5 s.
+        self.assertTrue(player.statuses.has("chill"))
+        self.assertFalse(player.statuses.has("freeze"))
+        level.entities, level.traps = [player], []
+        for _ in range(42):
+            engine.update(0.05)
+        self.assertFalse(player.statuses.has("chill"))
         self.assertTrue(player.statuses.has("freeze"))
+        self.assertLessEqual(player.statuses.get("freeze").remaining, 5.0)
         engine.apply_damage(player, 1, "physical", None)
         self.assertFalse(player.statuses.has("freeze"))
+        # A thawed hero can act before the cold may take him again.
+        engine._elemental_hit(self._hit(engine, "elemental_frost"), player)
+        self.assertFalse(player.statuses.has("chill"))
 
     def test_blind_narrows_the_hero_view_to_a_fifth(self):
         level, player, engine = make_engine(3)

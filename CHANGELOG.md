@@ -3,6 +3,38 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.7.1 – 2026-12-31
+
+### Javítások
+
+- **Törp Metropolisz:** a könyvtáras, bejárt szintek kb. kétszer gyorsabbak. A könyvespolcok, a szőnyeg alatti padló és a már bejárt termek sokkal kevesebb számolást igényelnek, és az égő polcok sem akasztják meg a képet.
+- **Fagyás:** a fagyelementál találata után a hős előbb 2 másodpercig dermed (hópelyhek hullanak rá, lassabban mozog), és csak utána fagy meg 4 másodpercre. Korábban 30 másodperc volt. Olvadás után 4 másodpercig nem fagyhat meg újra, és 5 másodpercnél tovább semmi sem fagyasztja le.
+- **Víz:** a termek többsége száraz. Az elöntött termek aránya kb. 35%-ról 2–15%-ra csökkent.
+- **Fű:** sem szőnyegen, sem vízen nem nő.
+- Néhány kulcstárgy láda vagy csontkupac mellé kerülhetett, ez már nem fordul elő.
+
+### Látótér
+
+- Amit a hős nem lát, arra 80%-os sötétség borul. A bejárt helyek halványan azért kivehetők.
+
+### Növények és magok
+
+- Célzáskor a teljes mező kijelölődik: zöld, ha a mag kinő, sárga, ha a földön marad, piros, ha oda nem dobható.
+- Eldobott mag többé nem vész el: szakadékba vagy falba nem dobható, rossz talajról felvehető.
+- Mind a 13 növénynek saját látványa van, amikor valaki rálép.
+- A **Napfű** új modellt kapott. Másodpercenként 1 életerőt gyógyít, annyi másodpercig, amennyi a hős maximális életereje a rálépéskor. A **Vadőr** 10 másodpercre elléphet róla.
+
+### Parancssor (`0` gomb)
+
+- A nulla beírható, így a `goto 10` és a `goto 20` is működik.
+- A keresés a név bármely részére illik, ékezet nélkül is. Tab és Shift+Tab lépked a találatok között, PageUp és PageDown lapoz.
+- Új parancsok:
+  - `set level <1-30>`, `points <db> [kör]`, `maxtree`, `subclass <név>`
+  - `spawn <ellenfél> [db]`, `kill <all | név>`, `heal`, `effect <hatás> [mp]`
+  - `vision` felfedezi az egész szintet, `tp` után a minimapra kattintva teleportálsz, `tp <stairs|up|shop|boss>` a fontos helyekre visz, `seed` kiírja a pálya magját
+- A `nocooldown` már a játékban is használható, nem csak az edzőpályán.
+- A parancsokkal kapott képességpontok és az alkaszt mentés után is megmaradnak.
+
 ## 1.7.0 – 2026-12-31
 
 **Új ellenfelek, új harc.** A régebbi ellenfelek új, ízületekkel mozgó modellt kaptak. Mindegyik többféleképpen támad, és a fajtájához illő halálanimációval esik el. A harcmodor az eredeti Shattered Pixel Dungeon szabályait követi: a skorpió hátrál és lő, a tolvaj lop és menekül, a szerzetes hárít.

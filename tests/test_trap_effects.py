@@ -127,10 +127,11 @@ class TestTrapEffects(unittest.TestCase):
     def test_cold_slows_first_and_freezes_who_stays(self):
         level, player, engine = scene()
         spring("frost", engine)
-        self.assertTrue(player.statuses.has("slow"))
+        self.assertTrue(player.statuses.has("chill"))
         self.assertFalse(player.statuses.has("freeze"))
         pass_time(engine, 3.0)
         self.assertTrue(player.statuses.has("freeze"))
+        self.assertLessEqual(player.statuses.get("freeze").remaining, 5.0)
 
     def test_lightning_reaches_farther_through_water(self):
         level, player, engine = scene()

@@ -331,8 +331,10 @@ class DungeonGenerator:
         # Late passes may have opened a wall behind a shelf or cut grass away.
         level.bookshelves = [shelf for shelf in level.bookshelves if shelf.charred
                              or level.tile(shelf.tx, shelf.ty) == WALL]
+        # No grass on water or on a carpet, whoever laid it and whenever.
         level.vegetation = [veg for veg in level.vegetation
-                            if level.tile(veg.tx, veg.ty) == FLOOR]
+                            if level.tile(veg.tx, veg.ty) == FLOOR
+                            and (veg.tx, veg.ty) not in level.carpets]
         level.vegetation_blocks &= {(veg.tx, veg.ty) for veg in level.vegetation}
         level.statues = [tile for tile in level.statues if level.tile(*tile) == STATUE]
         self._settle_keys_and_altars(level, floor)
@@ -381,6 +383,9 @@ class DungeonGenerator:
             tiles = [tile for place in rooms for tile in self._room_floor_tiles(level, place)
                      if tile in open_tiles and tile not in busy
                      and not level._ground_item_at(*tile)]
+            # Loose things never lie beside a chest or a heap of bones.
+            tiles = [tile for tile in tiles if not self._near_containers(
+                level, (tile[0] + 0.5) * TILE, (tile[1] + 0.5) * TILE)] or tiles
             if not tiles:
                 tiles = [tile for tile in sorted(open_tiles)
                          if level.tile(*tile) == FLOOR and tile not in busy
@@ -2126,8 +2131,13 @@ class DungeonGenerator:
               stairs_room: Room, lush: bool, shop_room: Room | None = None) -> None:
         """Water runs over the floor in blotches that ignore room borders."""
         fill, smooth = spd_layout.WATER_FILL.get(zone.key, (0.30, 5))
-        lake = spd_layout.patch(rng, WIDTH, HEIGHT, 0.75 if lush else fill, smooth)
-        dry = set()
+        old = spd_layout.patch(rng, WIDTH, HEIGHT, 0.75 if lush else fill, smooth)
+        # The rolls above stay in the stream: everything after the water falls
+        # where it did before, which keeps the floors of saved games alike.
+        own = random.Random("".join("01"[wet] for row in old for wet in row))
+        lake = spd_layout.patch(own, WIDTH, HEIGHT, spd_layout.LUSH_WATER if lush
+                                else spd_layout.WATER_SHARE.get(zone.key, 0.08), smooth)
+        dry, wet = set(), set()
         for room in rooms + ([shop_room] if shop_room is not None else []):
             cx, cy = room.center
             if room.shape in DRY_SHAPES or room is shop_room:
@@ -2139,6 +2149,22 @@ class DungeonGenerator:
             for x in range(1, WIDTH - 1):
                 if lake[y][x] and tiles[y][x] == FLOOR and (x, y) not in dry:
                     tiles[y][x] = WATER
+                    wet.add((x, y))
+        for room in rooms:
+            inside = [(x, y) for y in range(room.y, room.y + room.h)
+                      for x in range(room.x, room.x + room.w) if tiles[y][x] in (FLOOR, WATER)]
+            pool = [tile for tile in inside if tile in wet]
+            spare = len(pool) - int(len(inside) * spd_layout.ROOM_WATER)
+            if spare <= 0:
+                continue
+            # A pool dries up from its shore: what stays is in one piece.
+            def shore(tile, pool=frozenset(pool)):
+                return min(math.dist(tile, (tile[0] + i, tile[1] + j))
+                           for i in range(-4, 5) for j in range(-4, 5)
+                           if (tile[0] + i, tile[1] + j) not in pool or max(abs(i), abs(j)) == 4)
+            middle = max(pool, key=shore)
+            for x, y in sorted(pool, key=lambda tile: (-math.dist(tile, middle), tile))[:spare]:
+                tiles[y][x] = FLOOR
 
     @staticmethod
     def _place_water(rng, tiles, rooms, zone, start_room, stairs_room,

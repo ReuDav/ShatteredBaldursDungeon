@@ -103,7 +103,19 @@ def blinded(duration: float = 4.0) -> StatusEffect:
     return StatusEffect("blind", "Vakság", duration, ac_mod=3, color=(90, 90, 110))
 
 
-def frozen(duration: float = 30.0) -> StatusEffect:
+#: The hero is never shut in ice for longer than this, and the cold always
+#: announces itself first.
+CHILL_SECONDS, HERO_FREEZE_SECONDS, THAW_SECONDS = 2.0, 4.0, 4.0
+HERO_FREEZE_LIMIT = 5.0
+
+
+def chilled(duration: float = CHILL_SECONDS, potency: int = 0) -> StatusEffect:
+    """Numb with cold under falling snow; with ``potency`` it ends in ice."""
+    return StatusEffect("chill", "Dermedés", duration, potency=potency, speed_mult=0.5,
+                        tags=frozenset({"debuff"}), color=(176, 220, 246))
+
+
+def frozen(duration: float = HERO_FREEZE_LIMIT) -> StatusEffect:
     """Icy paralysis: the hero turns glassy blue until the next blow lands."""
     return StatusEffect("freeze", "Fagyás", duration, stunned=True,
                         speed_mult=0.0, tags=frozenset({"freeze"}),
@@ -258,6 +270,7 @@ EFFECT_FACTORIES = {
     "root": rooted,
     "cripple": crippled,
     "blind": blinded,
+    "chill": chilled,
     "freeze": frozen,
     "confusion": confused,
     "shield": shielded,

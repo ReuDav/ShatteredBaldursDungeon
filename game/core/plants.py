@@ -12,15 +12,15 @@ import math
 from game.config import TILE
 from game.core.status import make_effect
 from game.core.world import CHASM, FLOOR, WALKABLE
-from game.data.plants import (BLESS_SECONDS, BLIND_SECONDS, BUBBLE_KEY, BUBBLE_SECONDS,
+from game.data.plants import (BLESS_SECONDS, BLIND_SECONDS, BUBBLE_KEY, BUBBLE_SECONDS, HEAL_PER_SECOND,
                               BURN_SECONDS, CONFUSION_SECONDS, FREEZE_SECONDS,
                               FREEZE_WET_SECONDS, HERB_ARMOR_KEY, HERB_HEAL_KEY,
                               PLANT_SECONDS, PLANTS, SEED_PREFIX, THROW_RANGE,
-                              armor_block, heal_rate, is_seed, lotus_preservation,
+                              WARDEN_SECONDS, armor_block, is_seed, lotus_preservation,
                               lotus_seconds, plant_of, poison_dose, random_seed)
 
 #: SPD ``PotionOfHealing.cure``.
-CURED = ("poison", "cripple", "weaken", "bleed", "blind", "slow", "confusion")
+CURED = ("poison", "cripple", "weaken", "bleed", "blind", "slow", "chill", "confusion")
 LEAF = (96, 170, 74)
 
 
@@ -63,6 +63,34 @@ def can_grow(level, tile) -> bool:
                    for trap in level.traps if trap.armed)
 
 
+def seed_target(level, player, aim) -> tuple[tuple[int, int], str]:
+    """The tile a seed aimed there lands on, and what becomes of it.
+
+    ``"grows"``, ``"lies"`` (on the ground, to be picked up again) or ``"no"``:
+    out of reach, or a place that would swallow it.
+    """
+    dx, dy = aim[0] - player.x, aim[1] - player.y
+    gap = math.hypot(dx, dy)
+    tile = (int(aim[0] // TILE), int(aim[1] // TILE))
+    if tile != tile_of(player):
+        # Planting goes by whole tiles: only the tile's own middle counts.
+        x, y = _centre(tile)
+        if math.hypot(x - player.x, y - player.y) > (THROW_RANGE + 0.5) * TILE:
+            return tile, "no"
+        # A wall or a closed door stops the throw in front of it.
+        _x, _y, clear = level.raycast(player.x, player.y, math.atan2(dy, dx), gap)
+        if clear < gap - 1.0:
+            reach = max(0.0, clear - TILE * 0.3)
+            tile = (int((player.x + dx / gap * reach) // TILE), int((player.y + dy / gap * reach) // TILE))
+    if can_grow(level, tile):
+        return tile, "grows"
+    from game.data.zones import boss_for
+    if not level.in_bounds(*tile) or level.tile(*tile) not in WALKABLE or level.tile(*tile) == CHASM \
+            or level.boss_floor or boss_for(level.floor) is not None:
+        return tile, "no"
+    return tile, "lies"
+
+
 def throw_seed(engine, key: str, aim) -> bool:
     """Throw a carried seed; aimed at the hero's own tile it is planted."""
     player, level = engine.player, engine.level
@@ -73,27 +101,23 @@ def throw_seed(engine, key: str, aim) -> bool:
     if player.use_cooldown > 0.0:
         engine.log.add(f"Használat: még {player.use_cooldown:.1f} mp.", "system")
         return False
-    dx, dy = aim[0] - player.x, aim[1] - player.y
-    gap = math.hypot(dx, dy)
-    own = (int(aim[0] // TILE), int(aim[1] // TILE)) == tile_of(player)
-    if not own:
-        if gap > THROW_RANGE * TILE:
-            engine.log.add("Túl messze (legfeljebb 8 csempe).", "system")
-            return False
+    tile, fate = seed_target(level, player, aim)
+    name = PLANTS[plant_of(key)].name
+    if fate == "no":
+        far = math.hypot(aim[0] - player.x, aim[1] - player.y) > THROW_RANGE * TILE
+        engine.log.add("Túl messze (legfeljebb 8 csempe)." if far else
+                       f"Oda nem dobhatod: {name} magja elveszne. Nálad marad.", "system")
+        return False
+    if tile != tile_of(player):
+        dx, dy = aim[0] - player.x, aim[1] - player.y
+        gap = math.hypot(dx, dy) or 1.0
         player.facing = (dx / gap, dy / gap)
-        # A wall or a closed door stops the throw in front of it.
-        _x, _y, clear = level.raycast(player.x, player.y, math.atan2(dy, dx), gap)
-        if clear < gap - 1.0:
-            reach = max(0.0, clear - TILE * 0.3)
-            aim = (player.x + dx / gap * reach, player.y + dy / gap * reach)
     player.consume(key)
     if not getattr(player, "no_ability_cooldown", False):
         player.use_cooldown = max(player.use_cooldown, PLANT_SECONDS)
-    tile = (int(aim[0] // TILE), int(aim[1] // TILE))
-    name = PLANTS[plant_of(key)].name
-    if not can_grow(level, tile):
+    if fate == "lies":
         level.drop_item(key, "consumable", *_centre(tile), dropped=True)
-        engine.log.add(f"{name} magja itt nem ered meg.", "system")
+        engine.log.add(f"{name} magja itt nem ered meg, de felveheted.", "system")
         return True
     plant(engine, plant_of(key), tile)
     engine.log.add(f"{name} nőtt ki a földből.", "magic")
@@ -155,6 +179,7 @@ def trigger(engine, tile, entity=None) -> None:
     if key is None:
         return
     wither(engine, tile)
+    engine.add_fx("plant", *_centre(tile), 1.3, PLANTS[key].color, plant=key)
     if engine.level.is_visible_px(*_centre(tile)):
         engine._sfx("trample", 0.7)
         who = "" if entity is None else f" ({entity.name})"
@@ -177,12 +202,14 @@ def _afflict(engine, entity, key: str, seconds: float, **more) -> None:
 def _sungrass(engine, tile, entity) -> None:
     if entity is None:
         return
-    seconds = entity.max_hp / heal_rate(entity.max_hp)
+    seconds = float(entity.max_hp)
     old = entity.statuses.get(HERB_HEAL_KEY)
     effect = entity.statuses.add(make_effect(HERB_HEAL_KEY, duration=seconds))
     if old is not None:
         effect.remaining = old.remaining + seconds
-    entity.herb_tile = tile
+    entity.herb_tile, entity.herb_away = tile, 0.0
+    if entity.is_player:
+        engine.log.add(f"A Napfű {seconds:.0f} mp-ig gyógyít, amíg itt maradsz.", "heal")
 
 
 def _earthroot(engine, tile, entity) -> None:
@@ -240,7 +267,10 @@ def _icecap(engine, tile, _entity) -> None:
             continue
         entity.statuses.remove("burn")
         wet = level.is_water(entity.x, entity.y)
-        _afflict(engine, entity, "freeze", FREEZE_WET_SECONDS if wet else FREEZE_SECONDS)
+        if entity.is_player:
+            engine.chill_hero(entity)
+        else:
+            _afflict(engine, entity, "freeze", FREEZE_WET_SECONDS if wet else FREEZE_SECONDS)
 
 
 def _firebloom(engine, tile, entity) -> None:
@@ -395,7 +425,17 @@ def _herbs(engine, dt: float) -> None:
         tile = tile_of(entity)
         if getattr(entity, "herb_tile", None) is None:
             entity.herb_tile = tile         # restored from a save
-        if entity.herb_tile != tile:
+        if entity.herb_tile == tile:
+            entity.herb_away = 0.0
+        elif HERB_HEAL_KEY in effects and getattr(entity, "hero_class", "") == "vador" \
+                and getattr(entity, "herb_away", 0.0) < WARDEN_SECONDS:
+            # The forest's child carries the herb's strength along for a while;
+            # the armour of roots stays where it grew.
+            if not getattr(entity, "herb_away", 0.0):
+                engine.log.add(f"A Napfű ereje még {WARDEN_SECONDS:.0f} mp-ig veled marad.", "heal")
+            entity.herb_away = getattr(entity, "herb_away", 0.0) + dt
+            entity.statuses.remove(HERB_ARMOR_KEY)
+        else:
             entity.statuses.remove(HERB_HEAL_KEY)
             entity.statuses.remove(HERB_ARMOR_KEY)
             entity.herb_tile = None
@@ -406,7 +446,7 @@ def _herbs(engine, dt: float) -> None:
         if armor is not None:
             armor.remaining += dt           # only blows wear it down
         if HERB_HEAL_KEY in effects:
-            part = getattr(entity, "herb_part", 0.0) + heal_rate(entity.max_hp) * dt
+            part = getattr(entity, "herb_part", 0.0) + HEAL_PER_SECOND * dt
             whole = int(part)
             entity.herb_part = part - whole
             if whole and entity.hp < entity.max_hp:
