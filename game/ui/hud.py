@@ -2913,19 +2913,12 @@ class HUD:
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
             ("Jobb gomb nyomva húzás — kamera a hős körül, fel-le is", T.PARCHMENT),
             ("V — követő, belső vagy szabad nézet", T.PARCHMENT),
+            ("Belső nézet: Q / E — fordulás · Ctrl — ajtó", T.PARCHMENT),
             ("Esc — játékmenü (mentés, főmenü)", T.PARCHMENT),
             ("Bal/jobb kattintás — mozgás, zöld kereszt", T.PARCHMENT),
             ("Kattints tárgyra/ládára/csontra — odamegy", T.PARCHMENT),
             (", / . — kamera forgatás · PageUp/PageDown — zoom", T.PARCHMENT),
             ("HUD Mentés gomb — mentési slot választása", T.PARCHMENT),
-            ("", T.PARCHMENT),
-            ("Debug (F2)", T.GOLD),
-            ("F3 — gyógyítás · F4 — +500 XP", T.PARCHMENT),
-            ("F5 — 1. szint · F6 — 5. szint", T.PARCHMENT),
-            ("F7 — 10. · F8 — 15. · F9 — 20.", T.PARCHMENT),
-            ("F10 — 26. szint (Yog-Dzewa)", T.PARCHMENT),
-            ("F11 — THAC0 / Attack Bonus mód", T.PARCHMENT),
-            ("F12 — teszt-felszerelés és italok", T.PARCHMENT),
         ]
         right_lines = [
             ("Szabályok", T.GOLD),
@@ -2951,6 +2944,14 @@ class HUD:
             ("DM-300-nál csak az aktív pilon sebezhető.", T.PARCHMENT),
             ("Az Ankh halálkor 2 tárggyal éleszt fel; 20/20", T.PARCHMENT),
             ("Harmatfoliával megáldva a szint érintetlen marad.", T.PARCHMENT),
+            ("", T.PARCHMENT),
+            ("Debug (F2)", T.GOLD),
+            ("F3 — gyógyítás · F4 — +500 XP", T.PARCHMENT),
+            ("F5 — 1. szint · F6 — 5. szint", T.PARCHMENT),
+            ("F7 — 10. · F8 — 15. · F9 — 20.", T.PARCHMENT),
+            ("F10 — 26. szint (Yog-Dzewa)", T.PARCHMENT),
+            ("F11 — THAC0 / Attack Bonus mód", T.PARCHMENT),
+            ("F12 — teszt-felszerelés és italok", T.PARCHMENT),
         ]
         for column, lines in enumerate((left_lines, right_lines)):
             x = panel.x + 30 + column * 400

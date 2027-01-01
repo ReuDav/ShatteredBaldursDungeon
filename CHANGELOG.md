@@ -3,6 +3,12 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.12.1 – 2027. január 1.
+
+- A követő kamera nem forog többé magától: az `A` és a `D` egyenesen oldalra léptet, a kép közben áll. Forgatni a jobb gombbal vagy a `,` és `.` gombokkal lehet, a középső gomb dupla kattintása visszaviszi a hős háta mögé.
+- Belső nézetben a `Q` balra, az `E` jobbra fordít. Az ajtót itt a `Ctrl` nyitja és csukja, és minden mást is ez végez, amit a többi nézetben az `E` (láda, csontkupac, tetem). A `Ctrl`+`Q` reteszel.
+- Az `F1` súgó bal oszlopa nem lóg ki többé a keretből.
+
 ## 1.12.0 – 2027. január 1.
 
 ### Automatikus frissítés
