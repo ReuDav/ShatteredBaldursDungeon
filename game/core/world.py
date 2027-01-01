@@ -1373,10 +1373,11 @@ class Level:
                   dropped: bool = False,
                   allow_boss: bool = False) -> GroundItem:
         item = GroundItem(x=x, y=y, key=key, category=category, dropped=dropped)
-        # Boss floors never carry ground loot, including runtime drops. The
-        # only exception is Tengu's guaranteed mask (allow_boss=True).
+        # Boss floors never carry ground loot, including runtime drops, except
+        # for what the boss leaves (allow_boss) and the hero's own things: a
+        # thrown weapon that missed must not vanish.
         from game.data.zones import boss_for
-        if not allow_boss and (boss_for(self.floor) is not None or self.boss_floor):
+        if not allow_boss and not dropped and (boss_for(self.floor) is not None or self.boss_floor):
             return item
         tx, ty = int(x // TILE), int(y // TILE)
         # Out-of-bounds drops and drops onto a chasm fall into the void.
@@ -1459,7 +1460,7 @@ class Level:
         tengu_dead = bool(getattr(self, "boss_defeated", False)
                           or (self.boss is not None
                               and not getattr(self.boss, "alive", True)))
-        keep_items = [it for it in self.items if it.key == "skull_key" or
+        keep_items = [it for it in self.items if it.key == "skull_key" or it.dropped or
                       (it.key == "tengu_mask" and self.floor == 10 and tengu_dead) or
                       (it.key == "kings_crown" and self.floor == 20 and tengu_dead)]
         removed = {
@@ -1684,7 +1685,8 @@ class Level:
             "lotuses": [(l["tx"], l["ty"], l["level"], l["life"])
                         for l in self.lotuses],
             "arena": (self.tengu_fight.saved_state() if self.tengu_fight else
-                      str(self.boss.owed) if getattr(self.boss, "owed", 0) > 0 else ""),
+                      str(self.boss.owed) if getattr(self.boss, "owed", 0) > 0 else
+                      "|".join(getattr(self.boss, "lodged", ()))),
             "well_used": bool(self.well_used),
             "shop_sold": ([index for index, entry in enumerate(self.shop["stock"])
                            if entry.get("sold")] if self.shop else []),
@@ -1884,6 +1886,8 @@ class Level:
                 else str(state.get("arena") or ""))
         elif hasattr(self.boss, "owed") and str(state.get("arena") or "").isdigit():
             self.boss.owed = min(self.boss.hp, int(state["arena"]))     # he goes on bleeding
+        elif hasattr(self.boss, "lodged"):
+            self.boss.lodged = [key for key in str(state.get("arena") or "").split("|") if key]
         if self.deferred_boss_key == "dm300" and self.boss_defeated:
             # The machine is gone; the gate it guarded stands open.
             self.deferred_boss_key = None

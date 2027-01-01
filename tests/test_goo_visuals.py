@@ -52,35 +52,36 @@ class TestGooLook(unittest.TestCase):
 
 class TestGooRegen(unittest.TestCase):
     def test_interval_constant(self):
-        self.assertEqual(Goo.GOO_REGEN_INTERVAL_SEC, 1.25)
+        self.assertEqual(Goo.GOO_REGEN_INTERVAL_SEC, 1.0)
+        self.assertEqual((Goo.HEAL, Goo.HEAL_ALONE), (1, 2))
 
     def test_one_step_per_interval_not_per_frame(self):
         engine = FakeEngine()
         goo = Goo(100, 100)
         goo.hp = 50
         engine.level.water = True
-        for _ in range(24):          # 24 * 0.05 s = 1.2 s
+        for _ in range(19):          # 19 * 0.05 s = 0.95 s
             goo.update_boss(0.05, engine)
         self.assertEqual(goo.hp, 50)
         goo.update_boss(0.06, engine)
-        self.assertEqual(goo.hp, 52)
+        self.assertEqual(goo.hp, 51)
         goo.update_boss(0.05, engine)
-        self.assertEqual(goo.hp, 52)
+        self.assertEqual(goo.hp, 51)
 
     def test_leaving_the_water_drops_the_timer(self):
         engine = FakeEngine()
         goo = Goo(100, 100)
         goo.hp = 50
         engine.level.water = True
-        goo.update_boss(1.0, engine)
+        goo.update_boss(0.8, engine)
         engine.level.water = False
         goo.update_boss(0.1, engine)
         self.assertEqual(goo.hp, 50)
         engine.level.water = True
-        goo.update_boss(1.0, engine)
+        goo.update_boss(0.8, engine)
         self.assertEqual(goo.hp, 50, "the half-filled timer must not carry over")
         goo.update_boss(0.3, engine)
-        self.assertEqual(goo.hp, 52)
+        self.assertEqual(goo.hp, 51)
 
 
 class TestGooPumpUp(unittest.TestCase):

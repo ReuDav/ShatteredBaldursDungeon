@@ -183,6 +183,8 @@ class TenguFight:
         level, boss, player = self.level, self.boss, engine.player
         self.unlocked = True
         self.state = "cell"
+        # The door falls shut behind his back, not on his heels.
+        player.y = max(player.y, CELL.y * TILE + player.radius + 1.0)
         level.locked_doors.add(CELL_DOOR)
         level.opened_doors.discard(CELL_DOOR)
         level._last_fov_pos = None

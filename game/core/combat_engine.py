@@ -146,6 +146,7 @@ class Projectile:
     spell: bool = False             # a damaging spell of the hero
     pierce: int = 0                 # bodies it may still pass through
     struck: tuple = ()              # those it has already hit
+    victim: object = None           # the last of them: a thrown weapon may stick in it
     payload: dict | None = None     # an everyday thing instead of damage
 
 
@@ -864,6 +865,12 @@ class CombatEngine:
                              "warning")
                 self._sfx("hit_parry", 0.45)
             self.log.add(f"{name}: {remaining} találat.", "system")
+            target = projectile.victim
+            if target is not None and target.alive and hasattr(target, "lodged"):
+                target.lodged.append(key)       # it stays in the slime until the end
+                self.add_floating(x, y - 22, "BELERAGADT", (150, 196, 118))
+                self.log.add(f"{name} beleragadt: {target.name}.", "combat")
+                return
         spot = self.level.snap_to_floor(x, y, 8) or (x, y)
         plants.press(self, (int(spot[0] // TILE), int(spot[1] // TILE)))
         self.level.drop_item(key, "weapon", spot[0], spot[1], dropped=True)
@@ -2182,6 +2189,8 @@ class CombatEngine:
         attacker.last_strike_time = self.time
         if crit:
             attacker.last_crit_time = self.time     # the portrait grins
+        if getattr(attacker, "is_player", False):
+            power *= self._weapon_share(target, attacker.weapon_key)
         kai_active = bool(getattr(attacker, "is_player", False)
                           and not style.ranged and attacker.statuses.has("kai"))
         if kai_active:
@@ -2438,6 +2447,11 @@ class CombatEngine:
         self.add_floating(hero.x, hero.y - 20, "KITÉRÉS", (190, 220, 240))
         return True
 
+    def _weapon_share(self, target, key: str | None) -> float:
+        """What of a weapon's blow the body of ``target`` lets through."""
+        share = getattr(target, "weapon_share", None)
+        return float(share(key)) if callable(share) else 1.0
+
     def _hit_with_projectile(self, projectile: Projectile, target: Entity) -> None:
         evade = float(getattr(target, "evade_multiplier", 1.0))
         if getattr(target, "is_mirror_image", False) \
@@ -2466,6 +2480,9 @@ class CombatEngine:
         power = projectile.power
         if hero is not None:
             power *= class_talents.prey_factor(hero, target)
+            if projectile.model_key or projectile.ammo_key:
+                power *= self._weapon_share(target, projectile.model_key or hero.weapon_key)
+            projectile.victim = target
         damage = roll_damage(
             self.roller, projectile.dice,
             buff_mod=projectile.flat_bonus + class_talents.mark_bonus(target),
@@ -3468,6 +3485,26 @@ class CombatEngine:
             return cx, cy
         return None
 
+    def _room_beside(self, monster: Entity, tx: float, ty: float) -> tuple[float, float]:
+        """Where a body two tiles wide fits, as near to the target as it gets.
+
+        It can never stand in the hero's corner itself, and a route to a place
+        it does not fit into is no route: it would only tremble on the spot.
+        """
+        level, tile = self.level, (int(tx // TILE), int(ty // TILE))
+        known = getattr(monster, "room_beside", None)
+        if known is not None and known[0] == (level.topology_version, tile):
+            return known[1]
+        best, place = 1e9, (tx, ty)
+        for oy in range(-3, 4):
+            for ox in range(-3, 4):
+                spot = (tile[0] + ox + 0.5) * TILE, (tile[1] + oy + 0.5) * TILE
+                gap = math.hypot(ox, oy)
+                if gap < best and level.can_stand(*spot, monster.radius) and level.has_los(spot, (tx, ty)):
+                    best, place = gap, spot
+        monster.room_beside = (level.topology_version, tile), place
+        return place
+
     def _chase_direction(self, monster: Entity, tx: float, ty: float) -> tuple[float, float] | None:
         """Steer along a chasm-free A* route toward ``(tx, ty)``.
 
@@ -3475,6 +3512,8 @@ class CombatEngine:
         or the route is exhausted.  Monsters never use the chasm-jump fallback,
         so they walk around holes instead of choosing a lethal shortcut.
         """
+        if getattr(monster, "wide_body", False):
+            tx, ty = self._room_beside(monster, tx, ty)
         now = self.time
         path = getattr(monster, "ai_path", None)
         goal = getattr(monster, "ai_path_goal", None)

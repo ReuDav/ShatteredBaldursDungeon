@@ -3,6 +3,20 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.14.0 – 2027. január 1.
+
+- Javítva: Tengu cellájának ajtaja rácsukódhatott a hősre, aki ezután semerre nem tudott lépni, a harci napló pedig végtelenül írta, hogy „Úticél kijelölve”. Aki így mentett, betöltés után magától kiszabadul.
+- Javítva: a főellenfelek szintjén eltűntek a mellé dobott fegyverek.
+
+### Goo
+
+- Az 5. szint minden játékban más: két hurok keresztezi egymást Goo termében, és a terem négyféle lehet. A megkezdett játékok, amelyekben már jártál ott, a régi térképet tartják meg.
+- A vízben másodpercenként 1 életerőt gyógyul. Ha egy ajtón át kimész a terméből, ahová nem tud követni, a legközelebbi vízhez kúszik, és ott másodpercenként 2-t.
+- 50 életerő alatt szívósabb (jobb páncélosztály, 20%-kal kevesebb sebzés), és 33%-kal gyorsabban támad.
+- A nem vágó fegyverek 20%-kal kevesebbet sebeznek rajta. Vág a legtöbb kard, tőr és fejsze, a dobókés, a sarló és a kasza.
+- A dobófegyverek beleragadnak, és csak a halálakor hullanak ki belőle, a kulccsal együtt.
+- A sarkokban sem lehet előle elbújni.
+
 ## 1.13.0 – 2027. január 1.
 
 - A `Q` balra, az `E` jobbra forgatja a nézetet mindhárom kameránál, amíg nyomva tartod. Az ajtókat a `Ctrl` nyitja és csukja, és ez végzi a többi közeli műveletet is (láda, csontkupac, tetem). Reteszelni a `B`-vel vagy a `Ctrl`+`Q`-val lehet. A régi beállítások maguktól átállnak; amit te állítottál át, az marad.

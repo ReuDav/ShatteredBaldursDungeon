@@ -329,6 +329,7 @@ class TestFreeModeAndCursor(unittest.TestCase):
         self.addCleanup(game.audio.shutdown)
         game.start_new_game("harcos", seed=21)
         game.level.entities = [game.player]
+        game._free_from_masonry = lambda: None      # he is moved straight through walls here
         game.camera_mode = "free"
         camera = game.renderer.camera
         camera.pan(4.0, 0.0)
