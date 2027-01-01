@@ -70,6 +70,22 @@ LOOKAHEAD_MAX = 1.25
 TELEPORT_SNAP_DISTANCE = 2.75
 CONTEXT_SAMPLE_RADIUS = 3
 
+# --- the hero's own cameras (behind his back, through his eyes) ---------------
+#: Degrees above (+) or below (-) the line from his back to his chest.
+TILT_MIN, TILT_MAX, DEFAULT_TILT = -40.0, 80.0, 24.0
+#: Degrees he looks down (+) or up (-).
+GAZE_MIN, GAZE_MAX, DEFAULT_GAZE = -55.0, 65.0, 8.0
+FOLLOW_DISTANCE = 4.6
+KNEES, CHEST, EYES = 0.36, 0.80, 0.98
+WALL_HEIGHT = 1.46                      # a little more than the masonry
+LIFT_MAX = 60.0                         # steeper than this it comes closer instead
+NEAREST = 0.34
+WALL_SMOOTH_SPEED = 7.0
+
+
+#: How far down the picture the middle of the lens points.
+_HORIZON = {"orbit": 0.60, "behind": 0.58, "eyes": 0.50}
+
 
 def _clamp_dt(dt: float) -> float:
     return 0.0 if dt <= 0.0 else (MAX_DT if dt > MAX_DT else dt)
@@ -119,6 +135,16 @@ class CameraRig:
         self._ctx_ty = -999999
         self.context_kind = 1
         self.context_combat = False
+        # The running game looks over the hero's shoulder or through his eyes;
+        # tools and staged scenes keep the classic orbit around a spot.
+        self.behind = False
+        self.staged = False
+        self.tilt = DEFAULT_TILT
+        self.gaze = DEFAULT_GAZE
+        self._lift = 0.0                # degrees the walls push it up
+        self._reach = DEFAULT_DISTANCE  # tiles from his chest to the lens
+        self._framed = "orbit"
+        self._returning = False         # gliding home from a free look round
         # While True (a UI overlay owns the input) world pan/orbit is paused.
         self.input_blocked = False
         # Map clamp values from the last follow/clamp call.
@@ -169,7 +195,7 @@ class CameraRig:
         self._tan_h = self._tan_v * width / height
         self._base_focal = (height * 0.5) / math.tan(self.fov * 0.5)
         self._base_center_x = width * 0.5
-        self._base_center_y = height * 0.60
+        self._base_center_y = height * _HORIZON[self.view]
         self._focal = self._base_focal * self.render_scale
         self.center_x = self._base_center_x * self.render_scale
         self.center_y = self._base_center_y * self.render_scale
@@ -190,6 +216,13 @@ class CameraRig:
         self._focal = self._base_focal * scale
         self.center_x = self._base_center_x * scale
         self.center_y = self._base_center_y * scale
+
+    @property
+    def view(self) -> str:
+        """``orbit`` (classic), ``behind`` the hero or ``eyes``."""
+        if not self.behind or self.staged or self.mode == "free":
+            return "orbit"
+        return "eyes" if self.mode == "first" else "behind"
 
     @property
     def view_w(self) -> int:
@@ -215,7 +248,9 @@ class CameraRig:
     @property
     def zoom_ratio(self) -> float:
         span = MAX_DISTANCE - MIN_DISTANCE
-        return max(0.0, min(1.0, (self.distance - MIN_DISTANCE) / span))
+        view = self.view
+        away = self.distance if view == "orbit" else self._reach if view == "behind" else 0.0
+        return max(0.0, min(1.0, (away - MIN_DISTANCE) / span))
 
     @property
     def base_pitch_deg(self) -> float:
@@ -270,6 +305,91 @@ class CameraRig:
     def adjust_pitch(self, delta: float) -> None:
         self.set_pitch(self.base_pitch + float(delta))
 
+    def tip(self, degrees: float) -> None:
+        """Drag up or down: over his head, level with his back, or from the floor."""
+        view = self.view
+        if view == "behind":
+            self.tilt = _clamp(self.tilt + degrees, TILT_MIN, TILT_MAX)
+        elif view == "eyes":
+            self.gaze = _clamp(self.gaze + degrees, GAZE_MIN, GAZE_MAX)
+        else:
+            self.adjust_pitch(degrees)
+        self._dirty = True
+
+    def track(self, tx: float, ty: float, dt: float) -> None:
+        """Stay with the hero; a teleport cuts."""
+        goal, here = self.target_goal, self.target
+        goal[0], goal[1] = float(tx), float(ty)
+        self._follow_hero[0], self._follow_hero[1] = goal
+        far = math.hypot(goal[0] - here[0], goal[1] - here[1])
+        if far < 0.2:
+            self._returning = False
+        if self.view == "eyes" or (far > TELEPORT_SNAP_DISTANCE and not self._returning):
+            here[0], here[1] = goal
+        elif far > TARGET_DEADZONE:
+            amount = 1.0 - math.exp(-TARGET_SMOOTH_SPEED * _clamp_dt(dt))
+            here[0] += (goal[0] - here[0]) * amount
+            here[1] += (goal[1] - here[1]) * amount
+        else:
+            return
+        self._dirty = True
+
+    def turn_behind(self, facing, speed: float = 0.0, dt: float = 0.0, limit: float = math.pi) -> None:
+        """Glide (or, without ``speed``, cut) round to the hero's back.
+
+        Beyond ``limit`` he walks towards the lens: then it keeps its place.
+        """
+        goal = math.atan2(-facing[0], -facing[1])
+        if speed <= 0.0:
+            self.set_yaw(goal, immediate=True)
+            return
+        gap = _wrap_angle(goal - self.desired_yaw)
+        if abs(gap) <= limit:
+            self.desired_yaw = _wrap_angle(self.desired_yaw + gap * (1.0 - math.exp(-speed * _clamp_dt(dt))))
+
+    def _clear_tilt(self, wall: float, reach: float) -> float:
+        """Lowest tilt that shows his knees over a wall ``wall`` tiles behind him."""
+        tilt = max(0.0, self.tilt)
+        while tilt < 89.0:
+            angle = math.radians(tilt)
+            flat, high = reach * math.cos(angle), CHEST + reach * math.sin(angle)
+            if flat <= wall or KNEES + (high - KNEES) * wall / flat >= WALL_HEIGHT:
+                return tilt
+            tilt += 1.0
+        return tilt
+
+    def clear_walls(self, solid, dt: float | None = None) -> None:
+        """Rise over the walls behind the hero, or come closer, but never hide him.
+
+        ``solid(tx, ty)`` tells where masonry stands.  Without ``dt`` the new
+        place is taken at once.
+        """
+        tilt, reach = self.tilt, self.target_distance
+        lift = 0.0
+        if tilt < 0.0:                          # the floor stops it on the way down
+            reach = min(reach, (CHEST - 0.10) / max(0.05, math.sin(math.radians(-tilt))))
+        dx, dy = math.sin(self.yaw), math.cos(self.yaw)
+        x, y = self.target
+        away, end = 0.0, min(7.0, reach * math.cos(math.radians(tilt)))
+        while away < end:
+            away += 0.10
+            if not solid(int(x + dx * away), int(y + dy * away)):
+                continue
+            need = self._clear_tilt(max(0.05, away - 0.10), reach)
+            if need <= tilt:
+                break
+            if need <= LIFT_MAX and tilt >= 4.0:
+                lift = need - tilt
+            else:
+                lift = max(0.0, min(LIFT_MAX, 36.0) - tilt) if tilt >= 4.0 else 0.0
+                reach = min(reach, max(NEAREST, (away - 0.16) / math.cos(math.radians(tilt + lift))))
+            break
+        amount = 1.0 if dt is None else 1.0 - math.exp(-WALL_SMOOTH_SPEED * _clamp_dt(dt))
+        if abs(lift - self._lift) > 0.02 or abs(reach - self._reach) > 0.002:
+            self._lift += (lift - self._lift) * amount
+            self._reach += (reach - self._reach) * amount
+            self._dirty = True
+
     def set_mode(self, mode: str) -> str:
         """Select follow/free mode; the camera owns the only copy of it.
 
@@ -277,9 +397,10 @@ class CameraRig:
         there is no jump in either direction.  Returning to follow lets the
         damped target glide back onto the hero.
         """
-        mode = "free" if mode == "free" else "follow"
+        mode = mode if mode in ("free", "first") else "follow"
         if mode == self.mode:
             return self.mode
+        self._returning = self.mode == "free"
         self.mode = mode
         # The render position becomes the new goal: no pop on either switch.
         self.target_goal[0] = self.target[0]
@@ -294,6 +415,8 @@ class CameraRig:
         return self.mode
 
     def toggle_mode(self) -> str:
+        if self.behind:                 # behind him, through his eyes, free
+            return self.set_mode({"follow": "first", "first": "free"}.get(self.mode, "follow"))
         return self.set_mode("free" if self.mode == "follow" else "follow")
 
     def set_input_blocked(self, blocked: bool) -> None:
@@ -305,6 +428,8 @@ class CameraRig:
     # ------------------------------------------------------------------
     def pan(self, dx: float, dy: float, limit: float = PAN_LIMIT) -> None:
         """Drag/edge pan: offset in follow mode, world pan in free mode."""
+        if self.view != "orbit":
+            return                      # the hero's own cameras stay on him
         if self.mode == "free":
             self.target[0] += dx
             self.target[1] += dy
@@ -384,7 +509,8 @@ class CameraRig:
 
     def reset_profile(self, reset_yaw: bool = True) -> None:
         """Quick reset: manual zoom, tilt (and optionally yaw) to the base."""
-        self.target_distance = DEFAULT_DISTANCE
+        self.target_distance = FOLLOW_DISTANCE if self.behind else DEFAULT_DISTANCE
+        self.tilt, self.gaze = DEFAULT_TILT, DEFAULT_GAZE
         self.base_pitch = DEFAULT_PITCH
         self.desired_pitch = _clamp(DEFAULT_PITCH + self._profile_pitch_offset,
                                     PITCH_MIN, PITCH_MAX)
@@ -684,6 +810,14 @@ class CameraRig:
     # Render basis / projection
     # ------------------------------------------------------------------
     def _recompute(self) -> None:
+        view = self.view
+        if view != self._framed:
+            self._framed = view
+            self._base_center_y = self.viewport_h * _HORIZON[view]
+            self.center_y = self._base_center_y * self.render_scale
+        if view != "orbit":
+            self._recompute_hero(view)
+            return
         tx, ty = self.target
         sin_y = math.sin(self.yaw)
         cos_y = math.cos(self.yaw)
@@ -722,6 +856,31 @@ class CameraRig:
         up[1] = lz * rx - lx * 0.0
         up[2] = lx * ry - ly * rx
         self._dirty = False
+
+    def _recompute_hero(self, view: str) -> None:
+        """The lens behind the hero's back or between his eyes."""
+        fx, fy = self.forward
+        angle = math.radians(self.gaze if view == "eyes" else
+                             _clamp(self.tilt + self._lift, TILT_MIN, TILT_MAX))
+        c, s = math.cos(angle), math.sin(angle)
+        x, y = self.target
+        if view == "eyes":
+            self._position[:] = (x + fx * 0.05, y + fy * 0.05, EYES)
+        else:
+            r = self._reach
+            self._position[:] = (x - fx * r * c, y - fy * r * c, max(0.08, CHEST + r * s))
+        self._look[:] = (fx * c, fy * c, -s)
+        self._right[:] = (self.right[0], self.right[1], 0.0)
+        self._up[:] = (fx * s, fy * s, c)
+        self._dirty = False
+
+    def ray(self, screen_x: float, screen_y: float) -> tuple[tuple, tuple]:
+        """Eye and direction through a point of the screen."""
+        self._ensure()
+        dx = (screen_x / self.render_scale - self.center_x) / self._focal
+        dy = (self.center_y - screen_y / self.render_scale) / self._focal
+        return tuple(self._position), tuple(
+            self._look[i] + self._right[i] * dx + self._up[i] * dy for i in range(3))
 
     def _ensure(self) -> None:
         if self._dirty:

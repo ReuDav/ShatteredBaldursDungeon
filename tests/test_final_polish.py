@@ -276,6 +276,8 @@ class TestCameraModes(unittest.TestCase):
         """Toggle camera mode without writing the developer's real settings."""
         with patch.object(self.game, "persist_settings"):
             self.game._menu_action("camera_toggle")
+            if self.game.camera_mode == "first":     # his own eyes come in between
+                self.game._menu_action("camera_toggle")
 
     def test_pitch_changes_height_and_is_clamped(self):
         self.camera.snap_to(5, 5)

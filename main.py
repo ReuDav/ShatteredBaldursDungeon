@@ -131,6 +131,10 @@ def main(argv=None) -> int:
             write_error_log()
             print(f"Nem sikerult elinditani az eszkozt: {exc}")
             return 1
+    if len(argv) == 2 and argv[0] == "--trial-start":
+        # A freshly downloaded version, started once before it is installed.
+        from game import updater
+        return updater.trial(argv[1])
     # ``--launch NAME``: the menu, as if that tool had just been picked.
     picked = argv[1] if argv[:1] == ["--launch"] and len(argv) == 2 else None
     if argv and picked is None:

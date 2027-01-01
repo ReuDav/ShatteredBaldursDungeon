@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import zlib
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from game.core.dice_and_rules import Dice
 from game.core.dew import (
@@ -290,7 +291,7 @@ WEAPONS: dict[str, Weapon] = {
     "wakizashi": Weapon(
         "wakizashi", "Vakizasi", Dice(1, 8, 1), windup=0.22, cooldown=0.80, reach=1.65,
         hit_bonus=2, color=(208, 212, 220), tier=2,
-        description="Rövid, ívelt szúrópenge – sebzés: 2–9, gyors, +2 találat.",
+        description="Rövid, ívelt vágópenge – sebzés: 2–9, gyors, +2 találat.",
     ),
     "ninjato": Weapon(
         "ninjato", "Nindzsató", Dice(1, 8, 2), windup=0.26, cooldown=0.82, reach=1.8,
@@ -594,32 +595,39 @@ def weapon_category(key: str | None) -> str:
 
 # ---------------------------------------------------------------------------
 # Weapon proficiency categories (Kensai).  Every weapon in ``WEAPONS`` belongs
-# to exactly one of the three categories: main (light one-handed) weapons,
-# heavy (two-handed) weapons and ranged weapons (bows, crossbows and every
-# thrown weapon).  There is no separate "special" category.  An unmapped key
-# lands in the main-weapon category so it still gets a valid slot.
+# to exactly one of the eight groups of the first Baldur's Gate: large and
+# small swords, axes, blunt and spiked weapons, spears, bows and missiles.
 # ---------------------------------------------------------------------------
 PROFICIENCY_MAX = 5
 PROFICIENCY_CATEGORIES: tuple[tuple[str, str], ...] = (
-    ("kensai_main", "Kensai Főfegyver"),
-    ("kensai_heavy", "Kensai Nehéz"),
-    ("kensai_ranged", "Kensai Távolsági"),
+    ("large_sword", "Nagy kardok"),
+    ("small_sword", "Kis kardok"),
+    ("axe", "Fejszék"),
+    ("blunt", "Zúzófegyverek"),
+    ("spiked", "Tüskés fegyverek"),
+    ("spear", "Szálfegyverek"),
+    ("bow", "Íjak"),
+    ("missile", "Hajítófegyverek"),
 )
 PROFICIENCY_NAMES: dict[str, str] = dict(PROFICIENCY_CATEGORIES)
-# Old (pre-3-category) save keys -> new key, so old saves still load.
-LEGACY_PROFICIENCY_KEYS: dict[str, str] = {
-    "dagger": "kensai_main",
-    "short_sword": "kensai_main",
-    "long_sword": "kensai_main",
-    "two_handed_sword": "kensai_heavy",
-    "blunt": "kensai_heavy",
-    "axe": "kensai_heavy",
-    "polearm": "kensai_main",
-    "bow": "kensai_ranged",
-    "thrown": "kensai_ranged",
-    "whip": "kensai_main",
-    "other": "kensai_main",
+#: What belongs there, in a few words for the allocation window.
+PROFICIENCY_HINTS: dict[str, str] = {
+    "large_sword": "kard, hosszúkard, fattyúkard, szablya, katana, nindzsató, tőrkard, pallos, nagykard",
+    "small_sword": "tőrök, rövidkard, vakizasi, orgyilkos penge, sai, sarló, dobókések, kunai",
+    "axe": "kézicsatak, csatabárd, nagy csatabárd, csákány, tomahawk",
+    "blunt": "bunkó, dorong, buzogány, kalapácsok, hosszúbot, máguspálca, öklök, puszta kéz",
+    "spiked": "hajnalcsillag, láncos buzogány, ostor",
+    "spear": "lándzsa, alabárd, háborús kasza, szigony, hajítólándzsák",
+    "bow": "rövidíj, vadász íj, hosszúíj, összetett hosszúíj",
+    "missile": "számszeríjak, parittya, dobónyilak, dobócsillag, bumerángok, bólák, kő, szikra-pálca",
 }
+# Groups of even older saves that live on under another name.  The points of
+# the three broad groups of 1.11 fit nowhere: they are given back to spend.
+LEGACY_PROFICIENCY_KEYS: dict[str, str] = {
+    "dagger": "small_sword", "short_sword": "small_sword", "long_sword": "large_sword",
+    "two_handed_sword": "large_sword", "polearm": "spear", "thrown": "missile", "whip": "spiked",
+}
+REFUNDED_PROFICIENCY_KEYS = frozenset({"kensai_main", "kensai_heavy", "kensai_ranged", "other"})
 # Rank names shown instead of bonus percentages (index = invested points).
 PROFICIENCY_RANKS: tuple[str, ...] = (
     "Kezdő", "Tanonc", "Gyakorlott", "Haladó", "Mester", "Nagymester",
@@ -633,38 +641,39 @@ def proficiency_rank(level: int) -> str:
     index = max(0, min(PROFICIENCY_MAX, int(level)))
     return PROFICIENCY_RANKS[index]
 
+# The eight groups of the first Baldur's Gate.  What that game does not know
+# joins its nearest relative: the katana goes with the long blades, the
+# wakizashi with the short ones, fists with whatever bruises.
 _PROFICIENCY_MEMBERS: dict[str, tuple[str, ...]] = {
-    # Light and one-handed weapons: daggers, short and long blades, one-handed
-    # axes, spears, staves of the main hand, gauntlets and the whip.
-    "kensai_main": ("worn_shortsword", "dagger", "poisoned_dagger", "rapier",
-                    "cudgel", "club", "shortsword", "hand_axe", "spear",
-                    "knuckleduster", "dirk", "sword", "pickaxe", "scimitar",
-                    "sickle", "sai", "whip", "assassins_blade", "stone_gauntlet",
-                    "wakizashi", "ninjato", "light_hammer"),
-    # Two-handed and heavy weapons: greatswords, maces, axes, polearms, the
-    # quarterstaff, the mage staff and the war scythe.
-    "kensai_heavy": ("mage_staff", "quarterstaff", "bastard_sword", "mace",
-                     "morning_star", "longsword", "battle_axe", "flail",
-                     "runic_blade", "katana", "broadsword", "greatsword",
-                     "war_hammer", "glaive", "greataxe", "war_scythe"),
-    # Every ranged weapon: bows, crossbows, sling, wand and all thrown weapons.
-    "kensai_ranged": ("crossbow", "light_crossbow", "heavy_crossbow",
-                      "bow", "shortbow", "longbow", "composite_longbow",
-                      "sling", "wand", *THROWN_WEAPONS),
+    "large_sword": ("sword", "longsword", "bastard_sword", "scimitar", "katana", "ninjato",
+                    "rapier", "runic_blade", "broadsword", "greatsword"),
+    "small_sword": ("worn_shortsword", "shortsword", "dagger", "poisoned_dagger", "dirk",
+                    "wakizashi", "assassins_blade", "sai", "sickle", "throwing_knife",
+                    "poisoned_throwing_knife", "kunai"),
+    "axe": ("hand_axe", "battle_axe", "greataxe", "pickaxe", "tomahawk"),
+    "blunt": ("cudgel", "club", "mace", "light_hammer", "war_hammer", "quarterstaff",
+              "mage_staff", "throwing_club", "throwing_hammer", "knuckleduster",
+              "stone_gauntlet", ""),
+    "spiked": ("morning_star", "flail", "whip"),
+    "spear": ("spear", "glaive", "war_scythe", "fishing_spear", "trident", "javelin",
+              "throwing_spear"),
+    "bow": ("bow", "shortbow", "longbow", "composite_longbow"),
+    "missile": ("crossbow", "light_crossbow", "heavy_crossbow", "sling", "dart",
+                "incendiary_dart", "curare_dart", "tipped_dart", "shuriken", "boomerang",
+                "heavy_boomerang", "bolas", "throwing_stone", "force_cube", "wand"),
 }
 
 WEAPON_PROFICIENCY: dict[str, str] = {}
 for _prof_cat, _prof_keys in _PROFICIENCY_MEMBERS.items():
     for _prof_key in _prof_keys:
         WEAPON_PROFICIENCY[_prof_key] = _prof_cat
-for _prof_key in WEAPONS:
-    WEAPON_PROFICIENCY.setdefault(_prof_key, "kensai_main")
+assert set(WEAPONS) <= set(WEAPON_PROFICIENCY), "every weapon belongs to a group"
 
 
 def proficiency_category(key: str | None) -> str:
     """Proficiency category of a weapon key (upgrades/enchants ignored)."""
     base = split_upgrade(str(key or ""))[0]
-    return WEAPON_PROFICIENCY.get(base, "kensai_main")
+    return WEAPON_PROFICIENCY.get(base, "blunt")
 
 
 def proficiency_bonuses(level: int) -> dict[str, int]:
@@ -1348,6 +1357,7 @@ def tag_found(key: str, rng) -> str:
     return f"{key}{TAG_MARK}{zlib.crc32(repr((state[-1], state[0], state[1:3], key)).encode()):08x}"
 
 
+@lru_cache(maxsize=8192)
 def split_curse(key: str) -> tuple[str, int]:
     """``"sword+2!curse3"`` -> ``("sword+2", 3)``; plain keys return 0.
 
@@ -1379,6 +1389,7 @@ def with_curse(key: str, level: int = 1) -> str:
     return with_tag(f"{base}{CURSE_MARK}{max(1, min(MAX_CURSE, int(level)))}", key)
 
 
+@lru_cache(maxsize=8192)
 def split_enchant(key: str) -> tuple[str, str | None]:
     """``"sword+2~blazing!curse1"`` -> ``("sword+2", "blazing")``."""
     text, _curse = split_curse(key)
@@ -1550,9 +1561,16 @@ def weighted_spawn_count(rng) -> int:
 # Floor keys: one per level, opening only that level's locked chest.
 KEYS: dict[str, Consumable] = {
     "floor_key": Consumable(
-        "floor_key", "Szintkulcs", "key", None,
-        "Vasból kovácsolt, hideg kulcs. Egyetlen zár engedelmeskedik neki.",
-        (220, 190, 96),
+        "floor_key", "Aranykulcs", "key", None,
+        "Lóhere fejű, rubinos aranykulcs. Az aranyzáras ládák egyike ismeri.",
+        (232, 184, 62),
+    ),
+    # Carried by Goo and hidden in Tengu's prison (see game.core.skull_key).
+    "skull_key": Consumable(
+        "skull_key", "Szintkulcs", "key", None,
+        "Kopott bronzkulcs, a fején vigyorgó koponyával. Ahol a főellenség az "
+        "úr, ott ez nyit utat.",
+        (150, 104, 58),
     ),
     "diamond_key": Consumable(
         "diamond_key", "Gyémántkulcs", "key", None,
@@ -1698,6 +1716,7 @@ def upgrade_limit(base: str) -> int:
     return MAX_RING_UPGRADE if base in RINGS else MAX_UPGRADE
 
 
+@lru_cache(maxsize=8192)
 def split_upgrade(key: str) -> tuple[str, int]:
     """``"sword+2"`` -> ``("sword", 2)``; plain keys map to level 0.
 
@@ -1857,7 +1876,7 @@ _CONSUMABLE_VALUES = {
     "mirror_image": 15, "rage": 30, "enchantment": 15, "wipe_out": 80,
     "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
-    "floor_key": 0, "diamond_key": 0, "tengu_mask": 0, "amulet": 0,
+    "floor_key": 0, "skull_key": 0, "diamond_key": 0, "tengu_mask": 0, "amulet": 0,
     **{jewel.key: jewel.value for jewel in JEWELRY.values()},
     **dict.fromkeys(WAND_KEYS, WAND_VALUE),
     **dict.fromkeys(SEED_KEYS, 10), "seed_starflower": 30,

@@ -42,7 +42,7 @@ from game.core.world import (
 )
 from game.data.items import (enchantment_of, visible_enchantment, find_item, item_display_color,
                              item_visual, split_upgrade, weapon_category, weapon_look, worn_key)
-from game.render3d.camera import NEAR, Camera3D
+from game.render3d.camera import EYES, NEAR, Camera3D
 from game.render3d.decor_placement import (
     place_boss_room_decor, place_region_decors, place_regional_signs,
     place_sewer_barrels,
@@ -62,7 +62,7 @@ from game.render3d.models import (
     build_dressed_in_hand, build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
-from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, hero_anim, surprise_fx
+from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, gore_fx, hero_anim, surprise_fx
 from game.render3d import regional_assets as RA
 from game.render3d import weapon_pose as weapon_fx
 from game.render3d import whip as whip_fx
@@ -337,7 +337,7 @@ _WEAPON_TIPS: dict[int, tuple] = {}
 
 
 def one_handed_weapon_pose(weapon_key: str | None, arm_swing: float = 0.0,
-                           swing: dict | None = None):
+                           swing: dict | None = None, roll: float = 0.0):
     """Body-space hold of any weapon that has no second grip on its haft.
 
     Returns ``(basis, palm, right_arm, left_arm)``: the weapon's rotation, the
@@ -364,7 +364,7 @@ def one_handed_weapon_pose(weapon_key: str | None, arm_swing: float = 0.0,
     # A shot goes straight ahead however the arms are folded around it.
     aimed = family in ("bow", "crossbow")
     basis = _held_basis(0.0, lean, outward, 0.0 if aimed else -across)
-    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key)))
+    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key) + roll))
     left = None
     if family == "crossbow":
         left = _support_ik((palm[0] + basis[2] * 0.10,
@@ -382,10 +382,69 @@ def one_handed_weapon_pose(weapon_key: str | None, arm_swing: float = 0.0,
     return basis, palm, right, left
 
 
+@lru_cache(maxsize=512)
+def edge_roll(weapon_key: str, second_grip_z: float | None, move) -> float:
+    """Turn of the wrist that makes the cutting side lead through this blow.
+
+    The tip is followed through the strike; the edge then points where the tip
+    goes on average.  Thrusts and blunt heads keep their hold.
+    """
+    side = weapon_fx.cutting_side(weapon_key)
+    if side is None:
+        return 0.0
+    family = weapon_fx.weapon_family(weapon_key)
+    along = [0.0, 0.0]
+    travel, before = 0.0, None
+    for step in range(25):
+        progress = 0.20 + 0.40 * step / 24
+        swing = weapon_fx.attack_pose(family, progress, 0.55)
+        if second_grip_z is not None:
+            basis, palm = two_handed_weapon_pose(
+                weapon_key, second_grip_z, 0.0, attack_progress=progress,
+                hit_fraction=0.55, move=move)[:2]
+        else:
+            if move.wind is not None:
+                swing["wind_key"], swing["hit_key"] = move.wind, move.hit
+            basis, palm = one_handed_weapon_pose(weapon_key, 0.0, swing)[:2]
+        body = hero_anim.body_pose(move, family, swing["windup"], swing["strike"])
+        m = _mat_mul(_rot_z(body[1]), _rot_x(body[0]))
+        basis = _mat_mul(m, basis)
+        x, y, z = palm[0], palm[1], palm[2] - _HIP
+        tip = (m[0] * x + m[1] * y + m[2] * z + basis[2] * 0.8,
+               m[3] * x + m[4] * y + m[5] * z + basis[5] * 0.8 - body[3],
+               m[6] * x + m[7] * y + m[8] * z + basis[8] * 0.8)
+        if before is not None and swing["strike"] > 0.0:
+            dx, dy, dz = (a - b for a, b in zip(tip, before))
+            travel += math.sqrt(dx * dx + dy * dy + dz * dz)
+            along[0] += basis[0] * dx + basis[3] * dy + basis[6] * dz
+            along[1] += basis[1] * dx + basis[4] * dy + basis[7] * dz
+        before = tip
+    if travel < 1e-6 or math.hypot(*along) < 0.45 * travel:
+        return 0.0                              # the point goes first
+    roll = math.atan2(along[1], along[0]) + (math.pi if side < 0 else 0.0)
+    if side == 0:                               # either edge will do: the nearer one
+        return math.remainder(roll, math.pi)
+    return math.remainder(roll, math.tau)
+
+
+@lru_cache(maxsize=128)
+def _eye_lift(weapon_key: str, second_grip_z: float | None) -> float:
+    """How far the arms come up so that the resting weapon shows in his own view."""
+    if second_grip_z is not None:
+        palm = two_handed_weapon_pose(weapon_key, second_grip_z, 0.0)[1]
+    elif weapon_key and weapon_fx.weapon_family(weapon_key) != "whip":
+        palm = one_handed_weapon_pose(weapon_key)[1]
+    else:
+        palm = (_SHOULDER_R[0], _SHOULDER_R[1], _SHOULDER_R[2] - ARM_LENGTH)
+    down = math.atan2(_SHOULDER_R[1] - palm[1], _SHOULDER_R[2] - palm[2])
+    return max(0.0, 1.20 - down)
+
+
 def two_handed_weapon_pose(weapon_key: str, second_grip_z: float, time: float,
                            moving: bool = False, sprint: bool = False,
                            attack_progress: float | None = None,
-                           hit_fraction: float | None = None, move=None):
+                           hit_fraction: float | None = None, move=None,
+                           roll: float = 0.0):
     """Body-space rotation, palm point and left grip of a two-handed weapon.
 
     The weapon rotates around the chest while both hands keep their exact
@@ -430,7 +489,7 @@ def two_handed_weapon_pose(weapon_key: str, second_grip_z: float, time: float,
             gz += wind * 0.30 + hit * 0.06
     basis = _mat_mul(_rot_y(yaw), _rot_x(pitch))
     # Turning around its own axis leads with the edge and moves neither grip.
-    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key)))
+    basis = _mat_mul(basis, _rot_z(weapon_fx.weapon_twist(weapon_key) + roll))
     # Up direction of the weapon in body space is the local +Z column.
     ux, uy, uz = basis[2], basis[5], basis[8]
     right_shoulder = (0.235, -0.01, 0.84)
@@ -2322,7 +2381,7 @@ class Renderer3D:
         focus_t = (int(px), int(py))
         cache_key = (
             id(level), self._static_version,
-            cam_x, cam_y, cam_z, self.camera.yaw, self.camera.pitch_deg,
+            cam_x, cam_y, cam_z, self.camera.yaw, self.camera.pitch_deg, tuple(self.camera._look),
             self.camera.distance, tuple(self.camera.offset),
             tuple(self.camera.target), self.render_scale, self.spectator,
             self.camera.viewport_w, self.camera.viewport_h,
@@ -5060,33 +5119,11 @@ class Renderer3D:
             if abs(ex - player.x / TILE) > 14 or abs(ey - player.y / TILE) > 14 \
                     or not self.camera.in_view((ex, ey, 0.4), 1.6):
                 continue
-            full, scale = model_for_entity(entity)
-            probe = self.camera.project((ex, ey, 0.9 * scale))
-            if probe is None:
+            found = self._fallen_piece(level, entity, share)
+            if found is None:
                 continue
-            height = 1.7 * scale * self.camera.focal / max(1.0, probe[2])
-            sprite = getattr(entity, "sprite", "humanoid")
-            mesh = select_enemy_mesh(sprite, entity.color, getattr(entity, "accent_color", None),
-                                     full, max(height, LOD_FAR_PX))
-            facing = entity.facing
-            place = (ex, ey, self._entity_surface_y(level, entity))
-            if mesh.rig is not None:
-                fall = mob_moves.dying(mesh.rig, share)
-                angle = float(getattr(entity, "shown_angle", None)
-                              or math.atan2(facing[1], facing[0]) - math.pi / 2)
-                piece = self._jointed_piece(mesh, fall.pose, fall, scale, angle, place)
-                fade *= fall.fade
-            else:
-                _v, corners, counts, _n, _c, colors, glow = _mesh_arrays(mesh)
-                verts, normals, centers, fall = enemy_anim.death_arrays(
-                    sprite, mesh, _mesh_face_records(mesh), entity_yaw(sprite, (0.0, 1.0)), share)
-                angle = math.atan2(facing[1], facing[0]) - math.pi / 2
-                ca, sa = math.cos(angle), math.sin(angle)
-                turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
-                colors, glow = mob_moves.stain(fall, colors, glow)
-                piece = (verts @ turn * scale + place, normals @ turn,
-                         centers @ turn * scale + place, corners, counts, colors, glow)
-                fade *= fall.fade
+            piece, left = found
+            fade *= left
             if fade < 0.04:
                 continue
             start = len(faces)
@@ -5094,6 +5131,33 @@ class Renderer3D:
                             alpha=0 if fade > 0.98 else max(1, int(255 * fade)))
             if len(faces) > start:
                 self._frame_groups.append((start, len(faces)))
+
+    def _fallen_piece(self, level, entity, share: float):
+        """``(arrays, fade)`` of a creature ``share`` of the way through its fall."""
+        ex, ey = entity.x / TILE, entity.y / TILE
+        full, scale = model_for_entity(entity)
+        probe = self.camera.project((ex, ey, 0.9 * scale))
+        # Out of the picture the plain model will do.
+        height = 1.7 * scale * self.camera.focal / max(1.0, probe[2]) if probe is not None else 0.0
+        sprite = getattr(entity, "sprite", "humanoid")
+        mesh = select_enemy_mesh(sprite, entity.color, getattr(entity, "accent_color", None),
+                                 full, max(height, LOD_FAR_PX))
+        facing = entity.facing
+        place = (ex, ey, self._entity_surface_y(level, entity))
+        if mesh.rig is not None:
+            fall = mob_moves.dying(mesh.rig, share)
+            angle = float(getattr(entity, "shown_angle", None)
+                          or math.atan2(facing[1], facing[0]) - math.pi / 2)
+            return self._jointed_piece(mesh, fall.pose, fall, scale, angle, place), fall.fade
+        _v, corners, counts, _n, _c, colors, glow = _mesh_arrays(mesh)
+        verts, normals, centers, fall = enemy_anim.death_arrays(
+            sprite, mesh, _mesh_face_records(mesh), entity_yaw(sprite, (0.0, 1.0)), share)
+        angle = math.atan2(facing[1], facing[0]) - math.pi / 2
+        ca, sa = math.cos(angle), math.sin(angle)
+        turn = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
+        colors, glow = mob_moves.stain(fall, colors, glow)
+        return (verts @ turn * scale + place, normals @ turn,
+                centers @ turn * scale + place, corners, counts, colors, glow), fall.fade
 
     def _add_creature_streak(self, entity, mesh, elapsed, windup, total, mirror,
                              angle, scale, sink) -> None:
@@ -5116,7 +5180,7 @@ class Renderer3D:
         self._swing_last = self.time
         if key is None:
             self._swing_count = self._swing_count + 1 if recent else 0
-        self._swing_move = hero_anim.move_for(key, family, self._swing_count)
+        self._swing_move = hero_anim.move_for(key, family, self._swing_count, self._swing_weapon)
 
     def _append_player(self, faces, player, level, lights, fog) -> None:
         """Draw the hero as an articulated rig (swinging limbs + weapon)."""
@@ -5144,7 +5208,10 @@ class Renderer3D:
 
         ex, ey = player.x / TILE, player.y / TILE
         scale = max(0.55, min(4.5, getattr(player, "radius", 11) / 11.0))
-        yaw = hero_yaw(player.facing)
+        own_eyes = self.camera.view == "eyes"
+        if own_eyes:
+            ex, ey = self.camera.target
+        yaw = hero_yaw(tuple(self.camera.forward) if own_eyes else player.facing)
         ca, sa = math.cos(yaw), math.sin(yaw)
 
         moving = bool(getattr(player, "moving", False))
@@ -5155,6 +5222,7 @@ class Renderer3D:
         # (the hit resolves at the end of the snap); the family's recovery is
         # appended so follow-through and recovery play after the hit too.
         family = weapon_fx.weapon_family(weapon_key) if weapon_key else "unarmed"
+        self._swing_weapon = split_upgrade(str(weapon_key))[0] if weapon_key else None
         carry_pitch = (weapon_fx.carry_arm_pitch(weapon_key)
                        if weapon is not None else 0.0)
         anim_progress = attack_progress
@@ -5203,21 +5271,25 @@ class Renderer3D:
         own_keys = move.wind is not None and not (
             family in ("bow", "crossbow") and move is hero_anim.MOVES["aimed_shot"])
 
+        edge = edge_roll(weapon_key, two_hand_sep, move) if anim_progress is not None and weapon_key else 0.0
+
         def hold_at(progress):
             """Weapon hold, attack weights and body at one moment."""
             swing = None
+            roll = 0.0
             if progress is not None:
                 swing = weapon_fx.attack_pose(family, progress, hit_fraction)
+                roll = edge * min(1.0, swing["windup"] + swing["strike"])
                 if own_keys:
                     swing["wind_key"], swing["hit_key"] = move.wind, move.hit
             if two_hand_sep is not None:
                 held = two_handed_weapon_pose(
                     weapon_key, two_hand_sep, self.time, moving,
                     sprint=sprinting, attack_progress=progress,
-                    hit_fraction=hit_fraction, move=move)
+                    hit_fraction=hit_fraction, move=move, roll=roll)
             elif family != "whip":
                 held = one_handed_weapon_pose(
-                    weapon_key, 0.0 if swing is not None else angles["arm_r"], swing)
+                    weapon_key, 0.0 if swing is not None else angles["arm_r"], swing, roll)
             else:
                 held = None
             if swing is None:
@@ -5298,6 +5370,9 @@ class Renderer3D:
         shield_coat = _enchant_color(getattr(player, "active_shield_key", None))
 
         lower = (parts["leg_l"][0], parts["leg_r"][0])
+        gaze_turn = _rot_x(math.radians(self.camera.gaze)) if own_eyes else None
+        raised = {"by": None}
+        arm_lift = _rot_x(-_eye_lift(weapon_key if weapon is not None else "", two_hand_sep)) if own_eyes else None
         pieces: list[tuple] = []        # painted together at the end
         finishers: list = []
         facing = np.array(((ca, sa, 0.0), (-sa, ca, 0.0), (0.0, 0.0, 1.0)))
@@ -5323,6 +5398,18 @@ class Renderer3D:
                 offset = (offset[0], offset[1] - upper[1], offset[2] + upper[2])
             if basis is None:
                 basis = _mat_mul(_rot_z(roll), _rot_x(pitch))
+            if own_eyes:
+                # Seen from between his eyes: the arms are held up in front of
+                # him, turned around the shoulders, and go wherever he looks.
+                up = raised["by"]
+                x, y, z = (offset[0] + extra[0], offset[1] + extra[1] - _SHOULDER_R[1],
+                           offset[2] + extra[2] - _SHOULDER_R[2])
+                y, z = (up[4] * y + up[5] * z + _SHOULDER_R[1] - 0.04,
+                        up[7] * y + up[8] * z + _SHOULDER_R[2] + 0.07 - EYES)
+                basis = _mat_mul(up, basis)
+                offset = (x, gaze_turn[4] * y + gaze_turn[5] * z, gaze_turn[7] * y + gaze_turn[8] * z + EYES)
+                extra = (0.0, 0.0, 0.0)
+                basis = _mat_mul(gaze_turn, basis)
             local = np.array(basis).reshape(3, 3).T @ facing
             place = (np.array((offset[0] + extra[0], offset[1] + extra[1],
                                offset[2] + extra[2] + bob)) @ facing) * scale \
@@ -5357,7 +5444,7 @@ class Renderer3D:
             finishers.append(None if plain else finish)
 
         # Torso, head and both legs.
-        for name in ("torso", "head", "leg_l", "leg_r"):
+        for name in () if own_eyes else ("torso", "head", "leg_l", "leg_r"):
             mesh, offset = parts[name]
             pitch = angles.get(name, 0.0)
             if name == "head":
@@ -5369,6 +5456,12 @@ class Renderer3D:
         # the weapon.
         for name in ("arm_l", "arm_r"):
             mesh, offset = parts[name]
+            if own_eyes:
+                alone = name == "arm_l" and two_hand_data is None and free_arm is None \
+                    and (one_hand is None or one_hand[3] is None)
+                if alone and not getattr(player, "active_shield_key", None):
+                    continue                    # an idle hand hangs out of the picture
+                raised["by"] = _rot_x(-0.95) if alone else arm_lift
             if name == "arm_l" and free_arm is not None:
                 emit(mesh, offset, free_arm[0], roll=free_arm[1], coat=shield_coat,
                      stretch=free_arm[2])
@@ -5582,6 +5675,8 @@ class Renderer3D:
 
     def _add_corpses(self, faces, level, player, lights, fog) -> None:
         self._add_fallen(faces, level, player, lights, fog)
+        if getattr(self._engine, "remains", None):
+            gore_fx.add_faces(self, faces, level, lights, fog)
         px, py = player.x / TILE, player.y / TILE
         for corpse in level.corpses:
             if _corpse_body(corpse) is not None:

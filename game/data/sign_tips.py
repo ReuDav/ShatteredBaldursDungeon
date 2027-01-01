@@ -32,7 +32,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
         "A szűk folyosón egy csapda könnyen sarokba szorít; tágas helyen könnyebb kikerülni.",
         "A vízben csak a vérszomjas pirája érzi otthon magát; a partról támadj rá.",
         "A legyek raja gyors, de törékeny: néhány jó csapás elég ellene.",
-        "A szintkulcs egy lezárt ládát nyit; a kulcs ugyanazon a szinten, máshol lapul.",
+        "Az aranykulcs egy lezárt ládát nyit; a kulcs ugyanazon a szinten, máshol lapul.",
         "Ha gyógyító kutat találsz, használd ki: teljesen meggyógyít, és elmulasztja a bajokat.",
         "Az éhség 5-5-5 perc alatt romlik; egyél időben, mielőtt éhező állapotba kerülsz.",
         "Az ismeretlen italt előbb biztonságos helyen próbáld ki, mert nem tudod, mi történik tőle.",

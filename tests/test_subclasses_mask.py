@@ -340,8 +340,8 @@ class TestKensai(unittest.TestCase):
         self.assertEqual(player.proficiency_points, 2)
         self.assertTrue(game.proficiency_menu)
         # Spend both mask points.
-        self.assertTrue(game._allocate_proficiency("kensai_main"))
-        self.assertTrue(game._allocate_proficiency("kensai_main"))
+        self.assertTrue(game._allocate_proficiency("large_sword"))
+        self.assertTrue(game._allocate_proficiency("large_sword"))
         self.assertFalse(game.proficiency_menu)
         self.assertEqual(player.proficiency_points, 0)
         # Level 5 grants nothing any more (level 4 needs 25 XP to reach 5).
@@ -392,27 +392,28 @@ class TestKensai(unittest.TestCase):
         player = Player(0, 0, "kensai")
         player.proficiency_points = 7
         for level in range(1, PROFICIENCY_MAX + 1):
-            self.assertEqual(player.spend_proficiency_point("kensai_main"), level)
-            self.assertEqual(player.proficiency_accuracy_pct("greatsword"), 0)
-        self.assertEqual(player.proficiency_level("short_sword"), PROFICIENCY_MAX)
-        self.assertEqual(player.spend_proficiency_point("kensai_main"), 0)
+            self.assertEqual(player.spend_proficiency_point("large_sword"), level)
+            self.assertEqual(player.proficiency_accuracy_pct("war_hammer"), 0)
+        self.assertEqual(player.proficiency_level("longsword"), PROFICIENCY_MAX)
+        self.assertEqual(player.spend_proficiency_point("large_sword"), 0)
         self.assertEqual(player.proficiency_points, 2)
-        self.assertEqual(player.proficiency_accuracy_pct("short_sword"), 30)
-        self.assertEqual(player.proficiency_hit_bonus("short_sword"), 6)
-        self.assertEqual(player.effective_thac0("short_sword"),
+        self.assertEqual(player.proficiency_accuracy_pct("longsword"), 30)
+        self.assertEqual(player.proficiency_hit_bonus("longsword"), 6)
+        self.assertEqual(player.effective_thac0("longsword"),
                          player.thac0 - 6)
-        self.assertAlmostEqual(player.proficiency_crit_chance("short_sword"), 0.3)
-        self.assertEqual(player.proficiency_defense("short_sword"), 3)
+        self.assertAlmostEqual(player.proficiency_crit_chance("longsword"), 0.3)
+        self.assertEqual(player.proficiency_defense("longsword"), 3)
         self.assertLessEqual(player.accuracy_pct(30), 0.95)
         self.assertAlmostEqual(player.accuracy_pct(30), 0.95)
-        # Another category (heavy) has no points, so it keeps the base THAC0.
-        self.assertEqual(player.effective_thac0("greatsword"), player.thac0)
+        # Another category (blunt) has no points, so it keeps the base THAC0.
+        self.assertEqual(player.effective_thac0("war_hammer"), player.thac0)
         self.assertLessEqual(player.accuracy_pct(0), 0.95)
 
     def test_every_weapon_has_a_proficiency_category(self):
         valid = {cat for cat, _name in PROFICIENCY_CATEGORIES}
         self.assertEqual([name for _cat, name in PROFICIENCY_CATEGORIES],
-                         ["Kensai Főfegyver", "Kensai Nehéz", "Kensai Távolsági"])
+                         ["Nagy kardok", "Kis kardok", "Fejszék", "Zúzófegyverek",
+                          "Tüskés fegyverek", "Szálfegyverek", "Íjak", "Hajítófegyverek"])
         for key in WEAPONS:
             self.assertIn(proficiency_category(key), valid, key)
 
@@ -445,7 +446,7 @@ class TestKensai(unittest.TestCase):
             game.paused = False
             player = game.player
             if subclass == "kensai":
-                player.spend_proficiency_point("kensai_main")
+                player.spend_proficiency_point("large_sword")
                 player.proficiency_points = 1
             text = serialize_game(game)
             data = parse_save(text)
@@ -454,7 +455,7 @@ class TestKensai(unittest.TestCase):
             self.assertEqual(data.class_name, player.class_name)
             self.assertEqual(data.equipped_armor, player.armor_key)
             if subclass == "kensai":
-                self.assertEqual(data.weapon_proficiency, {"kensai_main": 1})
+                self.assertEqual(data.weapon_proficiency, {"large_sword": 1})
                 self.assertEqual(data.proficiency_points, 1)
                 self.assertEqual(data.equipped_armor, "")
                 self.assertIsNone(data.equipped_helm)
@@ -470,7 +471,7 @@ class TestKensai(unittest.TestCase):
                 self.assertEqual(fresh.player.armor_key, "")
                 self.assertIsNone(fresh.player.helm_key)
                 self.assertIn("kai", fresh.player.abilities)
-                self.assertEqual(fresh.player.weapon_proficiency.get("kensai_main"), 1)
+                self.assertEqual(fresh.player.weapon_proficiency.get("large_sword"), 1)
                 self.assertEqual(fresh.player.proficiency_points, 1)
                 self.assertGreaterEqual(fresh.player.item_count("cloth"), 1)
 

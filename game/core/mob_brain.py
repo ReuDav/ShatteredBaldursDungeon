@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from game.config import TILE
-from game.core import demon_spawner
+from game.core import demon_spawner, gore
 from game.core.dice_and_rules import Dice
 from game.core.status import make_effect
 from game.core.world import CHASM
@@ -48,7 +48,7 @@ EYE_SEED_CHANCE = 0.67
 KIND_SEEDS = ("sungrass", "earthroot", "swiftthistle", "mageroyal", "starflower", "fadeleaf")
 ELEMENTALS = ("elemental_fire", "elemental_frost", "elemental_shock", "elemental_chaos")
 #: Never stolen: they decide a run or open something.
-KEPT = frozenset(("tengu_mask", "ankh", "upgrade_scroll", "strength_potion", "amulet", "alchemy_kit"))
+KEPT = frozenset(("skull_key", "tengu_mask", "ankh", "upgrade_scroll", "strength_potion", "amulet", "alchemy_kit"))
 
 #: Seconds the falling itself takes; everybody else needs ``FALL_SECONDS``.
 FALL_SECONDS = 0.95
@@ -121,6 +121,7 @@ def _is_hunter(engine, monster) -> bool:
 # ---------------------------------------------------------------------------
 def frame(engine, dt: float) -> None:
     """Timers, promised effects, posts, elbow room and the fallen."""
+    gore.tick(engine, dt)
     for fallen in list(engine.fallen):
         fallen.age += dt
         if fallen.over:

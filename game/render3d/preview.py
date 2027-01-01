@@ -11,12 +11,12 @@ from __future__ import annotations
 from functools import lru_cache
 import math
 
+import numpy as np
 import pygame
 
 from game.render3d.geometry import Color, Mesh, mix, shade
 from game.data.items import weapon_look, worn_key
-from game.render3d.models import (build_dressed_in_hand, build_model,
-                                  build_player_geared)
+from game.render3d.models import build_dressed_in_hand, build_model, build_player_parts
 
 YAW = math.radians(38.0)
 PITCH = math.radians(26.0)
@@ -185,7 +185,6 @@ def clear_preview_caches() -> None:
     """Drop cached item and hero surfaces after inventory knowledge changes."""
     _preview_surface.cache_clear()
     _character_surface.cache_clear()
-    _AVATAR_MESH_CACHE.clear()
 
 
 def preview_sprite_for(key: str, player=None) -> str:
@@ -198,38 +197,71 @@ def preview_sprite_for(key: str, player=None) -> str:
 # ---------------------------------------------------------------------------
 
 _CHARACTER_ANGLE_STEPS = 72
-_AVATAR_MESH_CACHE: dict[tuple, Mesh] = {}
+#: Painted this many times larger and scaled down: fine parts stay readable.
+_FIGURE_SMOOTH = 3
+_FIGURE_PITCH = math.radians(16.0)
+#: Where the light comes from, seen from the viewer: (right, towards, up).
+_FIGURE_KEY = (-0.42, 0.66, 0.62)
 
 
-def avatar_mesh(sprite: str, color: Color, accent: Color | None,
-                weapon_key: str | None, weapon_color: Color,
-                armor_key: str | None, shield_key: str | None,
-                helm_key: str | None) -> Mesh:
-    """Worn hero mesh including the held weapon, cached by look."""
-    key = (sprite, tuple(color), tuple(accent) if accent else None,
-           weapon_key, tuple(weapon_color), armor_key, shield_key, helm_key)
-    cached = _AVATAR_MESH_CACHE.get(key)
-    if cached is not None:
-        return cached
-    mesh = Mesh()
-    try:
-        mesh.add(build_player_geared(sprite, color, accent,
-                                     armor_key, shield_key, helm_key))
-    except Exception:
-        mesh.add(build_model(sprite, color, accent))
-    if weapon_key:
-        try:
-            plain, _, look = weapon_key.partition("@")
-            weapon = build_dressed_in_hand(plain, int(look or 0), weapon_color)
-            # The hero's right hand sits at +X; the weapon mesh is already in
-            # grip space, so one small offset puts it into the palm.
-            mesh.add(weapon, offset=(0.32, -0.03, 0.53))
-        except Exception:
-            pass
-    if len(_AVATAR_MESH_CACHE) > 128:
-        _AVATAR_MESH_CACHE.clear()
-    _AVATAR_MESH_CACHE[key] = mesh
-    return mesh
+def _placed(mesh: Mesh, offset, basis, stretch: float = 1.0) -> tuple:
+    """One part of the figure in body space, as arrays."""
+    from game.render3d.renderer3d import _mesh_arrays
+    verts, corners, counts, normals, centers, colors, glow = _mesh_arrays(mesh)
+    turn = np.array(basis, dtype=np.float64).reshape(3, 3).T
+    if stretch != 1.0:
+        verts, centers = verts * (1.0, 1.0, stretch), centers * (1.0, 1.0, stretch)
+        normals = normals * (1.0, 1.0, 1.0 / stretch)
+    return verts @ turn + offset, corners, counts, normals @ turn, centers @ turn + offset, colors, glow
+
+
+def figure_pieces(sprite: str, color: Color, accent: Color | None, weapon_key: str | None, weapon_color: Color,
+                  armor_key: str | None, shield_key: str | None, helm_key: str | None,
+                  armor_coat: Color | None = None) -> list[tuple]:
+    """The hero of the game itself, standing still: ``(arrays, coat)`` per part.
+
+    Limbs, weapon and both hands come from the rig of the world renderer, so
+    whatever he carries sits in the palm exactly as it does in the dungeon.
+    """
+    from game import whip_settings
+    from game.render3d import renderer3d as rig, weapon_pose, whip
+    parts = build_player_parts(sprite, color, accent, armor_key, shield_key, helm_key)
+    still = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    pieces = [(_placed(*parts[name], still), armor_coat if name == "torso" else None)
+              for name in ("torso", "head", "leg_l", "leg_r")]
+    plain, _, look = (weapon_key or "").partition("@")
+    weapon = build_dressed_in_hand(plain, int(look or 0), weapon_color) if plain else None
+    family = weapon_pose.weapon_family(plain) if plain else "unarmed"
+    coat = rig._enchant_color(plain) if plain else None
+    arms, hold = {"arm_l": None, "arm_r": None}, None
+    second = rig.two_handed_grip_delta(plain) if plain else None
+    if second is not None:
+        basis, palm, left = rig.two_handed_weapon_pose(plain, second, 0.0)
+        hold = (basis, palm)
+        arms = {"arm_l": rig._arm_ik(parts["arm_l"][1], left), "arm_r": rig._arm_ik(parts["arm_r"][1], palm)}
+    elif weapon is not None and family != "whip":
+        basis, palm, arms["arm_r"], arms["arm_l"] = rig.one_handed_weapon_pose(plain)
+        hold = (basis, palm)
+    swing = weapon_pose.carry_arm_pitch(plain) if family == "whip" else 0.0
+    for name, reach in arms.items():
+        mesh, offset = parts[name]
+        pitch, roll, stretch = reach or (swing if name == "arm_r" else 0.0, 0.0, 1.0)
+        pieces.append((_placed(mesh, offset, rig._mat_mul(rig._rot_z(roll), rig._rot_x(pitch)), stretch), None))
+    if hold is not None:
+        pieces.append((_placed(weapon, hold[1], hold[0]), coat))
+    elif family == "whip":
+        letter = whip_settings.whip_variant()
+        chain, pose = whip.get_chain(letter, 0, weapon_color), whip.get_pose_pool(letter, 0, weapon_color)
+        pose.update(0.0, False, False, None, letter)
+        root = rig._held_basis(swing, *weapon_pose.weapon_hold_tilt(plain))
+        x, y, z = parts["arm_r"][1]
+        hand = np.array((x, y + rig.ARM_LENGTH * math.sin(swing), z - rig.ARM_LENGTH * math.cos(swing)))
+        pieces.append((_placed(chain.handle, hand, root), coat))
+        turn = np.array(root).reshape(3, 3)
+        for index, part in enumerate(chain.segments):
+            pieces.append((_placed(part, hand + turn @ np.array(pose.positions[index]),
+                                   rig._mat_mul(root, pose.bases[index])), coat))
+    return pieces
 
 
 @lru_cache(maxsize=128)
@@ -237,15 +269,63 @@ def _character_surface(width: int, height: int, sprite: str, color: Color,
                        accent: Color | None, weapon_key: str | None,
                        weapon_color: Color, armor_key: str | None,
                        shield_key: str | None, helm_key: str | None,
-                       yaw: float, close: bool = False) -> pygame.Surface | None:
-    mesh = avatar_mesh(sprite, color, accent, weapon_key, weapon_color,
-                       armor_key, shield_key, helm_key)
-    if not mesh.vertices or not mesh.faces:
-        return None
-    surface = pygame.Surface((width, height), pygame.SRCALPHA)
-    _render_character_preview(surface, pygame.Rect(0, 0, width, height),
-                              mesh, yaw, close)
-    return surface
+                       yaw: float, close: bool = False,
+                       armor_coat: Color | None = None) -> pygame.Surface | None:
+    pieces = figure_pieces(sprite, color, accent, weapon_key, weapon_color, armor_key, shield_key,
+                           helm_key, armor_coat)
+    k = _FIGURE_SMOOTH
+    surface = pygame.Surface((width * k, height * k), pygame.SRCALPHA)
+    _render_figure(surface, pieces, yaw, close, k)
+    return pygame.transform.smoothscale(surface, (width, height))
+
+
+def _render_figure(surface, pieces, yaw: float, close: bool, k: int) -> None:
+    """Light, sort and paint the parts; one body unit keeps its size at every angle."""
+    from game.render3d.renderer3d import _enchant_coat
+    width, height = surface.get_size()
+    c, s = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(_FIGURE_PITCH), math.sin(_FIGURE_PITCH)
+    # Columns: to the right, down the screen, away from the viewer.  He faces -Y.
+    view = np.array(((c, s * sp, s * cp), (-s, c * sp, c * cp), (0.0, -cp, sp)))
+    view[:, 2] *= (1.0, 1.0, -1.0)
+    toward = -view[:, 2]
+    key = np.array((c, -s, 0.0)) * _FIGURE_KEY[0] + np.array((-s, -c, 0.0)) * _FIGURE_KEY[1] \
+        + np.array((0.0, 0.0, 1.0)) * _FIGURE_KEY[2]
+    key /= np.linalg.norm(key)
+    seen = [arrays[0] @ view for arrays, _coat in pieces]
+    mid = 0.62 * cp
+    scale = min((height - 16.0 * k) / (1.45 * cp), (width - 16.0 * k) / (1.10 if close else 1.70))
+    # A long weapon may make him a little smaller, never tiny.
+    top = -min(float(points[:, 1].min()) for points in seen) - mid
+    scale = max(4.0, min(scale, max(0.80 * scale, (height * 0.5 - 6.0 * k) / max(0.1, top))))
+    middle = np.array((width * 0.5, height * 0.5 + mid * scale + 2 * k))
+
+    floor = height * 0.5 + mid * scale + 5 * k
+    shade_w, shade_h = scale * 0.82, max(6.0 * k, scale * 0.22)
+    pygame.draw.ellipse(surface, (0, 0, 0, 92), (width * 0.5 - shade_w * 0.5, floor - shade_h * 0.5, shade_w, shade_h))
+    pygame.draw.ellipse(surface, (130, 104, 58), (width * 0.5 - shade_w * 0.5, floor - 3 * k, shade_w, 7 * k), k)
+
+    order = []
+    for (arrays, coat), points in zip(pieces, seen):
+        _verts, corners, counts, normals, centers, colors, glow = arrays
+        size = np.linalg.norm(normals, axis=1)
+        normals = normals / np.maximum(size, 1e-9)[:, None]
+        front = np.flatnonzero(normals @ toward > 0.0)
+        light = 0.50 + 0.14 * np.abs(normals[:, 2]) + 0.56 * np.maximum(normals @ key, 0.0) \
+            + 0.24 * np.maximum(normals @ toward, 0.0) + 0.45 * glow
+        flat = (points[:, :2] * scale + middle).astype(np.int32)
+        depth = points[:, 2]
+        for face in front.tolist():
+            row = corners[face][:counts[face]]
+            paint = colors[face] * min(1.7, light[face])
+            paint = tuple(int(min(255.0, value)) for value in paint)
+            if coat is not None:
+                paint = tuple(int(v) for v in _enchant_coat(paint, coat, tuple(centers[face]), 0.0))[:3]
+            order.append((float(depth[row].mean()), paint, flat[row].tolist()))
+    order.sort(key=lambda item: -item[0])
+    polygon = pygame.draw.polygon
+    for _depth, paint, outline in order:
+        polygon(surface, paint, outline)
 
 
 def draw_character_preview(surface, rect: pygame.Rect, player,
@@ -278,117 +358,13 @@ def draw_character_preview(surface, rect: pygame.Rect, player,
     except Exception:
         shield_key = getattr(player, "shield_key", None)
     shield_key = worn_key(shield_key, player)
+    from game.render3d.renderer3d import _enchant_color
+    armor_coat = _enchant_color(getattr(player, "armor_key", None))
     armor_key = worn_key(getattr(player, "armor_key", None) or None, player)
     helm_key = worn_key(getattr(player, "helm_key", None) or None, player)
     cached = _character_surface(
         rect.width, rect.height, sprite, color, accent, weapon_key,
-        weapon_color, armor_key, shield_key, helm_key, yaw, close)
+        weapon_color, armor_key, shield_key, helm_key, yaw, close, armor_coat)
     if cached is not None:
         surface.blit(cached, rect.topleft)
     return rect
-
-
-_SEAMS: dict[int, tuple] = {}
-
-
-def _seams(mesh: Mesh) -> dict[int, set[int]]:
-    """Edges inside one smooth plate: ``id(face)`` -> the sides without an outline."""
-    sides: dict[tuple, list] = {}
-    out: dict[int, set[int]] = {}
-    for face in mesh.faces:
-        if len(face.indices) < 3:
-            continue
-        p = [mesh.vertices[i] for i in face.indices]
-        a, b = [p[1][k] - p[0][k] for k in range(3)], [p[2][k] - p[0][k] for k in range(3)]
-        n = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-        size = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
-        n = (n[0] / size, n[1] / size, n[2] / size)
-        spots = [tuple(round(c * 2000) for c in q) for q in p]
-        for i, spot in enumerate(spots):
-            edge = tuple(sorted((spot, spots[(i + 1) % len(spots)])))
-            sides.setdefault(edge, []).append((face, i, n))
-        if size < 0.0005:                   # gems and fine lines would drown in ink
-            out[id(face)] = set(range(len(p)))
-    for near in sides.values():
-        if len(near) != 2:
-            continue
-        (one, i, n), (two, j, m) = near
-        if sum(x * y for x, y in zip(n, m)) > 0.97 and sum(abs(x - y) for x, y in zip(one.color, two.color)) < 40:
-            out.setdefault(id(one), set()).add(i)
-            out.setdefault(id(two), set()).add(j)
-    return out
-
-
-def _render_character_preview(surface, rect: pygame.Rect, mesh: Mesh,
-                              yaw: float, close: bool = False) -> None:
-    """Fixed-scale orthographic showcase so dragging never zooms the hero."""
-    ca, sa = math.cos(yaw), math.sin(yaw)
-    pitch = math.radians(16.0)
-    cp, sp = math.cos(pitch), math.sin(pitch)
-    raw: list[tuple[float, float, float]] = []
-    for x, y, z in mesh.vertices:
-        rx = x * ca - y * sa
-        ry = x * sa + y * ca
-        raw.append((rx, ry * sp - z * cp, ry * cp + z * sp))
-    # One model unit keeps the same pixel size at every angle; the body is
-    # centred around mid-height 0.62 so the pedestal never reaches the slots.
-    mid_z = 0.62
-    scale = min((rect.height - 16.0) / (1.45 * cp),
-                (rect.width - 16.0) / (1.10 if close else 1.70))
-    scale = max(4.0, scale)
-
-    def to_screen(point) -> tuple[int, int]:
-        return (int(rect.centerx + point[0] * scale),
-                int(rect.centery + (point[1] + mid_z * cp) * scale + 2))
-
-    floor_y = int(rect.centery + (mid_z * cp) * scale + 5)
-    shadow_w = int(scale * 0.82)
-    shadow_h = max(6, int(scale * 0.22))
-    shadow = pygame.Surface((max(2, shadow_w + 8), max(2, shadow_h + 6)),
-                            pygame.SRCALPHA)
-    pygame.draw.ellipse(shadow, (0, 0, 0, 92),
-                        (4, 3, max(2, shadow_w), max(2, shadow_h)))
-    surface.blit(shadow, (rect.centerx - shadow.get_width() // 2,
-                          floor_y - shadow.get_height() // 2))
-    pygame.draw.ellipse(surface, (130, 104, 58),
-                        (rect.centerx - shadow_w // 2, floor_y - 3,
-                         shadow_w, 7), 1)
-
-    known = _SEAMS.get(id(mesh))
-    if known is None:
-        if len(_SEAMS) > 32:
-            _SEAMS.clear()
-        known = _SEAMS[id(mesh)] = (mesh, _seams(mesh))      # the mesh stays alive with its id
-    seams = known[1]
-    faces = []
-    for face in mesh.faces:
-        if len(face.indices) < 3:
-            continue
-        verts = [raw[i] for i in face.indices]
-        ax, ay, az = verts[0]
-        bx, by, bz = verts[1]
-        cx2, cy2, cz2 = verts[2]
-        ux, uy, uz = bx - ax, by - ay, bz - az
-        vx, vy, vz = cx2 - ax, cy2 - ay, cz2 - az
-        nx = uy * vz - uz * vy
-        ny = uz * vx - ux * vz
-        nz = ux * vy - uy * vx
-        length = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-        nx, ny, nz = nx / length, ny / length, nz / length
-        facing = abs(nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2])
-        factor = 0.56 + 0.54 * facing
-        if face.glow:
-            factor += face.glow * 0.45
-        depth = sum(v[2] for v in verts) / len(verts)
-        if nz > 0.0:
-            depth += AWAY_BIAS
-        points = [to_screen(v) for v in verts]
-        faces.append((depth, face.color, factor, points, seams.get(id(face), ())))
-    faces.sort(key=lambda item: item[0], reverse=True)
-    outline = (14, 12, 10)
-    for _depth, base_color, factor, points, hidden in faces:
-        rendered = shade(base_color, min(1.65, factor))
-        pygame.draw.polygon(surface, rendered, points)
-        for i, point in enumerate(points):
-            if i not in hidden:
-                pygame.draw.line(surface, outline, point, points[(i + 1) % len(points)])

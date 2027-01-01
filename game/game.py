@@ -29,7 +29,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, amulet, bolts, class_talents, demon_spawner, jewels, plants, talents, wands, wealth
+from game.core import alchemy, amulet, bolts, class_talents, gore, demon_spawner, jewels, plants, skull_key, talents, wands, wealth
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -41,7 +41,7 @@ from game.core.player import Player
 from game.core.save_txt import (SaveError, list_slots, load_game_file, save_block_reason,
                                 save_game, take_save_notices)
 from game.core.status import make_effect
-from game.core.world import CHASM, FLOOR, Backpack
+from game.core.world import CHASM, DOOR, FLOOR, Backpack
 from game.ui.floor_transition import FloorTransition
 from game.core.almanac import CHECK_SECONDS, COMPLETE, TITLES, Almanac
 from game.data.classes import DEFAULT_CLASS, hero_class
@@ -60,7 +60,7 @@ from game.data.jewelry import FIELDS, is_jewel, is_ring
 from game.data.zones import boss_for, zone_for
 from game.paths import load_settings, save_settings
 from game.render3d.hero_death import HeroDeath
-from game.render3d.camera import DEFAULT_DISTANCE, LOOKAHEAD_MAX
+from game.render3d.camera import FOLLOW_DISTANCE, LOOKAHEAD_MAX, MIN_DISTANCE, WALL_HEIGHT
 from game.render3d.gpu_painter import GpuPainter
 from game.render3d.renderer3d import Renderer3D
 from game.ui.hud import HUD, boss_bar_engaged
@@ -214,17 +214,23 @@ class Game:
         # Camera mode, tilt and mouse sensitivity are part of the settings and
         # are shared by the main-menu screen and the in-game menu.
         mode = str(self._settings.get("camera_mode", "follow"))
-        self.camera_mode = mode if mode in ("follow", "free") else "follow"
+        camera = self.renderer.camera
+        camera.behind = True            # the running game stays with the hero
+        self.camera_mode = mode if mode in ("follow", "first", "free") else "follow"
         try:
             pitch = float(self._settings.get("camera_pitch", 35.0))
         except (TypeError, ValueError):
             pitch = 35.0
         self.renderer.camera.set_pitch(pitch)
         try:
-            camera_distance = float(self._settings.get("camera_distance",
-                                                        DEFAULT_DISTANCE))
+            # Zoom of the old view from above means nothing behind his back.
+            known = "camera_tilt" in self._settings
+            camera_distance = float(self._settings.get("camera_distance", FOLLOW_DISTANCE)) \
+                if known else FOLLOW_DISTANCE
+            camera.tip(float(self._settings.get("camera_tilt", camera.tilt)) - camera.tilt
+                       if camera.view == "behind" else 0.0)
         except (TypeError, ValueError):
-            camera_distance = DEFAULT_DISTANCE
+            camera_distance = FOLLOW_DISTANCE
         self.renderer.camera.zoom_to(camera_distance, immediate=True)
         try:
             self.mouse_sensitivity = max(0.4, min(2.5, float(
@@ -736,6 +742,7 @@ class Game:
         self.renderer.camera.update_context(
             self.level, self.player.x / TILE, self.player.y / TILE)
         self.renderer.camera.snap_profile()
+        self._snap_behind()
         self._free_anchor = None
         self._camera_last_hero[0] = self.player.x
         self._camera_last_hero[1] = self.player.y
@@ -901,6 +908,7 @@ class Game:
             "mouse_move": self.mouse_move,
             "camera_mode": self.camera_mode,
             "camera_pitch": round(float(self.renderer.camera.base_pitch_deg), 1),
+            "camera_tilt": round(float(self.renderer.camera.tilt), 1),
             "camera_distance": round(float(self.renderer.camera.base_distance), 2),
             "mouse_sensitivity": round(float(self.mouse_sensitivity), 2),
             "music_volume": round(float(self.audio.volume), 3),
@@ -1085,7 +1093,14 @@ class Game:
         if mods & pygame.KMOD_CTRL:
             self.log.scroll_by(1 if direction > 0 else -1)
             return
-        self.renderer.camera.zoom(-direction * 0.9)
+        camera = self.renderer.camera
+        if camera.mode == "first" and direction < 0:
+            self._set_camera_mode("follow")     # step back out of his head
+            camera.zoom_to(MIN_DISTANCE)
+        elif camera.mode == "follow" and direction > 0 and camera.base_distance <= MIN_DISTANCE + 0.01:
+            self._set_camera_mode("first")
+        elif camera.mode != "first":
+            camera.zoom(-direction * (0.9 if camera.view == "orbit" else 0.5))
 
     def _on_motion(self) -> None:
         if self.minimap.drag is not None:
@@ -1117,6 +1132,8 @@ class Game:
             self._clamp_camera()
         else:
             camera.rotate(dx * 0.006 * self.mouse_sensitivity)
+            camera.tip(dy * 0.22 * self.mouse_sensitivity)
+            self._camera_manual = 1.2       # his back can wait until he lets go
 
     def _on_release(self, pos, button: int) -> None:
         if button == 1:
@@ -1395,10 +1412,10 @@ class Game:
             if self._bound("camera_mode", key):
                 self._toggle_camera_mode(persist=False)
                 return
-            if self._bound("camera_left", key):
+            if self._bound("camera_left", key) and self.renderer.camera.view == "orbit":
                 self.renderer.camera.rotate(math.radians(-15.0))
                 return
-            if self._bound("camera_right", key):
+            if self._bound("camera_right", key) and self.renderer.camera.view == "orbit":
                 self.renderer.camera.rotate(math.radians(15.0))
                 return
             if self._bound("camera_zoom_in", key):
@@ -1702,7 +1719,7 @@ class Game:
             return
         if self.throw_aim is not None:
             world = None if self.minimap.rect.collidepoint(pos) \
-                else self._world_at(pos)
+                else self._aim_at(pos)
             if world is not None:
                 self._throw_at(world)
             return
@@ -2317,7 +2334,7 @@ class Game:
         if getattr(chest, "locked", False):
             self.player.keys.discard(key_floor)
             self.player.consume("floor_key")
-            self.log.add("Szintkulcs: láda kinyílt.", "loot")
+            self.log.add("Aranykulcs: láda kinyílt.", "loot")
         # SPD 3.3.8 parity: 1/20 (5%) of every chest is a mimic.  The
         # generator already flags those, so the faint reddish-brown lid is
         # visible before it is touched; the roll below keeps dynamically
@@ -3419,14 +3436,23 @@ class Game:
             self.engine.add_floating(self.player.x, self.player.y - 26,
                                      "GYÉM\u00c1NTKULCS", (186, 236, 250))
             return
+        if key == skull_key.KEY:
+            self._sfx("key", 0.85)
+            self.player.add_item(key)
+            self.log.add("Szintkulcs: a lejáratot nyitja." if self.floor == skull_key.GOO_FLOOR
+                         else "Szintkulcs: Tengu cellájának zárjába illik.", "loot")
+            self.notify("Szintkulcs felvéve")
+            self.engine.add_floating(self.player.x, self.player.y - 26,
+                                     "SZINTKULCS", (214, 160, 98))
+            return
         if key == "floor_key":
             # The key is remembered by floor, so it only opens this floor's
             # locked chest and nothing on the floors above or below.
             self._sfx("key", 0.85)
             self.player.add_item(key)
             self.player.keys.add(int(self.floor))
-            self.log.add("Egy szintkulcs került a hátizsákba.", "loot")
-            self.notify("Szintkulcs felvéve")
+            self.log.add("Egy aranykulcs került a hátizsákba.", "loot")
+            self.notify("Aranykulcs felvéve")
             self.engine.add_floating(self.player.x, self.player.y - 26,
                                      "KULCS", (226, 194, 98))
             return
@@ -3662,6 +3688,11 @@ class Game:
                 self.show_popup("A lejárat zárva",
                                 "Amíg a főellenség él, a lejárat mágikusan lezárt.")
                 return
+            if skull_key.bars_exit(self.level, self.player) and not self.floor_viewer:
+                self.show_popup("A lejárat zárva",
+                                "Goo szintkulcsa nyitja. Ott hever, ahol a szörnyeteg elpusztult.")
+                return
+            skull_key.open_exit(self.engine)
             if self.floor >= amulet.HALL:
                 return
             self.log.add(f"Lejártál a {self.floor + 1}. szintre.", "system")
@@ -4348,14 +4379,121 @@ class Game:
         canvas_pos = self._canvas_from_ui(pos)
         if canvas_pos[1] >= self.view_h:
             return None
+        if self.renderer.camera.view != "orbit":
+            return self._thing_under(canvas_pos) or self._ground_under(canvas_pos)
         world = self.renderer.screen_to_world(canvas_pos)
         if not (-TILE <= world[0] <= (self.level.w + 1) * TILE and
                 -TILE <= world[1] <= (self.level.h + 1) * TILE):
             return None
         return world
 
+    def _aim_at(self, pos):
+        """Where a blow or a throw goes: walls and the sky are a direction too.
+
+        The foot of the wall one points at may lie beside or behind the hero,
+        so without floor under the cursor only the way the cursor shows counts.
+        """
+        world = self._world_at(pos)
+        if self.level is None or self.mode != "playing" or self.renderer.camera.view == "orbit":
+            return world
+        canvas_pos = self._canvas_from_ui(pos)
+        if canvas_pos[1] >= self.view_h:
+            return None
+        if world is not None and world == self._thing_under(canvas_pos):
+            return world
+        eye, ray = self.renderer.camera.ray(*canvas_pos)
+        if world is not None and ray[2] < -1e-9:
+            down = -eye[2] / ray[2]
+            if math.hypot((eye[0] + ray[0] * down) * TILE - world[0],
+                          (eye[1] + ray[1] * down) * TILE - world[1]) < 2.0:
+                return world
+        flat = math.hypot(ray[0], ray[1]) or 1.0
+        return (self.player.x + ray[0] / flat * 6 * TILE, self.player.y + ray[1] / flat * 6 * TILE)
+
+    def _jolt_picture(self) -> None:
+        """The whole picture jumps when an enemy is torn to pieces."""
+        left, force = self.engine.jolt
+        if left <= 0.0:
+            return
+        swing = force * min(1.0, left / gore.JOLT_SECONDS) ** 1.5 * self.view_h / 560.0
+        t = self.engine.time * 1000.0
+        self.canvas.scroll(int(math.sin(t * 0.083) * swing), int(math.cos(t * 0.107) * swing * 0.8))
+
+    def _snap_behind(self) -> None:
+        """A new floor or a cut: the lens stands right behind the hero at once."""
+        camera = self.renderer.camera
+        camera.staged = False
+        self._camera_manual = 0.0
+        if camera.view != "orbit" and self.player is not None:
+            camera.turn_behind(self.player.facing)
+            camera.snap_to(self.player.x / TILE, self.player.y / TILE)
+            camera.clear_walls(self._masonry)
+
+    def _masonry(self, tx: int, ty: int) -> bool:
+        level = self.level
+        return level.is_solid_tile(tx, ty) or (level.tile(tx, ty) == DOOR and (tx, ty) not in level.opened_doors)
+
+    def _thing_under(self, pos):
+        """What the cursor touches on the screen, as a spot on the floor.
+
+        From behind the hero the floor under the cursor lies far behind the
+        body one points at, so bodies and chests are met by their picture.
+        """
+        level, camera = self.level, self.renderer.camera
+        x, y = pos[0] / camera.render_scale, pos[1] / camera.render_scale
+        shop = getattr(level, "shop", None) or {}
+        things = [(foe.x, foe.y, 1.05 * max(0.5, float(getattr(foe, "scale", 1.0))), 0.34)
+                  for foe in level.entities if foe is not self.player and foe.alive and self._enemy_visible(foe)]
+        things += [(*spot[:2], high, wide) for spot, high, wide in (
+            *(((c.x, c.y), 0.55, 0.36) for c in level.chests), *(((b.x, b.y), 0.30, 0.34) for b in level.bone_piles),
+            *(((b.x, b.y), 0.40, 0.30) for b in level.backpacks), *(((i.x, i.y), 0.42, 0.24) for i in level.items),
+            *(((entry["x"], entry["y"]), 0.95, 0.30) for entry in shop.get("stock", ())),
+            *(((shop["keeper"]), 1.05, 0.34) for _ in range(bool(shop.get("keeper")))))
+            if level.is_visible_px(*spot[:2])]
+        best = None
+        for px, py, high, wide in things:
+            tx, ty = px / TILE, py / TILE
+            foot, top = camera.project((tx, ty, 0.0)), camera.project((tx, ty, high))
+            if foot is None or top is None or (best is not None and foot[2] >= best[0]):
+                continue
+            half = max(7.0, wide * camera.focal / foot[2])
+            upper, lower = min(foot[1], top[1]), max(foot[1], top[1])
+            if abs(x - (foot[0] + top[0]) / 2) <= half and upper - 3 <= y <= lower + half * 0.45:
+                best = (foot[2], px, py)
+        return best[1:] if best is not None else None
+
+    def _ground_under(self, pos):
+        """The floor under the cursor; before a wall or the horizon, the last of it."""
+        eye, ray = self.renderer.camera.ray(*pos)
+        flat = math.hypot(ray[0], ray[1])
+        if flat < 1e-6:
+            return eye[0] * TILE, eye[1] * TILE
+        last, t = None, 0.0
+        down = -eye[2] / ray[2] if ray[2] < -1e-9 else math.inf     # where the ray meets the floor
+        far = min(down, 25.6 / flat)
+        while t < far:                          # from tile to tile along the ray
+            x, y = eye[0] + ray[0] * (t + 1e-6), eye[1] + ray[1] * (t + 1e-6)
+            tx, ty = math.floor(x), math.floor(y)
+            leave = min((((tx + (ray[0] > 0)) - eye[0]) / ray[0]) if abs(ray[0]) > 1e-9 else math.inf,
+                        (((ty + (ray[1] > 0)) - eye[1]) / ray[1]) if abs(ray[1]) > 1e-9 else math.inf)
+            end = min(max(leave, t + 1e-6), far)
+            if not self.level.in_bounds(tx, ty):
+                break
+            solid = self._masonry(tx, ty)
+            if solid and eye[2] + ray[2] * end < WALL_HEIGHT - 0.09:
+                if last is not None:
+                    break                       # else the lens itself is over the masonry
+            elif not solid and (tx, ty) in self.level.explored:     # only what is drawn can hide the rest
+                near = max(t, end - 0.02 / flat)
+                last = ((eye[0] + ray[0] * near) * TILE, (eye[1] + ray[1] * near) * TILE)
+            if end >= down:
+                last = ((eye[0] + ray[0] * down) * TILE, (eye[1] + ray[1] * down) * TILE)
+                break
+            t = end + 1e-6
+        return last
+
     def _use_slot(self, slot: str) -> None:
-        world = self._world_at(self.mouse_pos)
+        world = self._aim_at(self.mouse_pos)
         if world is None:
             world = (self.player.x, self.player.y)
         if slot == "attack":
@@ -5445,10 +5583,6 @@ class Game:
             self.persist_settings()
         elif action == "camera_toggle":
             self._toggle_camera_mode(persist=True)
-        elif action in ("pitch_down", "pitch_up"):
-            delta = -5.0 if action == "pitch_down" else 5.0
-            self.renderer.camera.adjust_pitch(delta)
-            self.persist_settings()
         elif action == "camzoom_in":
             self.renderer.camera.zoom(-1.0)
             self.persist_settings()
@@ -5842,6 +5976,7 @@ class Game:
         camera = self.renderer.camera
         self.death_show = self.player.death_show = HeroDeath(self.player, self.level)
         self._death_zoom = camera.base_distance
+        camera.staged = camera.view == "eyes"           # one cannot watch oneself from within
         camera.zoom_to(min(camera.base_distance, max(4.2, camera.base_distance * 0.62)))
 
     def _update_death_show(self, dt: float) -> None:
@@ -5851,6 +5986,7 @@ class Game:
         if self.state != "dead" or show.player is not self.player:
             # A new run or the menu: give the player's own zoom back.
             self.renderer.camera.zoom_to(self._death_zoom)
+            self.renderer.camera.staged = False
             self.death_show = None
             return
         for sound in show.update(dt):
@@ -5911,14 +6047,19 @@ class Game:
                                 self.player.y / TILE)
 
     def _toggle_camera_mode(self, persist: bool = False) -> str:
-        """One-key follow/free switch without a jump or a snapped focus."""
+        """One key: behind the hero, through his eyes, free."""
+        following = {"follow": "first", "first": "free"}.get(self.renderer.camera.mode, "follow")
+        return self._set_camera_mode(following, persist)
+
+    def _set_camera_mode(self, mode: str, persist: bool = False) -> str:
         camera = self.renderer.camera
         self._drag = None
-        mode = camera.toggle_mode()
-        if mode == "follow" and self.player is not None and self.level is not None:
+        mode = camera.set_mode(mode)
+        if mode != "free" and self.player is not None and self.level is not None:
             self._free_anchor = None
-            camera.follow(self.player.x / TILE, self.player.y / TILE,
-                          self.level, smooth=True, snap_on_jump=False)
+            if mode == "first":
+                camera.turn_behind(self.player.facing)
+                camera.track(self.player.x / TILE, self.player.y / TILE, 0.05)
         else:
             if self.player is not None:
                 self._free_anchor = (self.player.x, self.player.y)
@@ -5926,8 +6067,9 @@ class Game:
                 self._free_anchor = None
             if self.level is not None:
                 camera.clamp_free(self.level)
-        self.notify("Kamera: követő" if mode == "follow"
-                    else "Kamera: szabad (húzd az egérrel, V: vissza)")
+        self.notify({"follow": "Kamera: követő, a hős háta mögül",
+                     "first": "Kamera: belső nézet (jobb gombbal nézelődsz)",
+                     "free": "Kamera: szabad (húzd az egérrel, V: vissza)"}[mode])
         if persist:
             self.persist_settings()
         return mode
@@ -5942,7 +6084,11 @@ class Game:
             camera.set_lookahead(0.0, 0.0)
             camera.lookahead[0] = 0.0
             camera.lookahead[1] = 0.0
-        camera.set_mode("follow")
+            self._camera_manual = 0.0
+        if camera.mode == "free":
+            camera.set_mode("follow")
+        if reset_profile and self.player is not None and camera.view != "orbit":
+            camera.turn_behind(self.player.facing, 1e6, 0.05)       # glides there by itself
         self._free_anchor = None
         if self.player is None or self.level is None:
             return
@@ -5964,6 +6110,9 @@ class Game:
         camera.set_lookahead(0.0, 0.0)
         camera.lookahead[0] = 0.0
         camera.lookahead[1] = 0.0
+        if camera.view != "orbit" and self.player is not None:
+            camera.turn_behind(self.player.facing)
+            self._camera_manual = 0.0
         self.notify("Kamera alaphelyzet")
         self.persist_settings()
 
@@ -6033,10 +6182,15 @@ class Game:
         player = self.player
         hero_tx = player.x / TILE
         hero_ty = player.y / TILE
+        last = self._camera_last_hero
+        if camera.view != "orbit":
+            self._stay_with_hero(camera, dt)
+            last[0], last[1] = player.x, player.y
+            self._free_anchor = None
+            return
         target = self._camera_active_target()
         camera.update_context(self.level, hero_tx, hero_ty,
                               combat=target is not None)
-        last = self._camera_last_hero
         if camera.mode == "free":
             # A teleport scroll in free mode must not leave the camera on the
             # old side of the floor: cut to the hero and clamp to the map.
@@ -6081,6 +6235,28 @@ class Game:
             camera.offset[0] += math.sin(t * 71.0) * amp
             camera.offset[1] += math.cos(t * 57.0) * amp
 
+    def _stay_with_hero(self, camera, dt: float) -> None:
+        """Behind his back or between his eyes: turn, follow, mind the walls."""
+        player = self.player
+        keys = pygame.key.get_pressed() if self._window_focused and self._can_drag_camera() else None
+        if keys is not None:
+            turn = bool(keys[self.keybinds.key("camera_right") or 0]) - bool(keys[self.keybinds.key("camera_left") or 0])
+            if turn:
+                camera.rotate(turn * 2.2 * dt)
+                self._camera_manual = 0.8
+        eyes = camera.view == "eyes"
+        if self._drag is None and self._camera_manual <= 0.0 and player.moving:
+            if not eyes:
+                # Walking towards the lens leaves it where it is.
+                camera.turn_behind(player.facing, 2.4, dt, limit=2.3)
+            elif self.path:
+                camera.turn_behind(player.facing, 6.0, dt)
+        if eyes and not self.path and player.pending is None and not player.statuses.stunned:
+            player.facing = tuple(camera.forward)
+        camera.set_lookahead(0.0, 0.0)
+        camera.track(player.x / TILE, player.y / TILE, dt)
+        camera.clear_walls(self._masonry, dt)
+
     def _edge_pan_dir(self, mx: float, my: float,
                       view_w: float, view_h: float):
         """Edge-pan strength: (side, forward) in screen space.
@@ -6110,7 +6286,8 @@ class Game:
         """
         if self.level is None or self.player is None:
             return
-        if not self._can_drag_camera() or self._drag is not None:
+        if not self._can_drag_camera() or self._drag is not None \
+                or self.renderer.camera.view != "orbit":
             return
         try:
             if not pygame.mouse.get_focused():
@@ -6214,6 +6391,8 @@ class Game:
             sprint = sprint_held and self.player.can_sprint()
             self.player.sprinting = sprint
             self.player.move(self.level, dx, dy, dt)
+            if camera.view == "eyes":
+                self.player.facing = tuple(camera.forward)      # he looks ahead, whichever way he steps
             self.player.tick_stamina(dt, sprinting=sprint)
             return
         if not self.path:
@@ -6388,6 +6567,7 @@ class Game:
         spot = (picked[0], picked[1])
         dist_tiles = float(picked[2])
         cam = self.renderer.camera
+        cam.staged = True
         saved = {"mode": cam.mode, "yaw": float(cam.desired_yaw),
                  "pitch": float(cam.base_pitch),
                  "distance": float(cam.target_distance)}
@@ -6552,14 +6732,14 @@ class Game:
             player.sprinting = False
             player.pending = None
         cam = self.renderer.camera
+        cam.staged = False
         saved = cs.get("camera") or {}
         if saved:
             cam.set_yaw(float(saved.get("yaw", cam.desired_yaw)), immediate=True)
             cam.set_pitch(float(saved.get("pitch", cam.base_pitch)))
             cam.zoom_to(float(saved.get("distance", cam.target_distance)))
             cam.snap_profile()
-            if saved.get("mode") == "free":
-                cam.set_mode("free")
+            cam.set_mode(saved.get("mode", "follow"))
         if player is not None and self.level is not None:
             cam.follow(player.x / TILE, player.y / TILE, self.level)
             cam.set_lookahead(0.0, 0.0)
@@ -6651,6 +6831,9 @@ class Game:
             if self._scene_zoom is not None:
                 cam.zoom_to(self._scene_zoom, immediate=True)
                 self._scene_zoom = None
+                cam.staged = False
+                if cam.view != "orbit":
+                    cam.clear_walls(self._masonry)
             return False
         scene = self.level.tengu_fight.scene
         boss = self.level.tengu_fight.boss
@@ -6658,8 +6841,11 @@ class Game:
                 else (boss.x, boss.y))
         cam.zoom_to(max(3.6, self._scene_zoom * 0.62))
         cam.set_lookahead(0.0, 0.0)
+        cam.staged = cam.staged or cam.view == "eyes"   # seen from outside
         cam.follow(x / TILE, y / TILE, self.level, smooth=True, snap_on_jump=False)
         cam.update(dt)
+        if cam.view == "behind":
+            cam.clear_walls(self._masonry, dt)
         return True
 
     def _draw_flash(self) -> None:
@@ -6772,7 +6958,7 @@ class Game:
         view_w, view_h = float(self.view_w), float(self.view_h)
         if not (0.0 <= cx <= view_w and 0.0 <= cy <= view_h):
             return "arrow"
-        if self._can_drag_camera() and self._drag is None:
+        if self._can_drag_camera() and self._drag is None and self.renderer.camera.view == "orbit":
             side, forward = self._edge_pan_dir(cx, cy, view_w, view_h)
             dx = 1 if side > 0.0 else (-1 if side < 0.0 else 0)
             # Top edge pans forward, which is up on screen (negative y).
@@ -6924,6 +7110,7 @@ class Game:
                                hover=hover, marker=marker)
         finally:
             self.engine.level_up_fx = stars
+        self._jolt_picture()
         # Sign stars live on the world layer, right after the 3D scene and
         # before every UI layer.  The world snapshot restores sign board
         # pixels over the stars, so the board always covers them.

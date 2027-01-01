@@ -78,6 +78,7 @@ class TestSignSystem(unittest.TestCase):
 
     def _enter_sign_tile(self, game, sign):
         player = game.player
+        game.renderer.camera.behind = False     # every neighbour tile in the picture
         player.x = sign["ax"] * TILE
         player.y = sign["ay"] * TILE
         game.level.update_fov(player.x, player.y, force=True)

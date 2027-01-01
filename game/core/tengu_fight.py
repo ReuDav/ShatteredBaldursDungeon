@@ -1,6 +1,7 @@
 """The changing prison of floor 10 (SPD's ``PrisonBossLevel``).
 
-``start``  the cell block; Tengu waits, unseen, for somebody to enter his cell
+``start``  the cell block; Tengu waits, unseen, for somebody to enter his cell.
+           Its door is locked; the key lies in one of the four side cells
 ``cell``   the 7x7 cell: after every wound he jumps and lays new poison traps,
            always leaving one clear way to him
 ``flash``  at half health he throws a blinding bomb (a short scene)
@@ -19,7 +20,7 @@ import heapq
 import math
 
 from game.config import TILE
-from game.core import traps
+from game.core import skull_key, traps
 from game.core.world import (CHASM, DOOR, FLOOR, WALL,
                              WALKABLE, Room, make_trap)
 
@@ -109,6 +110,10 @@ class TenguFight:
         boss.fight = self
         boss.accent_color = OUTFITS[0]      # the red sash
         boss.concealed = True
+        self.unlocked = False
+        self._told = False
+        level.locked_doors.add(CELL_DOOR)
+        skull_key.hide_in_cells(level)
 
     # --- queries ---------------------------------------------------------
     @property
@@ -133,6 +138,8 @@ class TenguFight:
         if self.state == "start":
             if ty > CELL_DOOR[1] and CELL.contains(tx, ty):
                 self._enter_cell(engine)
+            elif not self.unlocked:
+                self._try_door(engine)
         elif self.state == "cell":
             self._tick_traps(engine, dt)
             if self.boss.hp <= self.boss.max_hp // 2:
@@ -145,8 +152,31 @@ class TenguFight:
         if self.scene is not None and self.state == "pause":
             self._tick_scene(engine, dt)
 
+    def _unlock(self) -> None:
+        self.unlocked = True
+        self.level.locked_doors.discard(CELL_DOOR)
+        self.level._last_fov_pos = None
+
+    def _try_door(self, engine) -> None:
+        """The hero at the locked cell: his key opens it, or he hears what it needs."""
+        player = engine.player
+        if player.distance_to(middle(CELL_DOOR)) > 1.5 * TILE:
+            self._told = False
+            return
+        if player.consume(skull_key.KEY):
+            self._unlock()
+            engine._sfx("key", 0.9)
+            engine.log.add("A szintkulcs elfordult: Tengu cellája nyitva áll.", "loot")
+        elif not skull_key.lies_here(self.level):
+            self._unlock()                      # a save from before the key
+        elif not self._told:
+            self._told = True
+            engine.log.add("A cella zárva. A kulcsa a négy oldalcella egyikében lapul.", "system")
+            engine.add_floating(*middle(CELL_DOOR), "ZÁRVA", (206, 168, 92))
+
     def _enter_cell(self, engine) -> None:
         level, boss, player = self.level, self.boss, engine.player
+        self.unlocked = True
         self.state = "cell"
         level.locked_doors.add(CELL_DOOR)
         level.opened_doors.discard(CELL_DOOR)
@@ -276,6 +306,7 @@ class TenguFight:
     def finish(self, engine) -> None:
         """Tengu fell: the prison returns and the way down lies open."""
         came_from = self.state
+        skull_key.clear(self.level)
         self.state = "won"
         self.traps = []
         self.scene = None
@@ -396,9 +427,12 @@ class TenguFight:
     # --- saving ----------------------------------------------------------
     def saved_state(self) -> str:
         """A fight in the cell starts again at its door, with the same wounds."""
-        return {"cell": "start", "flash": "pause"}.get(self.state, self.state)
+        state = {"cell": "start", "flash": "pause"}.get(self.state, self.state)
+        return "open" if state == "start" and self.unlocked else state
 
     def restore(self, state: str) -> None:
+        if state == "open":
+            self._unlock()
         if state in ("pause", "arena", "won") and state != self.state:
             self.apply_layout(state)
             self.state = state

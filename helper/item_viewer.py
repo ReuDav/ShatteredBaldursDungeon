@@ -4,7 +4,8 @@ The window shows one real game mesh, centred in the viewport.  Drag with the
 left mouse button to turn it to any angle, use the wheel to zoom, and tick the
 "Automatikus forgatás" box (or press T) to let it spin by itself.  A category
 bar and a list on the left walk through every weapon, armour, shield, thrown
-weapon, potion, scroll, key, food and trap.
+weapon, potion, scroll, key, food and trap.  Gear has four buttons (Sima, +1,
++2, +3, also the keys 0-3) that show how its upgraded model looks.
 
 Usage
 -----
@@ -32,7 +33,7 @@ import pygame  # noqa: E402
 
 from game.data.items import (  # noqa: E402
     ARMORS, CONSUMABLES, KEYS, POTION_KEYS, SCROLL_KEYS, SHIELDS,
-    THROWN_WEAPONS, WEAPONS, item_visual,
+    THROWN_WEAPONS, UNIQUE_GEAR_LOOKS, UNIQUE_LOOKS, WEAPONS, item_visual,
 )
 from game.data.traps import TRAP_TYPES, trap_color  # noqa: E402
 from game.render3d.geometry import shade  # noqa: E402
@@ -58,6 +59,18 @@ LIGHT = (0.42, -0.58, 0.72)
 # shorter than a trident.  The scale is only reduced to keep the widest or
 # tallest model inside the viewport, never raised per item.
 ITEM_PIXELS_PER_UNIT = 440.0
+#: The looks of a piece of gear: plain and the three upgraded ones.
+LOOKS = ("Sima", "+1", "+2", "+3")
+
+
+def has_looks(key: str) -> bool:
+    """Gear whose model changes with its upgrades (legendary pieces do not)."""
+    return (key in WEAPONS and key not in UNIQUE_LOOKS) or (
+        (key in ARMORS or key in SHIELDS) and key not in UNIQUE_GEAR_LOOKS)
+
+
+def sprite_of(entry: dict, look: int) -> str:
+    return f"{entry['sprite']}@{look}" if look and has_looks(entry["key"]) else entry["sprite"]
 
 
 def _gear_label(key: str, table, suffix: str = "") -> str:
@@ -159,6 +172,9 @@ def _wrap(text: str, font, width: int) -> list[str]:
     return lines
 
 
+LOOK_KEYS = {getattr(pygame, f"K_{pad}{n}"): n for pad in ("", "KP") for n in range(len(LOOKS))}
+
+
 class ItemViewer:
     def __init__(self) -> None:
         pygame.init()
@@ -181,6 +197,8 @@ class ItemViewer:
         self.item_rects: list[tuple[pygame.Rect, int]] = []
         self.checkbox_rect = pygame.Rect(0, 0, 0, 0)
         self.list_scroll = 0
+        self.look = 0                   # kept while stepping through the gear
+        self.look_rects: list[tuple[pygame.Rect, int]] = []
 
     # ------------------------------------------------------------------ state
     @property
@@ -218,6 +236,8 @@ class ItemViewer:
                 self._step_category(-1)
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 self._step_category(1)
+            elif event.key in LOOK_KEYS:
+                self.look = LOOK_KEYS[event.key]
             elif event.key == pygame.K_t:
                 self.spin = not self.spin
             elif event.key == pygame.K_r:
@@ -228,6 +248,10 @@ class ItemViewer:
                 if self.checkbox_rect.collidepoint(pos):
                     self.spin = not self.spin
                     return True
+                for rect, number in self.look_rects:
+                    if rect.collidepoint(pos):
+                        self.look = number
+                        return True
                 for rect, number in self.category_rects:
                     if rect.collidepoint(pos):
                         self._select_category(number)
@@ -273,7 +297,8 @@ class ItemViewer:
             f"{self.catalog[self.category][0]}  ·  {self.index + 1}/{len(self.entries)}",
             True, MUTED)
         screen.blit(subtitle, (20, 40))
-        name = self.font_big.render(entry["label"], True, TEXT)
+        look = self.look if has_looks(entry["key"]) else 0
+        name = self.font_big.render(entry["label"] + (f" +{look}" if look else ""), True, TEXT)
         screen.blit(name, (WINDOW_W - name.get_width() - 22, 18))
         if entry.get("stats"):
             stats = self.font_small.render(entry["stats"], True, ACCENT)
@@ -341,6 +366,23 @@ class ItemViewer:
             text = self.font_small.render(line, True, MUTED)
             screen.blit(text, (view.x + 26, view.y + 18 + line_no * 19))
 
+        # Plain or upgraded: only for gear that changes its look.
+        self.look_rects = []
+        if has_looks(entry["key"]):
+            x = view.right - 26 - 4 * 74 + 8
+            for number, label in enumerate(LOOKS):
+                rect = pygame.Rect(x + number * 74, view.bottom - 74, 66, 30)
+                active = number == self.look
+                pygame.draw.rect(screen, ACTIVE if active else (30, 27, 24), rect, border_radius=5)
+                pygame.draw.rect(screen, ACCENT if active else PANEL_EDGE, rect, 2 if active else 1,
+                                 border_radius=5)
+                text = self.font.render(label, True, ACCENT if active else TEXT)
+                screen.blit(text, text.get_rect(center=rect.center))
+                self.look_rects.append((rect, number))
+        elif entry["key"] in WEAPONS or entry["key"] in ARMORS or entry["key"] in SHIELDS:
+            text = self.font_small.render("Egyedi darab: fejlesztve is ugyanilyen.", True, MUTED)
+            screen.blit(text, (view.right - 26 - text.get_width(), view.bottom - 68))
+
         self.checkbox_rect = pygame.Rect(view.x + 26, view.bottom - 72, 220, 26)
         pygame.draw.rect(screen, (30, 27, 24), self.checkbox_rect, border_radius=4)
         box = pygame.Rect(self.checkbox_rect.x + 5, self.checkbox_rect.y + 4, 18, 18)
@@ -353,15 +395,15 @@ class ItemViewer:
         check_label = self.font_small.render("Automatikus forgatás", True, TEXT)
         screen.blit(check_label, (box.right + 8, box.y))
 
-        help_text = ("Húzás: forgatás  ·  Görgő: nagyítás  ·  ←/→ tárgy  ·  "
-                     "↑/↓ kategória  ·  T: forgatás  ·  R: alap  ·  Esc: kilépés")
+        help_text = ("Húzás, T: forgatás  ·  Görgő: nagyítás  ·  ←/→ tárgy  ·  "
+                     "↑/↓ kategória  ·  0–3: fejlesztés  ·  R: alap")
         help_surface = self.font_small.render(help_text, True, MUTED)
         screen.blit(help_surface, (view.x + 26, view.bottom - 32))
 
         pygame.display.flip()
 
     def _draw_mesh(self, view: pygame.Rect, entry: dict) -> None:
-        mesh = build_model(entry["sprite"], tuple(entry["color"]))
+        mesh = build_model(sprite_of(entry, self.look), tuple(entry["color"]))
         screen = self.screen
         rotated: list[tuple[float, float, float]] = []
         ca, sa = math.cos(self.yaw), math.sin(self.yaw)
@@ -456,7 +498,7 @@ def main(argv=None) -> int:
 
     catalog = _build_catalog()
     if args.check:
-        total = 0
+        total = looks = 0
         failed = []
         # A model that cannot be built falls back to one generic weapon or to
         # the humanoid silhouette; both must be reported, not counted as OK.
@@ -474,10 +516,15 @@ def main(argv=None) -> int:
                     elif _mesh_signature(mesh) == humanoid:
                         failed.append(f"{category}/{entry['key']}: "
                                       "emberszerű tartalékmodellre esett vissza")
+                    for look in range(1, len(LOOKS)) if has_looks(entry["key"]) else ():
+                        dressed = build_model(sprite_of(entry, look), tuple(entry["color"]))
+                        looks += 1
+                        if not dressed.faces or [f.color for f in dressed.faces] == [f.color for f in mesh.faces]:
+                            failed.append(f"{category}/{entry['key']} +{look}: nem különbözik a simától")
                 except Exception as exc:  # pragma: no cover - diagnostic path
                     failed.append(f"{category}/{entry['key']}: {exc}")
                 total += 1
-        print(f"Tárgynéző: {len(catalog)} kategória, {total} tárgy.")
+        print(f"Tárgynéző: {len(catalog)} kategória, {total} tárgy, {looks} fejlesztett modell.")
         if failed:
             print("Hibás modellek:")
             for line in failed:

@@ -494,7 +494,7 @@ class _Painter:
         else:
             keys = ", ".join(f"{floor}." for floor in sorted(player.keys))
             synergy = ", ".join(rule.name for rule in player.gear_synergies())
-            text = f"Szintkulcs: {keys or 'nincs'}" + (f" · Összhang: {synergy}" if synergy else "")
+            text = f"Aranykulcs: {keys or 'nincs'}" + (f" · Összhang: {synergy}" if synergy else "")
         T.text(self.s, _fit_text(text, MESSAGE.w - 24, 14), (MESSAGE.x + 12, MESSAGE.y + 4), 14, color)
 
     def ghost(self) -> None:

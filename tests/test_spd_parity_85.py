@@ -144,7 +144,8 @@ class TestSolverPotionsAndKeys(unittest.TestCase):
                 level = generator.generate(floor)
                 if floor in BOSS_FLOORS:
                     self.assertEqual(level.chests, [], f"floor {floor}")
-                    self.assertEqual(level.items, [], f"floor {floor}")
+                    self.assertEqual([item.key for item in level.items],
+                                     ["skull_key"] if floor == 10 else [], f"floor {floor}")
                     continue
                 locked = [chest for chest in level.chests
                           if getattr(chest, "locked", False)]

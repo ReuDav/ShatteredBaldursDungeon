@@ -192,12 +192,33 @@ _EXTRA_LEAN = {"crossbow": 0.44}
 _TWIST_DEFAULT = 1.05
 _TWIST = {
     "sickle": -1.05, "war_scythe": -1.05, "flail": -1.05,
+    # One-edged blades bend back towards their spine: the edge is the outer
+    # side of the curve, and that side goes first.
+    "katana": -1.05, "wakizashi": -1.05, "ninjato": -1.05, "scimitar": -1.05,
+    "assassins_blade": -1.05,
     # The string clears the inside of the bow arm.
     "bow": 2.00, "shortbow": 2.00, "longbow": 2.00,
     "composite_longbow": 2.00,
     "crossbow": 0.0, "light_crossbow": 0.0, "heavy_crossbow": 0.0,
     "knuckleduster": 0.0, "stone_gauntlet": 0.0, "whip": 0.0,
 }
+
+
+#: Which side of the model cuts: +1 the +X side, -1 the -X side, 0 both.
+#: The wrist rolls during a cut so that this side travels first.
+CUTTING_SIDE = {
+    "katana": 1, "wakizashi": 1, "ninjato": 1, "scimitar": 1, "sickle": 1, "war_scythe": 1,
+    "hand_axe": -1, "tomahawk": -1, "battle_axe": -1, "glaive": -1, "greataxe": 0,
+}
+
+
+def cutting_side(weapon_key: str | None) -> int | None:
+    """+1, -1 or 0 for a two-edged weapon; None when nothing on it cuts."""
+    stem = split_upgrade(str(weapon_key or ""))[0]
+    if stem in CUTTING_SIDE:
+        return CUTTING_SIDE[stem]
+    return 0 if weapon_family(stem) in ("sword", "dagger", "two_handed_sword") and \
+        stem not in _FLAT_WEAPONS else None
 
 
 def weapon_twist(weapon_key: str | None) -> float:
@@ -458,24 +479,24 @@ _GRIP_BANDS: dict[str, tuple[float, float]] = {
     "dirk": (-0.060, 0.030), "sai": (-0.052, 0.023),
     "assassins_blade": (-0.060, 0.030), "worn_shortsword": (-0.060, 0.029),
     "shortsword": (-0.058, 0.026), "sword": (-0.073, 0.033),
-    "bastard_sword": (-0.093, 0.052), "longsword": (-0.092, 0.050),
+    "bastard_sword": (-0.130, 0.052), "longsword": (-0.092, 0.050),
     "scimitar": (-0.060, 0.029), "rapier": (-0.069, 0.037),
-    "katana": (-0.089, 0.054), "wakizashi": (-0.053, 0.061),
-    "ninjato": (-0.066, 0.075), "light_hammer": (-0.050, 0.170),
+    "katana": (-0.150, 0.054), "wakizashi": (-0.085, 0.061),
+    "ninjato": (-0.105, 0.075), "light_hammer": (-0.050, 0.170),
     "runic_blade": (-0.070, 0.035),
     "broadsword": (-0.135, 0.047), "greatsword": (-0.195, 0.079),
     "hand_axe": (-0.062, 0.190), "battle_axe": (-0.225, 0.576),
-    "greataxe": (-0.260, 0.551), "tomahawk": (-0.053, 0.164),
+    "greataxe": (-0.260, 0.626), "tomahawk": (-0.053, 0.164),
     "pickaxe": (-0.046, 0.290),
     "cudgel": (-0.068, 0.150), "club": (-0.046, 0.200),
     "mace": (-0.050, 0.150), "flail": (-0.068, 0.100),
     "morning_star": (-0.046, 0.140), "war_hammer": (-0.260, 0.440),
     "throwing_club": (-0.046, 0.140), "throwing_hammer": (-0.053, 0.170),
-    "spear": (-0.300, 0.570), "fishing_spear": (-0.143, 0.260),
-    "trident": (-0.260, 0.495), "javelin": (-0.143, 0.280),
-    "throwing_spear": (-0.143, 0.280), "glaive": (-0.380, 0.567),
-    "quarterstaff": (-0.450, 0.650), "war_scythe": (-0.380, 0.445),
-    "mage_staff": (-0.240, 0.490), "wand": (-0.050, 0.250),
+    "spear": (-0.380, 0.720), "fishing_spear": (-0.260, 0.450),
+    "trident": (-0.340, 0.645), "javelin": (-0.280, 0.480),
+    "throwing_spear": (-0.300, 0.530), "glaive": (-0.380, 0.697),
+    "quarterstaff": (-0.500, 0.740), "war_scythe": (-0.400, 0.555),
+    "mage_staff": (-0.300, 0.580), "wand": (-0.050, 0.250),
     "dart": (-0.019, 0.070), "incendiary_dart": (-0.019, 0.070),
     "curare_dart": (-0.019, 0.070), "tipped_dart": (-0.019, 0.070),
     "throwing_knife": (-0.021, 0.045), "poisoned_throwing_knife": (-0.021, 0.045),
@@ -512,6 +533,11 @@ def off_hand_grip_z(weapon_key: str | None) -> float | None:
     """Local z of the second-hand grip, or None for one-handed weapons."""
     stem = split_upgrade(str(weapon_key or ""))[0]
     return _OFF_HAND_GRIP_Z.get(stem)
+
+
+def guard_height(stem: str) -> float:
+    """Top of the guard (or socket) above the palm of a held weapon."""
+    return _GRIP_BANDS.get(stem, (-0.08, 0.05))[1]
 
 
 def grip_bounds(weapon_key: str | None) -> dict:

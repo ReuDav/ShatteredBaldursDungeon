@@ -33,7 +33,7 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("camera_right", "Kamera jobbra", pygame.K_PERIOD),
     ("camera_zoom_in", "Kamera közelebb", pygame.K_PAGEUP),
     ("camera_zoom_out", "Kamera távolabb", pygame.K_PAGEDOWN),
-    ("camera_mode", "Kamera követő/szabad váltás", pygame.K_v),
+    ("camera_mode", "Kamera: követő / belső / szabad", pygame.K_v),
     ("inventory", "Hátizsák", pygame.K_i),
     ("talents", "Képességfa", pygame.K_k),
     ("almanac", "Almanach", pygame.K_j),

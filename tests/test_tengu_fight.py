@@ -276,6 +276,7 @@ class TestSaving(unittest.TestCase):
         engine.apply_damage(boss, 500, "physical", player)
         fresh = self.reload(level)
         self.assertEqual((fresh.tengu_fight.state, fresh.boss.hp), ("start", boss.hp))
+        self.assertTrue(fresh.can_stand(*T.middle(T.CELL_DOOR), 8))     # no second key needed
 
     def test_the_arena_and_the_open_prison_come_back(self):
         level, player, engine, fight, boss = to_arena()

@@ -32,6 +32,7 @@ from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
 from game.core import (amulet, bolts, class_talents, demon_spawner, jewels, mob_brain, plants, surprise, talents,
                        traps, wands, wealth)
+from game.core import gore
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.strength import grip_share
@@ -274,6 +275,8 @@ class CombatEngine:
         self.fx: list[dict] = []
         # Enemies on their way to the floor, and effects promised for later.
         self.fallen: list[mob_brain.Fallen] = []
+        self.remains: list[gore.Remains] = []       # what a blow tore to pieces
+        self.jolt = (0.0, 0.0)          # seconds left and strength of a jumping picture
         self.mob_tasks: list[list] = []
         self.post_timer = 0.0
         self.heal_bursts: list[HealBurst] = []
@@ -2193,7 +2196,7 @@ class CombatEngine:
                                           * strike.mult)))
             self.log.add(f"KAI: {final} sebzés (max).", "damage")
             self.apply_damage(target, final, style.damage_type, attacker,
-                              crit=False, show=True)
+                              crit=False, show=True, perfect=True)
             self.add_floating(target.x, target.y - 26, f"-{final}", (244, 70, 60))
             final_damage = final
         else:
@@ -2698,7 +2701,7 @@ class CombatEngine:
     # --- damage / death ------------------------------------------------------
     def apply_damage(self, target: Entity, amount: float, damage_type: str,
                      source: Entity | None, *, crit: bool = False, show: bool = True,
-                     category: str = "damage") -> int:
+                     category: str = "damage", perfect: bool = False) -> int:
         if target is None or not target.alive:
             return 0
         if target.is_player and source is not None and getattr(source, "boss_key", "") == "dm300":
@@ -2731,6 +2734,7 @@ class CombatEngine:
             gated_boss = bool(getattr(target, "is_boss", False)) and bool(
                 getattr(target, "godmode_phase_gated", True))
             if not gated_boss and not getattr(target, "training_dummy", False):
+                gore.judge(self, target, source, 999, crit or perfect)
                 target.take_damage(999)
                 self.damage_dealt += 999
                 if show:
@@ -2819,6 +2823,7 @@ class CombatEngine:
             final = left
         if talented:
             final = class_talents.last_stand(self, target, final)
+        gore.judge(self, target, source, final, crit or perfect)
         dealt = target.take_damage(final)
         if target.is_player:
             if dealt > 0 and hasattr(target, "talents"):
@@ -3065,7 +3070,10 @@ class CombatEngine:
 
         rises = "revive" in getattr(target, "traits", ()) and target.revive_delay > 0 \
             and int(getattr(target, "revive_count", 0)) < 1
-        mob_brain.fall(self, target, rises)
+        if getattr(target, "burst", False) and not rises:
+            gore.burst(self, target)
+        else:
+            mob_brain.fall(self, target, rises)
         mob_brain.died(self, target)
         if not rises:
             amulet.enemy_fell(self, target)
@@ -3084,7 +3092,8 @@ class CombatEngine:
                     self.play_boss_slain(target)
             else:
                 self.level.unlock_exit()
-                self.log.add(f"{target.name} legyőzve! A lépcső megnyílt.", "boss")
+                shut = getattr(target, "carries_key", False)
+                self.log.add(f"{target.name} legyőzve!" + ("" if shut else " A lépcső megnyílt."), "boss")
                 # Both staircases appear at once: a light burst and a floating
                 # label at each marker make the change obvious.
                 for sx, sy in (self.level.stairs_up, self.level.stairs):

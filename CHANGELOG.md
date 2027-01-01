@@ -3,6 +3,52 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.12.0 – 2027. január 1.
+
+### Automatikus frissítés
+
+- Az indítómenü minden indításkor megnézi, van-e újabb kiadás a GitHubon. Ha van, letölti, ellenőrzi, kicseréli magát, és az új verzióval újraindul. A mentések és a beállítások megmaradnak.
+- Csak az ellenőrzőösszegével egyező fájlt telepíti, és csere előtt próbaindítja. Ha bármi nem sikerül, marad a régi verzió.
+- Játék közben nem cserél semmit: ha előbb elindítod a játékot, az új verzió a következő indításkor települ.
+- Az indítómenüben az **F** gombbal vagy kattintással kikapcsolható. Internet nélkül minden úgy megy, mint eddig.
+
+### Fegyverek a kézben
+
+- Minden fegyver hossza a valódi arányokat követi. A katana a réginél másfélszer hosszabb, a vakizasi a katana kétharmada, a kardok, lándzsák, szálfegyverek és íjak is megnőttek, a tőrök maradtak.
+- A fegyverek aszerint mozognak, amire valók: a tőrkard, a sai és a tőrkés szúr, a katana és a vakizasi vág, a szablya köröz, a csákány és a kalapács felülről sújt, a láncos buzogány messziről lendül, a hadikasza laposan arat.
+- A vakizasi leírása is vágófegyver lett.
+- A katana, a vakizasi, a szablya és a nindzsató az élével néz az ellenfélre; eddig a tompa foka járt elöl. Minden kard, tőr, fejsze és kasza úgy fordul a csuklóban, hogy a visszakezes vágásnál is az éle találjon.
+- A hátizsák figurája ugyanaz a részletes modell, mint a játékban: köpennyel, a páncél minden darabjával, és ugyanúgy a markában tartja a fegyvert, a kétkezeset két kézzel.
+
+### Kamera
+
+- A követő kamera a hős háta mögül néz. A jobb gombot nyomva tartva körbeforog körülötte, fel-le húzva pedig alulról, hátulról vagy felülről látod.
+- Új belső nézet: a hős szemével látsz, magad előtt a fegyvert tartó kezeddel. A `V` gomb vált a követő, a belső és a szabad nézet között; a görgővel teljesen ráközelítve is a belső nézetbe jutsz.
+- A kamera nem megy át a falakon, hanem közelebb húzódik a hőshöz.
+- A rögzített dőlésszög-beállítások kikerültek a menükből.
+
+### Kulcsok
+
+- Új modellt kapott az aranykulcs (eddig „szintkulcs”) és a gyémántkulcs. Az aranykulcs nyitja a szintek zárt ládáját.
+- Új szintkulcs: kopott bronz, a fején koponyával. Az 5. szinten Goo ejti el, amikor meghal, és a lejáratot nyitja. A 10. szinten a négy oldalcella egyikében hever, és Tengu celláját nyitja, ahol a harc kezdődik.
+- Régi mentéssel sem lehet elakadni: ha a szinten nincs kulcs, a zár magától enged.
+
+### Tárgynéző
+
+- A fegyvereknél, páncéloknál, sisakoknál és pajzsoknál négy gomb váltja a megjelenést: Sima, +1, +2 és +3 (a 0–3 billentyűkkel is). Az egyedi daraboknál nincs gomb, mert azok fejlesztve is ugyanígy néznek ki.
+
+### Szétrobbanó kivégzés
+
+- Ha egy kritikus csapás legalább másfélszer annyit sebez, mint amennyi életereje az ellenfélnek maradt, az ellenfél darabokra szakad: a saját teste cafatai repülnek szét, pattannak, a falnál megállnak, és egy ideig ott hevernek. A csontváz csontokra, a gólem kövekre hullik.
+- Kai alatt minden ütés tökéletes, ott a sebzés nagysága dönt. Ilyenkor a Kensai hat mezős körében mindenki megrémül, és 3 másodpercig menekül előle.
+- A képernyő beleremeg, és apró vércseppek is szállnak.
+- A főellenfelek és az újra felkelő ghoulok nem szakadnak szét.
+
+### A Kensai mesterségei
+
+- A pontokat az első Baldur's Gate nyolc fegyvercsoportjára lehet elosztani: nagy kardok, kis kardok, fejszék, zúzó-, tüskés, szál- és hajítófegyverek, íjak. Az ablak felsorolja, melyikbe mi tartozik.
+- A korábbi három csoportra költött pontokat betöltéskor visszakapod, és újra eloszthatod.
+
 ## 1.11.0 – 2027. január 1.
 
 ### Magas fű

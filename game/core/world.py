@@ -1446,13 +1446,13 @@ class Level:
         if boss_for(self.floor) is None and not self.boss_floor:
             return {"traps": 0, "chests": 0, "items": 0, "containers": 0}
         signs = list(getattr(self, "signs", None) or ())
-        # Floor 10's guaranteed Tengu's Mask drop is the single allowed
-        # ground item on a boss floor once Tengu is dead.
+        # Tengu's mask may lie on floor 10 once he is dead; the skull key of
+        # the first two bosses always may.  Nothing else.
         tengu_dead = bool(getattr(self, "boss_defeated", False)
                           or (self.boss is not None
                               and not getattr(self.boss, "alive", True)))
-        keep_items = ([it for it in self.items if it.key == "tengu_mask"]
-                      if self.floor == 10 and tengu_dead else [])
+        keep_items = [it for it in self.items if it.key == "skull_key" or
+                      (it.key == "tengu_mask" and self.floor == 10 and tengu_dead)]
         removed = {
             "traps": self.sanitize_traps(),
             "chests": len(self.chests),
