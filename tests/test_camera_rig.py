@@ -15,6 +15,7 @@ from game.config import TILE
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.world import FLOOR, WALL, Room
 from game.game import Game
+from game.render3d.camera import DEFAULT_TILT, FOLLOW_DISTANCE
 from game.render3d.camera import (
     Camera3D,
     CameraRig,
@@ -266,11 +267,12 @@ class TestFreeModeAndCursor(unittest.TestCase):
             self.assertEqual(game._cursor_state(), want)
         # Free-mode edge pan itself moves the camera in that same direction.
         game._mouse_canvas = lambda: (game.view_w - 2.0, 100.0)
-        before = game.renderer.camera.target[0]
+        camera = game.renderer.camera
+        before, right = list(camera.target), tuple(camera.right)
         from unittest.mock import patch
         with patch("pygame.mouse.get_focused", return_value=True):
             game._update_edge_pan(0.2)
-        self.assertGreater(game.renderer.camera.target[0], before)
+        self.assertGreater(sum((a - b) * r for a, b, r in zip(camera.target, before, right)), 0.1)
         # Opening an overlay pauses orbit and clears the drag state.
         game.show_inventory = True
         game._drag = {"button": 3, "pos": (0, 0), "origin": (0, 0),
@@ -294,6 +296,8 @@ class TestFreeModeAndCursor(unittest.TestCase):
         game.level.entities = [game.player]
         camera = game.renderer.camera
         game._on_key(pygame.K_v)
+        self.assertEqual(camera.mode, "first")
+        game._on_key(pygame.K_v)
         self.assertEqual(camera.mode, "free")
         camera.pan(3.0, 0.0)
         moved = tuple(camera.target)
@@ -310,13 +314,13 @@ class TestFreeModeAndCursor(unittest.TestCase):
         camera.set_yaw(1.0, immediate=True)
         game._on_key(pygame.K_HOME)
         self.assertEqual(camera.mode, "follow")
-        self.assertAlmostEqual(camera.base_distance, DEFAULT_DISTANCE, places=3)
-        self.assertAlmostEqual(camera.base_pitch_deg, DEFAULT_PITCH, places=3)
+        self.assertAlmostEqual(camera.base_distance, FOLLOW_DISTANCE, places=3)
+        self.assertAlmostEqual(camera.tilt, DEFAULT_TILT, places=3)
         for _ in range(300):
             game.update(1 / 60)
-        self.assertAlmostEqual(camera.yaw, DEFAULT_YAW, places=2)
-        self.assertAlmostEqual(camera.pitch_deg,
-                               DEFAULT_PITCH + camera.profile_pitch_offset, places=1)
+        facing = game.player.facing
+        self.assertAlmostEqual(camera.forward[0], facing[0], places=2)
+        self.assertAlmostEqual(camera.forward[1], facing[1], places=2)
 
     def test_free_mode_auto_returns_when_hero_walks_far_away(self):
         game = Game(seed=21)
@@ -394,6 +398,8 @@ class TestGameCameraIntegration(unittest.TestCase):
         game.draw()
         rect = next(r for r, action in game.hud.top_buttons
                     if action == "camera")
+        game._on_click(rect.center, 1)
+        self.assertEqual(game.camera_mode, "first")
         game._on_click(rect.center, 1)
         self.assertEqual(game.camera_mode, "free")
         game.draw()

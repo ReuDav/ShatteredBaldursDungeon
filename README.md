@@ -3,7 +3,7 @@
 Natív, cross-platform (Linux + Windows) valós idejű 3D akció-RPG / dungeon
 crawler 27 szinttel, öt főellenséggel, aktív szünettel (RTwP) és D&D / AD&D 2e
 ihletésű kockadobásos harccal. A játék **valódi 3D térben** fut: perspektív,
-felülnézetes követő kamera, részletes low-poly modellek, dinamikus
+a hős háta mögül néző és belső nézetű kamera, részletes low-poly modellek, dinamikus
 fáklyafény, vetett árnyékok és köd – GPU/OpenGL és külső motor nélkül. A
 kőkeretes főmenü kasztválasztást, 3 mentési slotot és átállítható
 billentyűkiosztást kínál. A játékban kattintásos mozgás (zöld kereszttel),
@@ -298,18 +298,18 @@ tölthető be.
 | `Shift` (tartva, WASD mellett vagy kattintásos séta közben) | **futás**: 1,65× sebesség, fogyó staminával; kifulladva visszaáll sétára, gyalog/állva újratöltődik |
 | `godmode` begépelve (játékmenetben) | **God Mode** be/ki: sebezhetetlenség, végtelen stamina, 999 sebzés |
 | Bal/jobb egér a talajon | **kattintásos mozgás** A* útvonallal; a célon zöld kereszt |
-| Jobb / középső egér **húzása** | 3D kamera forgatása: jobbra húzás jobbra (CW), balra húzás balra (CCW) (a rövid kattintás továbbra is mozgat/támad) |
+| Jobb egér **húzása** | a kamera a hős körül forog; fel-le húzva alulról, hátulról vagy felülről nézi (a rövid kattintás továbbra is mozgat/támad) |
 | `Shift` + egérhúzás | a kamera eltolása a játékostól (pásztázás) |
-| `V` (átállítható) vagy HUD `Követő`/`Szabad` gomb | kamera mód váltása egy gombbal, ugrásmentesen (a `yaw`, `pitch` és zoom megmarad) |
-| dupla középső klikk | kamera gyors visszaállítása az alap-profilra (zoom, dőlésszög, nézőszög) |
+| `V` (átállítható) vagy HUD-gomb | nézet váltása: **követő** (a hős háta mögül) → **belső** (a hős szemével) → **szabad** |
+| dupla középső klikk | kamera vissza a hős háta mögé, alap távolságra és szögre |
 | Kattintás ellenségre | közelről támadás, távolról odamegy és támad |
 | Kattintás tárgyra / ládára / csontkupacra | odamegy, majd felveszi / kinyitja / átkutatja |
 | `E` (átállítható) | közeli interakció: láda, csontkupac, tárgy, ghoul-tetem, valamint **ajtó nyitása/becsukása** (a bezárt ajtó újra elzárja a rálátást) |
 | `F` (átállítható) | **célzás/támadás billentyűzetről**: a látott célpontra támad (szakadék közelében sem kattint félre); ha nincs célpont, eldobott tárgyat vesz fel – eldobott holmit kizárólag ez a gomb vesz fel |
 | `G` (átállítható) | **tárgy eldobása** a hátizsákból a karakter elé a 3D pályára (a kurzor alatti tárgy, saját 3D modellel) |
 | Kattintás a **minimapra** | **séta** a már felderített, fizikailag járható cellára; a célpont zöld keresztet kap a minimapon és a talajon is (nincs teleport; fekete vagy nem járható pontra nem indul el). **Elmevízió alatt** az élő ellenségek és a lépcsők akkor is megjelennek a minimapon, ha a csempéjüket még nem tártad fel (a lejárat a boss legyőzéséig rejtett marad); ez csak a jelöléseket tárja fel, a kattintásos séta továbbra is csak felderített, járható cellára indul. |
-| Kamera | **követő módban** csillapított követés a hősre, mozgás- és harcirányú look-aheaddel, küszöbös holtzónával; **szabad módban** a játékos által húzott helyen marad, pályahatárral ütközés-ellenőrizve, és a hős 6 csempénél távolabbi elmozdulásakor visszatér követésbe |
-| `Esc` → játékmenü | kamera mód, dőlésszög, zoom, egérérzékenység, zene és **minden billentyű átállítása** játék közben is |
+| Kamera | **követő** nézetben a hős háta mögül néz, és a falaknál közelebb húzódik; **belső** nézetben a hős szemével látsz; **szabad** nézetben ott marad, ahová húztad |
+| `Esc` → játékmenü | kamera mód, zoom, egérérzékenység, zene és **minden billentyű átállítása** játék közben is |
 | `1` | alap támadás a kurzor irányába |
 | `2` | **1. kaszt-képesség** (Harcos: Erőteljes csapás; Kóborló: Célzott lövés; Varázsló: Varázslövedék; Zsivány: Orvtámadás) |
 | `3` | **2. kaszt-képesség** (Pajzslökés / Csapda / Fagyhullám / Füstbomba) |
@@ -325,14 +325,14 @@ tölthető be.
 | `R` vagy HUD `Keresés` | keresés: két csempén belül (Zsivány: három) minden rejtett csapda és titkos ajtó előkerül; 2 mp és egy kis éhség az ára |
 | `J` vagy HUD `Almanach` | almanach: a felfedezett tárgyak és a szintenkénti leletek |
 | `L` | harci napló szűrője (Mind / Harc / Sebzés / Mágia / Boss / Zsákmány / Rendszer) |
-| egérgörgő | 3D kamera sima zoom (min/max között) |
+| egérgörgő | zoom; teljesen ráközelítve a belső nézetbe vált, kifelé görgetve vissza |
 | `Ctrl` + egérgörgő | harci napló görgetése |
 | kurzor a képernyő szélén | **képernyőszéli tolás**: bal/jobb a kamera jobb vektorán, fel/le az előre vektorán, pályahatáron belül |
 | `F1` | súgó (képletekkel) |
 | `F2` | debug overlay |
 | `,` / `.` | 3D kamera forgatása balra (CCW) / jobbra (CW) — a `WASD`/nyilak a kamera nézetéhez igazodnak |
 | `PageUp` / `PageDown` | 3D kamera zoom ki / be (kézi zoom azonnal érvényesül) |
-| `Home` | sima visszatérés a játékosra és az alap-profilra (forgatás, dőlésszög, zoom) |
+| `Home` | sima visszatérés a hősre, a háta mögé, alap távolságra és szögre |
 | HUD `Mentés` / `Menü` gomb | mentési slot választó (1–3, felülíráskor megerősítés) / játékmenü |
 | `Esc` | játékmenü (folytatás, mentési slot választó, főmenü, kilépés), illetve overlay bezárása |
 | `Esc` → `Kilépés a játékból`, vagy az ablak **X** gombja | megerősítő ablak minden módban: **Mégse / Játék mentése / Kilépés** (a mentés slotválasztót nyit, majd kilép) |
@@ -341,8 +341,8 @@ tölthető be.
 
 ### Kamera-rendszer
 
-- **Adaptív profilok menü nélkül:** szűk folyosón közelebb és laposabb dőlésszöggel, nagy/nyílt csarnokban és arénában finom távolodással és meredekebb felülnézettel; harcban finom fókusz a hős és az aktív célpont körül. A kamera `yaw` és `pitch` értéke külön van korlátozva (pitch 20–70°).
-- **Kézi felülbírálás:** görgő, `PageUp`/`PageDown`, illetve egér- és billentyűs forgatás azonnal érvényesül; a kézi zoom, dőlésszög és érzékenység a munkamenet alatt és a beállításokban megmarad.
+- **Követő nézet:** a kamera a hős mögött áll, a jobb gombbal a tengelye körül és fel-le forgatható. Ha fal kerülne közé és a hős közé, közelebb húzódik. A átvezetőknél (Tengu jelenete, a kapu, a hős halála) a régi, felülnézeti beállítás marad.
+- **Kézi felülbírálás:** görgő, `PageUp`/`PageDown`, illetve egér- és billentyűs forgatás azonnal érvényesül; a zoom, a szög és az érzékenység a beállításokban megmarad.
 - **Szoba- és FOV-kímélő frissítés:** a láthatósági maszk csak a ténylegesen változó cellákra frissül, a statikus geometria és a szobák kontextusa csak szükség esetén számolódik újra; teleportnál, lépcsőnél és szintváltásnál a kamera azonnal az új pozícióra vág.
 - **Átlátszó lények:** a Tükörkép-másolatok és a Goo egy kis, újrahasznált átlátszó rétegen blendelődnek, így nem terhelik a teljes képernyős kompozitálást.
 
@@ -563,7 +563,7 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   megbilincselt csontvázak** díszítik a termeket, a fáklyák pedig kisebbek.
 - **Különleges szintek:** 10% eséllyel **dús, vizes szint** (több tó, alga,
   inda és vízesés), 5% eséllyel **1,5–2× nagyobb termek**, 2% eséllyel külön
-  teremben **gyógyító kút**. A szintkulcs a pálya túloldalán van, és csak az
+  teremben **gyógyító kút**. Az aranykulcs a pálya túloldalán van, és csak az
   adott szint zárt ládáját nyitja.
 
 ### Szakadékok, gyémántkamra és gyógyital-skálázás
@@ -588,10 +588,10 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   peremre kerül. Ez nem a szándékos ugrás D&D-dobása. **God Mode** és az
   **Ankh invulnerabilitási ablaka** ezt a zuhanást is kivédi: ilyenkor nincs
   HP-vesztés, de a hős akkor is elkerül a szakadék fölé.
-- **Gyémántkamra:** a szintkulcsos ládánál **kétszer ritkábban** (a nem-boss
+- **Gyémántkamra:** az aranyzáras ládánál **kétszer ritkábban** (a nem-boss
   szintek felén) épül egy külön, fallal körbevett, zsanéros ajtós kamra. A
   **gyémántzáras kincsesláda** ebben a kamrában áll, a **gyémántkulcs** pedig
-  egy **másik szobában**, a szintkulcstól és a szintkulcsos ládától is távol,
+  egy **másik szobában**, az aranykulcstól és az aranyzáras ládától is távol,
   egy csonthalomban lapul – a kulcs és a láda soha nem kerül ugyanabba a
   szobába. A kamra jutalma gazdagabb: két Fejlesztési tekercs, Erő itala, két
   nagy gyógyital, mélyebb tierű felszerelés és több arany. A kulcs kizárólag
@@ -625,7 +625,7 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   ellenfelek nem lépnek be és oda nem támadnak, így egy rövid pihenés nem
   jelent azonnali halált.
 
-### Szintkulcs, mimicek, kutak és pályadíszítés
+### Kulcsok, mimicek, kutak és pályadíszítés
 
 - **Ajtók:** szintenként legfeljebb **két doorway** épül. Minden ajtó
   **pontosan egy csempe széles**: a kétsávos folyosó egyik sávját fal zárja
@@ -635,13 +635,16 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   bejárata. Minden ajtó a falnyílásban ül, 90°-kal fordul a sarokpánt körül,
   és nyitva/csukva is a helyén marad; a becsukott ajtó azonnal újraszámolja a
   FOV/LOS-t, így mögötte minden rejtve marad.
-- **Szintkulcs / zárt láda:** minden szinten pontosan egy **zárt láda** van,
+- **Szintkulcs (koponyás bronz):** az 5. szinten Goo ejti el, és a lejáratot
+  nyitja; a 10. szinten a négy oldalcella egyikében hever, és Tengu celláját
+  nyitja. Ha nincs a szinten kulcs (régi mentés), a zár magától enged.
+- **Aranykulcs / zárt láda:** minden szinten pontosan egy **zárt láda** van,
   a kulcsa a pálya **túloldalán**, a legtávolabbi teremben. A `floor_key` csak
   **azon a szinten** nyitja a ládát (a szintszám a kulcson és a zárban is
   rögzített, a perzisztens szintállapot menti); a láda jutalma jobb (2–3 tárgy
   + garantált **Fejlesztési tekercs** + arany). A lépcső felé vezető út kulcs
   nélkül is járható – a zárt láda opcionális jutalom, nem kapu.
-- **Zárt ládák:** az aranyzáras (szintkulcs) sötét mahagóni, hordófedéllel,
+- **Zárt ládák:** az aranyzáras (aranykulcs) sötét mahagóni, hordófedéllel,
   arany pántokkal és kerek zárral; a gyémántzáras (gyémántkulcs) kék kő, ezüst
   élekkel és világító kristályokkal. Nyitva mindkettő mutatja a kincsét.
 - **Mimic:** a faládák **5%-a**, a zárt ládák **10%-a** mimic (az 1. szinten a
@@ -816,7 +819,7 @@ game/
 │   │                      telegraph, csapda, veszélyzóna, ghoul-tetem, boss hookok
 │   ├── dungeon_generator.py  1–26. szint, szobák/folyosók, 1–2 folyosó-ajtó, oszlopok,
 │   │                      víz/láva, csapdák, zsákmány (előre fejlesztett
-│   │                      fegyverek), szintkulcs + zárt láda (2 Erő itallal
+│   │                      fegyverek), aranykulcs + zárt láda (2 Erő itallal
 │   │                      minden 5. szinten), 10% dús / 5% nagy termű /
 │   │                      2%-os gyógykút szintek, börtön-csontvázak,
 │   │                      boltos 6/11/16/21-en, boss-arénák, determinisztikus seed
@@ -894,22 +897,13 @@ tengely felfelé mutat. A renderer saját, függőség nélküli szoftveres pipe
 6. lövedékek, lézer/telegraph overlay, lebegő sebzésszámok, HP-sávok;
 7. 2D HUD, minimap, napló, menük.
 
-A kamera **két módból** választható (beállításokban és a játék közbeni
-menüben): **követő** módban a játékost folyamatosan, simán követi (a célpont
-minden frame-ben a hős új pozíciója felé közelít, a mellkasára fókuszálva),
-**szabad** módban a játékos által húzott helyen marad, a pálya határára
-szorítva. A dőlésszög (20–70°) és a zoom állítható, a kamera
-`,`/`.`-tal vagy **jobb/középső egérgomb húzásával** körbeforgatható,
-egérgörgővel (vagy `PageUp/PageDown`-nal) simán zoomolható
-**1,55–23 csempe** között (a legközelebbi állásban a kamera gyakorlatilag a hős
-vállánál van: a páncélrétegek, a kezek és a kézben tartott fegyver is jól
-látszik, a kamera magassága ilyenkor ~1,1 csempe). **Követő módban** a kamera
-minden játékbeli tickben a hős pontos pozíciójára áll (nem csak kattintásra),
-ezért már egy 0,4 pixeles elmozdulás, csúszás, lökés vagy fordulás után is
-azonnal követi; **szabad módban** a húzott célponton marad, és a hős mozgása
-nem rántja vissza.
+A kamera **három nézetből** választható a `V`-vel: **követő** (a hős háta mögül,
+a jobb gombbal körbe és fel-le forgatható, a falaknál közelebb húzódik),
+**belső** (a hős szemével, a fegyvert tartó kezekkel) és **szabad** (a húzott
+helyen marad, a pálya határára szorítva). Görgővel vagy `PageUp/PageDown`-nal
+zoomolható. Szabad nézetben
 `Shift`+húzással és a képernyő szélére vitt kurzorral
-eltolható , a pálya határain belül maradva. A `WASD` mindig a
+eltolható, a pálya határain belül maradva. A `WASD` mindig a
 kamera aktuális irányához igazodik (a kamera vízszintes előre/jobbra vektorából
 számolt `wish_dir`), ezért elforgatás után is `W` = távolabb, `A` = balra.
 Az egér pozícióját a renderer a földsíkra vetített sugárral (`screen_to_world`)
@@ -1411,7 +1405,7 @@ Több mint 1240 teszt, többek között:
 * **ajtók**: szintenként max. 2 doorway, dupla szárnyú ajtókkal a széles
   átjárókban, mindegyik folyosó-szűkületben; a gyémántkamra és a bolt külön
   zsanéros ajtót kap,
-* **szintkulcs**: 26/26 szinten 1 zárt láda + 1 kulcs a pálya túloldalán, a
+* **aranykulcs**: 26/26 szinten 1 zárt láda + 1 kulcs a pálya túloldalán, a
   kulcs csak a saját szintjén nyit, a lépcső kulcs nélkül is elérhető,
 * **Mimic**: 5%-os kapu, halvány vöröses-barna sablon, jobb loot,
   arany és gyémánt rang; **gyógykút**: 2%-os generálás, teljes gyógyítás +

@@ -209,7 +209,8 @@ class TestVaultAndFloorKey(unittest.TestCase):
             if floor in BOSS_FLOORS:
                 # Boss floors carry zero chests and zero ground loot.
                 self.assertEqual(level.chests, [], f"floor {floor}")
-                self.assertEqual(level.items, [], f"floor {floor}")
+                self.assertEqual([item.key for item in level.items],
+                                 ["skull_key"] if floor == 10 else [], f"floor {floor}")
                 continue
             locked = [chest for chest in level.chests if getattr(chest, "locked", False)]
             self.assertEqual(len(locked), 1, f"floor {floor}")

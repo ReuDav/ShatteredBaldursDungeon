@@ -50,6 +50,7 @@ from game.data.items import (
     CONSUMABLES,
     ARMORS,
     LEGACY_PROFICIENCY_KEYS,
+    REFUNDED_PROFICIENCY_KEYS,
     PROFICIENCY_MAX,
     PROFICIENCY_NAMES,
     SHIELDS,
@@ -1029,10 +1030,14 @@ def parse_save(text: str, source: str = "") -> SaveData:
         cat, _, level_text = chunk.partition(":")
         cat = cat.strip()
         if cat not in PROFICIENCY_NAMES:
-            # Old saves used the 11-category table; fold them into the 3 new
-            # categories and keep the higher invested level.
-            cat = LEGACY_PROFICIENCY_KEYS.get(cat, "")
-            if not cat:
+            if cat in REFUNDED_PROFICIENCY_KEYS:
+                # The three groups of 1.11: the points wait to be spent anew.
+                proficiency_points += max(0, min(PROFICIENCY_MAX, _int(level_text or "0", "PROFICIENCY")))
+                continue
+            known = LEGACY_PROFICIENCY_KEYS.get(cat, "")
+            if known:
+                cat = known
+            else:
                 warnings.append(f"Nem ismert fegyver-járatosság kihagyva: {cat}")
                 continue
         level = max(0, min(PROFICIENCY_MAX,

@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 
 from game.bosses.base import Boss
+from game.core import skull_key
 from game.core.dice_and_rules import Dice
 
 
@@ -25,6 +26,11 @@ class Goo(Boss):
     GOO_REGEN_INTERVAL_SEC = 1.25
     PUMP_CHARGE_SEC = 1.6
     PUMP_RADIUS_TILES = 2.0
+
+    carries_key = True          # its skull key opens the way down
+
+    def on_death(self, engine) -> None:
+        skull_key.drop_from(self, engine)
 
     def __init__(self, x: float, y: float, floor: int = 5) -> None:
         super().__init__(

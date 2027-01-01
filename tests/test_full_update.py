@@ -98,6 +98,7 @@ class TestTorchLightZoom(unittest.TestCase):
         for torch_x, torch_y in level.torches:
             level.explored.add((int(torch_x // TILE), int(torch_y // TILE)))
         camera = game.renderer.camera
+        camera.behind = False           # the classic view from above
 
         def torch_lights():
             return [light for light in game.renderer._lights(

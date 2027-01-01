@@ -17,7 +17,7 @@ from game.render3d.geometry import Mesh
 
 # Models with open or inside-out surfaces keep all their faces.
 OPEN_MODELS = frozenset((
-    "item_ring", "item_ring_ward", "item_floor_key", "item_ankh", "shopkeeper",
+    "item_ring", "item_ring_ward", "item_ankh", "shopkeeper",
     "item_dart", "item_tipped_dart", "item_incendiary_dart", "item_curare_dart"))
 # Everything else that ``_add_props`` asks for stands still in the shop.
 MOVING_PROPS = frozenset((

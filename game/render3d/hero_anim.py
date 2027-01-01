@@ -264,17 +264,76 @@ MOVES.update({new: MOVES[old] for new, old in {
 COMBO_WINDUP = 0.16                     # combos land at once; show a short draw
 
 
-def blow(family: str, count: int) -> Move:
-    """The ``count``-th blow in a row of a weapon family."""
-    series = _SERIES.get(family)
+# --- single weapons -----------------------------------------------------------
+# What a weapon is made for decides how it moves: points are thrust, edges are
+# drawn through the target, heads fall on it.  The rest uses its family's blows.
+def _cut(wind, hit, lean=(-0.10, 0.20), twist=(0.45, -0.32), stance=(0.14, 0.42), step=(-0.04, 0.14), rise=0.0):
+    return Move(wind=wind, hit=hit, body_wind=(lean[0], twist[0], stance[0], step[0], rise),
+                body_hit=(lean[1], twist[1], stance[1], step[1], 0.0))
+
+
+def _heave(wind, hit, lean=(-0.18, 0.34), twist=(0.36, -0.30), stance=(0.18, 0.50), step=(-0.05, 0.16), rise=0.02):
+    return Move(both_wind=wind, both_hit=hit, body_wind=(lean[0], twist[0], stance[0], step[0], rise),
+                body_hit=(lean[1], twist[1], stance[1], step[1], 0.0))
+
+
+_THRUST = _cut((-0.40, 0.00, 1.40, 0.06), (1.42, 0.20, 1.52, 0.0), (-0.02, 0.20), (0.50, -0.42), (0.18, 0.56), (-0.06, 0.24))
+_HIGH_THRUST = _cut((0.85, -0.15, 1.35, 0.10), (1.66, 0.12, 1.76, 0.0), (-0.06, 0.16), (0.40, -0.36), (0.16, 0.50), (-0.04, 0.20))
+_FALLING = _cut((2.50, 0.00, -0.90, 0.05), (0.82, 0.12, 1.66, 0.0), (-0.24, 0.40), (0.16, -0.14), (0.14, 0.50), (-0.05, 0.16), 0.04)
+_OVERHEAD, _BACKHAND = Move(**_OVERHEAD_BOTH), Move(**_BACKHAND_BOTH)
+_SHORT = (Move(), _THRUST)
+_BY_WEAPON: dict[str, tuple[Move, ...]] = {
+    # From the shoulder to the hip, up again from the hip, then level.
+    "katana": (_cut((2.35, -0.20, -0.70, 0.20), (0.72, 0.52, 1.35, -0.12), (-0.16, 0.26), (0.40, -0.38), (0.16, 0.52), (-0.05, 0.18), 0.03),
+               _cut((0.55, 0.80, 1.20, -0.55), (1.80, -0.45, 0.70, 0.45), (0.10, 0.02), (-0.42, 0.36), (0.30, 0.42), (-0.02, 0.14)),
+               _cut((1.25, -0.80, 1.20, 0.75), (1.15, 0.65, 1.48, -0.35), (0.02, 0.16), (0.62, -0.55), (0.26, 0.50), (-0.04, 0.18))),
+    # The same edge on a short arm: quick slashes out of the wrist, no thrust.
+    "wakizashi": (_cut((1.65, -0.42, -0.10, 0.42), (0.92, 0.52, 1.28, -0.15), (-0.04, 0.20), (0.40, -0.38), (0.18, 0.48), (-0.05, 0.20)),
+                  _cut((1.10, 0.85, 0.55, -0.60), (1.05, -0.42, 1.32, 0.45), (0.02, 0.18), (-0.44, 0.34), (0.20, 0.46), (-0.03, 0.18)),
+                  _cut((0.50, -0.55, 1.10, 0.55), (1.60, 0.40, 0.85, -0.25), (0.08, 0.06), (0.48, -0.30), (0.26, 0.42), (-0.04, 0.16))),
+    "ninjato": (Move(), _THRUST, _cut((1.30, 0.80, 0.10, -0.50), (0.92, -0.35, 1.40, 0.35), (-0.04, 0.18), (-0.42, 0.30))),
+    # A fencer's lunge: the whole body follows the point.
+    "rapier": (_cut((-0.30, 0.05, 1.46, 0.05), (1.50, 0.18, 1.56, 0.0), (0.0, 0.18), (0.55, -0.48), (0.20, 0.74), (-0.10, 0.34)),
+               _HIGH_THRUST,
+               _cut((0.25, 0.35, 1.42, -0.10), (1.22, -0.04, 1.44, 0.05), (0.04, 0.24), (-0.20, -0.34), (0.22, 0.66), (-0.08, 0.28))),
+    "shortsword": _SHORT, "worn_shortsword": _SHORT,
+    "sai": (_THRUST, _HIGH_THRUST), "dirk": (_THRUST, _HIGH_THRUST),
+    "assassins_blade": (_THRUST, _SERIES["dagger"][1]),
+    # Wide round cuts that never stop.
+    "scimitar": (_cut((1.55, -0.90, 0.45, 0.80), (1.02, 0.60, 1.42, -0.32), (-0.02, 0.18), (0.62, -0.50), (0.18, 0.46), (-0.04, 0.16)),
+                 _cut((1.35, 0.92, 0.45, -0.75), (1.00, -0.52, 1.38, 0.45), (0.0, 0.18), (-0.56, 0.44), (0.18, 0.46), (-0.03, 0.16)),
+                 _SERIES["sword"][2]),
+    # Hooks: reach over and pull back in.
+    "sickle": (_cut((1.50, -0.75, 0.25, 0.70), (0.82, 0.66, 1.00, -0.45), (-0.06, 0.16), (0.48, -0.44)),
+               _cut((2.20, 0.00, -0.50, 0.10), (0.80, 0.22, 1.20, 0.0), (-0.18, 0.28), (0.18, -0.20))),
+    "pickaxe": (_FALLING,), "light_hammer": (_FALLING, _SERIES["blunt"][1]),
+    # The chain swings out far behind the shoulder first.
+    "flail": (_cut((2.65, -0.40, -1.05, 0.50), (0.92, 0.36, 1.66, -0.08), (-0.26, 0.38), (0.52, -0.40), (0.14, 0.50), (-0.06, 0.18), 0.03),
+              _cut((1.90, 0.88, -0.35, -0.80), (1.05, -0.42, 1.52, 0.42), (-0.10, 0.28), (-0.50, 0.40), (0.18, 0.48), (-0.04, 0.16))),
+    "battle_axe": (Move(), _BACKHAND, _OVERHEAD),
+    "greataxe": (_OVERHEAD, Move(), _BACKHAND),
+    "war_hammer": (_OVERHEAD, _heave((-0.50, 0.55, 0.02, 0.22), (1.00, -0.90, -0.10, 0.02), twist=(0.55, -0.50))),
+    "glaive": (_SERIES["sweep_polearm"][0], _SERIES["sweep_polearm"][1], _OVERHEAD),
+    # Reaping: low and level, to and fro.
+    "war_scythe": (_heave((0.25, 0.62, 0.0, 0.08), (1.12, -1.10, -0.10, -0.04), (0.06, 0.24), (0.66, -0.60), (0.24, 0.48)),
+                   _heave((0.30, -1.10, 0.0, 0.08), (1.10, 0.66, -0.10, -0.04), (0.06, 0.24), (-0.56, 0.58), (0.24, 0.48))),
+    # One end, the other end, and the butt straight ahead.
+    "quarterstaff": (*_SERIES["sweep_polearm"],
+                     _heave((0.85, -0.10, 0.16, 0.08), (1.20, -0.24, -0.20, 0.10), (-0.04, 0.22), (0.40, -0.34), (0.22, 0.56), (-0.08, 0.24))),
+}
+
+
+def blow(family: str, count: int, weapon: str | None = None) -> Move:
+    """The ``count``-th blow in a row with a weapon, or with one of its family."""
+    series = _BY_WEAPON.get(weapon or "") or _SERIES.get(family)
     return series[count % len(series)] if series else _PLAIN
 
 
 _PLAIN = Move()
 
 
-def move_for(key: str | None, family: str, count: int = 0) -> Move:
-    return MOVES[key] if key in MOVES else blow(family, count)
+def move_for(key: str | None, family: str, count: int = 0, weapon: str | None = None) -> Move:
+    return MOVES[key] if key in MOVES else blow(family, count, weapon)
 
 
 def body_pose(move: Move, family: str, w: float, s: float) -> tuple:

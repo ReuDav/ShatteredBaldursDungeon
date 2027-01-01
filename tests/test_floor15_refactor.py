@@ -87,12 +87,14 @@ class TestBossFloorTrapSanitization(unittest.TestCase):
                     len(level.traps), 0, f"seed {seed} floor {floor}")
                 self.assertEqual(level.snapshot_state()["traps"], [])
                 self.assertEqual(level.chests, [], f"chests on {floor}")
-                self.assertEqual(level.items, [], f"loot on {floor}")
+                self.assertEqual([item.key for item in level.items],
+                                 ["skull_key"] if floor == 10 else [], f"loot on {floor}")
         for floor in (5, 10, 15, 20, 26):
             game.load_floor(floor)
             self.assertEqual(game.level.traps, [], f"loaded floor {floor}")
             self.assertEqual(game.level.chests, [], f"loaded floor {floor}")
-            self.assertEqual(game.level.items, [], f"loaded floor {floor}")
+            self.assertEqual([item.key for item in game.level.items],
+                             ["skull_key"] if floor == 10 else [], f"loaded floor {floor}")
             self.assertEqual(game.level.sanitize_traps(), 0)
         # Floor 25 is an ordinary reference floor and keeps its traps.
         game.load_floor(25)

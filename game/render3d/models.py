@@ -18,6 +18,7 @@ from game.config import YOG_MODEL_SCALE
 from game.data.items import (ARMORS, SCROLL_RUNES, SHIELDS, THROWN_WEAPONS, is_helm, item_visual,
                              split_upgrade)
 from game.render3d.helmet_models import HELMETS, ground_model
+from game.render3d import key_models
 from game.render3d.mob_models import MOB_BUILDERS
 from game.render3d.geometry import (
     Color, Face, Mesh, assign_uv, box, closed_revolve, closed_torus, cone,
@@ -1319,32 +1320,6 @@ def build_tall_grass(color: Color, height: float = 1.05) -> Mesh:
         mesh.add(box(0.040, 0.040, 0.20, shade(color, 0.70), z0=0.0),
                  offset=(math.cos(angle) * 0.18, math.sin(angle) * 0.18, 0.0))
     return mesh.scaled(1.0, 1.0, height)
-
-
-def _build_item_diamond_key(color: Color, accent: Color | None = None) -> Mesh:
-    """A key cut from a single diamond: faceted bow, slim shaft, two teeth."""
-    gem = (198, 234, 248)
-    spark = (244, 252, 255)
-    mesh = Mesh()
-    mesh.add(octahedron(0.13, gem, z0=0.12))
-    mesh.add(octahedron(0.075, spark, z0=0.18), offset=(0.0, -0.03, 0.0))
-    mesh.add(box(0.030, 0.030, 0.34, shade(gem, 0.95), z0=0.0))
-    mesh.add(box(0.10, 0.024, 0.030, gem, z0=0.06), offset=(0.05, 0.0, 0.0))
-    mesh.add(box(0.07, 0.024, 0.030, gem, z0=0.06), offset=(0.04, 0.0, 0.10))
-    mesh.add(sphere(0.030, 0.026, 0.030, spark, segments=6, rings=3, z0=0.0))
-    return mesh
-
-
-def _build_item_floor_key(color: Color, accent: Color | None = None) -> Mesh:
-    steel = (206, 178, 96)
-    mesh = Mesh()
-    mesh.add(ring(0.10, 0.025, steel, segments=10, z0=0.10))
-    mesh.add(box(0.035, 0.035, 0.26, steel, z0=0.0), offset=(0.0, 0.0, 0.10))
-    mesh.add(box(0.10, 0.03, 0.04, steel, z0=0.06), offset=(0.06, 0.0, 0.0))
-    mesh.add(box(0.07, 0.03, 0.04, steel, z0=0.06), offset=(0.05, 0.0, 0.06))
-    mesh.add(sphere(0.04, 0.03, 0.03, (232, 206, 138), segments=5, rings=3,
-                    z0=0.0), offset=(0.10, 0.0, 0.02))
-    return mesh
 
 
 def _build_bone_pile(color: Color, accent: Color | None = None) -> Mesh:
@@ -4167,8 +4142,9 @@ _BUILDERS = {
     "pedestal": _build_pedestal,
     "hanging_skeleton": _build_hanging_skeleton,
     "torch_small": _build_torch_small,
-    "item_floor_key": _build_item_floor_key,
-    "item_diamond_key": _build_item_diamond_key,
+    "item_floor_key": key_models.gold_key,
+    "item_diamond_key": key_models.diamond_key,
+    "item_skull_key": key_models.skull_key,
     "item_ankh": _build_item_ankh,
     "item_ankh_blessed": _build_item_ankh_blessed,
     "item_dew_vial": _build_dew_vial_half,
@@ -4545,15 +4521,18 @@ _TWO_HAND_GRIPS = {
 # Only the shaft or the blade between two marks grows: heads, guards and the
 # lower grip keep their shape and place.
 _LONG_HELD = {
-    "quarterstaff": ((-0.351, -0.450), (-0.240, -0.240), (0.0, 0.0), (0.413, 0.650)),
-    "spear": ((-0.186, -0.300), (0.0, 0.0), (0.290, 0.560), (0.434, 0.710)),
-    "glaive": ((-0.328, -0.380), (-0.240, -0.240), (0.0, 0.0), (0.150, 0.470), (0.452, 0.780)),
-    "war_scythe": ((-0.312, -0.380), (-0.240, -0.240), (0.0, 0.0), (0.185, 0.430), (0.431, 0.680)),
-    "trident": ((-0.149, -0.260), (0.0, 0.0), (0.275, 0.510), (0.422, 0.660)),
-    "mage_staff": ((-0.124, -0.240), (0.0, 0.0), (0.300, 0.450), (0.484, 0.640)),
-    "greatsword": ((-0.176, -0.195), (-0.160, -0.160), (0.085, 0.085), (0.605, 0.760)),
-    "broadsword": ((-0.125, -0.135), (-0.110, -0.110), (0.050, 0.050), (0.562, 0.725)),
-    "greataxe": ((-0.222, -0.260), (-0.200, -0.200), (0.0, 0.0), (0.232, 0.350), (0.573, 0.695)),
+    "quarterstaff": ((-0.351, -0.500), (-0.240, -0.240), (0.0, 0.0), (0.413, 0.740)),
+    "spear": ((-0.186, -0.380), (0.0, 0.0), (0.290, 0.720), (0.434, 0.880)),
+    "javelin": ((-0.143, -0.280), (0.0, 0.0), (0.280, 0.480), (0.410, 0.620)),
+    "fishing_spear": ((-0.143, -0.260), (0.0, 0.0), (0.260, 0.450), (0.380, 0.580)),
+    "throwing_spear": ((-0.143, -0.300), (0.0, 0.0), (0.280, 0.530), (0.400, 0.660)),
+    "glaive": ((-0.328, -0.380), (-0.240, -0.240), (0.0, 0.0), (0.150, 0.600), (0.452, 0.930)),
+    "war_scythe": ((-0.312, -0.400), (-0.240, -0.240), (0.0, 0.0), (0.185, 0.540), (0.431, 0.800)),
+    "trident": ((-0.149, -0.340), (0.0, 0.0), (0.275, 0.660), (0.422, 0.820)),
+    "mage_staff": ((-0.124, -0.300), (0.0, 0.0), (0.300, 0.540), (0.484, 0.730)),
+    "greatsword": ((-0.176, -0.195), (-0.160, -0.160), (0.085, 0.085), (0.605, 0.920)),
+    "broadsword": ((-0.125, -0.135), (-0.110, -0.110), (0.050, 0.050), (0.562, 0.810)),
+    "greataxe": ((-0.222, -0.260), (-0.200, -0.200), (0.0, 0.0), (0.232, 0.420), (0.573, 0.770)),
     "battle_axe": ((-0.191, -0.225), (-0.175, -0.175), (0.0, 0.0), (0.180, 0.330), (0.480, 0.630)),
     "war_hammer": ((-0.207, -0.260), (-0.185, -0.185), (0.0, 0.0), (0.240, 0.390), (0.449, 0.600)),
 }
@@ -4835,6 +4814,11 @@ for _voxel_set in (voxel_weapons_t1, voxel_weapons_t5, voxel_weapons_rest, wand_
                    plant_models):
     _voxel_set.install(sys.modules[__name__])
 del _voxel_set
+
+# The length of every weapon in the hand; wraps all of the above.
+from game.render3d.held_sizes import install as _install_sizes
+_install_sizes(sys.modules[__name__])
+del _install_sizes
 
 # Shared armour models for the item and the hero; registered last.
 from game.render3d.armor_models import install as _install_armor

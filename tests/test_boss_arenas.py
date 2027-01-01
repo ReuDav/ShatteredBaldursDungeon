@@ -77,7 +77,8 @@ class BossArenaTest(unittest.TestCase):
         tengu = self.level(4242, 10)
         self.assertEqual(tengu.traps, [], "Tengu arena has zero traps")
         self.assertEqual(tengu.chests, [], "Tengu arena has zero chests")
-        self.assertEqual(tengu.items, [], "Tengu arena has zero ground loot")
+        self.assertEqual([item.key for item in tengu.items], ["skull_key"],
+                         "nothing but the key of Tengu's cell lies on his floor")
         dm = self.level(4242, 15)
         self.assertTrue(dm.pylons, "DM-300 arena needs corner pylons")
         king = self.level(4242, 20)

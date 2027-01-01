@@ -18,12 +18,16 @@ import pygame
 from game import __version__
 from game.config import GAME_TITLE
 from game.paths import project_root, user_data_dir
+from game import updater as updates
 from game.ui import theme
 from game.ui.menu_backdrop import MenuBackdrop
 
 SIZE = (1280, 720)
 GAME = "game"
 QUIT = "quit"
+UPDATE = "update"
+#: The switch of the automatic update, at the bottom of the panel.
+SWITCH = pygame.Rect(820, 632, 372, 28)
 
 #: key -> (label, what it is for).  The order is the order on the screen.
 TOOLS: dict[str, tuple[str, str]] = {
@@ -59,6 +63,10 @@ class Launcher:
         self.backdrop = MenuBackdrop()
         self.canvas = pygame.Surface(SIZE)
         self.window_size = SIZE
+        #: Looks for a new version; None in a source checkout or switched off.
+        self.updater: updates.Updater | None = None
+        self.can_update = updates.program() is not None
+        self.auto_update = self.can_update and updates.enabled()
         self.buttons = self._layout()
 
     # -- layout --------------------------------------------------------
@@ -94,6 +102,35 @@ class Launcher:
             self.selected = best[1]
         return self.selected
 
+    def flip_switch(self) -> None:
+        """Automatic updates on or off; on means: look at once."""
+        self.auto_update = not self.auto_update
+        updates.set_enabled(self.auto_update)
+        if self.updater is not None:
+            self.updater.stop()
+        self.updater = updates.begin() if self.auto_update else None
+
+    def _draw_update(self, surface) -> None:
+        if not self.can_update:
+            return
+        veil = pygame.Surface((1158, 62), pygame.SRCALPHA)
+        veil.fill((10, 9, 8, 150))              # the camp fire shines through here
+        surface.blit(veil, (61, 627), (0, 0, 470, 62))
+        surface.blit(veil, (749, 627), (0, 0, 470, 62))
+        mark = "be" if self.auto_update else "ki"
+        theme.text(surface, f"Automatikus frissítés: {mark}  (F)", (SWITCH.right, SWITCH.y + 5), 14,
+                   theme.PARCHMENT if self.auto_update else theme.PARCHMENT_DIM, align="right")
+        line = self.updater.line() if self.updater is not None else ""
+        if not line:
+            return
+        busy = self.updater.state in ("downloading", "trying", "ready")
+        theme.text(surface, line, (76, SWITCH.y + 5), 14,
+                   theme.GOLD_BRIGHT if busy else theme.PARCHMENT_DIM)
+        if self.updater.state == "downloading":
+            bar = pygame.Rect(76, SWITCH.y + 1, 330, 3)
+            pygame.draw.rect(surface, theme.GOLD_DIM, bar)
+            pygame.draw.rect(surface, theme.GOLD_BRIGHT, (*bar.topleft, int(bar.w * self.updater.progress), bar.h))
+
     # -- drawing -------------------------------------------------------
     def draw(self) -> pygame.Surface:
         surface = self.canvas
@@ -126,6 +163,7 @@ class Launcher:
         if self.message:
             theme.text(surface, self.message, (640, 174), 15, (236, 140, 110),
                        align="center")
+        self._draw_update(surface)
         theme.text(surface, f"v{__version__}", (1204, 660), 14,
                    theme.PARCHMENT_DIM, align="right")
         theme.text(surface, "Nyilak és Enter vagy egér · Esc: kilépés",
@@ -139,8 +177,13 @@ class Launcher:
             return QUIT
         if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
             width, height = self.window_size
-            key = self.at((event.pos[0] * SIZE[0] / max(1, width),
-                           event.pos[1] * SIZE[1] / max(1, height)))
+            spot = (event.pos[0] * SIZE[0] / max(1, width),
+                    event.pos[1] * SIZE[1] / max(1, height))
+            if self.can_update and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
+                    and SWITCH.collidepoint(spot):
+                self.flip_switch()
+                return None
+            key = self.at(spot)
             if key is not None:
                 self.selected = key
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -148,6 +191,9 @@ class Launcher:
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 return QUIT
+            if event.key == pygame.K_f and self.can_update:
+                self.flip_switch()
+                return None
             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 return self.selected
             step = {pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
@@ -178,6 +224,8 @@ class Launcher:
                     pygame.transform.smoothscale(self.canvas, self.window_size,
                                                  screen)
                 pygame.display.flip()
+                if self.updater is not None and self.updater.state == "ready":
+                    return UPDATE           # drawn once, so the player knows why
                 screen = pygame.display.get_surface()
                 frames += 1
             return QUIT
@@ -211,8 +259,13 @@ def run_tool(key: str) -> str:
 def run(message: str = "") -> str:
     """The menu loop; returns ``GAME`` or ``QUIT``."""
     launcher = Launcher(message)
+    launcher.updater = updates.begin()
     while True:
         choice = launcher.choose()
+        if choice == UPDATE:
+            if launcher.updater.install():
+                return QUIT                 # the new version is on its way
+            continue
         if choice in (GAME, QUIT):
             return choice
         launcher.message = run_tool(choice)

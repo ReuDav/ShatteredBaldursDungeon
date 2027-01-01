@@ -29,7 +29,7 @@ from game.core import jewels
 from game.data.jewelry import JEWELRY, is_ring
 from game.data.strength import weak_grip_text
 from game.data.items import (ARMORS, CONSUMABLES, KEYS, MAX_UPGRADE, strength_needed, upgrade_limit,
-                            PROFICIENCY_CATEGORIES, PROFICIENCY_MAX,
+                            PROFICIENCY_CATEGORIES, PROFICIENCY_HINTS, PROFICIENCY_MAX,
                             proficiency_rank,
                             SHIELDS, WEAPONS, curse_level, weapon_damage_text,
                             enchantment_of, gear_curse_visible,
@@ -220,6 +220,10 @@ def _gear_fully_identified(key: str, player) -> bool:
         return True
 
 
+#: The three cameras of the running game.
+CAMERA_NAMES = {"follow": "Követő", "first": "Belső", "free": "Szabad"}
+
+
 class HUD:
     def __init__(self) -> None:
         self.living_portrait = LivingPortrait()
@@ -273,7 +277,7 @@ class HUD:
         self.inventory_x_slots: list[str] = []
         self.inventory_model_rect = pygame.Rect(0, 0, 0, 0)
         self.inventory_grid_rect = pygame.Rect(0, 0, 0, 0)
-        self.inventory_yaw = 0.0
+        self.inventory_yaw = 0.42               # turned a little: the weapon hand shows
         # The backpack and both halves of the counter scroll by category.
         self.bag_grid = PagedGrid(8, 3, 69)
         self.shop_buy_grid = ItemGrid(5, cell_height=64)
@@ -898,8 +902,7 @@ class HUD:
         # clicking it only reports why (no slot picker, no file).
         blocked = save_block_reason(game) is not None
         modal = game.modal_active()
-        camera_label = ("Követő" if getattr(game, "camera_mode", "follow") == "follow"
-                        else "Szabad")
+        camera_label = CAMERA_NAMES.get(getattr(game, "camera_mode", "follow"), "Követő")
         entries = (
             ("search", f"Keresés [{key_name(game.keybinds.key('search'))}]", False),
             ("almanac", f"Almanach [{key_name(game.keybinds.key('almanac'))}]", False),
@@ -2571,8 +2574,7 @@ class HUD:
                (panel.centerx, panel.y + 64), 11, T.PARCHMENT_DIM, align="center")
 
         camera = game.renderer.camera
-        mode_label = "Követő" if getattr(game, "camera_mode", "follow") == "follow" \
-            else "Szabad"
+        mode_label = CAMERA_NAMES.get(getattr(game, "camera_mode", "follow"), "Követő")
         fullscreen_on = bool(getattr(game, "fullscreen", False))
         entries = (
             ("resume", "Folytatás"),
@@ -2606,8 +2608,7 @@ class HUD:
         else:
             sfx_label = f"{sfx_volume}%"
         pairs = (
-            ("Dőlésszög", "pitch_down", "pitch_up", f"{camera.pitch_deg:.0f}°"),
-            ("Kamera zoom", "camzoom_out", "camzoom_in", f"{camera.distance:.1f}"),
+            ("Kamera zoom", "camzoom_out", "camzoom_in", f"{camera.base_distance:.1f}"),
             ("Egérérzékenység", "sens_down", "sens_up",
              f"{getattr(game, 'mouse_sensitivity', 1.0):.1f}×"),
             ("Zene hangereje", "volume_down", "volume_up", volume_label),
@@ -2820,7 +2821,7 @@ class HUD:
         dim = pygame.Surface((LOGICAL_W, LOGICAL_H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 160))
         surface.blit(dim, (0, 0))
-        panel = pygame.Rect(LOGICAL_W // 2 - 330, 88, 660, 544)
+        panel = pygame.Rect(LOGICAL_W // 2 - 330, 88, 660, 548)
         T.panel(surface, panel, (28, 24, 20), T.GOLD, 3)
         T.text(surface, "Fegyver-járatosság", (panel.centerx, panel.y + 14), 24,
                T.GOLD_BRIGHT, bold=True, align="center")
@@ -2833,27 +2834,28 @@ class HUD:
         y = panel.y + 96
         for category, name in PROFICIENCY_CATEGORIES:
             level = int(player.weapon_proficiency.get(category, 0))
-            rect = pygame.Rect(panel.x + 26, y, panel.width - 52, 30)
+            rect = pygame.Rect(panel.x + 26, y, panel.width - 52, 44)
             hover = rect.collidepoint(mouse_pos) and points > 0 and level < PROFICIENCY_MAX
             T.panel(surface, rect, (48, 38, 26) if hover else (32, 28, 22),
                     T.GOLD_BRIGHT if hover else T.GOLD_DIM, 1, inner=False)
-            T.text(surface, name, (rect.x + 10, rect.y + 7), 13,
-                   T.PARCHMENT if level else T.PARCHMENT_DIM)
+            T.text(surface, name, (rect.x + 10, rect.y + 5), 14,
+                   T.PARCHMENT if level or points else T.PARCHMENT_DIM)
+            T.text(surface, PROFICIENCY_HINTS[category], (rect.x + 10, rect.y + 27), 10, T.PARCHMENT_DIM)
             # Five small yellow dots: filled = invested point.
             dots_x = rect.right - 236
             for dot in range(PROFICIENCY_MAX):
-                centre = (dots_x + dot * 18, rect.centery)
+                centre = (dots_x + dot * 18, rect.y + 14)
                 if dot < level:
                     pygame.draw.circle(surface, yellow, centre, 5)
                     pygame.draw.circle(surface, (255, 244, 180), (centre[0] - 1, centre[1] - 1), 1)
                 else:
                     pygame.draw.circle(surface, (82, 72, 56), centre, 5, 1)
             rank = proficiency_rank(level)
-            T.text(surface, rank, (rect.right - 10, rect.y + 7), 12,
+            T.text(surface, rank, (rect.right - 10, rect.y + 6), 12,
                    yellow if level else (120, 108, 88), align="right")
             self.proficiency_rows.append((rect, category))
-            y += 34
-        close = pygame.Rect(panel.centerx - 96, panel.bottom - 56, 192, 34)
+            y += 48
+        close = pygame.Rect(panel.centerx - 96, panel.bottom - 44, 192, 34)
         self.proficiency_close_rect = close
         can_close = points <= 0
         hover = close.collidepoint(mouse_pos) and can_close
@@ -2907,9 +2909,10 @@ class HUD:
             ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
             ("R — keresés (rejtett ajtók, csapdák) · J — almanach", T.PARCHMENT),
             ("Q — ajtó bereteszelése / kinyitása", T.PARCHMENT),
-            ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
+            ("Görgő — zoom, egészen a hős szeméig (Ctrl+görgő: napló)", T.PARCHMENT),
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
-            ("Egér a képernyő szélén — kamera tolása", T.PARCHMENT),
+            ("Jobb gomb nyomva húzás — kamera a hős körül, fel-le is", T.PARCHMENT),
+            ("V — követő, belső vagy szabad nézet", T.PARCHMENT),
             ("Esc — játékmenü (mentés, főmenü)", T.PARCHMENT),
             ("Bal/jobb kattintás — mozgás, zöld kereszt", T.PARCHMENT),
             ("Kattints tárgyra/ládára/csontra — odamegy", T.PARCHMENT),

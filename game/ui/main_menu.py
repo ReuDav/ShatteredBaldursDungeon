@@ -1409,7 +1409,6 @@ class MainMenu:
         muted = bool(getattr(audio, "muted", False))
         sfx_volume = int(round(getattr(audio, "sfx_volume", 0.80) * 100))
         sfx_muted = bool(getattr(audio, "sfx_muted", False))
-        camera = game.renderer.camera
 
         # Fixed top-left: audio and mute with immediate visual readout.
         left_box = pygame.Rect(panel.x + 20, panel.y + 32, 500, 144)
@@ -1457,19 +1456,9 @@ class MainMenu:
         T.text(surface, "Kameramód", (right_box.x + 12, row1 + 4), 12, T.PARCHMENT)
         mode_rect = pygame.Rect(right_box.x + 100, row1, 150, 24)
         self._button(surface, mode_rect,
-                     "Követő" if getattr(game, "camera_mode", "follow") == "follow"
-                     else "Szabad / drag", mouse_pos, action="camera_toggle")
+                     {"first": "Belső", "free": "Szabad"}.get(getattr(game, "camera_mode", "follow"), "Követő"),
+                     mouse_pos, action="camera_toggle")
         self._hit(mode_rect, "camera_toggle")
-        T.text(surface, "Dőlés", (right_box.x + 270, row1 + 4), 12, T.PARCHMENT)
-        p_minus = pygame.Rect(right_box.x + 322, row1, 28, 24)
-        self._button(surface, p_minus, "−", mouse_pos, action="pitch_down")
-        self._hit(p_minus, "pitch_down")
-        T.text(surface, f"{camera.pitch_deg:.0f}°",
-               (right_box.x + 386, row1 + 4), 12, T.GOLD, align="center")
-        p_plus = pygame.Rect(right_box.x + 424, row1, 28, 24)
-        self._button(surface, p_plus, "+", mouse_pos, action="pitch_up")
-        self._hit(p_plus, "pitch_up")
-
         row2 = right_box.y + 66
         T.text(surface, "Mozgás egérrel", (right_box.x + 12, row2 + 4), 12, T.PARCHMENT)
         mouse_rect = pygame.Rect(right_box.x + 112, row2, 140, 24)
@@ -1486,7 +1475,7 @@ class MainMenu:
         s_plus = pygame.Rect(right_box.x + 438, row2, 28, 24)
         self._button(surface, s_plus, "+", mouse_pos, action="sens_up")
         self._hit(s_plus, "sens_up")
-        T.text(surface, "Jobb/középső húzás: forgatás · Shift + húzás: eltolás",
+        T.text(surface, "Jobb gombbal húzva: a kamera körbejár és fel-le billen · görgő: zoom",
                (right_box.x + 12, right_box.y + 102), 10,
                (132, 122, 102), shadow=False)
         T.text(surface, "F11 vagy Alt+Enter: teljes képernyő (oldalsáv nélkül).",
