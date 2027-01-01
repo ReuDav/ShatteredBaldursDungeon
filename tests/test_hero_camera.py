@@ -7,6 +7,8 @@ import unittest
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
+import pygame
+
 from game.config import TILE
 from game.core import gore
 from game.core.world import FLOOR, WALL
@@ -69,22 +71,102 @@ class TestCamera(unittest.TestCase):
             self.assertAlmostEqual(math.dist((x, y, z), (hero.x / TILE, hero.y / TILE, CHEST)), FOLLOW_DISTANCE, places=3)
             self.assertGreater(z, CHEST)
 
-    def test_it_comes_round_when_he_turns_but_not_when_he_walks_towards_it(self):
+    def walk(self, key, frames):
+        """Hold one movement key; returns how far the lens turned in between."""
+        game, held = self.game, {key}
+
+        class Keys:
+            def __getitem__(self, code):
+                return code in held
+
+        real, pygame.key.get_pressed = pygame.key.get_pressed, lambda: Keys()
+        game._window_focused = True
+        game._mouse_logical = lambda: (500, 300)
+        turned = 0.0
+        try:
+            yaw = self.camera.yaw
+            for _ in range(frames):
+                game.update(1 / 60)
+                turned += abs(math.remainder(self.camera.yaw - yaw, math.tau))
+                yaw = self.camera.yaw
+        finally:
+            pygame.key.get_pressed = real
+            del game._mouse_logical
+        return turned
+
+    def test_steps_never_turn_it(self):
+        camera, hero = self.camera, self.game.player
+        for mode in ("follow", "first"):
+            self.game._set_camera_mode(mode)
+            for key, side, ahead in ((pygame.K_a, -1, 0), (pygame.K_d, 1, 0), (pygame.K_s, 0, -1), (pygame.K_w, 0, 1)):
+                self.stand(16, 14)
+                fx, fy = camera.forward[:2]
+                rx, ry = camera.right[:2]
+                x, y = hero.x, hero.y
+                self.assertEqual(self.walk(key, 60), 0.0, (mode, key))
+                dx, dy = hero.x - x, hero.y - y         # a straight line, not a circle
+                self.assertGreater(math.hypot(dx, dy), TILE)
+                length = math.hypot(dx, dy)
+                self.assertAlmostEqual((dx * rx + dy * ry) / length, side, places=3)
+                self.assertAlmostEqual((dx * fx + dy * fy) / length, ahead, places=3)
+
+    def test_walking_by_click_does_not_turn_it_either(self):
         game, camera, hero = self.game, self.camera, self.game.player
-        before = tuple(camera.forward)
-        hero.facing = (0.0, 1.0)
-        for _ in range(90):
-            hero.moving = True
-            game._stay_with_hero(camera, 1 / 60)
-            camera.update(1 / 60)
-        self.assertGreater(camera.forward[1], 0.9)
-        self.assertNotAlmostEqual(before[1], camera.forward[1], places=1)
-        hero.facing = (0.0, -1.0)                       # straight at the lens
-        kept = camera.desired_yaw
-        for _ in range(60):
-            hero.moving = True
-            game._stay_with_hero(camera, 1 / 60)
-        self.assertAlmostEqual(camera.desired_yaw, kept)
+        yaw = camera.desired_yaw
+        for facing in ((0.0, 1.0), (0.0, -1.0), (-1.0, 0.0)):
+            hero.facing, hero.moving = facing, True
+            for _ in range(60):
+                game._stay_with_hero(camera, 1 / 60)
+            self.assertEqual(camera.desired_yaw, yaw)
+
+    def test_q_and_e_turn_his_head(self):
+        game, camera = self.game, self.camera
+        calls = []
+        game._interact_nearby = lambda: calls.append("open")
+        game._bolt_nearby_door = lambda: calls.append("bolt")
+        game._set_camera_mode("first")
+        for key, side in ((pygame.K_q, -1), (pygame.K_e, 1), (pygame.K_COMMA, -1), (pygame.K_PERIOD, 1)):
+            self.stand(16, 14)
+            right = tuple(camera.right[:2])
+            game._on_key(key)
+            self.assertGreater(self.walk(key, 20), 0.3)
+            self.assertGreater(side * (camera.forward[0] * right[0] + camera.forward[1] * right[1]), 0.3)
+        self.assertEqual(calls, [])
+        game._on_key(pygame.K_LCTRL)
+        game._on_key_up(pygame.K_LCTRL)
+        self.assertEqual(calls, ["open"])
+        game._on_key(pygame.K_LCTRL)                    # Ctrl+Q bolts and does not open as well
+        game._on_key(pygame.K_q)
+        game._on_key_up(pygame.K_LCTRL)
+        self.assertEqual(calls, ["open", "bolt"])
+        game._on_key(pygame.K_LCTRL)                    # Ctrl+wheel scrolls the log only
+        game._mouse_logical = lambda: (500, 300)
+        game._wheel_zoom(1, pygame.KMOD_CTRL)
+        del game._mouse_logical
+        game._on_key_up(pygame.K_LCTRL)
+        self.assertEqual(calls, ["open", "bolt"])
+        game._set_camera_mode("follow")                 # elsewhere everything is as it was
+        self.stand(16, 14)
+        self.assertEqual(self.walk(pygame.K_q, 10), 0.0)
+        for key in (pygame.K_e, pygame.K_q, pygame.K_LCTRL):
+            game._on_key(key)
+            game._on_key_up(key)
+        self.assertEqual(calls, ["open", "bolt", "open", "bolt"])
+
+    def test_ctrl_opens_a_real_door(self):
+        from game.core.world import DOOR
+        game, level = self.game, self.game.level
+        level.tiles[14][17] = DOOR
+        level.topology_version += 1
+        self.stand(16, 14)
+        game._set_camera_mode("first")
+        states = []
+        for _ in range(2):
+            states.append((17, 14) in level.opened_doors)
+            game._on_key(pygame.K_LCTRL)
+            game._on_key_up(pygame.K_LCTRL)
+        states.append((17, 14) in level.opened_doors)
+        self.assertEqual(states, [False, True, False])
 
     def test_the_right_button_turns_and_tips_it(self):
         camera = self.camera

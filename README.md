@@ -298,9 +298,11 @@ tölthető be.
 | `Shift` (tartva, WASD mellett vagy kattintásos séta közben) | **futás**: 1,65× sebesség, fogyó staminával; kifulladva visszaáll sétára, gyalog/állva újratöltődik |
 | `godmode` begépelve (játékmenetben) | **God Mode** be/ki: sebezhetetlenség, végtelen stamina, 999 sebzés |
 | Bal/jobb egér a talajon | **kattintásos mozgás** A* útvonallal; a célon zöld kereszt |
-| Jobb egér **húzása** | a kamera a hős körül forog; fel-le húzva alulról, hátulról vagy felülről nézi (a rövid kattintás továbbra is mozgat/támad) |
+| Jobb egér **húzása** | a kamera a hős körül forog (magától, lépés közben soha nem fordul); fel-le húzva alulról, hátulról vagy felülről nézi (a rövid kattintás továbbra is mozgat/támad) |
 | `Shift` + egérhúzás | a kamera eltolása a játékostól (pásztázás) |
 | `V` (átállítható) vagy HUD-gomb | nézet váltása: **követő** (a hős háta mögül) → **belső** (a hős szemével) → **szabad** |
+| `Q` / `E` **belső nézetben** | fordulás balra / jobbra, amíg nyomva tartod |
+| `Ctrl` **belső nézetben** | rövid nyomásra ajtó nyitása/becsukása és minden más, amit máskor az `E` tesz (láda, csontkupac, tetem); `Ctrl`+`Q` bereteszeli vagy kinyitja a reteszt |
 | dupla középső klikk | kamera vissza a hős háta mögé, alap távolságra és szögre |
 | Kattintás ellenségre | közelről támadás, távolról odamegy és támad |
 | Kattintás tárgyra / ládára / csontkupacra | odamegy, majd felveszi / kinyitja / átkutatja |

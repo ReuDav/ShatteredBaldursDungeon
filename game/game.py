@@ -378,6 +378,8 @@ class Game:
         self.show_keys = False
         self._capture_action: str | None = None
         self._capture_release_key: int | None = None
+        #: A Ctrl key held in first person; letting go of it opens the door.
+        self._ctrl_tap: int | None = None
         self.keybind_feedback: dict | None = None
         # Developer command tab, opened with the 0 key.
         self.show_console = False
@@ -997,6 +999,7 @@ class Game:
             elif event.type == pygame.WINDOWFOCUSLOST:
                 # No key, drag or hold may survive an alt-tab / screenshot.
                 self._window_focused = False
+                self._ctrl_tap = None
                 self._drag = None
                 self._inv_ptr = None
                 self.hud.release_grids()
@@ -1091,6 +1094,7 @@ class Game:
             self.hud.scroll_keybinds(step)
             return
         if mods & pygame.KMOD_CTRL:
+            self._ctrl_tap = None
             self.log.scroll_by(1 if direction > 0 else -1)
             return
         camera = self.renderer.camera
@@ -1497,6 +1501,17 @@ class Game:
         if self._bound("log_filter", key):
             self.log.cycle_filter()
             return
+        if self.renderer.camera.view == "eyes":
+            # Q and E turn his head here (``_turn_keys``): Ctrl does their work.
+            if key in (pygame.K_LCTRL, pygame.K_RCTRL) and not self._bound("sprint", key):
+                self._ctrl_tap = key
+                return
+            if self._bound("bolt_door", key) and self._ctrl_tap is not None:
+                self._ctrl_tap = None
+                self._bolt_nearby_door()
+                return
+            if self._bound("bolt_door", key) or self._bound("interact", key):
+                return
         if self._bound("interact", key):
             self._interact_nearby()
             return
@@ -1558,6 +1573,12 @@ class Game:
             self._capture_release_key = None
         if key == pygame.K_0:
             self._console_opening = False
+        if key == self._ctrl_tap:
+            self._ctrl_tap = None
+            if self.renderer.camera.view == "eyes" and self.player is not None \
+                    and not self._modal_blocks_gameplay() and not self.player.statuses.stunned:
+                self._interact_nearby()
+            return
         if self.show_console:
             # The command tab owns every key while it is open: an opening
             # 0 key-up or a held quick-slot key must never close or fire.
@@ -6235,21 +6256,32 @@ class Game:
             camera.offset[0] += math.sin(t * 71.0) * amp
             camera.offset[1] += math.cos(t * 57.0) * amp
 
+    def _turn_keys(self, keys, eyes: bool) -> int:
+        """+1 / -1 for the held keys that turn the lens; in his eyes Q and E do too."""
+        def held(action):
+            return bool(keys[self.keybinds.key(action) or 0])
+
+        turn = held("camera_right") - held("camera_left")
+        if not eyes:
+            return turn
+        if not (keys[pygame.K_LCTRL] or keys[pygame.K_RCTRL]):      # Ctrl+Q bolts a door
+            turn += held("interact") - held("bolt_door")
+        return max(-1, min(1, turn))
+
     def _stay_with_hero(self, camera, dt: float) -> None:
         """Behind his back or between his eyes: turn, follow, mind the walls."""
         player = self.player
         keys = pygame.key.get_pressed() if self._window_focused and self._can_drag_camera() else None
         if keys is not None:
-            turn = bool(keys[self.keybinds.key("camera_right") or 0]) - bool(keys[self.keybinds.key("camera_left") or 0])
+            turn = self._turn_keys(keys, camera.view == "eyes")
             if turn:
                 camera.rotate(turn * 2.2 * dt)
                 self._camera_manual = 0.8
         eyes = camera.view == "eyes"
         if self._drag is None and self._camera_manual <= 0.0 and player.moving:
-            if not eyes:
-                # Walking towards the lens leaves it where it is.
-                camera.turn_behind(player.facing, 2.4, dt, limit=2.3)
-            elif self.path:
+            # Behind his back only the player turns the lens: steps are measured
+            # from it, so following a side step would spin the world for ever.
+            if eyes and self.path:
                 camera.turn_behind(player.facing, 6.0, dt)
         if eyes and not self.path and player.pending is None and not player.statuses.stunned:
             player.facing = tuple(camera.forward)

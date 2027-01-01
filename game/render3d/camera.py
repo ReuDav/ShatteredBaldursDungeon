@@ -334,18 +334,14 @@ class CameraRig:
             return
         self._dirty = True
 
-    def turn_behind(self, facing, speed: float = 0.0, dt: float = 0.0, limit: float = math.pi) -> None:
-        """Glide (or, without ``speed``, cut) round to the hero's back.
-
-        Beyond ``limit`` he walks towards the lens: then it keeps its place.
-        """
+    def turn_behind(self, facing, speed: float = 0.0, dt: float = 0.0) -> None:
+        """Glide (or, without ``speed``, cut) round to the hero's back."""
         goal = math.atan2(-facing[0], -facing[1])
         if speed <= 0.0:
             self.set_yaw(goal, immediate=True)
             return
         gap = _wrap_angle(goal - self.desired_yaw)
-        if abs(gap) <= limit:
-            self.desired_yaw = _wrap_angle(self.desired_yaw + gap * (1.0 - math.exp(-speed * _clamp_dt(dt))))
+        self.desired_yaw = _wrap_angle(self.desired_yaw + gap * (1.0 - math.exp(-speed * _clamp_dt(dt))))
 
     def _clear_tilt(self, wall: float, reach: float) -> float:
         """Lowest tilt that shows his knees over a wall ``wall`` tiles behind him."""
