@@ -11,8 +11,11 @@
 * every summon is telegraphed on its own tile for two seconds: bones hopping
   out of the ground (ghoul), poison-green lights (monk) or a black curse
   (warlock).  That includes the opening wave, which rises one by one.
-* roster: 4 ghouls -> 3 ghouls + monk -> 2 ghouls + monk + warlock; in the
-  last phase one random minion every 7.5 seconds.
+* roster: 4 ghouls at once, 2.5 seconds after he has seen the hero -> 3 ghouls +
+  monk, one every 7.5 s -> 2 ghouls + monk + warlock, one every 5 s -> in the
+  last phase one every 4 s: half ghouls, 30% monks, 20% warlocks.
+* Viscosity: what wounds him piles up, and he loses at most 3 HP a second.
+* his blows come a third faster from the second phase on, below 50 HP 60%.
 * four phases, each one faster and more aggressive than the last
 * royal ghouls rise from their corpses (the engine handles the revival)
 * from the third phase on the king moves around his arena and the floor
@@ -38,8 +41,13 @@ class DwarfKing(Boss):
     MAX_MINIONS = 4
     MAX_LIFE_LINKS = 2
     OMEN_SECONDS = 2.0
-    SUMMON_INTERVAL = 3.0
-    FINAL_SUMMON_INTERVAL = 7.5
+    #: Seconds between two minions, by phase.
+    SUMMON_INTERVALS = {2: 7.5, 3: 5.0, 4: 4.0}
+    #: The bones of the four guards stir this long after he has seen the hero.
+    OPENING_SECONDS = 0.5
+    FINAL_ODDS = {"royal_ghoul": 50, "dwarf_monk": 30, "dwarf_warlock": 20}
+    #: Viscosity: HP he loses a second at most; the rest waits its turn.
+    BLEED_PER_SECOND = 3
     MINION_KEYS = ("dwarf_monk", "dwarf_warlock", "royal_ghoul")
     ROSTERS = {
         1: {"royal_ghoul": 4},
@@ -69,7 +77,9 @@ class DwarfKing(Boss):
             xp=20,
             traits=("humanoid", "royal"),
         )
-        self.summon_timer = 1.0
+        self.summon_timer = self.OPENING_SECONDS
+        self.owed = 0                       # damage taken, but not yet lost
+        self._bleed_clock = 0.0
         # Telegraphed summons: {key, x, y, age, delay}, drawn by the renderer.
         self.summon_omens: list[dict] = []
         self.guards_summoned = 0
@@ -106,25 +116,40 @@ class DwarfKing(Boss):
         return 0.0 if self.throne_shielded and not self._link_damage else 1.0
 
     def clamp_damage(self, amount: float) -> int:
-        """Stop every hit exactly on the next phase threshold.
+        """While the throne shield stands, every direct hit is swallowed.
 
-        This is what makes God Mode (and any huge blow) walk through the
-        75 / 50 / 25 % phase breakpoints instead of killing the king in one
-        hit. While the throne shield stands, every direct hit is swallowed.
+        No blow can skip a phase: it only adds to what he owes, and that is
+        paid in small change (``take_damage``, ``_bleed``).
         """
         if self.summons_locked or not self.alive:
             return 0
         if self.throne_shielded and not self._link_damage:
             return 0
-        if amount <= 0:
+        return max(0, int(amount))
+
+    def take_damage(self, amount: int) -> int:
+        """Viscosity: the wound is his, but he bleeds slowly."""
+        if not self.alive:
             return 0
-        for ratio, phase in self.PHASES:
-            if self.phase < phase:
-                threshold = int(self.max_hp * ratio)
-                if self.hp > threshold:
-                    return max(0, min(int(amount), self.hp - threshold))
-                return 0
-        return int(amount)
+        dealt = max(0, int(amount))
+        self.owed = min(self.hp, self.owed + dealt)
+        return dealt
+
+    def _bleed(self, dt: float, engine) -> None:
+        if self.owed <= 0:
+            self._bleed_clock = 0.0
+            return
+        self._bleed_clock += dt
+        if self._bleed_clock < 1.0:
+            return
+        self._bleed_clock -= 1.0
+        loss = min(self.BLEED_PER_SECOND, self.owed, self.hp)
+        self.owed -= loss
+        super().take_damage(loss)
+        engine.add_floating(self.x, self.y - 46, f"-{loss}", (206, 70, 96))
+        if not self.alive:
+            self.owed = 0
+            engine._on_death(self, engine.player)
 
     def _pin_to_throne(self) -> None:
         """Hard-lock the shielded king onto his throne tile."""
@@ -173,7 +198,8 @@ class DwarfKing(Boss):
         if self.throne_shielded and self.guards_summoned >= self.GUARD_COUNT:
             return None
         if self.phase >= 4:
-            return engine.rng.choice(self.MINION_KEYS)
+            kinds = tuple(self.FINAL_ODDS)
+            return engine.rng.choices(kinds, [self.FINAL_ODDS[kind] for kind in kinds])[0]
         for key in self.MINION_KEYS:
             if counts[key] < self.ROSTERS[self.phase].get(key, 0):
                 return key
@@ -227,12 +253,18 @@ class DwarfKing(Boss):
         self.summon_timer -= dt
         if self.summon_timer > 0.0:
             return
+        if self.throne_shielded:
+            # The guards climb out together; a full hall is tried again soon.
+            while self.guards_summoned + len(self.summon_omens) < self.GUARD_COUNT \
+                    and self._begin_summon(engine, "royal_ghoul") is not None:
+                pass
+            self.summon_timer = 0.5
+            return
         key = self._next_minion(engine)
         if key is None or self._begin_summon(engine, key) is None:
             self.summon_timer = 0.5
             return
-        self.summon_timer = (self.FINAL_SUMMON_INTERVAL if self.phase >= 4
-                             else self.SUMMON_INTERVAL)
+        self.summon_timer = self.SUMMON_INTERVALS.get(self.phase, 7.5)
 
     # --- Life Link -------------------------------------------------------
     def _update_life_links(self, engine) -> None:
@@ -261,9 +293,9 @@ class DwarfKing(Boss):
             engine.log.add(f"Life Link: a Törp Király is sérül ({shared}).", "boss")
 
     def phase_label(self) -> str:
-        if self.throne_shielded:
-            return f"Trón-pajzs · {self.guards_left()}/4 őr"
-        return f"{self.phase}. fázis"
+        label = (f"Trón-pajzs · {self.guards_left()}/4 őr" if self.throne_shielded
+                 else f"{self.phase}. fázis")
+        return label + (f" · felgyűlt sebzés: {self.owed}" if self.owed > 0 else "")
 
     def setup(self, engine) -> None:
         super().setup(engine)
@@ -315,14 +347,11 @@ class DwarfKing(Boss):
             engine.log.add("Törp Király 3. fázis: aura, szerzetes és varázsló.",
                            "boss")
             self.speed = 3.0
-            if self.attack is not None:
-                self.attack = dataclasses.replace(self.attack, cooldown=1.05)
         elif phase == 4:
             engine.log.add("Törp Király 4. fázis!", "boss")
             self.speed = 3.35
             if self.attack is not None:
-                self.attack = dataclasses.replace(self.attack, dice=Dice(2, 10, 5),
-                                                  cooldown=0.9, windup=0.32)
+                self.attack = dataclasses.replace(self._plain or self.attack, dice=Dice(2, 10, 5))
 
     def update_boss(self, dt: float, engine) -> None:
         super().update_boss(dt, engine)
@@ -337,10 +366,14 @@ class DwarfKing(Boss):
         if self.throne_shielded:
             self._pin_to_throne()
 
+        self._bleed(dt, engine)
+        if not self.alive or self.summons_locked:
+            return
         for threshold, phase in self.PHASES:
             if self.phase < phase and self.hp <= self.max_hp * threshold:
                 self._enter_phase(engine, phase)
                 break
+        self.keep_pace()
 
         # The court gathers only once the king has seen the hero.
         if not self.court_called:
@@ -408,6 +441,11 @@ class DwarfKing(Boss):
                        "boss")
 
     def on_death(self, engine) -> None:
+        from game.core import crown_powers
+        if getattr(engine, "level", None) is not None and hasattr(engine.level, "drop_item"):
+            spot = crown_powers.drop(engine.level, self.x, self.y)
+            engine.log.add("A Törp Király koronája csörögve gördül a kőre.", "boss")
+            engine.add_floating(spot[0], spot[1] - 26, "A KIRÁLY KORONÁJA", (250, 212, 104))
         self.life_links = []
         self.summon_omens = []
         # Post-death summon lock: cancel every timer, corpse revival and

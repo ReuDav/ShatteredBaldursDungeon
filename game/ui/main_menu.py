@@ -21,7 +21,7 @@ import pygame
 from game.config import LOGICAL_H, LOGICAL_W
 from game.core.dice_and_rules import BASE_AC, ability_mod, dex_ac_bonus
 from game.core.keybinds import (ACTION_LABELS, KEY_SECTIONS, SETTINGS_ACTIONS,
-                               SPRINT_ACTION, is_modifier, key_name)
+                               MODIFIER_ACTIONS, is_modifier, key_name)
 from game.core.save_txt import SaveMeta, list_slots, take_save_notices
 from game.data.classes import CLASS_ORDER, HERO_CLASSES
 from game.data.items import ARMORS, SHIELDS, WEAPONS, item_name, upgrade_labels
@@ -508,7 +508,7 @@ class MainMenu:
                 self._set_feedback("Átállítás megszakítva.", False)
                 self.capture = None
                 return None
-            if is_modifier(key) and self.capture != SPRINT_ACTION:
+            if is_modifier(key) and self.capture not in MODIFIER_ACTIONS:
                 self._set_feedback("A módosítóbillentyű önmagában nem használható.",
                                    False)
                 return None

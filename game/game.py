@@ -29,13 +29,14 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, amulet, bolts, class_talents, gore, demon_spawner, jewels, plants, skull_key, talents, wands, wealth
+from game.core import alchemy, amulet, bolts, class_talents, crown_powers, gore, demon_spawner, jewels, plants, skull_key, stairwell, talents, wands, wealth
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
 from game.data.talents import TALENTS
 from game.core.gladiator import COMBO_DEFS, combo_ready, perform_combo
-from game.core.keybinds import Keybinds
+from game.data import crown
+from game.core.keybinds import CTRL_KEYS, LAYOUT as KEYS_LAYOUT, Keybinds
 from game.core.pathfinding import find_path
 from game.core.player import Player
 from game.core.save_txt import (SaveError, list_slots, load_game_file, save_block_reason,
@@ -78,7 +79,7 @@ BOSS_INTROS = {
     "goo": "Goo: vízből regenerálódik. Kerüld a robbanó csapást!",
     "tengu": "Tengu a börtön végében vár. A mérgező csapdák között mindig van egy szabad út.",
     "dm300": "DM-300: ébreszd fel kék kristállyal. Törd a kristályokat, kerüld a gázt (4 HP/1,5 mp).",
-    "dwarf_king": "Törp Király: ghoulokat idéz. Semmisítsd meg a tetemeket (E).",
+    "dwarf_king": "Törp Király: ghoulokat idéz. Semmisítsd meg a tetemeket (Ctrl).",
     "yog_dzewa": "Yog-Dzewa: a lézer elől oszlop véd. Három ököl őrzi - csald őket távol a szemtől!",
 }
 
@@ -378,7 +379,7 @@ class Game:
         self.show_keys = False
         self._capture_action: str | None = None
         self._capture_release_key: int | None = None
-        #: A Ctrl key held in first person; letting go of it opens the door.
+        #: A held Ctrl key; letting go of it opens or closes the door.
         self._ctrl_tap: int | None = None
         self.keybind_feedback: dict | None = None
         # Developer command tab, opened with the 0 key.
@@ -688,9 +689,11 @@ class Game:
                 level.apply_state(state)
             self.levels[self.floor] = level
         self.level = level
+        skull_key.leave_behind(level, self.player, origin_floor)
         # Strict zero-trap/zero-loot rule on every boss floor, also for
         # levels restored from a save or a persistent floor state.
         self.level.sanitize_boss_floor()
+        crown_powers.leave_for_old_heroes(self.level, self.player)
         self.level.cutscene_full_visibility = False
         if self.floor == 15 and not self.level.exit_locked \
                 and not getattr(self.level, "descent_darkness", None):
@@ -907,6 +910,7 @@ class Game:
             "attack_mode": self.attack_mode,
             "seed": self.seed,
             "keybinds": self.keybinds.to_dict(),
+            "keys_layout": KEYS_LAYOUT,
             "mouse_move": self.mouse_move,
             "camera_mode": self.camera_mode,
             "camera_pitch": round(float(self.renderer.camera.base_pitch_deg), 1),
@@ -1212,8 +1216,8 @@ class Game:
                     self.keybind_feedback = {"message": "Átállítás megszakítva.",
                                              "ok": False, "until": now + 4500}
                 else:
-                    from game.core.keybinds import is_modifier, SPRINT_ACTION
-                    if is_modifier(key) and action != SPRINT_ACTION:
+                    from game.core.keybinds import MODIFIER_ACTIONS, is_modifier
+                    if is_modifier(key) and action not in MODIFIER_ACTIONS:
                         self.keybind_feedback = {
                             "message": "A módosítóbillentyű önmagában nem használható.",
                             "ok": False, "until": now + 4500}
@@ -1416,12 +1420,6 @@ class Game:
             if self._bound("camera_mode", key):
                 self._toggle_camera_mode(persist=False)
                 return
-            if self._bound("camera_left", key) and self.renderer.camera.view == "orbit":
-                self.renderer.camera.rotate(math.radians(-15.0))
-                return
-            if self._bound("camera_right", key) and self.renderer.camera.view == "orbit":
-                self.renderer.camera.rotate(math.radians(15.0))
-                return
             if self._bound("camera_zoom_in", key):
                 self.renderer.camera.zoom(-1.0)
                 return
@@ -1501,17 +1499,15 @@ class Game:
         if self._bound("log_filter", key):
             self.log.cycle_filter()
             return
-        if self.renderer.camera.view == "eyes":
-            # Q and E turn his head here (``_turn_keys``): Ctrl does their work.
-            if key in (pygame.K_LCTRL, pygame.K_RCTRL) and not self._bound("sprint", key):
-                self._ctrl_tap = key
-                return
-            if self._bound("bolt_door", key) and self._ctrl_tap is not None:
-                self._ctrl_tap = None
-                self._bolt_nearby_door()
-                return
-            if self._bound("bolt_door", key) or self._bound("interact", key):
-                return
+        if self._ctrl_tap is not None and self._bound("camera_left", key):
+            self._ctrl_tap = None               # Ctrl+Q bolts the door instead of opening it
+            self._bolt_nearby_door()
+            return
+        if key in CTRL_KEYS and self.keybinds.key("interact") in CTRL_KEYS \
+                and not self._bound("sprint", key):
+            # Ctrl also scrolls the log with the wheel: it acts when let go.
+            self._ctrl_tap = key
+            return
         if self._bound("interact", key):
             self._interact_nearby()
             return
@@ -1575,7 +1571,7 @@ class Game:
             self._console_opening = False
         if key == self._ctrl_tap:
             self._ctrl_tap = None
-            if self.renderer.camera.view == "eyes" and self.player is not None \
+            if self.player is not None and self.state == "playing" \
                     and not self._modal_blocks_gameplay() and not self.player.statuses.stunned:
                 self._interact_nearby()
             return
@@ -2149,6 +2145,9 @@ class Game:
             return
         down_x, down_y = self.level.stairs
         if math.hypot(down_x - world[0], down_y - world[1]) < 34:
+            if (int(down_x // TILE), int(down_y // TILE)) in self.level.locked_doors:
+                self._set_path(skull_key.before_gate(self.level))      # the key turns as he gets there
+                return
             self._set_path((down_x, down_y), ("stairs_down", None))
             return
 
@@ -2821,7 +2820,10 @@ class Game:
             player.last_equip_error = player.last_equip_note = ""
             changed = jewels.put_on(player, key, slot)
         else:
+            worn = player.armor_key
             changed = player.equip(key)
+            if changed and crown.is_hero_armor(worn) and player.armor_key != worn:
+                self._offer_crown_transfer(worn)
         if changed:
             base = split_upgrade(key)[0]
             if base in SHIELDS:
@@ -3357,6 +3359,12 @@ class Game:
         if equipped:
             self.notify("A viselt felszerelés egyetlen példánya nem adható el.")
             return False
+        if key == skull_key.KEY:
+            self.notify("Ezt a kulcsot a boltos nem veszi meg.")
+            return False
+        if key == crown.KEY or crown.is_hero_armor(key):
+            self.notify("A boltos mélyen meghajol: ezt nem meri megvenni.")
+            return False
         if key == amulet.KEY:
             self.notify("A boltos hátrahőköl: az Amulettet nem veszi meg.")
             return False
@@ -3460,8 +3468,7 @@ class Game:
         if key == skull_key.KEY:
             self._sfx("key", 0.85)
             self.player.add_item(key)
-            self.log.add("Szintkulcs: a lejáratot nyitja." if self.floor == skull_key.GOO_FLOOR
-                         else "Szintkulcs: Tengu cellájának zárjába illik.", "loot")
+            self.log.add("Szintkulcs került a hátizsákba.", "loot")
             self.notify("Szintkulcs felvéve")
             self.engine.add_floating(self.player.x, self.player.y - 26,
                                      "SZINTKULCS", (214, 160, 98))
@@ -3642,7 +3649,7 @@ class Game:
             self.show_popup(title, text)
 
     def _bolt_nearby_door(self) -> None:
-        """Bolt or unbolt the nearest door (Q)."""
+        """Bolt or unbolt the nearest door (B or Ctrl+Q)."""
         if self.paused or self.player is None or not self.player.alive or self._scene_running():
             return
         message = bolts.toggle(self.engine)
@@ -3654,7 +3661,7 @@ class Game:
             self._clear_path()
 
     def _toggle_nearby_door(self) -> bool:
-        """Open or close the wooden door within reach (E).
+        """Open or close the wooden door within reach (Ctrl).
 
         Doors stay on the map in both states: closing one again blocks the
         line of sight behind it, exactly like a door that was never opened.
@@ -3710,8 +3717,7 @@ class Game:
                                 "Amíg a főellenség él, a lejárat mágikusan lezárt.")
                 return
             if skull_key.bars_exit(self.level, self.player) and not self.floor_viewer:
-                self.show_popup("A lejárat zárva",
-                                "Goo szintkulcsa nyitja. Ott hever, ahol a szörnyeteg elpusztult.")
+                self.show_popup("A lejárat zárva", "A rács nem enged. Kulcs kell hozzá.")
                 return
             skull_key.open_exit(self.engine)
             if self.floor >= amulet.HALL:
@@ -3747,8 +3753,8 @@ class Game:
         self.load_floor(self.floor - 1)
         self._start_transition("ascend")
         # Arrive beside the down-stairs, not on top of them.
-        sx, sy = self.level.stairs
-        for ox, oy in ((TILE, 0), (-TILE, 0), (0, TILE), (0, -TILE)):
+        sx, sy = self.level.landing or self.level.stairs
+        for ox, oy in ((0, 0),) if self.level.landing else ((TILE, 0), (-TILE, 0), (0, TILE), (0, -TILE)):
             if self.level.can_stand(sx + ox, sy + oy, self.player.radius):
                 self.player.x, self.player.y = sx + ox, sy + oy
                 break
@@ -4448,6 +4454,7 @@ class Game:
         if camera.view != "orbit" and self.player is not None:
             camera.turn_behind(self.player.facing)
             camera.snap_to(self.player.x / TILE, self.player.y / TILE)
+            camera.sink(stairwell.height_at(self.level, self.player.x, self.player.y))
             camera.clear_walls(self._masonry)
 
     def _masonry(self, tx: int, ty: int) -> bool:
@@ -4468,7 +4475,8 @@ class Game:
         things += [(*spot[:2], high, wide) for spot, high, wide in (
             *(((c.x, c.y), 0.55, 0.36) for c in level.chests), *(((b.x, b.y), 0.30, 0.34) for b in level.bone_piles),
             *(((b.x, b.y), 0.40, 0.30) for b in level.backpacks), *(((i.x, i.y), 0.42, 0.24) for i in level.items),
-            *(((entry["x"], entry["y"]), 0.95, 0.30) for entry in shop.get("stock", ())),
+            *(((entry["x"], entry["y"]), 0.95, 0.30) for entry in shop.get("stock", ())
+              if entry.get("x") is not None),       # what the hero sold lies under the counter
             *(((shop["keeper"]), 1.05, 0.34) for _ in range(bool(shop.get("keeper")))))
             if level.is_visible_px(*spot[:2])]
         best = None
@@ -4796,6 +4804,9 @@ class Game:
         if key == "tengu_mask":
             self._use_tengu_mask()
             return
+        if key == crown.KEY:
+            self._use_kings_crown()
+            return
         if key == "ankh":
             self.bless_ankh()
             return
@@ -4954,6 +4965,53 @@ class Game:
             (*((path.key, path.name) for path in paths), ("cancel", "Mégse")),
             handler=self._on_mask_choice,
         )
+
+    def _use_kings_crown(self) -> None:
+        """One of three powers for good; the worn armour turns into heroic armour."""
+        player = self.player
+        if player is None or self.state != "playing" or player.item_count(crown.KEY) <= 0:
+            return
+        reason = crown_powers.refusal_to_wear(player)
+        if reason:
+            self.notify(reason)
+            self.log.add(reason, "system")
+            return
+        powers = crown.choices(player.hero_class)
+        self.show_choice_popup(
+            "A Törp Király koronája",
+            "\n".join((*(f"{power.name}: {power.description}" for power in powers),
+                       "A választás végleges, a korona elporlad." + (
+                           "" if player.is_kensai else " A viselt páncélod minden tulajdonsága megmarad."))),
+            (*((power.key, power.name) for power in powers), ("cancel", "Mégse")),
+            handler=self._on_crown_choice)
+
+    def _on_crown_choice(self, action: str) -> None:
+        player = self.player
+        if player is None or not crown_powers.accept(player, action):
+            return
+        name = crown.ALL[action].name
+        self._sfx("armor_on", 0.95)
+        if self.engine is not None:
+            self.engine.add_burst(player.x, player.y, (250, 212, 104), life=1.6, radius=2.6)
+            self.engine.add_floating(player.x, player.y - 36, "HŐSI PÁNCÉL", (250, 212, 104))
+        self.log.add("A korona felizzik és elporlad, a páncélod átalakul.", "magic")
+        self.log.add(f"Új képesség: {name}.", "boss")
+        self.notify(f"Új képesség: {name}")
+
+    def _offer_crown_transfer(self, old: str) -> None:
+        """Another armour over the heroic one: the magic may move, the old one is lost."""
+        self.show_choice_popup(
+            "Hősi páncél",
+            "A korona varázsa átköltözhet az új páncélodba. A régi ekkor elporlad. "
+            "Nélküle a korona képessége nem működik.",
+            (("move", "Átviszem"), ("cancel", "Mégse")),
+            handler=lambda action: self._on_crown_transfer(action, old))
+
+    def _on_crown_transfer(self, action: str, old: str) -> None:
+        if action == "move" and crown_powers.transfer(self.player, old):
+            self._sfx("armor_on", 0.95)
+            self.engine.add_burst(self.player.x, self.player.y, (250, 212, 104), life=1.2, radius=2.2)
+            self.log.add("A korona varázsa az új páncélodba költözött.", "magic")
 
     def _on_mask_choice(self, action: str) -> None:
         player = self.player
@@ -6204,6 +6262,7 @@ class Game:
         hero_tx = player.x / TILE
         hero_ty = player.y / TILE
         last = self._camera_last_hero
+        self._turn_by_keys(camera, dt)
         if camera.view != "orbit":
             self._stay_with_hero(camera, dt)
             last[0], last[1] = player.x, player.y
@@ -6256,27 +6315,22 @@ class Game:
             camera.offset[0] += math.sin(t * 71.0) * amp
             camera.offset[1] += math.cos(t * 57.0) * amp
 
-    def _turn_keys(self, keys, eyes: bool) -> int:
-        """+1 / -1 for the held keys that turn the lens; in his eyes Q and E do too."""
-        def held(action):
-            return bool(keys[self.keybinds.key(action) or 0])
-
-        turn = held("camera_right") - held("camera_left")
-        if not eyes:
-            return turn
-        if not (keys[pygame.K_LCTRL] or keys[pygame.K_RCTRL]):      # Ctrl+Q bolts a door
-            turn += held("interact") - held("bolt_door")
-        return max(-1, min(1, turn))
+    def _turn_by_keys(self, camera, dt: float) -> None:
+        """Q and E turn the view for as long as they are held, in every view."""
+        if not self._window_focused or not self._can_drag_camera():
+            return
+        keys = pygame.key.get_pressed()
+        if self.keybinds.key("interact") in CTRL_KEYS and (keys[pygame.K_LCTRL] or keys[pygame.K_RCTRL]):
+            return                              # Ctrl+Q bolts a door
+        turn = (bool(keys[self.keybinds.key("camera_right") or 0])
+                - bool(keys[self.keybinds.key("camera_left") or 0]))
+        if turn:
+            camera.rotate(turn * 2.2 * dt)
+            self._camera_manual = 0.8
 
     def _stay_with_hero(self, camera, dt: float) -> None:
         """Behind his back or between his eyes: turn, follow, mind the walls."""
         player = self.player
-        keys = pygame.key.get_pressed() if self._window_focused and self._can_drag_camera() else None
-        if keys is not None:
-            turn = self._turn_keys(keys, camera.view == "eyes")
-            if turn:
-                camera.rotate(turn * 2.2 * dt)
-                self._camera_manual = 0.8
         eyes = camera.view == "eyes"
         if self._drag is None and self._camera_manual <= 0.0 and player.moving:
             # Behind his back only the player turns the lens: steps are measured
@@ -6287,6 +6341,7 @@ class Game:
             player.facing = tuple(camera.forward)
         camera.set_lookahead(0.0, 0.0)
         camera.track(player.x / TILE, player.y / TILE, dt)
+        camera.sink(stairwell.height_at(self.level, player.x, player.y), dt)
         camera.clear_walls(self._masonry, dt)
 
     def _edge_pan_dir(self, mx: float, my: float,
@@ -6496,7 +6551,11 @@ class Game:
         if self.floor >= amulet.HALL:
             return
         if math.hypot(self.player.x - self.level.stairs[0],
-                      self.player.y - self.level.stairs[1]) < 20:
+                      self.player.y - self.level.stairs[1]) < 20 \
+                or stairwell.at_the_bottom(self.level, self.player.x, self.player.y):
+            if skull_key.bars_exit(self.level, self.player):
+                return
+            skull_key.open_exit(self.engine)
             if self.floor == 15 and not self.level.exit_locked:
                 # DM-300 exit: fade to black, then the dwarven city begins.
                 self._transition_cooldown = 0.6

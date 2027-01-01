@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from game.core.dice_and_rules import Dice
 from game.core.entities import AttackStyle, Monster
 
@@ -72,6 +74,8 @@ class Boss(Monster):
         )
         self.phase = 1
         self._setup_done = False
+        self._plain = self._paced = None        # see keep_pace
+        self._pace = 1.0
         # One-shot "Boss Slain" SFX guard. A fresh boss (new encounter or a
         # loaded floor that builds a new boss) starts with False.
         self.bossSlainPlayed = False
@@ -90,6 +94,30 @@ class Boss(Monster):
             return
         if not self._setup_done:
             self.setup(engine)
+
+    # --- pace of his own blows ---------------------------------------------
+    def rage_pace(self) -> float:
+        """A third faster from the second phase on, and wild in his last breath."""
+        if self.hp < 50:
+            return 1.60
+        return 1.33 if self.phase >= 2 else 1.0
+
+    def keep_pace(self) -> None:
+        """Draw and pause of the blow for the pace of this moment.
+
+        Always reckoned from the blow as it was given to him, so that one pace
+        never piles up on another.
+        """
+        if self.attack is None:
+            return
+        if self.attack is not self._paced:
+            self._plain = self.attack               # a new blow (or the first)
+            self._pace = 1.0
+        pace = self.rage_pace()
+        if pace != self._pace or self._paced is None:
+            self._pace = pace
+            self._paced = self.attack = dataclasses.replace(
+                self._plain, windup=self._plain.windup / pace, cooldown=self._plain.cooldown / pace)
 
     def sees_player(self, engine) -> bool:
         """True only when the hero is within aggro range and in line of sight.

@@ -119,39 +119,36 @@ class TestCamera(unittest.TestCase):
                 game._stay_with_hero(camera, 1 / 60)
             self.assertEqual(camera.desired_yaw, yaw)
 
-    def test_q_and_e_turn_his_head(self):
+    def test_q_and_e_turn_every_view_and_ctrl_works_the_doors(self):
         game, camera = self.game, self.camera
         calls = []
         game._interact_nearby = lambda: calls.append("open")
         game._bolt_nearby_door = lambda: calls.append("bolt")
-        game._set_camera_mode("first")
-        for key, side in ((pygame.K_q, -1), (pygame.K_e, 1), (pygame.K_COMMA, -1), (pygame.K_PERIOD, 1)):
-            self.stand(16, 14)
-            right = tuple(camera.right[:2])
-            game._on_key(key)
-            self.assertGreater(self.walk(key, 20), 0.3)
-            self.assertGreater(side * (camera.forward[0] * right[0] + camera.forward[1] * right[1]), 0.3)
-        self.assertEqual(calls, [])
-        game._on_key(pygame.K_LCTRL)
-        game._on_key_up(pygame.K_LCTRL)
-        self.assertEqual(calls, ["open"])
-        game._on_key(pygame.K_LCTRL)                    # Ctrl+Q bolts and does not open as well
-        game._on_key(pygame.K_q)
-        game._on_key_up(pygame.K_LCTRL)
-        self.assertEqual(calls, ["open", "bolt"])
-        game._on_key(pygame.K_LCTRL)                    # Ctrl+wheel scrolls the log only
-        game._mouse_logical = lambda: (500, 300)
-        game._wheel_zoom(1, pygame.KMOD_CTRL)
-        del game._mouse_logical
-        game._on_key_up(pygame.K_LCTRL)
-        self.assertEqual(calls, ["open", "bolt"])
-        game._set_camera_mode("follow")                 # elsewhere everything is as it was
-        self.stand(16, 14)
-        self.assertEqual(self.walk(pygame.K_q, 10), 0.0)
-        for key in (pygame.K_e, pygame.K_q, pygame.K_LCTRL):
-            game._on_key(key)
-            game._on_key_up(key)
-        self.assertEqual(calls, ["open", "bolt", "open", "bolt"])
+        for mode in ("follow", "first", "free"):
+            game._set_camera_mode(mode)
+            for key, side in ((pygame.K_q, -1), (pygame.K_e, 1)):
+                self.stand(16, 14)
+                right = tuple(camera.right[:2])
+                game._on_key(key)
+                self.assertGreater(self.walk(key, 20), 0.3, (mode, key))
+                self.assertGreater(side * (camera.forward[0] * right[0] + camera.forward[1] * right[1]), 0.3)
+            self.assertEqual(calls, [])
+            for ctrl in (pygame.K_LCTRL, pygame.K_RCTRL):
+                game._on_key(ctrl)
+                game._on_key_up(ctrl)
+            self.assertEqual(calls, ["open", "open"])
+            game._on_key(pygame.K_LCTRL)                # Ctrl+Q bolts and does not open as well
+            game._on_key(pygame.K_q)
+            game._on_key_up(pygame.K_LCTRL)
+            game._on_key(pygame.K_b)
+            self.assertEqual(calls, ["open", "open", "bolt", "bolt"])
+            game._on_key(pygame.K_LCTRL)                # Ctrl+wheel scrolls the log only
+            game._mouse_logical = lambda: (500, 300)
+            game._wheel_zoom(1, pygame.KMOD_CTRL)
+            del game._mouse_logical
+            game._on_key_up(pygame.K_LCTRL)
+            self.assertEqual(len(calls), 4)
+            calls.clear()
 
     def test_ctrl_opens_a_real_door(self):
         from game.core.world import DOOR
@@ -159,7 +156,6 @@ class TestCamera(unittest.TestCase):
         level.tiles[14][17] = DOOR
         level.topology_version += 1
         self.stand(16, 14)
-        game._set_camera_mode("first")
         states = []
         for _ in range(2):
             states.append((17, 14) in level.opened_doors)

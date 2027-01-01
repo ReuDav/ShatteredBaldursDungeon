@@ -2905,19 +2905,19 @@ class HUD:
             ("Minimap kattintás: séta a járható pontra", T.PARCHMENT),
             ("Space — aktív szünet", T.PARCHMENT),
             ("Szünetben a parancsok sorba állnak", T.PARCHMENT_DIM),
-            ("E — ghoul-tetem · fegyvert a hátizsákban cserélsz", T.PARCHMENT),
+            ("Ctrl — ajtó nyitása, csukása · láda · ghoul-tetem", T.PARCHMENT),
             ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
             ("R — keresés (rejtett ajtók, csapdák) · J — almanach", T.PARCHMENT),
-            ("Q — ajtó bereteszelése / kinyitása", T.PARCHMENT),
+            ("B vagy Ctrl+Q — ajtó bereteszelése / kinyitása", T.PARCHMENT),
             ("Görgő — zoom, egészen a hős szeméig (Ctrl+görgő: napló)", T.PARCHMENT),
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
             ("Jobb gomb nyomva húzás — kamera a hős körül, fel-le is", T.PARCHMENT),
             ("V — követő, belső vagy szabad nézet", T.PARCHMENT),
-            ("Belső nézet: Q / E — fordulás · Ctrl — ajtó", T.PARCHMENT),
+            ("Q / E nyomva tartva — a nézet balra / jobbra fordul", T.PARCHMENT),
             ("Esc — játékmenü (mentés, főmenü)", T.PARCHMENT),
             ("Bal/jobb kattintás — mozgás, zöld kereszt", T.PARCHMENT),
             ("Kattints tárgyra/ládára/csontra — odamegy", T.PARCHMENT),
-            (", / . — kamera forgatás · PageUp/PageDown — zoom", T.PARCHMENT),
+            ("PageUp/PageDown — zoom", T.PARCHMENT),
             ("HUD Mentés gomb — mentési slot választása", T.PARCHMENT),
         ]
         right_lines = [
@@ -2988,9 +2988,11 @@ class HUD:
         dim.fill((0, 0, 0, 165))
         surface.blit(dim, (0, 0))
         font = T.get_font(14)
-        lines = T.wrap_text(game.popup["text"], font, 500)
+        wide = max(560, 178 * len(game.popup.get("buttons") or ()) + 40)
+        lines = [line for part in game.popup["text"].split("\n")
+                 for line in T.wrap_text(part, font, wide - 60)]
         height = max(230, 146 + 20 * len(lines))
-        panel = pygame.Rect(LOGICAL_W // 2 - 280, 351 - height // 2, 560, height)
+        panel = pygame.Rect(LOGICAL_W // 2 - wide // 2, 351 - height // 2, wide, height)
         T.panel(surface, panel, (30, 26, 20), T.GOLD, 3)
         T.text(surface, game.popup["title"], (panel.centerx, panel.y + 22), 24,
                T.GOLD_BRIGHT, bold=True, align="center")

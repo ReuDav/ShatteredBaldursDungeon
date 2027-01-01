@@ -476,6 +476,9 @@ STEMS = tuple(_SUITS)
 @lru_cache(maxsize=None)
 def template(stem: str) -> Mesh:
     """The finished suit, built once per process."""
+    if stem not in _SUITS:                      # heroic armour, touched by the crown
+        from game.render3d.hero_suits import suit
+        return suit(stem)
     return _SUITS[stem]()
 
 
@@ -501,6 +504,7 @@ def _item(stem: str):
 
 def install(models) -> None:
     """Swap in the item and the worn layer of every suit; call once, last."""
-    for stem in STEMS:
+    from game.data.crown import ARMOR_NAMES
+    for stem in (*STEMS, *(f"hero_{kind}" for kind in ARMOR_NAMES)):
         models._BUILDERS[f"item_{stem}"] = _item(stem)
         models._ARMOR_BUILDERS[stem] = _worn(stem)

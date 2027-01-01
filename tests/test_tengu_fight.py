@@ -11,6 +11,8 @@ from game.core.dungeon_generator import DungeonGenerator
 from game.core.combat_log import CombatLog
 from game.core.pathfinding import find_path
 from game.core.player import Player
+from game.core.stairwell import at_the_bottom, height_at
+from game.core.world import STAIRS
 from game.core.save_txt import _decode_floor_state, _encode_floor_state
 
 
@@ -185,6 +187,16 @@ class TestTheFight(unittest.TestCase):
         self.assertFalse(level.exit_locked)
         self.assertEqual([item.key for item in level.items], ["tengu_mask"])
         self.assertTrue(find_path(level, player.x, player.y, *level.stairs, player.radius))
+        # Two tiles wide, and lower with every step.
+        x, y, w, h = level.stairwell
+        self.assertEqual(w, 2)
+        self.assertTrue(all(level.tile(x + i, y + j) == STAIRS for i in range(w) for j in range(h)))
+        heights = [height_at(level, (x + 1) * TILE, (y + i * 0.25) * TILE) for i in range(4 * h + 1)]
+        self.assertEqual(heights, sorted(heights, reverse=True))
+        self.assertEqual((heights[0], round(heights[-1], 6)), (0.0, -2.4))
+        self.assertTrue(level.can_stand(*level.landing, player.radius))
+        self.assertFalse(at_the_bottom(level, *level.landing))
+        self.assertTrue(at_the_bottom(level, *level.stairs))
         self.assertTrue(find_path(level, player.x, player.y, *level.stairs_up, player.radius))
         item = level.items[0]
         self.assertTrue(find_path(level, player.x, player.y, item.x, item.y, player.radius))

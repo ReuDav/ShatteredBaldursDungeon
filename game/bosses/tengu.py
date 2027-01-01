@@ -157,6 +157,7 @@ class Tengu(Boss):
         super().update_boss(dt, engine)
         if not self.alive or self.concealed:
             return
+        self.keep_pace()
         if self.fight is not None and self.fight.scene_running:
             return
         sees = self.sees_player(engine)

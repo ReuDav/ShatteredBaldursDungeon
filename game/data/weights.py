@@ -53,7 +53,7 @@ _ARMORS = {"none": 0, "cloth": 3, "robes": 4, "leather": 10, "studded": 13, "hid
 _SHIELDS = {"buckler": 2, "small_shield": 3, "round_shield": 5, "medium_shield": 6, "kite": 8,
             "large_shield": 10, "greatshield": 14, "epic_shield": 12}
 #: They decide a run: nobody should have to leave them behind.
-_FREE = frozenset(("amulet", "ankh", "tengu_mask", "dew_vial", "upgrade_scroll", "strength_potion"))
+_FREE = frozenset(("amulet", "ankh", "tengu_mask", "kings_crown", "dew_vial", "upgrade_scroll", "strength_potion"))
 _FOOD = {"ration": 1.0, "meat": 1.0, "bread": 0.5, "fruit": 0.2}
 
 

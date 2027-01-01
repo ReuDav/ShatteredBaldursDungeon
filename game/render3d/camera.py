@@ -144,6 +144,7 @@ class CameraRig:
         self._lift = 0.0                # degrees the walls push it up
         self._reach = DEFAULT_DISTANCE  # tiles from his chest to the lens
         self._framed = "orbit"
+        self.ground = 0.0                       # height of the floor under the hero
         self._returning = False         # gliding home from a free look round
         # While True (a UI overlay owns the input) world pan/orbit is paused.
         self.input_blocked = False
@@ -332,6 +333,14 @@ class CameraRig:
             here[1] += (goal[1] - here[1]) * amount
         else:
             return
+        self._dirty = True
+
+    def sink(self, height: float, dt: float | None = None) -> None:
+        """The ground under the hero lies lower: on the steps the lens goes down too."""
+        gap = height - self.ground
+        if abs(gap) < 1e-4:
+            return
+        self.ground += gap * (1.0 if dt is None else 1.0 - math.exp(-9.0 * _clamp_dt(dt)))
         self._dirty = True
 
     def turn_behind(self, facing, speed: float = 0.0, dt: float = 0.0) -> None:
@@ -861,10 +870,10 @@ class CameraRig:
         c, s = math.cos(angle), math.sin(angle)
         x, y = self.target
         if view == "eyes":
-            self._position[:] = (x + fx * 0.05, y + fy * 0.05, EYES)
+            self._position[:] = (x + fx * 0.05, y + fy * 0.05, EYES + self.ground)
         else:
             r = self._reach
-            self._position[:] = (x - fx * r * c, y - fy * r * c, max(0.08, CHEST + r * s))
+            self._position[:] = (x - fx * r * c, y - fy * r * c, max(0.08, CHEST + self.ground + r * s))
         self._look[:] = (fx * c, fy * c, -s)
         self._right[:] = (self.right[0], self.right[1], 0.0)
         self._up[:] = (fx * s, fy * s, c)

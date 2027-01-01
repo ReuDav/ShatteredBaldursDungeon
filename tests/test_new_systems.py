@@ -286,14 +286,29 @@ class TestThreeSlotsAndKeybinds(unittest.TestCase):
         self.assertEqual(binds.key("inventory"), pygame.K_p)
         self.assertNotEqual(binds.key("pause"), pygame.K_p)
 
-    def test_saved_duplicate_bindings_keep_interact_and_repair_camera(self):
+    def test_saved_duplicate_bindings_are_repaired(self):
         # Old settings could save E for both Interact and Camera right.
         binds = Keybinds({"interact": pygame.K_e,
                           "camera_right": pygame.K_e})
-        self.assertEqual(binds.key("interact"), pygame.K_e)
-        self.assertEqual(binds.key("camera_right"), pygame.K_PERIOD)
+        self.assertEqual(binds.key("camera_right"), pygame.K_e)
+        self.assertEqual(binds.key("interact"), pygame.K_LCTRL)
         values = list(binds.to_dict().values())
         self.assertEqual(len(values), len(set(values)))
+
+    def test_settings_of_the_old_layout_move_over(self):
+        old = {"interact": pygame.K_e, "bolt_door": pygame.K_q,
+               "camera_left": pygame.K_COMMA, "camera_right": pygame.K_PERIOD}
+        new = Keybinds.from_settings({"keybinds": old})
+        self.assertEqual([new.key(a) for a in old], [pygame.K_LCTRL, pygame.K_b, pygame.K_q, pygame.K_e])
+        # What the player chose stays, and no key gets two owners.
+        mine = Keybinds.from_settings({"keybinds": {**old, "interact": pygame.K_x, "sprint": pygame.K_LCTRL,
+                                                    "search": pygame.K_b}})
+        self.assertEqual([mine.key(a) for a in ("interact", "sprint", "search", "camera_right")],
+                         [pygame.K_x, pygame.K_LCTRL, pygame.K_b, pygame.K_e])
+        self.assertEqual(len(set(mine.map.values())), len(mine.map))
+        # Once saved in the new layout, even the old keys are a choice.
+        again = Keybinds.from_settings({"keybinds": {**new.to_dict(), **old}, "keys_layout": 2})
+        self.assertEqual(again.key("interact"), pygame.K_e)
 
     def test_saved_swapped_bindings_roundtrip_without_change(self):
         binds = Keybinds()

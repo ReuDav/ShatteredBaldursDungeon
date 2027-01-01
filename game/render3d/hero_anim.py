@@ -260,7 +260,12 @@ MOVES.update({new: MOVES[old] for new, old in {
     "bone_blast": "death_mark", "blood_pact": "kai", "hex": "death_mark",
     "evasive_hop": "aimed_shot", "triple_shot": "aimed_shot", "seer_shot": "aimed_shot",
     "thorn_net": "snare_trap", "arrow_rain": "aimed_shot", "overgrowth": "snare_trap",
-    "forest_wrath": "battle_cry", "headshot": "aimed_shot"}.items()})
+    "forest_wrath": "battle_cry", "headshot": "aimed_shot",
+    # the dwarf king's crown
+    "crown_leap": "shockwave", "crown_shockwave": "power_strike", "crown_endure": "shield_bash",
+    "crown_blast": "frost_nova", "crown_wild_magic": "chain_lightning", "crown_beacon": "snare_trap",
+    "crown_smoke": "smoke_bomb", "crown_verdict": "death_mark", "crown_clone": "decoy",
+    "crown_blades": "knife_fan", "crown_nature": "battle_cry", "crown_hawk": "hunters_mark"}.items()})
 COMBO_WINDUP = 0.16                     # combos land at once; show a short draw
 
 

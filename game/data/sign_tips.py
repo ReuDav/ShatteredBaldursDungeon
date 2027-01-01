@@ -41,7 +41,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
     ),
     "prison": (
         "A csontvázak és a ghoulok élőhalottak: a méreg és a vérzés nem hat rájuk.",
-        "A ghoul egyszer felkel a teteméből; az E gombbal megsemmisítheted a tetemet, mielőtt visszatér.",
+        "A ghoul egyszer felkel a teteméből; a Ctrl gombbal megsemmisítheted a tetemet, mielőtt visszatér.",
         "A nekromanta csontvázat idéz és gyógyítja; előbb a nekromantát vedd célba.",
         "A nekromanta idézése előtt fénylő csontszikrák jelzik a helyet; onnan lépj el.",
         "Az őrült bandita keményen üt; pajzzsal és páncéllal tovább bírod.",
@@ -74,7 +74,7 @@ SIGN_TIPS: dict[str, tuple[str, ...]] = {
         "A szikla és a fal megállítja a távoli lövéseket; mögéjük lépve nyerj időt.",
     ),
     "city": (
-        "A ghoul törp egyszer felkel; az E gombbal semmisítsd meg a tetemét, mielőtt visszatér.",
+        "A ghoul törp egyszer felkel; a Ctrl gombbal semmisítsd meg a tetemét, mielőtt visszatér.",
         "A törp varázsló távolról tüzel; a fal mögött megszakítod a rálátását.",
         "A törp szerzetes gyorsan közelít és erősen üt; a pajzs és a páncél életben tart.",
         "Az idősebb szerzetes még gyorsabb; ne hagyd, hogy sarokba szorítson.",

@@ -35,7 +35,7 @@ except Exception:  # pragma: no cover - exercised only without numpy
 from game import whip_settings
 from game.config import TILE, VIEW_H, VIEW_W
 from game.core import amulet, amulet_hall
-from game.core import wands
+from game.core import stairwell, wands
 from game.core.world import (
     BOOKSHELF_BURN_SECONDS, CHASM, DOOR, FLOOR, LAVA, PILLAR, RUBBLE, SLUDGE,
     STAIRS, STATUE, WALL, WATER,
@@ -51,7 +51,7 @@ from game.render3d.geometry import (
     Color, Face, Mesh, box, cone, cylinder, mix, octahedron, ring, shade, sphere,
 )
 from game.render3d.chest_models import chest_model, facing_camera
-from game.render3d import gpu_painter
+from game.render3d import gpu_painter, way_down
 from game.render3d.load_guard import LoadGuard
 from game.render3d.scenery_speed import OPEN_MODELS
 from game.render3d.enemy_lod import LOD_FAR_PX, LOD_NEAR_PX, LOD_SKIP_PX, select_enemy_mesh
@@ -3372,7 +3372,7 @@ class Renderer3D:
                 self._append_mesh(built, self._stairs_mesh(level.zone, "up", up_key),
                                   up_key, (up_x / TILE, up_y / TILE, 0.0),
                                   "stairs_up", glow=0.2)
-                if down_key != up_key:
+                if down_key != up_key and level.stairwell is None:
                     self._append_mesh(built,
                                       self._stairs_mesh(level.zone, "down", down_key),
                                       down_key, (down_x / TILE, down_y / TILE, 0.0),
@@ -3857,7 +3857,8 @@ class Renderer3D:
                     continue
 
                 if tile == STAIRS:
-                    mesh = self._stairs_mesh(zone, "down", tile_key)
+                    mesh = (way_down.flight(level, tile_key) if level.stairwell is not None
+                            else self._stairs_mesh(zone, "down", tile_key))
                     self._append_mesh(faces, mesh, tile_key, (tx + 0.5, ty + 0.5, 0.0),
                                       "stairs", glow=0.1)
                 elif tile == DOOR:
@@ -4051,7 +4052,7 @@ class Renderer3D:
                               (up_x / TILE, up_y / TILE, 0.0), "stairs_up", glow=0.2)
             down_x, down_y = level.stairs
             down_key = (int(down_x // TILE), int(down_y // TILE))
-            if down_key != up_key:
+            if down_key != up_key and level.stairwell is None:
                 self._append_mesh(faces, self._stairs_mesh(zone, "down", down_key),
                                   down_key, (down_x / TILE, down_y / TILE, 0.0),
                                   "stairs_down", glow=0.15)
@@ -4726,7 +4727,7 @@ class Renderer3D:
                 for tx in range(int(min(xs)), int(max(xs)) + 1):
                     # No shadow in the fog, on a wall or over a chasm.
                     if (tx, ty) not in visible or level.is_solid_tile(tx, ty) \
-                            or level.tile(tx, ty) == CHASM:
+                            or level.tile(tx, ty) in (CHASM, STAIRS):
                         continue
                     base = self._ground_color((tx, ty))
                     part = self._clip_to_tile(verts, tx, ty) if base else ()
@@ -4782,6 +4783,7 @@ class Renderer3D:
         start = len(faces)
         ability_fx.add_faces(self, level, self._engine, faces)
         boss_fx.add_faces(self, faces, level, lights, fog)
+        way_down.add_gates(self, faces, level, lights, fog)
         if level.bolts:
             surprise_fx.add_bolts(self, faces, level, lights, fog)
         if len(faces) > start:
@@ -4793,6 +4795,8 @@ class Renderer3D:
         from game.core.world import WATER
         if level is not None:
             tile = (int(entity.x // TILE), int(entity.y // TILE))
+            if level.stairwell is not None and level.tile(*tile) == STAIRS:
+                return stairwell.height_at(level, entity.x, entity.y)
             if level.tile(*tile) == WATER:
                 return float(getattr(level, "water_surface_y", 0.0))
         return float(getattr(level, "floor_surface_y", 0.0)) if level is not None else 0.0
@@ -5190,7 +5194,7 @@ class Renderer3D:
             return
         parts = build_player_parts(player.sprite, player.color,
                                    getattr(player, "accent_color", None),
-                                   worn_key(getattr(player, "armor_key", None), player),
+                                   worn_key(getattr(player, "armor_key", None), player, armor=True),
                                    worn_key(getattr(player, "active_shield_key", None), player),
                                    worn_key(getattr(player, "helm_key", None), player))
         weapon_key = getattr(player, "weapon_key", "sword")
@@ -5315,7 +5319,8 @@ class Renderer3D:
                            m[3] * x + m[4] * y + m[5] * z - body[3],
                            m[6] * x + m[7] * y + m[8] * z + _HIP + body[4])
             c, s = math.cos(yaw + turn), math.sin(yaw + turn)
-            return (ex + (x * c - y * s) * scale, ey + (x * s + y * c) * scale, z * scale)
+            return (ex + (x * c - y * s) * scale, ey + (x * s + y * c) * scale,
+                    z * scale + stairwell.height_at(level, player.x, player.y))
 
         swing, held, body, turn = hold_at(anim_progress)
         one_hand = held if two_hand_sep is None else None
@@ -5413,7 +5418,7 @@ class Renderer3D:
             local = np.array(basis).reshape(3, 3).T @ facing
             place = (np.array((offset[0] + extra[0], offset[1] + extra[1],
                                offset[2] + extra[2] + bob)) @ facing) * scale \
-                + (ex, ey, 0.0)
+                + (ex, ey, stairwell.height_at(level, player.x, player.y))
             verts, corners, counts, normals, centers, colors, glow = _mesh_arrays(mesh)
             if stretch != 1.0:
                 verts, centers = verts * (1.0, 1.0, stretch), centers * (1.0, 1.0, stretch)

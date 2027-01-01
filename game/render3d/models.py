@@ -1655,6 +1655,11 @@ def _build_item_tengu_mask(color: Color, accent: Color | None = None) -> Mesh:
     return mask_item()
 
 
+def _build_item_kings_crown(color: Color, accent: Color | None = None) -> Mesh:
+    from game.render3d import hero_suits
+    return hero_suits.crown(color, accent)
+
+
 def _build_item_amulet(color: Color, accent: Color | None = None) -> Mesh:
     from game.render3d import amulet_models
     return amulet_models.build(color, accent)
@@ -4080,6 +4085,7 @@ _BUILDERS = {
     **{f"item_{key}": ground_model(key) for key in HELMETS},
     "item_antler_guard_helm": _build_item_antler_guard_helm,
     "item_tengu_mask": _build_item_tengu_mask,
+    "item_kings_crown": _build_item_kings_crown,
     "item_amulet": _build_item_amulet,
     "amulet_charm": _build_amulet_charm,
     "item_shield": _build_item_shield,

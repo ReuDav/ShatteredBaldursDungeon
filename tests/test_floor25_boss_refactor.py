@@ -212,8 +212,9 @@ class TestFloor20ArenaRefactor(unittest.TestCase):
                                     show=False)
         boss.update_boss(0.02, engine)
         self.assertFalse(boss.throne_shielded)
-        # Kill the king (walking through his phase thresholds).
-        for _ in range(40):
+        # Kill the king (he bleeds faster here, so that it does not take minutes).
+        boss.BLEED_PER_SECOND = 40
+        for _ in range(400):
             if not boss.alive:
                 break
             engine.apply_damage(boss, 9999, "physical", player, show=False)
@@ -305,22 +306,30 @@ class TestGodmodePhaseBreakpoints(unittest.TestCase):
                 engine.apply_damage(guard, 999, "physical", None, show=False)
         engine.update(0.05)
         self.assertFalse(boss.throne_shielded)
-        stops = []
-        for _ in range(20):
+        engine.apply_damage(boss, 999, "physical", player, show=False)
+        self.assertEqual((boss.hp, boss.owed), (400, 400))  # Viscosity: nothing at once
+        boss.BLEED_PER_SECOND = 20
+        phases = []
+        for _ in range(460):
             if not boss.alive:
                 break
-            engine.apply_damage(boss, 999, "physical", player, show=False)
-            stops.append((boss.hp, boss.alive, boss.phase))
             engine.update(0.05)
+            if not phases or phases[-1][0] != boss.phase:
+                phases.append((boss.phase, boss.hp))
         self.assertFalse(boss.alive)
-        self.assertIn((300, True, 1), stops)
-        self.assertIn((200, True, 2), stops)
-        self.assertIn((100, True, 3), stops)
-        # No hit ever skipped a threshold.
-        self.assertGreaterEqual(len(stops), 4)
-        self.assertEqual(stops[-1][0], 0)
+        # No hit ever skipped a phase.
+        self.assertEqual([phase for phase, _hp in phases], [1, 2, 3, 4])
+        self.assertEqual([hp for _phase, hp in phases[1:]], [300, 200, 100])
         self.assertEqual(boss.phase, 4)
         self.assertIsNotNone(engine.last_godmode_breakpoint)
+
+    def test_what_the_king_owes_survives_a_save(self):
+        from game.core.save_txt import _decode_floor_state, _encode_floor_state
+        level = _engine(20)[0]
+        level.boss.hp, level.boss.owed = 260, 77
+        fresh = _engine(20)[0]
+        fresh.apply_state(_decode_floor_state(_encode_floor_state(level.snapshot_state())[12:]))
+        self.assertEqual((fresh.boss.hp, fresh.boss.owed), (260, 77))
 
     def test_godmode_dm300_never_one_shots(self):
         level, player, engine, _sfx = _engine(15, godmode=True)
@@ -586,7 +595,8 @@ class TestGateCutsceneAndBossSlain(unittest.TestCase):
                 engine.apply_damage(guard, 999, "physical", player, show=False)
         engine.update(0.05)
         self.assertFalse(king.throne_shielded)
-        for _ in range(60):
+        king.BLEED_PER_SECOND = 100
+        for _ in range(120):
             if not king.alive:
                 break
             engine.apply_damage(king, 999, "physical", player, show=False)

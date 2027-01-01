@@ -13,13 +13,13 @@ import math
 from dataclasses import dataclass
 
 from game.config import TILE
-from game.core import class_talents as more, surprise
+from game.core import class_talents as more, crown_powers, surprise
 from game.core.entities import AttackStyle
 from game.core.status import make_effect
 
 ABILITY_KINDS = frozenset(
     ("roll", "knives", "decoy", "death_mark", "rush", "cloak", "freerun",
-     *more.RESOLVERS))
+     *more.RESOLVERS, *crown_powers.RESOLVERS))
 ROLL_STAMINA = 15.0
 KNIFE_MODEL = "item_throwing_knife"
 SURPRISE_COLOR = (226, 206, 150)
@@ -131,6 +131,7 @@ def before_melee(engine, player, target) -> Strike:
         strike.flat += 2 if rank == 2 else engine.rng.randint(1, 2)
         engine.add_floating(target.x, target.y - 40, "ORVUL", SURPRISE_COLOR)
     more.before_melee(engine, player, target, strike)
+    crown_powers.before_melee(engine, player, strike)
     return strike
 
 
@@ -403,6 +404,8 @@ def can_begin(engine, player, ability, aim=None, target=None) -> bool:
         reason = "nincs látható ellenfél 6 csempén belül."
     elif ability.kind in more.RESOLVERS:
         reason = more.refusal(engine, player, ability, aim, target)
+    elif ability.kind in crown_powers.RESOLVERS:
+        reason = crown_powers.refusal(engine, player, ability, aim, target)
     if reason:
         engine.log.add(f"{ability.name}: {reason}", "combat")
         engine.add_floating(player.x, player.y - 30, "MOST NEM", (236, 196, 112))
@@ -546,4 +549,4 @@ def _freerun(engine, player, pending, ability) -> None:
 
 _RESOLVERS = {"roll": _roll, "knives": _knives, "decoy": _decoy,
               "death_mark": _death_mark, "rush": _rush, "cloak": _cloak,
-              "freerun": _freerun, **more.RESOLVERS}
+              "freerun": _freerun, **more.RESOLVERS, **crown_powers.RESOLVERS}

@@ -3,6 +3,26 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.13.0 – 2027. január 1.
+
+- A `Q` balra, az `E` jobbra forgatja a nézetet mindhárom kameránál, amíg nyomva tartod. Az ajtókat a `Ctrl` nyitja és csukja, és ez végzi a többi közeli műveletet is (láda, csontkupac, tetem). Reteszelni a `B`-vel vagy a `Ctrl`+`Q`-val lehet. A régi beállítások maguktól átállnak; amit te állítottál át, az marad.
+- Javítva: a boltban az első eladás után hibával leállt a játék, ha az egér a pályán volt.
+- Az 5. szint lejáratát vasrács zárja, koponyás zárral. Goo kulcsa nyitja, és a zárban marad: többé nem lehet vele a 6. szintre menni. Eddig gyalog a zárt lépcsőn is át lehetett sétálni.
+- Tengu celláját is rács zárja, és csak a négy oldalcella egyikében talált kulcs nyitja. Goo kulcsa nem való bele.
+- Tengu halála után két mező széles lépcsősor vezet a bányákba. A hős fokról fokra ténylegesen lejjebb megy rajta, a kamera vele együtt.
+- A szintkulcs leírása és a zárak üzenetei nem árulják el, mi hol van.
+
+### A Törp Király
+
+- Halálakor a földre esik a **koronája**. Ha a fejedre teszed, a viselt páncélod hősi páncéllá alakul, és választasz három nagy képesség közül. A választás végleges.
+- A hősi páncél mindent megtart, ami a páncélod volt: védelmet, fejlesztést, bűvöletet, átkot is. Mind a négy kasztnak és mind a nyolc alkasztnak saját kinézete van; a Kensai, aki nem hord páncélt, piros mellényt kap.
+- A képesség csak a hősi páncélban működik. Ha másik páncélt veszel fel, a varázs átvihető rá, a régi páncél ilyenkor elvész.
+- Harcos: Királyi ugrás, Lökéshullám, Kitartás. Varázsló: Elemi robbanás, Vad mágia, Térugró jelző. Zsivány: Füstugrás, Halálítélet, Árnymás. Kóborló: Szellempengék, A természet ereje, Szellemsólyom. Mindegyik 45 másodpercenként használható.
+- Aki a Királyt már korábban legyőzte, a trónja előtt megtalálja a koronát.
+- A Király viszkozitás bűvöletet visel: a sebzés felgyűlik rajta, és másodpercenként legfeljebb 3 életerőt veszít belőle.
+- A négy ghoul egyszerre kel ki, 2,5 másodperccel azután, hogy a Király meglátott. Utána fázisonként 7,5, 5 és 4 másodpercenként jön egy-egy csatlós. Az utolsó fázisban 50% ghoul, 30% szerzetes, 20% varázsló.
+- A Törp Király és Tengu a 2. fázistól 33%-kal, 50 életerő alatt 60%-kal gyorsabban üt.
+
 ## 1.12.1 – 2027. január 1.
 
 - A követő kamera nem forog többé magától: az `A` és a `D` egyenesen oldalra léptet, a kép közben áll. Forgatni a jobb gombbal vagy a `,` és `.` gombokkal lehet, a középső gomb dupla kattintása visszaviszi a hős háta mögé.

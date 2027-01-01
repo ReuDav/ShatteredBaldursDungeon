@@ -25,6 +25,7 @@ from game.core.gladiator import COMBO_TIMEOUT
 from game.core import class_talents, jewels
 from game.core.talent_state import TalentState
 from game.data.abilities import abilities_for_class
+from game.data import crown
 from game.data.classes import DEFAULT_CLASS, SUBCLASSES, base_class_key, hero_class
 from game.data.wands import WANDS, recharge_time
 from game.data.talents import (SUBCLASS_TIER, TALENTS, TIER_LEVELS, ability_at_rank,
@@ -143,6 +144,8 @@ class Player(Entity):
         # Skill tree: learned ranks and the running state of the talents (the
         # rules live in game.core.talents).
         self.talents: dict[str, int] = {}
+        #: The dwarf king's crown: key of the power it gave (game.data.crown).
+        self.crown_power = ""
         # Points beyond those of the level, by tier (only from the command tab).
         self.bonus_points: dict[int, int] = {}
         #: Halls floors whose demon spawner this hero has destroyed.
@@ -440,7 +443,7 @@ class Player(Entity):
             base = max(base, 2.0)       # the greater speed counts, no product
         if self.t.wall > 0.0:
             base *= 0.6
-        return base * (1.0 + self.t.hunt) * jewels.walk_pace(self) * weights.state_of(self).speed
+        return base * (1.5 if self.t.nature > 0.0 else 1.0) * (1.0 + self.t.hunt) * jewels.walk_pace(self) * weights.state_of(self).speed
 
     def take_damage(self, amount: int) -> int:
         """Viewer mode: the hero never loses HP, whatever the source."""
@@ -553,6 +556,8 @@ class Player(Entity):
         kit.update((key, ability_at_rank(key, rank))
                    for key, rank in self.talents.items() if TALENTS[key].active)
         kit = {key: tuned_ability(ability, self.talents) for key, ability in kit.items()}
+        if self.crown_power in crown.ALL:
+            kit[self.crown_power] = crown.ALL[self.crown_power]
         self.abilities = kit
         for slots in (self.super_slots, self.quick_slots):
             for index, key in enumerate(slots):
@@ -759,7 +764,7 @@ class Player(Entity):
         pace = 1.0 - 0.05 * self.talent("quick_hands")
         if not weapon.ranged and self.active_shield_key:
             pace *= SHIELD_DRAG.get(self.gear_base(self.active_shield_key), 1.0)
-        pace /= jewels.attack_pace(self) * weights.state_of(self).attack
+        pace /= jewels.attack_pace(self) * weights.state_of(self).attack * (1.5 if self.t.nature > 0.0 else 1.0)
         return AttackStyle(
             name=name,
             dice=self.upgraded_dice(),

@@ -45,6 +45,13 @@ class TalentState:
     hunt: float = 0.0               # extra speed towards wounded prey
     special: bool = False           # a sniper's mark may be spent
     scry: float = 0.0
+    # The dwarf king's crown (game.core.crown_powers)
+    endure: float = 0.0             # Kitartás: seconds left ...
+    endured: float = 0.0            # ... and what it has held back
+    payback: int = 0                # blows that still give it back ...
+    payback_blow: int = 0           # ... this much each
+    nature: float = 0.0             # A természet ereje: seconds left
+    beacon: tuple | None = None     # Térugró jelző: (floor, x, y)
     # Shared
     sensed: tuple = ()              # enemies felt through the walls
     tasks: list = field(default_factory=list)       # [seconds left, action]

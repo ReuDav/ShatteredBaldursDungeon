@@ -360,7 +360,7 @@ def draw_character_preview(surface, rect: pygame.Rect, player,
     shield_key = worn_key(shield_key, player)
     from game.render3d.renderer3d import _enchant_color
     armor_coat = _enchant_color(getattr(player, "armor_key", None))
-    armor_key = worn_key(getattr(player, "armor_key", None) or None, player)
+    armor_key = worn_key(getattr(player, "armor_key", None) or None, player, armor=True)
     helm_key = worn_key(getattr(player, "helm_key", None) or None, player)
     cached = _character_surface(
         rect.width, rect.height, sprite, color, accent, weapon_key,
