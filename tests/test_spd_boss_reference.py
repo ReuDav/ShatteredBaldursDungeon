@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from game.bosses.goo import Goo
+from game.core import goo_level
 from game.core.dungeon_generator import DungeonGenerator
 from game.core.world import (CHASM, DOOR, FLOOR, PILLAR, STAIRS, STATUE, WALL,
                              WATER)
@@ -40,6 +41,9 @@ class TestSPDBossReference(unittest.TestCase):
         for seed in range(1, 101):
             generator = DungeonGenerator(seed)
             for floor, spec in BOSS_LAYOUTS.items():
+                if floor == 5:
+                    generator.old_goo_map = seed % 2 == 0       # old saves; else one of its own
+                    spec = spec if generator.old_goo_map else goo_level.build(seed)
                 level = generator.generate(floor)
                 with self.subTest(seed=seed, floor=floor):
                     self.assertEqual((level.w, level.h),

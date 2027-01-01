@@ -39,6 +39,7 @@ from game.data.plants import (GARDEN_CHANCE, PLANT_ROOM_CHANCE, SECRET_GARDEN_CH
                               random_plant, random_seed)
 from game.data.wands import SHOP_CHANCE, VAULT_CHANCE, roll_wand
 from game.data.zones import BOSS_FLOORS, ZONES, boss_for, zone_for
+from game.core import goo_level
 from game.data.spd_boss_layouts import BOSS_LAYOUTS as SPD_BOSS_LAYOUTS
 from game.core.map_profiles import (
     ELITE_CHANCE, ENEMY_MULTIPLIER, LEGACY_ROOM_REFERENCE_FACTOR,
@@ -230,6 +231,8 @@ def region_quota_plan(base_seed: int, floor: int) -> dict[str, int]:
 class DungeonGenerator:
     def __init__(self, seed: int = 1234) -> None:
         self.seed = seed
+        #: Saves of 1.13.0 and before keep the one map floor 5 had then.
+        self.old_goo_map = False
 
     def generate(self, floor: int) -> Level:
         zone = zone_for(floor)
@@ -6674,6 +6677,8 @@ class DungeonGenerator:
     def _generate_spd_boss(self, floor: int, zone) -> Level | None:
         """Build a boss floor from the 100-seed SPD reference mask."""
         spec = SPD_BOSS_LAYOUTS[floor]
+        if floor == 5 and not self.old_goo_map:
+            spec = goo_level.build(self.seed) or spec
         tiles = [[WALL for _ in range(spec.width)] for _ in range(spec.height)]
         grass: list[tuple[int, int]] = []
         gate_tiles: list[tuple[int, int]] = []

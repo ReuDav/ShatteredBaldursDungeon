@@ -295,6 +295,8 @@ class Game:
         # save, so stairs never respawn monsters or loot.
         self.levels: dict[int, object] = {}
         self.floor_states: dict[int, dict] = {}
+        #: Detours planned because something stood in the way, and the last one.
+        self._replans, self._replanned_at = 0, -9.0
         self.floor = 1
         self.mode = "menu"          # menu | playing
         self.state = "menu"         # playing | dead | victory | escaped | ending | crowned | menu
@@ -2271,7 +2273,20 @@ class Game:
                        + (e.y - self.player.y) ** 2)
         return None
 
-    def _set_path(self, destination, interaction=None, marker=None) -> None:
+    def _free_from_masonry(self) -> None:
+        """A door fell shut on him, or the map changed: step out of the stone.
+
+        Without this not one step would be possible, in any direction.
+        """
+        player, level = self.player, self.level
+        if level.can_stand(player.x, player.y, player.radius, allow_chasm=True):
+            return
+        spot = level.snap_to_floor(player.x, player.y, player.radius, max_ring=3)
+        if spot is not None and math.hypot(spot[0] - player.x, spot[1] - player.y) < 4.0 * TILE:
+            player.x, player.y = spot
+            level.update_fov(player.x, player.y, force=True)
+
+    def _set_path(self, destination, interaction=None, marker=None, quiet: bool = False) -> None:
         path = find_path(self.level, self.player.x, self.player.y,
                          destination[0], destination[1], self.player.radius,
                          allow_chasm=self._ignores_chasm(),
@@ -2286,7 +2301,8 @@ class Game:
         self.path_target = destination
         self.pending_interaction = interaction
         self.move_marker = marker or destination
-        self.log.add("Úticél kijelölve.", "system")
+        if not quiet:
+            self.log.add("Úticél kijelölve.", "system")
 
     def _clear_path(self) -> None:
         self.path = []
@@ -6437,6 +6453,7 @@ class Game:
             return
         if self.player.statuses.stunned:
             return
+        self._free_from_masonry()
         if keys is None:
             keys = pygame.key.get_pressed()
         sprint_held = self._sprint_held(keys)
@@ -6514,9 +6531,12 @@ class Game:
             destination = self.path_target
             interaction = self.pending_interaction
             marker = self.move_marker
+            tries = self._replans + 1 if self.engine.time - self._replanned_at < 1.0 else 1
             self._clear_path()
-            if destination is not None:
-                self._set_path(destination, interaction, marker)
+            self._replanned_at = self.engine.time
+            self._replans = tries
+            if destination is not None and tries <= 4:
+                self._set_path(destination, interaction, marker, quiet=True)
 
     def _warn_of_burden(self) -> None:
         """Say it once whenever the load gets too heavy (an old save included)."""

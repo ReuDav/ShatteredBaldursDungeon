@@ -141,6 +141,7 @@ class TestSparseDoors(unittest.TestCase):
         return count
 
     def test_doorways_match_the_number_of_rooms(self):
+        from game.core import goo_level
         from game.data.spd_boss_layouts import BOSS_LAYOUTS
         for seed in (4242, 77, 991):
             generator = DungeonGenerator(seed=seed)
@@ -149,7 +150,7 @@ class TestSparseDoors(unittest.TestCase):
                 doorways = self._doorways(level)
                 if floor in BOSS_LAYOUTS:
                     # SPD reference boss floors keep every door of the mask.
-                    spec = BOSS_LAYOUTS[floor]
+                    spec = goo_level.build(seed) if floor == 5 else BOSS_LAYOUTS[floor]
                     doors = {(tx, ty) for ty, row in enumerate(spec.rows)
                              for tx, ch in enumerate(row) if ch == "D"}
                     expected = 0

@@ -118,10 +118,12 @@ class TestGeneration(unittest.TestCase):
     def test_determinism(self):
         again = DungeonGenerator(seed=4242).generate(5)
         self.assertEqual(self.levels[5].tiles, again.tiles)
-        # Boss floors follow the fixed SPD reference layout for every seed;
-        # ordinary floors still vary with the run seed.
+        # Goo's floor is another one for every seed, like the ordinary ones;
+        # the other boss floors follow one fixed layout.
         other = DungeonGenerator(seed=99).generate(5)
-        self.assertEqual(self.levels[5].tiles, other.tiles)
+        self.assertNotEqual(self.levels[5].tiles, other.tiles)
+        self.assertEqual(DungeonGenerator(seed=4242).generate(20).tiles,
+                         DungeonGenerator(seed=99).generate(20).tiles)
         self.assertNotEqual(DungeonGenerator(seed=4242).generate(4).tiles,
                             DungeonGenerator(seed=99).generate(4).tiles)
 

@@ -364,6 +364,7 @@ class SaveData:
     jewels: dict[str, str] = field(default_factory=dict)
     ration_stock: int = 0
     crown_power: str = ""
+    goo_map: str = ""
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
     wand_charge: dict[str, float] = field(default_factory=dict)
@@ -470,6 +471,7 @@ def serialize_game(game) -> str:
         # Only while the amulet is being carried up.
         *([f"ASCENT={player.ascent.to_text()}"] if getattr(player, "ascent", None) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
+        *([] if getattr(getattr(game, "generator", None), "old_goo_map", False) else ["GOO_MAP=2"]),
         *([f"CROWN={player.crown_power}"] if getattr(player, "crown_power", "") else []),
         f"BARRIER={int(getattr(player, 'barrier', 0))}",
         "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
@@ -1126,6 +1128,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
         ascent=raw.get("ASCENT", ""),
         jewels={field: modern_key(raw[line].strip()) for line, field in JEWEL_LINES.items() if raw.get(line)},
         crown_power=raw.get("CROWN", "").strip(),
+        goo_map=raw.get("GOO_MAP", "").strip(),
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1168,7 +1171,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", *JEWEL_LINES, "RATION_STOCK", "CROWN", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", *JEWEL_LINES, "RATION_STOCK", "CROWN", "GOO_MAP", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1202,6 +1205,8 @@ def apply_save(game, data: SaveData) -> None:
     """Rebuild the dungeon and apply a parsed save to a Game instance."""
     game.seed = data.seed
     game.generator = DungeonGenerator(data.seed)
+    # Until 1.13.0 floor 5 was the same for everybody: who has been there keeps it.
+    game.generator.old_goo_map = data.goo_map != "2" and (data.floor == 5 or 5 in data.floor_states)
     game.log.clear()
     game.player = Player(0, 0, data.hero_class)
     game.player.total_kills = max(0, int(getattr(data, "kills", 0)))

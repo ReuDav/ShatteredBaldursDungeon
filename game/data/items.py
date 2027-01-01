@@ -636,6 +636,18 @@ PROFICIENCY_RANKS: tuple[str, ...] = (
 PROFICIENCY_LEVEL_STEPS: tuple[int, ...] = (10, 15, 20, 25, 30)
 
 
+#: Weapons of the cutting groups that only stab, and two of the others that cut.
+_STABS = frozenset(("rapier", "sai", "pickaxe"))
+_CUTS = frozenset(("glaive", "war_scythe"))
+
+
+def weapon_cuts(key: str | None) -> bool:
+    """Does this weapon have an edge that slices (swords, daggers, axes, scythes)?"""
+    base = split_upgrade(str(key or ""))[0]
+    return base in _CUTS or (base in WEAPONS and base not in _STABS
+                             and proficiency_category(base) in ("large_sword", "small_sword", "axe"))
+
+
 def proficiency_rank(level: int) -> str:
     """Hungarian rank name for 0..5 invested proficiency points."""
     index = max(0, min(PROFICIENCY_MAX, int(level)))
