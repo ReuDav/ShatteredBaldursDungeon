@@ -301,12 +301,12 @@ tölthető be.
 | Jobb egér **húzása** | a kamera a hős körül forog (magától, lépés közben soha nem fordul); fel-le húzva alulról, hátulról vagy felülről nézi (a rövid kattintás továbbra is mozgat/támad) |
 | `Shift` + egérhúzás | a kamera eltolása a játékostól (pásztázás) |
 | `V` (átállítható) vagy HUD-gomb | nézet váltása: **követő** (a hős háta mögül) → **belső** (a hős szemével) → **szabad** |
-| `Q` / `E` **belső nézetben** | fordulás balra / jobbra, amíg nyomva tartod |
-| `Ctrl` **belső nézetben** | rövid nyomásra ajtó nyitása/becsukása és minden más, amit máskor az `E` tesz (láda, csontkupac, tetem); `Ctrl`+`Q` bereteszeli vagy kinyitja a reteszt |
+| `Q` / `E` (átállítható) | a nézet balra / jobbra fordul, amíg nyomva tartod, mindhárom nézetben |
+| `B` (átállítható) vagy `Ctrl`+`Q` | a közeli ajtó bereteszelése / kinyitása |
 | dupla középső klikk | kamera vissza a hős háta mögé, alap távolságra és szögre |
 | Kattintás ellenségre | közelről támadás, távolról odamegy és támad |
 | Kattintás tárgyra / ládára / csontkupacra | odamegy, majd felveszi / kinyitja / átkutatja |
-| `E` (átállítható) | közeli interakció: láda, csontkupac, tárgy, ghoul-tetem, valamint **ajtó nyitása/becsukása** (a bezárt ajtó újra elzárja a rálátást) |
+| `Ctrl` (átállítható) | rövid nyomásra közeli interakció: láda, csontkupac, tárgy, ghoul-tetem, valamint **ajtó nyitása/becsukása** (a bezárt ajtó újra elzárja a rálátást) |
 | `F` (átállítható) | **célzás/támadás billentyűzetről**: a látott célpontra támad (szakadék közelében sem kattint félre); ha nincs célpont, eldobott tárgyat vesz fel – eldobott holmit kizárólag ez a gomb vesz fel |
 | `G` (átállítható) | **tárgy eldobása** a hátizsákból a karakter elé a 3D pályára (a kurzor alatti tárgy, saját 3D modellel) |
 | Kattintás a **minimapra** | **séta** a már felderített, fizikailag járható cellára; a célpont zöld keresztet kap a minimapon és a talajon is (nincs teleport; fekete vagy nem járható pontra nem indul el). **Elmevízió alatt** az élő ellenségek és a lépcsők akkor is megjelennek a minimapon, ha a csempéjüket még nem tártad fel (a lejárat a boss legyőzéséig rejtett marad); ez csak a jelöléseket tárja fel, a kattintásos séta továbbra is csak felderített, járható cellára indul. |
@@ -321,7 +321,7 @@ tölthető be.
 | `7` | **ellenméreg ital** (méreg + maró nyálka eltávolítása, 30 mp védelem) |
 | `Space` | **aktív szünet** (RTwP) |
 | szünetben kattintás / 1–7 | parancs rögzítése; feloldáskor végrehajtás |
-| `E` | ghoul-tetem végleges megsemmisítése / közeli interakció |
+| `Ctrl` | ghoul-tetem végleges megsemmisítése / közeli interakció |
 | `I` | felszerelés / hátizsák ablak: forgatható hősmodell, 7 felszerelési slot, jobb oldali 5×6-os (5×30-as) rács drag-and-drop-pal; `G` eldobás |
 | `K` | képességfa: szintlépésenként 1 pont (a Zsiványnál kész, lásd `docs/kepessegek/`) |
 | `R` vagy HUD `Keresés` | keresés: két csempén belül (Zsivány: három) minden rejtett csapda és titkos ajtó előkerül; 2 mp és egy kis éhség az ára |
@@ -332,7 +332,6 @@ tölthető be.
 | kurzor a képernyő szélén | **képernyőszéli tolás**: bal/jobb a kamera jobb vektorán, fel/le az előre vektorán, pályahatáron belül |
 | `F1` | súgó (képletekkel) |
 | `F2` | debug overlay |
-| `,` / `.` | 3D kamera forgatása balra (CCW) / jobbra (CW) — a `WASD`/nyilak a kamera nézetéhez igazodnak |
 | `PageUp` / `PageDown` | 3D kamera zoom ki / be (kézi zoom azonnal érvényesül) |
 | `Home` | sima visszatérés a hősre, a háta mögé, alap távolságra és szögre |
 | HUD `Mentés` / `Menü` gomb | mentési slot választó (1–3, felülíráskor megerősítés) / játékmenü |
@@ -637,9 +636,13 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   bejárata. Minden ajtó a falnyílásban ül, 90°-kal fordul a sarokpánt körül,
   és nyitva/csukva is a helyén marad; a becsukott ajtó azonnal újraszámolja a
   FOV/LOS-t, így mögötte minden rejtve marad.
-- **Szintkulcs (koponyás bronz):** az 5. szinten Goo ejti el, és a lejáratot
-  nyitja; a 10. szinten a négy oldalcella egyikében hever, és Tengu celláját
-  nyitja. Ha nincs a szinten kulcs (régi mentés), a zár magától enged.
+- **Szintkulcs (koponyás bronz):** az 5. szinten Goo ejti el, és a lejárat
+  rácsát nyitja, amelyben benne is marad; a 10. szinten egy másik a négy
+  oldalcella egyikében hever, és Tengu celláját nyitja. Kulcs nem vihető mélyebb
+  szintre. Tengu halála után két mező széles lépcsősor vezet a bányákba. Ha nincs a szinten kulcs (régi mentés), a zár magától enged.
+- **A Törp Király koronája:** a 20. szinten esik le. A viselt páncél hősi páncéllá
+  alakul (minden tulajdonsága megmarad), és a hős véglegesen választ kasztja három
+  nagy képessége közül. Részletek: `docs/kepessegek/korona.md`.
 - **Aranykulcs / zárt láda:** minden szinten pontosan egy **zárt láda** van,
   a kulcsa a pálya **túloldalán**, a legtávolabbi teremben. A `floor_key` csak
   **azon a szinten** nyitja a ládát (a szintszám a kulcson és a zárban is
@@ -1116,8 +1119,8 @@ gyűrű/pálca/élelem. Mindegyikhez tartozik saját 3D modell és saját ikon-s
   sziluett az inventory színpadán és a 3D pályán is a következő képkockán
   azonnal frissül.
 * **Ajtók és rálátás:** a csukott ajtó elzárja a látót (fal, lény, fáklya és
-  piros karika sem látszik mögötte); rálépéssel vagy `E`-vel kinyílik, és
-  `E`-vel ismét be lehet csukni (a mögötte lévő terem újra rejtve). Az ajtó
+  piros karika sem látszik mögötte); rálépéssel vagy `Ctrl`-lal kinyílik, és
+  `Ctrl`-lal ismét be lehet csukni (a mögötte lévő terem újra rejtve). Az ajtó
   szárnya pontosan 90 fokkal fordul el a sarokpánt körül, és nyitva is a helyén
   marad. A Goo mintája **fekete, enyhén áttetsző** (alpha 208), nem zöld; a
   teste 2 csempe körüli, a széles (30 px sugarú) hitboxához igazítva. A Goo
@@ -1131,7 +1134,7 @@ minden hiányzó pont **+1 AC**-t ront (max +4, illetve +3). Az **erő itala**
 közül 2 a szintkulccsal nyitható zárt ládában van.
 * **Ládák / csontkupacok:** a láda **előtti járható mezőre lépve automatikusan
 kinyílnak**, és a napló tételesen kiírja a benne talált tárgyakat és aranyat
-(kattintás/`E` továbbra is működik). A felkutatott csonthalom `ÁTKUTATVA`
+(kattintás/`Ctrl` továbbra is működik). A felkutatott csonthalom `ÁTKUTATVA`
 címkét kap, és nem fosztható ki újra. A csontkupacból ritkán (18%)
 **ellenséges szellem (wraith)** kel ki és megtámad.
 * **Fejlesztési tekercs (`upgrade_scroll`):** az 1., 3., 5., … szinten
@@ -1333,7 +1336,7 @@ XP-küszöbök: 0 / 150 / 400 / 900 / 1800 / 3200 / 5200 / 8000 / 12000 / 17000 
 A `ghoul` / `ghoul_dwarf` / `royal_ghoul` szörnyek halálukkor **tetemet**
 hagynak. A tetem 7–9 mp múlva egyszer felkel (a HP 60%-ával), kivéve, ha:
 
-* a játékos `E`-vel megsemmisíti (közel kell állni), vagy
+* a játékos `Ctrl`-lal megsemmisíti (közel kell állni), vagy
 * szentelt vízzel / tűzveszélyzónával megsemmisül.
 
 A másodszor megölt ghoul (`revive_count = 1`, `is_permanently_dead = true`)

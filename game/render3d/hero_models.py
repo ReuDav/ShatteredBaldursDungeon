@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from game.render3d.armor_models import _loft, _robes, _slab, _stud
 from game.render3d.helmet_models import CLOSED
+from game.render3d.hero_suits import GOWNS, LIMBS, dye
 from game.render3d.geometry import Face, Mesh, shade
 
 SKIN, SKIN_DARK = (222, 180, 140), (196, 150, 114)
@@ -411,7 +412,7 @@ def torso(models, kind: str, color, accent, armor_key) -> Mesh:
     mesh = Mesh()
     builder = models._armor_builder(armor_key)
     stem, look = models.worn_stem(armor_key)
-    coat = stem == "robes"
+    coat = stem in GOWNS
     if not coat:
         # A long coat hides whatever would hang at the hips.
         _skirt(mesh, kind, color, accent)
@@ -419,14 +420,18 @@ def torso(models, kind: str, color, accent, armor_key) -> Mesh:
         _tunic(mesh, kind, color, accent)
         _back(mesh, kind, accent, 0.146, True)
     else:
-        if coat and kind == "varazslo" and not look:
+        if stem == "robes" and kind == "varazslo" and not look:
             # She wears the travelling coat in her own colours.
             mesh.add(_robes(shade(accent, 1.06), shade(accent, 0.72),
                             (44, 38, 74), hood=False))
         else:
             mesh.add(builder())
-        # Fur and the travelling coat close too high for a scarf.
-        _back(mesh, kind, accent, 0.226, not coat, stem not in ("robes", "hide"))
+        # Fur and the travelling coat close too high for a scarf; heroic
+        # armour brings a back of its own and leaves only the quiver.
+        if not stem.startswith("hero_"):
+            _back(mesh, kind, accent, 0.226, not coat, stem not in ("robes", "hide"))
+        elif kind == "koborlo":
+            _back(mesh, kind, accent, 0.250, False)
     return mesh
 
 
@@ -481,6 +486,25 @@ def install(models) -> None:
             "leg_l": (leg(kind, -1, color, accent), HIP[-1]),
             "leg_r": (leg(kind, 1, color, accent), HIP[1]),
         }
+        outfit = models.worn_stem(armor_key)[0]
+        if outfit.startswith("hero_") and armored:
+            sleeve = color if kind == "harcos" else accent
+            own_arm, own_leg = LIMBS.get(outfit, (None, None))
+            if own_arm is not None:
+                left = own_arm(-1)
+                if shield is not None:
+                    left.add(shield.translated((0.235, 0.0, -0.84)))
+                for name, mesh in (("arm_l", left), ("arm_r", own_arm(1)), ("leg_l", own_leg(-1)), ("leg_r", own_leg(1))):
+                    parts[name] = mesh, parts[name][1]
+            for name, (mesh, place) in list(parts.items()) if own_arm is None else ():
+                if name == "head" and helm is None:
+                    parts[name] = dye(mesh, outfit), place
+                elif name != "torso" and (name != "arm_l" or shield is None):
+                    parts[name] = dye(mesh, outfit, None if name.startswith("leg") else sleeve, name.startswith("leg")), place
+            if shield is not None and own_arm is None:              # the shield keeps its own colours
+                left = dye(arm(kind, -1, color, accent), outfit, sleeve)
+                left.add(shield.translated((0.235, 0.0, -0.84)))
+                parts["arm_l"] = left, parts["arm_l"][1]
         parts_cache[key] = parts
         return parts
 

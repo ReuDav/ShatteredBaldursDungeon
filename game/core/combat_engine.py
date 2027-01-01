@@ -32,7 +32,7 @@ from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
 from game.core import (amulet, bolts, class_talents, demon_spawner, jewels, mob_brain, plants, surprise, talents,
                        traps, wands, wealth)
-from game.core import gore
+from game.core import crown_powers, gore
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.strength import grip_share
@@ -2772,7 +2772,7 @@ class CombatEngine:
                     self.add_floating(target.x, target.y - 38, "VASGYOMOR", (214, 226, 240))
                 return 0
         if talented:
-            amount *= jewels.damage_share(target, damage_type)
+            amount = crown_powers.soften(target, amount * jewels.damage_share(target, damage_type))
         if damage_type == "poison" and target.statuses.has_tag("poison_ward"):
             amount = amount * 0.5     # antidote protection halves poison damage
         if getattr(target, "is_mirror_image", False):
@@ -2823,6 +2823,8 @@ class CombatEngine:
             final = left
         if talented:
             final = class_talents.last_stand(self, target, final)
+        if not target.is_player and crown_powers.hold_back(self, target, final):
+            return final                        # the sentence is not carried out yet
         gore.judge(self, target, source, final, crit or perfect)
         dealt = target.take_damage(final)
         if target.is_player:

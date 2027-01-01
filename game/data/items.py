@@ -996,6 +996,14 @@ CONSUMABLES: dict[str, Consumable] = {
         "lesz - a döntés végleges, a maszk füstként eltűnik.",
         (190, 194, 204),
     ),
+    # Left by the dwarf king (see game.data.crown).
+    "kings_crown": Consumable(
+        "kings_crown", "A Törp Király koronája", "crown", None,
+        "Az utolsó törp király nehéz aranykoronája. Ha a fejedre teszed, varázsa "
+        "a viselt páncélodba költözik: hősi páncél lesz belőle, a három nagy "
+        "képesség egyikével. A döntés végleges.",
+        (236, 192, 74),
+    ),
     # Found at the end of floor 27 only; it can never be put down again.
     "amulet": Consumable(
         "amulet", "Yendor Amulettje", "amulet", None,
@@ -1282,6 +1290,9 @@ def item_display_name(key: str, player=None) -> str:
             and base not in getattr(player, "identified_scrolls", set()):
         return scroll_unknown_name(key, player)
     name = find_item(base).name
+    if split_tag(key)[1] == "hero" and player is not None:
+        from game.data import crown
+        name = f"{crown.ARMOR_NAMES[crown.kind_of(player)]} ({name})"
     enchant = visible_enchantment(key, player)
     label = f"{enchant.name} {name}" if enchant is not None else name
     equipment = item_is_equipment(key)
@@ -1568,8 +1579,7 @@ KEYS: dict[str, Consumable] = {
     # Carried by Goo and hidden in Tengu's prison (see game.core.skull_key).
     "skull_key": Consumable(
         "skull_key", "Szintkulcs", "key", None,
-        "Kopott bronzkulcs, a fején vigyorgó koponyával. Ahol a főellenség az "
-        "úr, ott ez nyit utat.",
+        "Kopott bronzkulcs. A fejéről koponya néz rád.",
         (150, 104, 58),
     ),
     "diamond_key": Consumable(
@@ -1876,7 +1886,7 @@ _CONSUMABLE_VALUES = {
     "mirror_image": 15, "rage": 30, "enchantment": 15, "wipe_out": 80,
     "ankh": 50, "dew_vial": 0,
     "ration": 10, "bread": 10, "meat": 8, "fruit": 5,
-    "floor_key": 0, "skull_key": 0, "diamond_key": 0, "tengu_mask": 0, "amulet": 0,
+    "floor_key": 0, "skull_key": 0, "diamond_key": 0, "tengu_mask": 0, "kings_crown": 0, "amulet": 0,
     **{jewel.key: jewel.value for jewel in JEWELRY.values()},
     **dict.fromkeys(WAND_KEYS, WAND_VALUE),
     **dict.fromkeys(SEED_KEYS, 10), "seed_starflower": 30,
@@ -2158,9 +2168,14 @@ def gear_look(key: str | None, player) -> int:
     return max(0, min(MAX_WEAPON_LOOK, gear_visible_upgrade(key, player)))
 
 
-def worn_key(key: str | None, player) -> str | None:
+def worn_key(key: str | None, player, armor: bool = False) -> str | None:
     """The key the hero's model is built from: ``plate@2`` for a known +2 plate."""
     look = gear_look(key, player)
+    if armor and getattr(player, "crown_power", ""):
+        from game.data import crown
+        dress = crown.outfit(player)
+        if dress is not None:
+            return f"hero_{dress}"              # a legend has one look only
     return f"{split_upgrade(key)[0]}@{look}" if look else key
 
 
@@ -2179,6 +2194,9 @@ def item_visual(key: str, player=None) -> str:
         find_item(base)
     except KeyError:
         return "item"
+    if split_tag(key)[1] == "hero" and player is not None:
+        from game.data import crown
+        return f"item_hero_{crown.kind_of(player)}"
     if base == DEW_VIAL_KEY:
         charge = getattr(player, "dew_charge", 0) if player is not None else 0
         return dew_vial_sprite(charge)

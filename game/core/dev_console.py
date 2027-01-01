@@ -34,7 +34,7 @@ from game.data.items import (
 )
 
 COMMANDS: tuple[str, ...] = ("add", "remove", "set", "goto", "points", "maxtree",
-                             "subclass", "spawn", "kill", "vision", "tp", "heal",
+                             "subclass", "crown", "spawn", "kill", "vision", "tp", "heal",
                              "effect", "amulet", "ending", "seed", "godmode", "dm", "experienced",
                              "nocooldown", "cooldown_off", "cooldown_on", "clear", "help")
 SET_FIELDS: tuple[str, ...] = ("hp", "stamina", "xp", "gold", "level")
@@ -50,6 +50,7 @@ HELP = (
     "points <db> [kör 1-5] - képességpont (5 = alkaszt)",
     "maxtree - a teljes képességfa kimaxolása",
     "subclass <név> - váltás a kasztod két útja között",
+    "crown <név> - a Törp Király koronájának képessége",
     "spawn <ellenfél> [db] · kill <all | ellenfél>",
     "vision (map) - az egész szint felfedezése",
     "tp - teleport ki/be: kattints a minimapra · tp <stairs|up|shop|boss>",
@@ -182,6 +183,7 @@ class DevConsole:
             "kill": lambda: [("all", ("all",)), *dev_cheats.monsters()],
             "effect": lambda: [("clear", ("clear",)), *dev_cheats.effects()],
             "subclass": lambda: dev_cheats.paths(player),
+            "crown": lambda: dev_cheats.crown_labels(player),
             "tp": lambda: [(key, (key,)) for key, _names in dev_cheats.PLACES],
         }.get(command)
         if entries is None:
@@ -481,6 +483,8 @@ def run_command(game, line: str) -> str:
         return dev_cheats.points(game, args)
     if command == "maxtree":
         return dev_cheats.maxtree(game)
+    if command == "crown":
+        return dev_cheats.wear_crown(game, args)
     if command == "subclass":
         return dev_cheats.subclass(game, args)
     if command == "heal":

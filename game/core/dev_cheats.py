@@ -12,6 +12,8 @@ from game.core import dev_search
 from game.core.status import EFFECT_FACTORIES, make_effect
 from game.core.world import CHASM, WALKABLE
 from game.data.bestiary import TEMPLATES
+from game.core import crown_powers
+from game.data import crown
 from game.data.classes import SUBCLASSES, base_class_key
 from game.data.talents import SUBCLASS_TIER, TIER_LEVELS
 
@@ -82,6 +84,30 @@ def maxtree(game) -> str:
     if game.player.hero_class not in SUBCLASSES:
         answer += " Alkaszt még nincs: subclass <név>"
     return answer
+
+
+def crown_labels(player) -> list:
+    return [(power.key, (power.name, power.key)) for power in crown.choices(player.hero_class)]
+
+
+def wear_crown(game, args) -> str:
+    """Any of the three powers, as often as one likes."""
+    player = game.player
+    known = crown_labels(player)
+    names = ", ".join(labels[0] for _key, labels in known)
+    if not args:
+        return f"Használat: crown <név>   ({names})"
+    key, others = dev_search.pick(" ".join(args), known)
+    if key is None:
+        return _unclear(" ".join(args), others) + f"   (választható: {names})"
+    old, player.crown_power = player.crown_power, ""
+    reason = crown_powers.refusal_to_wear(player)
+    if reason:
+        player.crown_power = old
+        return reason
+    player.add_item(crown.KEY)
+    crown_powers.accept(player, key)
+    return f"Korona: {crown.ALL[key].name}. A páncélod hősi páncél lett."
 
 
 def subclass(game, args) -> str:

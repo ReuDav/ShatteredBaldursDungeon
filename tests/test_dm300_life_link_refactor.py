@@ -307,10 +307,13 @@ class TestDwarfKingLifeLink(unittest.TestCase):
         linked = king.life_links[0]
         dealt = engine.apply_damage(linked, 6, "physical", player)
         self.assertGreater(dealt, 0)
-        self.assertEqual(king.hp, king.max_hp - dealt)
+        self.assertEqual((king.hp, king.owed), (king.max_hp, dealt))
         free = next(g for g in king.guards if g not in king.life_links)
         engine.apply_damage(free, 6, "physical", player)
-        self.assertEqual(king.hp, king.max_hp - dealt)
+        self.assertEqual(king.owed, dealt)
+        for _ in range(21):
+            king.update_boss(0.05, engine)
+        self.assertEqual(king.hp, king.max_hp - min(3, dealt))
 
     def test_renderer_draws_life_links_without_errors(self):
         """Full headless draw with active beams and the reference arena."""

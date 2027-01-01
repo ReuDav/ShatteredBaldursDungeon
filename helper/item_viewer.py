@@ -31,6 +31,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
+from game.data.crown import ARMOR_NAMES as HERO_ARMOR  # noqa: E402
 from game.data.items import (  # noqa: E402
     ARMORS, CONSUMABLES, KEYS, POTION_KEYS, SCROLL_KEYS, SHIELDS,
     THROWN_WEAPONS, UNIQUE_GEAR_LOOKS, UNIQUE_LOOKS, WEAPONS, item_visual,
@@ -143,6 +144,11 @@ def _build_catalog() -> list[tuple[str, list[dict]]]:
              "sprite": item_visual(key), "color": KEYS[key].color,
              "desc": KEYS[key].description}
             for key in KEYS
+        ]),
+        ("Hősi páncélok", [
+            {"key": f"hero_{kind}", "label": label, "sprite": f"item_hero_{kind}",
+             "color": (200, 170, 90), "desc": "A Törp Király koronája alakítja ilyenné a viselt páncélt."}
+            for kind, label in HERO_ARMOR.items()
         ]),
         ("Csapdák", [
             {"key": key, "label": TRAP_TYPES[key].name,

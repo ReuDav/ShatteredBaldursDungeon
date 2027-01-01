@@ -16,8 +16,8 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("move_right", "Mozgás jobbra", pygame.K_d),
     ("sprint", "Futás (tartva)", pygame.K_LSHIFT),
     ("pause", "Aktív szünet", pygame.K_SPACE),
-    ("interact", "Interakció / felvétel", pygame.K_e),
-    ("bolt_door", "Ajtó bezárása / kinyitása", pygame.K_q),
+    ("interact", "Ajtó nyitása, csukása / interakció", pygame.K_LCTRL),
+    ("bolt_door", "Ajtó bereteszelése / kinyitása", pygame.K_b),
     ("search", "Keresés (rejtett ajtók, csapdák)", pygame.K_r),
     ("pickup_dropped", "Eldobott tárgy felvétele", pygame.K_f),
     ("drop_item", "Tárgy eldobása (hátizsák)", pygame.K_g),
@@ -29,8 +29,8 @@ ACTION_DEFS: tuple[tuple[str, str, int], ...] = (
     ("ability_3", "Képesség 3", pygame.K_5),
     ("item_holy", "Szentelt víz", pygame.K_6),
     ("item_antidote", "Ellenméreg ital", pygame.K_7),
-    ("camera_left", "Kamera balra", pygame.K_COMMA),
-    ("camera_right", "Kamera jobbra", pygame.K_PERIOD),
+    ("camera_left", "Nézet forgatása balra (tartva)", pygame.K_q),
+    ("camera_right", "Nézet forgatása jobbra (tartva)", pygame.K_e),
     ("camera_zoom_in", "Kamera közelebb", pygame.K_PAGEUP),
     ("camera_zoom_out", "Kamera távolabb", pygame.K_PAGEDOWN),
     ("camera_mode", "Kamera: követő / belső / szabad", pygame.K_v),
@@ -63,9 +63,18 @@ KEY_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-# Sprint is the one action that is *meant* to live on a modifier, so it is
-# exempt from the modifier ban below; every other action still refuses one.
-SPRINT_ACTION = "sprint"
+# Sprint and the door are *meant* to live on a modifier, so they are exempt from
+# the modifier ban below; every other action still refuses one.
+MODIFIER_ACTIONS = frozenset({"sprint", "interact"})
+
+CTRL_KEYS = frozenset({pygame.K_LCTRL, pygame.K_RCTRL})
+
+#: Settings of 1.12.1 and before keep their keys in the old layout: E and Q worked
+#: the doors, comma and full stop turned the view.
+LAYOUT = 2
+_OLD_KEYS = {"interact": pygame.K_e, "bolt_door": pygame.K_q,
+             "camera_left": pygame.K_COMMA, "camera_right": pygame.K_PERIOD}
+_SPARE_KEYS = (pygame.K_b, pygame.K_h, pygame.K_o, pygame.K_x, pygame.K_z, pygame.K_u)
 
 # Modifier keys cannot act as a standalone action key: a capture that ends on
 # Shift/Ctrl/Alt would silently break the action.
@@ -85,6 +94,8 @@ def is_modifier(key: int | None) -> bool:
 def key_name(key: int | None) -> str:
     if key is None:
         return "—"
+    if key in CTRL_KEYS:
+        return "Ctrl"
     try:
         name = pygame.key.name(int(key))
     except Exception:  # pragma: no cover - defensive
@@ -102,7 +113,7 @@ class Keybinds:
                         value = int(key)
                     except (TypeError, ValueError):
                         continue
-                    if value in MODIFIER_KEYS and action != SPRINT_ACTION:
+                    if value in MODIFIER_KEYS and action not in MODIFIER_ACTIONS:
                         continue  # keep the default instead of a dead binding
                     self.map[action] = value
         self._repair_duplicate_keys()
@@ -157,7 +168,7 @@ class Keybinds:
         """
         if action not in self.map:
             return False
-        if is_modifier(key) and action != SPRINT_ACTION:
+        if is_modifier(key) and action not in MODIFIER_ACTIONS:
             return False
         for other, current in list(self.map.items()):
             if other != action and current == key:
@@ -174,7 +185,24 @@ class Keybinds:
     @classmethod
     def from_settings(cls, settings: dict) -> "Keybinds":
         raw = settings.get("keybinds") if isinstance(settings, dict) else None
-        return cls(raw if isinstance(raw, dict) else None)
+        if not isinstance(raw, dict):
+            return cls()
+        return cls(raw if settings.get("keys_layout") == LAYOUT else cls._from_old_layout(raw))
+
+    @staticmethod
+    def _from_old_layout(raw: dict) -> dict:
+        """Move the four keys that nobody changed; whatever the player chose stays."""
+        new = dict(raw)
+        moved = [action for action, key in _OLD_KEYS.items() if raw.get(action, key) == key]
+        taken = {key for action, key in raw.items() if action not in moved}
+        for action in moved:
+            key = DEFAULT_BINDINGS[action]
+            if key in taken:
+                spare = tuple(CTRL_KEYS) if action == "interact" else _SPARE_KEYS
+                key = next((k for k in (*spare, _OLD_KEYS[action]) if k not in taken), _OLD_KEYS[action])
+            new[action] = key
+            taken.add(key)
+        return new
 
     def describe(self, action: str) -> str:
         return key_name(self.map.get(action))

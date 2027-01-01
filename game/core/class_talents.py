@@ -718,6 +718,8 @@ def update(engine, player, dt: float) -> None:
     if player.hero_class == "mesterlovesz":
         t.special = marked_target(engine, player) is not None
     t.hunt = _hunting_speed(engine, player)
+    from game.core import crown_powers
+    crown_powers.update(engine, player, dt)
 
 
 def _tick_hexes(engine, player, dt: float) -> None:

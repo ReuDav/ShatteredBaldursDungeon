@@ -50,7 +50,7 @@ def item_category(base: str) -> str:
         return entry.kind
     if str(item_visual(base)).startswith("item_scroll"):
         return "scroll"
-    if base in ("ring_ward", "tengu_mask"):
+    if base in ("ring_ward", "tengu_mask", "kings_crown"):
         return "other"
     return "potion"
 

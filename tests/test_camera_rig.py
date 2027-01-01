@@ -278,9 +278,11 @@ class TestFreeModeAndCursor(unittest.TestCase):
         game._drag = {"button": 3, "pos": (0, 0), "origin": (0, 0),
                       "distance": 0.0, "pan": False}
         yaw = game.renderer.camera.desired_yaw
-        game._on_key(pygame.K_PERIOD)
+        game._on_key(pygame.K_e)
+        held = {pygame.K_e}
+        with patch("pygame.key.get_pressed", return_value=type("Keys", (), {"__getitem__": lambda _s, k: k in held})()):
+            game.update(1 / 60)
         self.assertEqual(game.renderer.camera.desired_yaw, yaw)
-        game.update(1 / 60)
         self.assertIsNone(game._drag)
         self.assertEqual(game._cursor_state(), "arrow")
         game.show_inventory = False

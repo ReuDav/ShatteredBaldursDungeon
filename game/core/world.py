@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from game.data.plants import PLANTS
 from game.config import TILE
+from game.core import skull_key
 from game.core.dice_and_rules import Dice
 from game.core.entities import Entity, Monster
 from game.data.bestiary import make_monster
@@ -435,6 +436,11 @@ class Level:
         self.opened_doors: set[tuple[int, int]] = set()
         # Doors a boss has bolted: nobody passes and nobody sees through.
         self.locked_doors: set[tuple[int, int]] = set()
+        #: How far the grate before the way down of floor 5 has swung open (0..1).
+        self.gate_open: float | None = None
+        #: Steps one walks down (``game.core.stairwell``), and where one comes up.
+        self.stairwell: tuple[int, int, int, int] | None = None
+        self.landing: tuple[float, float] | None = None
         # Doors the hero bolted himself -> blows they still stand (game.core.bolts).
         self.bolts: dict[tuple[int, int], int] = {}
         # Floor 10: the prison that changes around Tengu.
@@ -1020,6 +1026,8 @@ class Level:
         self.tick_cutscene(dt, engine)
         if self.tengu_fight is not None:
             self.tengu_fight.update(engine, dt)
+        if self.floor == skull_key.GOO_FLOOR:
+            skull_key.tend_gate(engine, dt)
 
         # Fire spread: a burning bookshelf ignites creatures that touch it,
         # nearby vegetation and (slowly) the next shelf.  Grass burns down at
@@ -1114,7 +1122,7 @@ class Level:
                     engine.log.add(
                         f"{corpse.name} másodszor is felkel - utolsó élet!", "combat")
                 else:
-                    engine.log.add(f"{corpse.name} teteme felkel! Végezz vele (E).", "combat")
+                    engine.log.add(f"{corpse.name} teteme felkel! Végezz vele (Ctrl).", "combat")
 
     def search(self, engine) -> bool:
         """A deliberate search finds every hidden trap and door close by."""
@@ -1452,7 +1460,8 @@ class Level:
                           or (self.boss is not None
                               and not getattr(self.boss, "alive", True)))
         keep_items = [it for it in self.items if it.key == "skull_key" or
-                      (it.key == "tengu_mask" and self.floor == 10 and tengu_dead)]
+                      (it.key == "tengu_mask" and self.floor == 10 and tengu_dead) or
+                      (it.key == "kings_crown" and self.floor == 20 and tengu_dead)]
         removed = {
             "traps": self.sanitize_traps(),
             "chests": len(self.chests),
@@ -1674,7 +1683,8 @@ class Level:
             "plants": sorted((tx, ty, key) for (tx, ty), key in self.plants.items()),
             "lotuses": [(l["tx"], l["ty"], l["level"], l["life"])
                         for l in self.lotuses],
-            "arena": self.tengu_fight.saved_state() if self.tengu_fight else "",
+            "arena": (self.tengu_fight.saved_state() if self.tengu_fight else
+                      str(self.boss.owed) if getattr(self.boss, "owed", 0) > 0 else ""),
             "well_used": bool(self.well_used),
             "shop_sold": ([index for index, entry in enumerate(self.shop["stock"])
                            if entry.get("sold")] if self.shop else []),
@@ -1872,6 +1882,8 @@ class Level:
             self.tengu_fight.restore(
                 "won" if self.boss is not None and not self.boss.alive
                 else str(state.get("arena") or ""))
+        elif hasattr(self.boss, "owed") and str(state.get("arena") or "").isdigit():
+            self.boss.owed = min(self.boss.hp, int(state["arena"]))     # he goes on bleeding
         if self.deferred_boss_key == "dm300" and self.boss_defeated:
             # The machine is gone; the gate it guarded stands open.
             self.deferred_boss_key = None

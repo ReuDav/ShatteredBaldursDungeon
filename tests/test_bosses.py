@@ -390,27 +390,73 @@ class TestDwarfKing(unittest.TestCase):
                                 (0.4, (2, 1, 1))):
             with self.subTest(hp=ratio):
                 engine, king = self._court(ratio)
-                for _ in range(400):
+                for _ in range(800):
                     king.update_boss(0.05, engine)
                 self.assertEqual(self._count(engine), expected)
 
-    def test_last_phase_calls_one_random_minion_every_7_5_seconds(self):
+    def test_the_four_ghouls_rise_together_after_two_and_a_half_seconds(self):
+        engine, king = self._court()
+        time = 0.0
+        while self._count(engine) == (0, 0, 0) and time < 9.0:
+            king.update_boss(0.05, engine)
+            time += 0.05
+        self.assertEqual(self._count(engine), (4, 0, 0))
+        self.assertAlmostEqual(time, 2.5, delta=0.11)
+
+    def test_the_court_comes_faster_from_phase_to_phase(self):
+        for ratio, gap in ((0.6, 7.5), (0.4, 5.0), (0.2, 4.0)):
+            engine, king = self._court(ratio)
+            times, time = [], 0.0
+            while time < 60.0:
+                before = len(king.summon_omens)
+                king.update_boss(0.05, engine)
+                time += 0.05
+                if len(king.summon_omens) > before:
+                    times.append(time)
+                engine.level.entities[:] = [king]
+            gaps = [b - a for a, b in zip(times[1:], times[2:])]
+            self.assertGreater(len(gaps), 4)
+            self.assertTrue(all(abs(found - gap) < 0.11 for found in gaps), (ratio, gaps))
+
+    def test_he_bleeds_three_points_a_second_however_hard_one_hits(self):
+        engine, king = self._court(0.6)
+        engine._on_death = lambda *_a: None
+        king.update_boss(0.05, engine)
+        self.assertEqual(king.take_damage(50), 50)
+        self.assertEqual(king.take_damage(20), 20)          # it piles up
+        self.assertEqual((king.hp, king.owed), (240, 70))
+        self.assertIn("70", king.phase_label())
+        for _ in range(100):
+            king.update_boss(0.05, engine)
+        self.assertEqual((king.hp, king.owed), (225, 55))
+        for _ in range(600):
+            king.update_boss(0.05, engine)
+        self.assertEqual((king.hp, king.owed), (170, 0))
+        king.take_damage(10 ** 6)
+        self.assertEqual(king.owed, 170)
+        self.assertTrue(king.alive)
+
+    def test_blows_come_faster(self):
+        from game.bosses.tengu import Tengu
+        for boss, half in ((DwarfKing(200, 200), 250), (Tengu(200, 200), 90)):
+            windup, pause = boss.attack.windup, boss.attack.cooldown
+            for hp, phase, pace in ((boss.max_hp, 1, 1.0), (half, 2, 1.33), (50, 2, 1.33), (49, 2, 1.6), (49, 4, 1.6)):
+                boss.hp, boss.phase = hp, phase
+                for _ in range(3):                          # never one on top of the other
+                    boss.keep_pace()
+                self.assertAlmostEqual(boss.attack.windup, windup / pace)
+                self.assertAlmostEqual(boss.attack.cooldown, pause / pace)
+
+    def test_last_phase_mixes_the_court_by_its_odds(self):
         engine, king = self._court(0.2)
         for _ in range(6):
             king.update_boss(0.05, engine)
         self.assertEqual(king.phase, 4)
-        kinds, times, time = set(), [], 0.0
-        for _ in range(4000):
-            before = len(king.summon_omens)
-            king.update_boss(0.05, engine)
-            time += 0.05
-            if len(king.summon_omens) > before:
-                times.append(time)
-                kinds.add(king.summon_omens[-1]["key"])
-            engine.level.entities[:] = [king]      # the hero clears the hall
-        self.assertEqual(kinds, set(self.KINDS))
-        gaps = [b - a for a, b in zip(times, times[1:])]
-        self.assertTrue(all(abs(gap - 7.5) < 0.11 for gap in gaps), gaps)
+        engine.level.entities[:] = [king]
+        king.summon_omens.clear()
+        calls = [king._next_minion(engine) for _ in range(4000)]
+        for kind, share in zip(self.KINDS, (0.5, 0.3, 0.2)):
+            self.assertAlmostEqual(calls.count(kind) / 4000, share, delta=0.03)
 
     def test_every_minion_is_announced_two_seconds_ahead(self):
         engine, king = self._court()
@@ -418,7 +464,7 @@ class TestDwarfKing(unittest.TestCase):
         self.assertEqual(self._count(engine), (0, 0, 0))
         while not king.summon_omens:
             king.update_boss(0.05, engine)
-        omen = king.summon_omens[0]
+        omen = king.summon_omens[-1]
         for _ in range(38):
             king.update_boss(0.05, engine)
         self.assertEqual(self._count(engine), (0, 0, 0))

@@ -45,6 +45,7 @@ from game.core.dungeon_generator import DungeonGenerator
 from game.core.player import Player
 from game.core.status import make_effect
 from game.data.wands import is_wand, split_charge, with_charge
+from game.data import crown
 from game.data.classes import HERO_CLASSES, SUBCLASSES, base_class_key, hero_class
 from game.data.items import (
     CONSUMABLES,
@@ -362,6 +363,7 @@ class SaveData:
     ascent: str = ""
     jewels: dict[str, str] = field(default_factory=dict)
     ration_stock: int = 0
+    crown_power: str = ""
     barrier: int = 0
     quick_slots: tuple[str, ...] = ()
     wand_charge: dict[str, float] = field(default_factory=dict)
@@ -468,6 +470,7 @@ def serialize_game(game) -> str:
         # Only while the amulet is being carried up.
         *([f"ASCENT={player.ascent.to_text()}"] if getattr(player, "ascent", None) else []),
         f"RATION_STOCK={int(getattr(player, 'ration_stock', 0))}",
+        *([f"CROWN={player.crown_power}"] if getattr(player, "crown_power", "") else []),
         f"BARRIER={int(getattr(player, 'barrier', 0))}",
         "QUICK_SLOTS=" + ",".join(getattr(player, "quick_slots", ())),
         f"BREWED_HEALING={int(getattr(player, 'brewed_healing', 0))}",
@@ -1122,6 +1125,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                                      if chunk.strip().isdigit() and 21 <= int(chunk) <= 25})),
         ascent=raw.get("ASCENT", ""),
         jewels={field: modern_key(raw[line].strip()) for line, field in JEWEL_LINES.items() if raw.get(line)},
+        crown_power=raw.get("CROWN", "").strip(),
         ration_stock=max(0, min(6, _int(raw.get("RATION_STOCK", "0"),
                                         "RATION_STOCK"))),
         barrier=max(0, _int(raw.get("BARRIER", "0"), "BARRIER")),
@@ -1164,7 +1168,7 @@ def parse_save(text: str, source: str = "") -> SaveData:
                 "ALMANAC_FOUND", "ALMANAC_LEARNT", "ALMANAC_DONE",
                 "GEAR_KNOWN", "GEAR_SEEN", "GEAR_IDENTIFIED", "GEAR_WALK",
                 "PROFICIENCY_POINTS", "PROFICIENCY", "FLOOR_EFFECTS",
-                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", *JEWEL_LINES, "RATION_STOCK", "BARRIER", "QUICK_SLOTS",
+                "TALENTS", "TALENT_BONUS", "DEMON_SPAWNERS", "ASCENT", *JEWEL_LINES, "RATION_STOCK", "CROWN", "BARRIER", "QUICK_SLOTS",
                 "WAND_CHARGE", "BREWED_HEALING",
     } | set(STAT_KEYS)
     for extra in sorted(known - expected):
@@ -1274,6 +1278,9 @@ def apply_save(game, data: SaveData) -> None:
     player.restore_talents(getattr(data, "talents", {}) or {})
     player.spawners_destroyed = set(getattr(data, "demon_spawners", ()) or ())
     player.ascent = amulet.Ascent.from_text(getattr(data, "ascent", ""))
+    player.crown_power = data.crown_power if data.crown_power in {
+        power.key for power in crown.choices(data.hero_class)} else ""
+    player.refresh_abilities()
     player.ration_stock = (int(getattr(data, "ration_stock", 0))
                            if player.talent("cached_rations")
                            or player.talent("natures_bounty") else 0)

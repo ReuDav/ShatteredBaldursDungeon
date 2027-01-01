@@ -8,7 +8,8 @@
 ``pause``  the same prison, but broken: the cell stands open, the way up is gone
 ``arena``  where the hero came down lies a wide hall; Tengu fights with bombs,
            waves of fire and lightning crystals
-``won``    back in the prison; the way down leads round a chasm
+``won``    back in the prison; wide steps
+           behind the chasm lead down to the caves
 
 No pygame here.  The game only freezes the hero during the scene, moves the
 camera and paints the engine's ``screen_flash``.
@@ -22,7 +23,7 @@ import math
 from game.config import TILE
 from game.core import skull_key, traps
 from game.core.world import (CHASM, DOOR, FLOOR, WALL,
-                             WALKABLE, Room, make_trap)
+                             STAIRS, WALKABLE, Room, make_trap)
 
 CELL = Room(7, 24, 7, 7)
 CELL_DOOR = (10, 23)
@@ -30,7 +31,9 @@ CELL_CENTER = (10, 27)
 CORRIDOR_DOOR = (10, 8)
 ARENA = Room(2, 1, 17, 15)
 ARENA_ENTRY = (10, 3)
-EXIT = (22, 16)
+#: The way down: two tiles wide, six long, every step lower than the last.
+STAIRWELL = (22, 18, 2, 6)
+LANDING = (22, 16)
 
 #: The scene, in seconds: he speaks, throws, the bomb rolls, the white-out.
 THROW_AT, LAND_AT, BANG_AT, CONTROL_AT = 1.0, 1.7, 2.6, 4.2
@@ -163,15 +166,17 @@ class TenguFight:
         if player.distance_to(middle(CELL_DOOR)) > 1.5 * TILE:
             self._told = False
             return
-        if player.consume(skull_key.KEY):
+        # While his own key still lies in a cell, any other one is Goo's.
+        lies = skull_key.lies_here(self.level)
+        if not lies and player.consume(skull_key.KEY):
             self._unlock()
             engine._sfx("key", 0.9)
             engine.log.add("A szintkulcs elfordult: Tengu cellája nyitva áll.", "loot")
-        elif not skull_key.lies_here(self.level):
+        elif not lies:
             self._unlock()                      # a save from before the key
         elif not self._told:
             self._told = True
-            engine.log.add("A cella zárva. A kulcsa a négy oldalcella egyikében lapul.", "system")
+            engine.log.add("A cella zárva. Kulcs kell hozzá.", "system")
             engine.add_floating(*middle(CELL_DOOR), "ZÁRVA", (206, 168, 92))
 
     def _enter_cell(self, engine) -> None:
@@ -379,7 +384,13 @@ class TenguFight:
                     if _END_AT[1] + oy < level.h:
                         grid[_END_AT[1] + oy][_END_AT[0] + ox] = _END_TILE[char]
             rooms = [*rooms, Room(11, 10, 13, 8)]
-            level.stairs = middle(EXIT)
+            x, y, w, h = STAIRWELL
+            fill(x - 1, y, 1, 2, WALL)
+            fill(x, y + h, w, level.h - y - h, WALL)
+            fill(x, y, w, h, STAIRS)
+            level.stairwell = STAIRWELL
+            level.stairs = (x + w / 2) * TILE, (y + h - 1) * TILE
+            level.landing = (LANDING[0] + 1) * TILE, (LANDING[1] + 0.5) * TILE
             level.stairs_room = rooms[-1]
             torches += [middle((12, 10)), middle((15, 12))]
             props = [(13, 18, "tengu_bars", 1), (12, 14, "tengu_junk", 2)]

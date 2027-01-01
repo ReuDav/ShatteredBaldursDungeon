@@ -48,7 +48,7 @@ EYE_SEED_CHANCE = 0.67
 KIND_SEEDS = ("sungrass", "earthroot", "swiftthistle", "mageroyal", "starflower", "fadeleaf")
 ELEMENTALS = ("elemental_fire", "elemental_frost", "elemental_shock", "elemental_chaos")
 #: Never stolen: they decide a run or open something.
-KEPT = frozenset(("skull_key", "tengu_mask", "ankh", "upgrade_scroll", "strength_potion", "amulet", "alchemy_kit"))
+KEPT = frozenset(("skull_key", "tengu_mask", "kings_crown", "ankh", "upgrade_scroll", "strength_potion", "amulet", "alchemy_kit"))
 
 #: Seconds the falling itself takes; everybody else needs ``FALL_SECONDS``.
 FALL_SECONDS = 0.95

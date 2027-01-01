@@ -45,6 +45,13 @@ class TestTengu(unittest.TestCase):
         run(engine, 0.1)
         self.assertEqual(fight.state, "cell")
 
+    def test_goos_key_does_not_fit(self):
+        level, player, engine, _fight, _boss = start()
+        player.add_item(skull_key.KEY)                      # carried down, his own still in a cell
+        put(level, player, (10, 22))
+        run(engine, 0.3)
+        self.assertIn(T.CELL_DOOR, level.locked_doors)
+
     def test_a_save_from_before_the_key_is_not_stuck(self):
         level, player, engine, fight, _boss = start()
         level.items.clear()
@@ -90,7 +97,7 @@ class TestGoo(unittest.TestCase):
         self.assertEqual(len(self.keys()), 1)
         game._use_stairs("down")
         self.assertEqual(game.floor, 5)
-        self.assertIn("szintkulcs", str(game.popup).lower())
+        self.assertIn("zárva", str(game.popup).lower())
         game.popup = None
         skull_key.clear(game.level)
         game._give_item(skull_key.KEY)
@@ -104,6 +111,82 @@ class TestGoo(unittest.TestCase):
         skull_key.clear(self.game.level)
         self.game._use_stairs("down")
         self.assertEqual(self.game.floor, 6)
+
+
+    def walk_to_the_gate(self, seconds=2.0):
+        """On foot, straight at the steps, as with W held down."""
+        game = self.game
+        game.transition = game.popup = None
+        game.player.x, game.player.y = skull_key.before_gate(game.level)
+        game.player.y += TILE
+        for _ in range(int(seconds * 60)):
+            if game.floor != 5:
+                return
+            game.player.move(game.level, 0.0, -1.0, 1 / 60)
+            game.engine.update(1 / 60)
+            game._transition_cooldown = 0.0
+            game._check_transition()
+
+    def test_on_foot_the_grate_stops_him_and_takes_the_key(self):
+        game = self.game
+        tile = skull_key.gate_tile(game.level)
+        game.engine.update(0.02)
+        self.assertIn(tile, game.level.locked_doors)        # also while Goo lives
+        self.kill()
+        self.walk_to_the_gate()
+        self.assertEqual(game.floor, 5)
+        self.assertIn(tile, game.level.locked_doors)
+        skull_key.clear(game.level)
+        game._give_item(skull_key.KEY)
+        self.walk_to_the_gate()
+        self.assertEqual(game.floor, 6)
+        self.assertEqual(game.player.item_count(skull_key.KEY), 0)
+        game.load_floor(5)                                  # and it stays open
+        game.engine.level = game.level
+        game.engine.update(0.02)
+        self.assertNotIn(tile, game.level.locked_doors)
+
+    def test_the_key_never_goes_deeper(self):
+        game = self.game
+        for target in (6, 10, 11):
+            game.load_floor(5)
+            game.player.add_item(skull_key.KEY)
+            game.load_floor(target)
+            self.assertEqual(game.player.item_count(skull_key.KEY), 0, target)
+        game.load_floor(6)
+        game.player.add_item(skull_key.KEY)                 # a save of 1.12.1
+        self.assertFalse(game._shop_sell(skull_key.KEY))
+        game.load_floor(10)
+        self.assertEqual(game.player.item_count(skull_key.KEY), 0)
+
+    def test_the_texts_tell_no_secrets(self):
+        from game.data.item_lore import ITEM_LORE
+        from game.data.items import find_item
+        self.assertNotIn(skull_key.KEY, ITEM_LORE)
+        self.assertLess(len(find_item(skull_key.KEY).description), 50)
+
+
+class TestShop(unittest.TestCase):
+    def test_the_game_goes_on_after_a_sale(self):
+        from game.game import Game
+        game = Game(seed=5)
+        game.start_new_game("harcos", seed=5)
+        game.load_floor(6)
+        game.transition = game.popup = None
+        keeper = game.level.shop["keeper"]
+        hero = game.player
+        hero.x, hero.y = game.level.snap_to_floor(keeper[0], keeper[1] + TILE * 1.2, 8)
+        game.level.update_fov(hero.x, hero.y, force=True)
+        game.mouse_pos = (600, 300)
+        game._mouse_logical = lambda: (600, 300)
+        hero.add_item("heal_potion", 2)
+        self.assertTrue(game._shop_sell("heal_potion"))
+        self.assertTrue(any(entry["x"] is None for entry in game.level.shop["stock"]))
+        for mode in ("follow", "first", "free"):
+            game._set_camera_mode(mode)
+            game.update(1 / 60)
+            game._world_at((600, 300))
+            game.draw()
 
 
 class TestModels(unittest.TestCase):
