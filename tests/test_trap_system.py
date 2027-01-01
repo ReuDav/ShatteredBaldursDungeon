@@ -183,10 +183,9 @@ class TestDepthSpawning(unittest.TestCase):
                 self.assertEqual(level.traps, [], floor)
                 continue
             self.assertTrue(level.traps, f"{floor}. szint: nincs csapda")
-            # SPD's minefields, burnt rooms and weak floors bring their own.
+            # SPD's minefields and burnt rooms bring their own.
             themed = [room for room in (*level.rooms, *level.secret_rooms)
-                      if room.shape in ("minefield", "burned", "secret_summoning")
-                      or room is level.special_rooms.get("weak_floor")]
+                      if room.shape in ("minefield", "burned", "secret_summoning")]
             for trap in level.traps:
                 self.assertIn(trap.key, TRAP_TYPES, (floor, trap.key))
                 if any(room.contains(int(trap.x // 32), int(trap.y // 32))

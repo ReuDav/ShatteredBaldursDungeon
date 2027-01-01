@@ -2906,6 +2906,7 @@ class HUD:
             ("E — ghoul-tetem · fegyvert a hátizsákban cserélsz", T.PARCHMENT),
             ("I — hátizsák · K — képességfa · L — naplószűrő", T.PARCHMENT),
             ("R — keresés (rejtett ajtók, csapdák) · J — almanach", T.PARCHMENT),
+            ("Q — ajtó bereteszelése / kinyitása", T.PARCHMENT),
             ("Görgő — zoom (Ctrl+görgő: napló) · V — követő/szabad", T.PARCHMENT),
             ("Home — fókusz/alap · Középső duplaklikk — alap", T.PARCHMENT),
             ("Egér a képernyő szélén — kamera tolása", T.PARCHMENT),

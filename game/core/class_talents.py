@@ -755,6 +755,7 @@ def _tick_sight(engine, player, level, dt: float) -> None:
     reach, clear = sight(player), player.hero_class == "vador"
     changed = level.hero_sight != reach or level.grass_sight != clear
     level.hero_sight, level.grass_sight = reach, clear
+    level.furrows = player.hero_class in ("koborlo", "mesterlovesz", "vador")
     if t.scry > 0.0:
         t.scry -= dt
         if t.scry <= 0.0:

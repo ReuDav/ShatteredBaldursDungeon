@@ -927,7 +927,7 @@ def grow(level, tile, height: float = 1.05) -> bool:
         if (veg.tx, veg.ty) == tile:
             if not (veg.charred or veg.trampled):
                 return False
-            veg.charred = veg.trampled = False
+            veg.charred = veg.trampled = veg.furrowed = False
             veg.burning = 0.0
             break
     else:

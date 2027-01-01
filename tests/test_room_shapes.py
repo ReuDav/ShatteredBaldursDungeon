@@ -132,7 +132,10 @@ class TestFloors(unittest.TestCase):
                                     for y in range(room.y, room.y + room.h)),
                                 (*where, room.shape))
             for thing in (*level.items, *level.chests, *level.bone_piles, *level.entities):
-                if not any(room.contains(*tile_of(thing)) for room in level.secret_rooms):
+                # The chest across the weak floor asks for a potion of levitation.
+                apart = [*level.secret_rooms, *([level.special_rooms["weak_floor"]]
+                                                if "weak_floor" in level.special_rooms and thing in level.chests else [])]
+                if not any(room.contains(*tile_of(thing)) for room in apart):
                     self.assertIn(tile_of(thing), seen, where)
 
     def test_rare_shapes_show_up(self):
@@ -256,15 +259,10 @@ class TestDangers(unittest.TestCase):
                     return level, level.special_rooms[key]
         self.fail(key)
 
-    def test_weak_floor_drops_the_hero(self):
+    def test_weak_floor_is_an_open_abyss(self):
         level, room = self.find("weak_floor")
-        trap = next(t for t in level.traps if t.key == "pitfall"
-                    and room.contains(*tile_of(t)))
-        player = Player(trap.x, trap.y, "harcos")
-        level.entities[:] = [player]
-        engine = CombatEngine(level, player, CombatLog(), seed=1)
-        engine.trigger_trap(trap)
-        self.assertTrue(engine.hero_fall)
+        self.assertTrue([(x, y) for x in range(room.x, room.x + room.w)
+                         for y in range(room.y, room.y + room.h) if level.tile(x, y) == CHASM])
 
     def test_sentry_stays_put_and_shoots(self):
         level, room = self.find("sentry")

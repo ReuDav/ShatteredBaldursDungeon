@@ -210,6 +210,8 @@ class GpuPainter:
         low, high = points[:-1].min(axis=(0, 1)), points[:-1].max(axis=(0, 1))
         left, top = max(0, int(low[0])), max(0, int(low[1]))
         right, bottom = min(area.w, int(high[0]) + 1), min(area.h, int(high[1]) + 1)
+        if right <= left or bottom <= top:
+            return not failed                   # everything lies beyond the edges
         pixels = pygame.surfarray.pixels2d(surface)
         frame = _Rect(left, top, max(1, right - left), max(1, bottom - top))
         failed |= sdl.SDL_RenderReadPixels(renderer, ctypes.byref(frame), _ARGB8888,

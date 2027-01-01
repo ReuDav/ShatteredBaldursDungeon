@@ -30,7 +30,8 @@ from game.core.dice_and_rules import (
 )
 from game.core.entities import AttackStyle, Entity, MirrorImage, PendingAttack
 from game.core.pathfinding import find_path
-from game.core import amulet, class_talents, demon_spawner, jewels, mob_brain, plants, talents, traps, wands, wealth
+from game.core import (amulet, bolts, class_talents, demon_spawner, jewels, mob_brain, plants, surprise, talents,
+                       traps, wands, wealth)
 from game.core.map_profiles import ENEMY_MULTIPLIER
 from game.data.plants import BUBBLE_KEY
 from game.data.strength import grip_share
@@ -985,15 +986,17 @@ class CombatEngine:
     def _update_ground_effects(self, dt: float) -> None:
         """Tick every lingering thrown potion and hurt whoever stands in it."""
         for index in range(len(self.ground_effects) - 1, -1, -1):
+            if index >= len(self.ground_effects):
+                continue                        # a death cleared the air meanwhile
             effect = self.ground_effects[index]
             effect["age"] += dt
             kind = effect["kind"]
             if kind == "wand_gas":
-                if not wands.update_gas(self, effect, dt):
+                if not wands.update_gas(self, effect, dt) and index < len(self.ground_effects):
                     self.ground_effects.pop(index)
                 continue
             if kind == traps.FIELD:
-                if not traps.update_field(self, effect, dt):
+                if not traps.update_field(self, effect, dt) and effect in self.ground_effects:
                     self.ground_effects.remove(effect)
                 continue
             if kind == "toxic_cloud":
@@ -1219,6 +1222,7 @@ class CombatEngine:
                 # Walk-up is intentionally manual: show the range instead.
                 self.log.add(f"Célpont túl messze ({dist:.1f} csempe, max {style.reach:.1f}).", "combat")
                 return False
+        surprise.aim(self, player, target)
         pending = PendingAttack(
             style=style,
             timer=style.windup,
@@ -1428,7 +1432,7 @@ class CombatEngine:
             self.log.add(f"Nincs nálad: {item_display_name(key, player)}.", "system")
             return False
         if uses_cooldown:
-            player.note_consumed()
+            player.note_consumed(key)
             if key in SCROLL_KEYS:
                 talents.scroll_read(self, player, key)
             elif item.kind == "food":
@@ -2100,14 +2104,17 @@ class CombatEngine:
                       power: float = 1.0) -> None:
         if target.is_player and talents.dodges(self, target):
             return
+        ambush = attacker is self.player and surprise.strikes(self, attacker, target)
         if getattr(attacker, "is_player", False) and not getattr(attacker, "godmode", False) \
-                and mob_brain.parries(self, target):
+                and not ambush and mob_brain.parries(self, target):
             talents.break_stealth(self, attacker)
             return
         strike = None
         if getattr(attacker, "is_player", False):
             strike = talents.before_melee(self, attacker, target)
             bonus_damage += strike.flat
+            if ambush:
+                strike.rolls = max(strike.rolls, surprise.rolls(attacker.weapon_key))
         str_mod, prof, misc = attacker.hit_mods()
         effective_thac0 = getattr(attacker, "effective_thac0", None)
         thac0 = effective_thac0() if callable(effective_thac0) else attacker.thac0
@@ -2132,7 +2139,9 @@ class CombatEngine:
         # God Mode: a hero blow always lands, so no enemy can dodge it.
         # Nor can it see a prepared Bérgyilkos coming.
         forced_hit = bool(getattr(attacker, "is_player", False)
-                          and (getattr(attacker, "godmode", False) or strike.prep))
+                          and (getattr(attacker, "godmode", False) or strike.prep or ambush))
+        if ambush:
+            surprise.land(self, target)
         if result.hit or forced_hit:
             if attacker.is_player:
                 weapon_key = getattr(self.player, "weapon_key", None)
@@ -2405,7 +2414,9 @@ class CombatEngine:
                 self._retire_projectile(projectile)
 
     def _retire_projectile(self, projectile: Projectile) -> None:
-        self.projectiles.remove(projectile)
+        # The hit may have swept the air clean: Tengu's death rebuilds his prison.
+        if projectile in self.projectiles:
+            self.projectiles.remove(projectile)
         if projectile.payload is not None:
             class_talents.missile_gone(self, projectile)
 
@@ -2435,8 +2446,13 @@ class CombatEngine:
             return
         if class_talents.special_hit(self, projectile, target):
             return
-        if getattr(projectile.source, "is_player", False) and mob_brain.parries(self, target):
+        ambush = projectile.source is self.player and surprise.strikes(
+            self, self.player, target, projectile.model_key)
+        if getattr(projectile.source, "is_player", False) and not ambush \
+                and mob_brain.parries(self, target):
             return
+        if ambush:
+            surprise.land(self, target)
         hero = projectile.source if getattr(projectile.source, "is_player", False) else None
         if hero is not None and (projectile.model_key or projectile.ammo_key):
             missing = hero.weapon_missing(projectile.model_key)
@@ -2574,7 +2590,8 @@ class CombatEngine:
             if not circle.fired and circle.timer >= circle.delay:
                 circle.fired = True
                 self._resolve_circle(circle)
-            if circle.fired and circle.timer >= circle.delay + circle.linger:
+            if circle.fired and circle.timer >= circle.delay + circle.linger \
+                    and circle in self.circles:
                 self.circles.remove(circle)
 
     def _resolve_circle(self, circle: CircleTelegraph) -> None:
@@ -2619,6 +2636,8 @@ class CombatEngine:
     def _update_beams(self, dt: float) -> None:
         for beam in list(self.beams):
             beam.timer += dt
+            if beam not in self.beams:
+                continue                        # swept away by another one of this frame
             if beam.phase == "telegraph" and mob_brain.lost_charge(beam.source):
                 self.beams.remove(beam)
                 continue
@@ -2640,7 +2659,7 @@ class CombatEngine:
             if beam.source is not None and entity.team == beam.source.team:
                 continue
             if self._point_segment_distance(entity.x, entity.y, beam.x, beam.y, end_x, end_y) <= beam.width + entity.radius:
-                if not self.level.has_los((beam.x, beam.y), (entity.x, entity.y)):
+                if not self.level.has_los((beam.x, beam.y), (entity.x, entity.y), grass=False):
                     continue  # hiding behind a pillar works
                 damage = roll_damage(self.roller, beam.dice, flat_dr=entity.flat_dr,
                                      resist_pct=entity.resist_pct)
@@ -3461,10 +3480,14 @@ class CombatEngine:
             else:
                 self._far_plan_at = now
         if stale:
+            locked = self.level.locked_doors
+            if self.level.bolts:                # a bolt is no wall for a hunter
+                self.level.locked_doors = locked - set(self.level.bolts)
             path = find_path(self.level, monster.x, monster.y, tx, ty,
                              monster.radius, allow_chasm=False,
                              allow_chasm_fallback=False,
                              allowed=WATER_TILES if monster.is_aquatic else None)
+            self.level.locked_doors = locked
             monster.ai_path = path
             monster.ai_path_goal = (tx, ty)
             monster.ai_path_time = now
@@ -3473,6 +3496,11 @@ class CombatEngine:
             path.pop(0)
         if path:
             wx, wy = path[0]
+            door = (int(wx // TILE), int(wy // TILE))
+            if door in self.level.bolts and math.hypot(wx - monster.x, wy - monster.y) \
+                    < 1.1 * TILE + monster.radius:
+                bolts.hammer(self, monster, door)
+                return None
             direction = self._safe_direction(monster, wx - monster.x, wy - monster.y)
             if direction is not None:
                 return direction
@@ -3731,6 +3759,9 @@ class CombatEngine:
                 dist = monster.distance_tiles(player)
                 interval = 0.12 if dist <= 9.0 else 0.26
                 monster.ai_timer = interval * self.rng.uniform(0.85, 1.18)
+                if not getattr(monster, "is_boss", False):
+                    surprise.watch(self, monster, player)
+                    surprise.tread(self, monster)
                 self._monster_decide(monster, style, dist)
             if monster.statuses.has("confusion") and monster.pending is None:
                 # Vertigo: it staggers about instead of following its plan.

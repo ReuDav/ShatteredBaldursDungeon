@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from game.config import TILE
-from game.core import class_talents as more
+from game.core import class_talents as more, surprise
 from game.core.entities import AttackStyle
 from game.core.status import make_effect
 
@@ -97,8 +97,10 @@ def dodges(engine, player) -> bool:
     return True
 
 
-def is_surprised(player, target) -> bool:
+def is_surprised(player, target, engine=None) -> bool:
     """An enemy that has not noticed the hero, or cannot see the blow coming."""
+    if engine is not None and target.team == "enemy" and surprise.unseen(engine, player, target):
+        return True
     if player.statuses.has("invisible"):
         return True
     if target.statuses.has("blind") or target.statuses.stunned:
@@ -115,7 +117,7 @@ def detection_factor(player) -> float:
 # Hooks of the combat engine
 # ---------------------------------------------------------------------------
 def before_melee(engine, player, target) -> Strike:
-    strike = Strike(prep=prep_level(player), surprise=is_surprised(player, target))
+    strike = Strike(prep=prep_level(player), surprise=is_surprised(player, target, engine))
     if strike.prep:
         strike.mult += PREP_BONUS[strike.prep - 1]
         strike.rolls = PREP_ROLLS[strike.prep - 1]

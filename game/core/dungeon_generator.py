@@ -332,6 +332,7 @@ class DungeonGenerator:
                 level._ash_bookshelf(shelf)
         self._place_plants(level, floor)
         self._bridge_pockets(level)
+        self._open_abyss(level)
         # Late passes may have opened a wall behind a shelf or cut grass away.
         level.bookshelves = [shelf for shelf in level.bookshelves if shelf.charred
                              or level.tile(shelf.tx, shelf.ty) == WALL]
@@ -402,9 +403,14 @@ class DungeonGenerator:
             needs.append(("floor_key", "key", None))
         for name in level.special_rooms:
             solver = parity.SPECIAL_ROOM_SOLVER.get(name)
-            if solver and not self._key_spots(level, solver) \
-                    and all(solver != need[0] for need in needs):
-                needs.append((solver, "consumable", None))
+            if not solver:
+                continue
+            # A bottle behind a secret door or in the guarded chest itself
+            # helps nobody; two rooms to fly through ask for two of them.
+            asked = sum(key in ("trap_run", "weak_floor") for key in level.special_rooms) \
+                if solver == "levitation" else 1
+            have = self._within_reach(level, solver) + sum(need[0] == solver for need in needs)
+            needs += [(solver, "consumable", None)] * (max(1, asked) - have)
         lab = level.special_rooms.get("laboratory")
         if lab is not None and not any(
                 is_potion(item.key) and lab.contains(*_tile_of_obj((item.x, item.y)))
@@ -702,6 +708,8 @@ class DungeonGenerator:
                      # never a secret behind a secret: nobody would find it
                      and not any(hidden.contains(tx + ox, ty + oy)
                                  for hidden in level.secret_rooms)
+                     # nor one that opens across the abyss of a weak floor
+                     and not (level.abyss and (tx + ox, ty + oy) in level.abyss[0])
                      and (tx + ox, ty + oy) not in level.solid_props
                      and not any(shelf.tx == tx and shelf.ty == ty
                                  for shelf in level.bookshelves)]
@@ -3666,6 +3674,20 @@ class DungeonGenerator:
                 return
 
     # --- SPD parity: regional quotas and special-room solver potions ------
+    def _within_reach(self, level: Level, key: str) -> int:
+        """Copies of ``key`` a walking hero can get without solving a room."""
+        ground = self._walkable_region(level, level.start, blocked_tiles=SOLID | {CHASM})
+        closed = [*level.secret_rooms, *(room for name, room in level.special_rooms.items()
+                                         if parity.SPECIAL_ROOM_SOLVER.get(name) == key)]
+        found = 0
+        for kind, thing, _index in self._key_spots(level, key):
+            tx, ty = _tile_of_obj((thing.x, thing.y))
+            if any(room.contains(tx, ty) for room in closed) \
+                    or (kind == "chest" and (thing.locked or thing.diamond_locked)):
+                continue
+            found += any((tx + ox, ty + oy) in ground for ox in (-1, 0, 1) for oy in (-1, 0, 1))
+        return found
+
     @staticmethod
     def _key_spots(level: Level, key: str) -> list[tuple[str, object, int | None]]:
         """Every generated copy of ``key`` on the floor (loose items + chests)."""
@@ -5898,7 +5920,11 @@ class DungeonGenerator:
         return True
 
     def _decorate_weak_floor(self, level: Level, room: Room, rng: random.Random) -> bool:
-        """SPD WeakFloorRoom: past the first step the ground gives way."""
+        """SPD TrapsRoom over the abyss: the prize stands across a broken floor.
+
+        Nobody can walk there, so the floor always holds a potion of levitation
+        within reach (``_secure_needs``).  Whoever steps off lands one below.
+        """
         if boss_for(level.floor + 1) is not None or level.floor >= 24:
             return False
         found = self._one_way(level, room)
@@ -5906,19 +5932,63 @@ class DungeonGenerator:
             return False
         grid, mouth, way = found
         prize = self._far_end(grid, mouth, way)
-        for y in range(grid.h):
-            for x in range(grid.w):
-                deep = abs(x - mouth[0]) if way[0] else abs(y - mouth[1])
-                if deep >= 1 and (x, y) != prize \
-                        and (room.x + x, room.y + y) not in level.torch_tiles:
-                    trap = make_trap("pitfall", (room.x + x + 0.5) * TILE,
-                                     (room.y + y + 0.5) * TILE)
-                    trap.power = 1          # a weak floor gives no warning
-                    level.traps.append(trap)
-        level.bone_piles.append(BonePile(x=(room.x + prize[0] + 0.5) * TILE,
-                                         y=(room.y + prize[1] + 0.5) * TILE,
-                                         gold=rng.randint(20, 40)))
+        last = (grid.w if way[0] else grid.h) - 1
+        if last < 3:
+            return False
+        # The floor falls in when everything else has settled (_open_abyss).
+        level.abyss = ({(room.x + x, room.y + y): abs(x - mouth[0]) if way[0] else abs(y - mouth[1])
+                        for y in range(grid.h) for x in range(grid.w)}, last)
+        self._prize_chest(level, room, rng, prize)
         return True
+
+    def _open_abyss(self, level: Level) -> None:
+        """Let the middle of the weak floor fall: a step at the door, the prize beyond."""
+        if level.abyss is None or "weak_floor" not in level.special_rooms:
+            return
+        depth, last = level.abyss
+        place = lambda thing: _tile_of_obj((thing.x, thing.y))
+        gone = {tile for tile, deep in depth.items() if 1 <= deep < last}
+        before = self._walkable_region(level, level.start, blocked_tiles=SOLID | {CHASM})
+        prize = next((chest for chest in level.chests if depth.get(place(chest), 0) >= last), None)
+        if prize is None:
+            loose = [chest for chest in level.chests if place(chest) in depth]
+            if not loose:
+                return
+            prize = loose[0]                    # a late pass pushed it aside
+            far = [tile for tile, deep in depth.items() if deep == last and tile not in level.torch_tiles]
+            tx, ty = far[len(far) // 2]
+            prize.x, prize.y = (tx + 0.5) * TILE, (ty + 0.5) * TILE
+        old = {tile: level.tile(*tile) for tile in gone}
+        for tx, ty in gone:
+            level.tiles[ty][tx] = CHASM
+        after = self._walkable_region(level, level.start, blocked_tiles=SOLID | {CHASM})
+        if (before - after) - set(depth):       # somebody else's way led through here
+            for (tx, ty), tile in old.items():
+                level.tiles[ty][tx] = tile
+            return
+        # Whatever else lay in here waits on the step behind the door.
+        step = [tile for tile, deep in sorted(depth.items()) if deep == 0 and tile in after
+                and tile not in level.torch_tiles]
+        for things in (level.items, level.bone_piles, level.chests):
+            for thing in [one for one in things if one is not prize and depth.get(place(one), 0) >= 1]:
+                taken = {place(one) for one in (*level.items, *level.bone_piles, *level.chests)}
+                spot = next((tile for tile in step if tile not in taken), None)
+                if spot is None:
+                    things.remove(thing)        # _secure_needs brings back what is needed
+                else:
+                    thing.x, thing.y = (spot[0] + 0.5) * TILE, (spot[1] + 0.5) * TILE
+        inside = lambda tile: depth.get(tuple(tile[:2]), 0) >= 1
+        level.entities = [one for one in level.entities if not inside(place(one))]
+        level.traps = [trap for trap in level.traps if place(trap) not in depth]
+        level.torches = [torch for torch in level.torches if _tile_of_obj(torch) not in gone]
+        level.torch_tiles -= gone
+        for prop in [prop for prop in level.decor_props if inside(prop)]:
+            level.decor_props.remove(prop)
+            level.solid_props.discard(tuple(prop[:2]))
+        for tile in gone:
+            level.plants.pop(tile, None)
+            level.carpets.pop(tile, None)
+        self._fill_prop_grid(level)
 
     def _decorate_sentry(self, level: Level, room: Room, rng: random.Random) -> bool:
         """SPD SentryRoom: a turret covers the walk to the chest and back."""
