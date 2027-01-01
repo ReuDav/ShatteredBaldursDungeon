@@ -11,6 +11,7 @@ import time
 
 import pygame
 
+from game import hang_log
 from game.audio import AudioManager, track_paths
 from game.config import (
     FPS, GAME_TITLE, HUD_H, LOGICAL_H, LOGICAL_W, TILE, VIEW_H, VIEW_W, WINDOW_H, WINDOW_W,
@@ -28,7 +29,7 @@ from game.core.dew import (
 )
 from game.core.dice_and_rules import Dice
 from game.core.dungeon_generator import DungeonGenerator
-from game.core import alchemy, amulet, class_talents, demon_spawner, jewels, plants, talents, wands, wealth
+from game.core import alchemy, amulet, bolts, class_talents, demon_spawner, jewels, plants, talents, wands, wealth
 from game.data.plants import GRASS_SEED_CHANCE, is_seed, random_seed
 from game.data.wands import WANDS, is_wand, recharge_time
 from game.data.classes import SUBCLASSES, base_class_key, subclass_choices
@@ -781,11 +782,25 @@ class Game:
     def run(self, max_frames: int | None = None) -> None:
         self.running = True
         self.show_covers = True
-        frames = 0
         pacer = FramePacer(FPS)
         self.go_live()
+        try:
+            self._frames(pacer, max_frames)
+        except Exception:
+            # The start menu comes back after an error: leave no sound, thread
+            # or graphics card behind that could hold up the window.
+            try:
+                self._release_live_resources()
+            except Exception:
+                pass
+            raise
+        self._teardown_after_run()
+
+    def _frames(self, pacer, max_frames: int | None) -> None:
+        frames = 0
         while self.running:
             dt_ms = pacer.wait()
+            hang_log.beat()
             frame_started = time.perf_counter()
             dt = min(1.0 / 20.0, dt_ms / 1000.0)
             self.fps = (min(float(FPS), 1000.0 / dt_ms)
@@ -809,7 +824,6 @@ class Game:
             frames += 1
             if max_frames is not None and frames >= max_frames:
                 break
-        self._teardown_after_run()
 
     def go_live(self) -> None:
         """Savings that only a running game needs (tools and tests draw plainly)."""
@@ -819,6 +833,13 @@ class Game:
 
     def _teardown_after_run(self) -> None:
         """Stop pooled audio/render resources; skip disk flush on menu exit."""
+        self._release_live_resources()
+        if getattr(self, "_exited_from_main_menu", False):
+            self._shutdown_main_menu_resources()
+            return
+        self.persist_settings()
+
+    def _release_live_resources(self) -> None:
         self.running = False
         self._finish_scaling()
         if self.renderer.gpu is not None:
@@ -828,10 +849,6 @@ class Game:
         if self._present_pool is not None:
             self._present_pool.shutdown()
             self._present_pool = None
-        if getattr(self, "_exited_from_main_menu", False):
-            self._shutdown_main_menu_resources()
-            return
-        self.persist_settings()
 
     def _shutdown_main_menu_resources(self) -> None:
         """Release pooled render surfaces on the save-free menu exit path."""
@@ -1465,6 +1482,9 @@ class Game:
             return
         if self._bound("interact", key):
             self._interact_nearby()
+            return
+        if self._bound("bolt_door", key):
+            self._bolt_nearby_door()
             return
         if key == pygame.K_F11 or (key in (pygame.K_RETURN, pygame.K_KP_ENTER)
                                    and pygame.key.get_mods() & pygame.KMOD_ALT):
@@ -2886,6 +2906,16 @@ class Game:
             return False
         return self._pickup_item(nearest, allow_dropped=True)
 
+    def _hint_at_abyss(self) -> None:
+        """Say once how the chest across the broken floor can be reached."""
+        level, player = self.level, self.player
+        room = level.special_rooms.get("weak_floor")
+        if room is not None and not getattr(level, "abyss_hint", False) \
+                and room.contains(int(player.x // TILE), int(player.y // TILE)):
+            level.abyss_hint = True
+            self.log.add("A láda a szakadék túloldalán áll. Valahol ezen a szinten van egy "
+                         "levitáció itala: azzal át tudsz lebegni.", "system")
+
     def _update_well(self) -> None:
         """Healing well: full HP and every debuff washed away, once per floor."""
         level = self.level
@@ -3564,6 +3594,18 @@ class Game:
             self.log.add(f"Almanach: {TITLES[page].lower()} lapja betelt!", "loot")
             self.show_popup(title, text)
 
+    def _bolt_nearby_door(self) -> None:
+        """Bolt or unbolt the nearest door (Q)."""
+        if self.paused or self.player is None or not self.player.alive or self._scene_running():
+            return
+        message = bolts.toggle(self.engine)
+        if message is None:
+            self.notify("Nincs ajtó a közeledben.")
+        elif message:
+            self.notify(message)
+        else:
+            self._clear_path()
+
     def _toggle_nearby_door(self) -> bool:
         """Open or close the wooden door within reach (E).
 
@@ -3588,6 +3630,9 @@ class Game:
                     best, best_distance = (tx, ty), distance
         if best is None:
             return False
+        if best in level.bolts:
+            bolts.toggle(self.engine)           # E draws the bolt and opens
+            return True
         if best in level.opened_doors:
             if best == (ptx, pty):
                 self.notify("Nem csukhatod be magadra az ajtót - lépj ki előbb.")
@@ -5233,7 +5278,7 @@ class Game:
                     self._close_upgrade_menu()
                     self.log.add("Nincs nálad fejlesztési tekercs.", "system")
                     return
-                self.player.note_consumed()
+                self.player.note_consumed("upgrade_scroll")
                 talents.scroll_read(self.engine, self.player, "upgrade_scroll")
                 result = self.player.break_curse(key)
                 if result is not None:
@@ -5259,7 +5304,7 @@ class Game:
             self._close_upgrade_menu()
             self.log.add("Nincs nálad fejlesztési tekercs.", "system")
             return
-        self.player.note_consumed()
+        self.player.note_consumed("upgrade_scroll")
         talents.scroll_read(self.engine, self.player, "upgrade_scroll")
         if kind == "wand":
             level = self.player.upgrade_wand(key)
@@ -5276,7 +5321,8 @@ class Game:
         else:
             level = self.player.upgrade_armor(key)
             upgraded = self.player.last_upgraded_key
-            if self.player.gear_base(upgraded) in ARMORS:
+            base = self.player.gear_base(upgraded)
+            if base in ARMORS and ARMORS[base].slot != "helm":
                 # Choosing a body-armour row puts the improved piece on.
                 self.player.armor_key = upgraded
             name = (ARMORS if self.player.gear_base(key) in ARMORS else SHIELDS)[
@@ -5753,6 +5799,7 @@ class Game:
         self._track_gear_steps()
         self._auto_open_chests()
         self._update_well()
+        self._hint_at_abyss()
         self._update_shop()
         self.engine.update(dt)
         self._follow_changing_floor(dt)

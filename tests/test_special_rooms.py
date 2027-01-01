@@ -102,8 +102,8 @@ class TestSpecialRooms(unittest.TestCase):
                 e.name == "Élő szobor" and e.loot for e in level.entities),
             "sentry": lambda level, room: any(e.name == "Őrszem" for e in level.entities)
             and bool(self._chests(level, room)),
-            "weak_floor": lambda level, room: sum(
-                trap.key == "pitfall" for trap in self._traps(level, room)) >= 5,
+            "weak_floor": lambda level, room: bool(self._chests(level, room)) and any(
+                level.tile(tx, ty) == CHASM for tx, ty in self._floor_tiles(level, room)),
             "island": lambda level, room: any(
                 level.tile(tx, ty) == CHASM for tx, ty in self._floor_tiles(level, room)),
             "chest_room": lambda level, room: len(self._chests(level, room)) >= 2,

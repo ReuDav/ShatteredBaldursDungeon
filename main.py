@@ -205,6 +205,7 @@ def run_main(argv: list[str]) -> int:
         print("A pygame hiányzik. Telepítsd: python -m pip install -r requirements.txt")
         return 1
 
+    from game import hang_log
     from game.game import Game
 
     try:
@@ -246,7 +247,11 @@ def run_main(argv: list[str]) -> int:
               f"entities={len(game.level.entities)}, seed={game.seed}")
         return 0
 
-    game.run()
+    hang_log.start()
+    try:
+        game.run()
+    finally:
+        hang_log.stop()
     return 0
 
 

@@ -78,7 +78,7 @@ A szobák kb. 22%-a különleges. A 18 típus sorrendjét a seed keveri meg, ez�
 | Kincseshalom (`hoard`) | 2–3 gazdag láda |
 | Mézesbödön (`honeypot`) | ládák és egy rejtett csapda |
 | Őrszem (`sentry`) | lövő őrszem figyeli az utat a kincsig |
-| Gyenge padló (`weak_floor`) | az első lépés után beszakad, az alsó szintre zuhansz |
+| Gyenge padló (`weak_floor`) | nyitott szakadék, a túloldalán láda; mindig van hozzá levitáció itala a szinten |
 | Sziget (`island`) | tekercsek szakadék közepén, egyetlen palló vezet oda |
 
 A medencéhez, a csapdafolyosóhoz és az őrszemhez segítő ital is kerül ugyanarra a szintre.

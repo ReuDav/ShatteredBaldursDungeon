@@ -731,7 +731,7 @@ normál játék mentéseit vagy profiljait; a valódi fegyver-modelleket, a köz
   14. **hoard (kincseshalom)** – 2–3 gazdag láda.
   15. **honeypot (mézesbödön)** – 2–3 láda és egy rejtett csapda.
   16. **sentry (őrszem)** – lövő őrszem figyeli az utat a kincsig.
-  17. **weak_floor (gyenge padló)** – beszakad, az alsó szintre zuhansz.
+  17. **weak_floor (gyenge padló)** – nyitott szakadék, a túloldalán láda; a szinten mindig van hozzá levitáció itala.
   18. **island (sziget)** – tekercsek szakadék közepén, egy pallóval.
 - A medencéhez, a csapdafolyosóhoz és az őrszemhez segítő ital is kerül a
   szintre.

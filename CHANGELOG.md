@@ -3,6 +3,37 @@
 A verziószám három részből áll: **nagy átalakulás . új tartalom . hibajavítás**.
 A letölthető fájlok a [Releases](https://github.com/ReuDav/ShatteredBaldursDungeon/releases) oldalon vannak.
 
+## 1.11.0 – 2027. január 1.
+
+### Magas fű
+
+- A magas fű eltakarja, ami mögötte van: te sem látsz át rajta, és a szörnyek sem látnak téged. Főellenfelek szintjén a szörnyek átlátnak rajta.
+- Aki belelép, letapossa, a szörnyek is. A Kóborló alatt nem tűnik el: szürke, felszántott fű lesz belőle, és továbbra is takar.
+- A Vadőr ugyanúgy átlát a fűvel benőtt részeken, mint eddig.
+
+### Meglepetéstámadás
+
+- Aki nem lát téged, vagy csak most kerültél a szeme elé (sarok, ajtó, fű, láthatatlanság), az nem tud védekezni: a csapás biztosan talál, és sárga felkiáltójel jelenik meg a feje fölött. Lövéssel és dobással is működik.
+- A tőr, a mérgezett tőr, a tőrkés és az orgyilkospenge ilyenkor nagyobbat is sebez.
+- Láncos buzogánnyal és túl nehéz fegyverrel nem lehet meglepni senkit.
+
+### Ajtók reteszelése
+
+- **Q:** becsukja és bereteszeli a közeli ajtót, újra megnyomva kinyitja. A gomb átállítható.
+- A rád vadászó szörnyek dörömbölnek rajta, és hét ütés után betörik.
+
+### Tekercsek
+
+- A Fejlesztés és a Tükörkép tekercse után nincs 2 másodperc várakozás, és más tárgy várakozása sem tartja fel őket.
+
+### Javítások
+
+- Tengu halála után a játék nem áll le többé: sem a videókártyás rajzolás, sem a lövedékkel bevitt utolsó találat miatt.
+- Ha a videókártyás rajzolás hibázik, a játék a hagyományos rajzolással megy tovább. Lefagyáskor a `fagyas.txt` rögzíti, hol akadt el.
+- A fejlesztett sisak nem kerül többé a páncél helyére is. Az elrontott mentéseket betöltéskor helyrehozza a játék.
+- A gyenge padlójú szoba ládáját rejtett aknák zárták el. Most nyílt szakadék választja el, és a szinten mindig van hozzá egy elérhető levitáció itala.
+- Titkos szoba nem nyílik többé elérhetetlen helyről.
+
 ## 1.10.0 – 2026. december 31.
 
 ### Új felszerelés-képernyő

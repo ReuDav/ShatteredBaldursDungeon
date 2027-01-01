@@ -268,6 +268,9 @@ class Vegetation:
     # The hero walked through the clump: shown as low trampled grass until it
     # burns.  Visual state only; the concealment rule is unchanged.
     trampled: bool = False
+    # A Kóborló leaves ploughed grass behind (SPD): grey and lower, but it goes
+    # on hiding what stands behind it.
+    furrowed: bool = False
     # Raised by the Wand of Regrowth: not part of the generated floor.
     grown: bool = False
 
@@ -365,6 +368,10 @@ class Level:
         # tiles a Látó lövés shows, and the bones a Nekromanta may raise.
         self.hero_sight = 10
         self.grass_sight = False
+        # A Kóborló ploughs the grass instead of flattening it.
+        self.furrows = False
+        # Floor tiles of the weak floor -> steps from its door, while it is built.
+        self.abyss = None
         self.scry_tiles: frozenset[tuple[int, int]] = frozenset()
         self.remains: list[tuple[float, float]] = []
         # Junction chambers on the corridors (never counted as rooms) and
@@ -428,6 +435,8 @@ class Level:
         self.opened_doors: set[tuple[int, int]] = set()
         # Doors a boss has bolted: nobody passes and nobody sees through.
         self.locked_doors: set[tuple[int, int]] = set()
+        # Doors the hero bolted himself -> blows they still stand (game.core.bolts).
+        self.bolts: dict[tuple[int, int], int] = {}
         # Floor 10: the prison that changes around Tengu.
         self.tengu_fight = None
         # Yog-Dzewa's darkness: the hero sees no farther than this.
@@ -832,6 +841,12 @@ class Level:
         for veg in self.vegetation:
             if (veg.tx, veg.ty) != (tx, ty):
                 continue
+            if self.furrows and not (veg.charred or veg.trampled):
+                if veg.furrowed:
+                    return False
+                veg.furrowed = True             # it stays cover, grey from now on
+                self.trample_events.append((tx, ty))
+                return True
             blocks.discard((tx, ty))
             if veg.charred or veg.trampled:
                 return False
@@ -841,6 +856,15 @@ class Level:
         # A stale mask entry without a clump object carries no cover.
         blocks.discard((tx, ty))
         return False
+
+    def flatten_grass(self, tx: int, ty: int) -> None:
+        """A creature trod the clump down: nothing falls out of it."""
+        self.vegetation_blocks.discard((tx, ty))
+        for veg in self.vegetation:
+            if (veg.tx, veg.ty) == (tx, ty) and not veg.charred:
+                veg.trampled = True
+        if (tx, ty) in self.visible:
+            self._last_fov_pos = None           # look again: the view has opened
 
     def grass_hides_px(self, viewer_px: float, viewer_py: float,
                        x: float, y: float, vision_tiles: int = 10) -> bool:
@@ -864,12 +888,21 @@ class Level:
                                             vision_tiles))
 
     # --- line of sight / rays ------------------------------------------------
-    def has_los(self, a: tuple[float, float], b: tuple[float, float]) -> bool:
+    def has_los(self, a: tuple[float, float], b: tuple[float, float],
+                grass: bool = True) -> bool:
+        """Can one point be seen from the other?
+
+        Tall grass between them hides them from each other, as in SPD, except
+        on boss floors.  ``grass=False`` asks about solid things only.
+        """
         tx, ty = int(a[0] // TILE), int(a[1] // TILE)
         ex, ey = int(b[0] // TILE), int(b[1] // TILE)
-        return self._los_tiles(tx, ty, ex, ey)
+        if grass and (self.boss_floor or (self.grass_sight and self._last_fov_pos is not None and (
+                int(self._last_fov_pos[0] // TILE), int(self._last_fov_pos[1] // TILE)) == (tx, ty))):
+            grass = False                       # a Vadőr looks right through it
+        return self._los_tiles(tx, ty, ex, ey, grass)
 
-    def _los_tiles(self, x0: int, y0: int, x1: int, y1: int) -> bool:
+    def _los_tiles(self, x0: int, y0: int, x1: int, y1: int, grass: bool = False) -> bool:
         dx = abs(x1 - x0)
         dy = abs(y1 - y0)
         sx = 1 if x0 < x1 else -1
@@ -877,8 +910,11 @@ class Level:
         err = dx - dy
         x, y = x0, y0
         steps = 0
+        blades = self.vegetation_blocks if grass else ()
         while True:
             if (x, y) != (x0, y0) and (x, y) != (x1, y1):
+                if (x, y) in blades:
+                    return False
                 if (x, y) in self.solid_props:
                     return False
                 tile = self.tile(x, y)
@@ -953,7 +989,7 @@ class Level:
                     continue
                 if (tx - cx) ** 2 + (ty - cy) ** 2 > radius * radius:
                     continue
-                if self._los_tiles(cx, cy, tx, ty):
+                if self._los_tiles(cx, cy, tx, ty, not self.grass_sight):
                     visible.add((tx, ty))
         visible |= self.scry_tiles
         old = self.visible
@@ -1007,7 +1043,7 @@ class Level:
                         engine.apply_damage(entity, amount, hazard.damage_type, None, category="damage")
                         if hazard.status_key:
                             engine.try_status(entity, hazard.status_key, dc=13, stat="CON", quiet=True)
-            if hazard.expired:
+            if hazard.expired and hazard in self.hazards:
                 self.hazards.remove(hazard)
 
         # lava tiles
@@ -1628,6 +1664,7 @@ class Level:
                          -1 if c.uid is None else int(c.uid))
                         for c in self.corpses],
             "opened_doors": sorted(self.opened_doors),
+            "bolts": sorted((tx, ty, left) for (tx, ty), left in self.bolts.items()),
             "destroyed_walls": [list(tile) for tile in self.destroyed_walls],
             "burned_decor": [(tx, ty, int(ember)) for (tx, ty), ember in
                              sorted({**self.burned_decor,
@@ -1661,7 +1698,7 @@ class Level:
                              1 if shelf.charred else 0, float(shelf.burning))
                             for shelf in self.bookshelves],
             "vegetation": [(1 if veg.burning > 0 else 0, 1 if veg.charred else 0,
-                            1 if getattr(veg, "trampled", False) else 0)
+                            1 if veg.trampled else 2 if veg.furrowed else 0)
                            for veg in self.vegetation],
         }
         return state
@@ -1748,6 +1785,10 @@ class Level:
             (int(tx), int(ty)) for tx, ty in state.get("opened_doors", ())
             if self.in_bounds(int(tx), int(ty)) and self.tile(int(tx), int(ty)) == DOOR
         }
+        self.bolts = {(int(tx), int(ty)): max(1, int(left)) for tx, ty, left in state.get("bolts", ())
+                      if self.in_bounds(int(tx), int(ty)) and self.tile(int(tx), int(ty)) == DOOR}
+        self.opened_doors -= set(self.bolts)
+        self.locked_doors |= set(self.bolts)
         # Permanently cleared walls (DM-300 pursuit) stay cleared on revisit.
         for row in state.get("destroyed_walls", ()):
             try:
@@ -1867,7 +1908,8 @@ class Level:
         for veg, row in zip(self.vegetation, state.get("vegetation", ())):
             veg.burning = 4.0 if row[0] else 0.0
             veg.charred = bool(row[1])
-            veg.trampled = bool(row[2]) if len(row) > 2 else False
+            veg.trampled = len(row) > 2 and int(row[2]) == 1
+            veg.furrowed = len(row) > 2 and int(row[2]) == 2
             if veg.charred or veg.trampled:
                 # Burned or trampled grass carries no cover after a load.
                 self.vegetation_blocks.discard((veg.tx, veg.ty))

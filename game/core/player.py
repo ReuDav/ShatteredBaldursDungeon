@@ -75,6 +75,10 @@ from game.data.strength import eased, grip_share
 from game.data.spd_parity import GEAR_ID_MAX_STEPS, GEAR_ID_MIN_STEPS
 
 
+#: Scrolls read one after the other, without the shared wait of two seconds.
+NO_WAIT = frozenset({"upgrade_scroll", "mirror_image"})
+
+
 class Player(Entity):
     is_player = True
 
@@ -1321,14 +1325,16 @@ class Player(Entity):
             return ""
         if getattr(self, "no_ability_cooldown", False):
             return ""
-        if self.use_cooldown > 0.0:
+        if self.use_cooldown > 0.0 and split_upgrade(key)[0] not in NO_WAIT:
             return f"Használat: még {self.use_cooldown:.1f} mp."
         # The same food, potion or scroll may be used again and again: only the
         # shared 2 second wait keeps the hero from eating a whole loaf at once.
         return ""
 
-    def note_consumed(self) -> None:
+    def note_consumed(self, key: str = "") -> None:
         """Start the 2 second cooldown after a consumable was used."""
+        if key in NO_WAIT:
+            return
         self.use_cooldown = 0.0 if getattr(self, "no_ability_cooldown", False) else 2.0
 
     # --------------------------------------------------- gear identification

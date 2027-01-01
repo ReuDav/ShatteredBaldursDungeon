@@ -13,7 +13,7 @@ import random
 import pygame
 
 from game.config import TILE
-from game.render3d import halls_fx, wealth_fx
+from game.render3d import halls_fx, surprise_fx, wealth_fx
 from game.render3d import talent_fx
 from game.render3d import plant_fx
 
@@ -678,7 +678,7 @@ def _blast(stage, fx, x, y, u):
 _DRAW = {"motes": _motes, "blast": _blast, "beam": _beam, "rocks": _rocks, "question": _question, "hit": _hit, "crack": _crack, "bash": _bash, "shout": _shout, "flames": _flames,
          "nova": _nova, "bolt": _bolt, "slashx": _slashx, "smoke": _smoke, "step": _step,
          "trap": _trap, "mark": _mark, "gather": _gather, "wave": _wave, "flash": _flash,
-         **talent_fx.DRAW, **plant_fx.DRAW, **halls_fx.DRAW, **wealth_fx.DRAW}
+         **talent_fx.DRAW, **plant_fx.DRAW, **halls_fx.DRAW, **wealth_fx.DRAW, **surprise_fx.DRAW}
 
 
 _FACES = {"crack": _crack_faces, "nova": _nova_faces, "trap": _trap_faces}

@@ -58,6 +58,8 @@ def add_faces(renderer, faces, level, lights, fog) -> None:
 
     now = renderer.time
     for tx, ty in getattr(level, "locked_doors", ()):
+        if (tx, ty) in level.bolts:
+            continue                            # the hero's own bolt
         # Bolted from the inside, on the side of whoever is locked in.
         stand(boss_models.gate(int(level.seed) % 3), tx + 0.5, ty + 0.86, turn=math.pi)
     scene = fight.scene if fight is not None else None

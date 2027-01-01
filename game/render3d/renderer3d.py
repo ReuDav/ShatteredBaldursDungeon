@@ -20,6 +20,7 @@ from collections import deque
 from itertools import count, islice, repeat
 import operator
 import time
+import traceback
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from types import SimpleNamespace
@@ -61,7 +62,7 @@ from game.render3d.models import (
     build_dressed_in_hand, build_model, build_player_parts, build_tall_grass, build_weapon_in_hand,
     RISEN_SPRITES, model_for_entity, torch_flame_z, two_handed_grip_delta,
 )
-from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, hero_anim
+from game.render3d import ability_fx, boss_fx, enemy_anim, fist_fx, hero_anim, surprise_fx
 from game.render3d import regional_assets as RA
 from game.render3d import weapon_pose as weapon_fx
 from game.render3d import whip as whip_fx
@@ -1036,6 +1037,19 @@ def _paint_run(surface, colors, outlines) -> None:
     deque(map(pygame.draw.polygon, repeat(surface), colors, outlines), maxlen=0)
 
 
+@lru_cache(maxsize=256)
+def _furrowed(mesh: Mesh) -> Mesh:
+    """Grass a Kóborló has ploughed through: grey, lower and a little askew."""
+    grey = Mesh()
+    grey.add(mesh, scale=(1.18, 1.18, 0.62))
+    pale = []
+    for face in grey.faces:
+        light = 0.88 * (sum(face.color[:3]) / 3.0 * 0.95 + 74)
+        pale.append(Face(face.indices, tuple(min(255, int(0.12 * c + light)) for c in face.color[:3]), face.glow))
+    grey.faces = pale
+    return grey
+
+
 class Renderer3D:
     def __init__(self) -> None:
         self.camera = Camera3D()
@@ -1785,6 +1799,8 @@ class Renderer3D:
         FLG = view["FLG"]
         empty = {"depths": [], "rank": np.empty(0), "depth_arr": np.empty(0),
                  "colors": [], "pts": [], "order": np.empty(0, dtype=np.int32),
+                 # The painter of the graphics card reads these two.
+                 "flat": (np.empty(0), np.empty(0)), "long": {},
                  "order_list": [], "has_anim": False,
                  "anim_idx": np.empty(0, dtype=np.int32)}
         if len(V) == 0 or len(I) == 0:
@@ -1922,8 +1938,15 @@ class Renderer3D:
             self._paint_by_hand(surface, np_static, faces)
             return
         started, on_card = time.perf_counter(), card.wanted
-        if not (on_card and self._paint_on_card(card, surface, np_static, faces)):
-            on_card = False
+        if on_card:
+            try:
+                on_card = self._paint_on_card(card, surface, np_static, faces)
+            except Exception:
+                # The card only saves time: without it the game goes on as before.
+                traceback.print_exc()
+                card.close()
+                self.gpu, on_card = None, False
+        if not on_card:
             if self._solids:
                 self._unpack_solids(faces)
                 faces.sort(key=_FIRST_ITEM, reverse=True)
@@ -3129,7 +3152,8 @@ class Renderer3D:
             tile = (veg.tx, veg.ty)
             state = ("charred" if veg.charred else
                      "burning" if veg.burning > 0 else
-                     "trampled" if getattr(veg, "trampled", False) else "live")
+                     "trampled" if getattr(veg, "trampled", False) else
+                     "furrowed" if getattr(veg, "furrowed", False) else "live")
             states.setdefault(tile, []).append(
                 ("veg", (round(float(veg.height), 3), state)))
         for tile, ember in getattr(level, "burned_decor", {}).items():
@@ -3230,12 +3254,16 @@ class Renderer3D:
             return
         if zone.key in RA.ZONE_REGION:
             mesh = RA.tall_vegetation_mesh(zone.key, variant, veg.height)
+            if veg.furrowed and veg.burning <= 0:
+                mesh = _furrowed(mesh)
             self._append_mesh(faces, mesh, tile,
                               (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
             return
         color = (74, 104, 54) if zone.key != "hell" else (92, 82, 58)
         color = shade(color, 0.92 + 0.12 * ((veg.tx + veg.ty) % 3))
         mesh = build_tall_grass(color, veg.height)
+        if veg.furrowed and veg.burning <= 0:
+            mesh = _furrowed(mesh)
         self._append_mesh(faces, mesh, tile,
                           (veg.tx + 0.5, veg.ty + 0.5, 0.0), "grass")
 
@@ -3385,7 +3413,7 @@ class Renderer3D:
         tiles = level.tiles
         quick = (id(level),
                  [(v.tx, v.ty, v.height, v.charred, v.burning > 0,
-                   getattr(v, "trampled", False), tiles[v.ty][v.tx])
+                   getattr(v, "trampled", False), v.furrowed, tiles[v.ty][v.tx])
                   for v in getattr(level, "vegetation", ())],
                  # Only fire and ash change a shelf; it never moves.
                  [(shelf.charred, shelf.burning > 0 and _shelf_signature(shelf),
@@ -4695,6 +4723,8 @@ class Renderer3D:
         start = len(faces)
         ability_fx.add_faces(self, level, self._engine, faces)
         boss_fx.add_faces(self, faces, level, lights, fog)
+        if level.bolts:
+            surprise_fx.add_bolts(self, faces, level, lights, fog)
         if len(faces) > start:
             self._frame_groups.append((start, len(faces)))
 

@@ -47,20 +47,20 @@ class TestUpgradeScrollMenu(unittest.TestCase):
         self.assertEqual(self.player.weapon_upgrade(self.player.weapon_key), 1)
 
     def test_the_same_weapon_may_be_upgraded_again_right_away(self):
-        # The 2 second wait must not lock the menu: three scrolls, three steps.
+        # Scrolls of upgrade start no wait at all: three scrolls, three steps.
         for expected in (1, 2, 3):
             self.use_scroll()
             self.assertEqual(self.player.weapon_key, upgraded_key("sword", expected))
             self.assertEqual(self.player.weapon_upgrade(self.player.weapon_key),
                              expected)
-            self.assertEqual(self.player.use_cooldown, 2.0)
+            self.assertEqual(self.player.use_cooldown, 0.0)
         self.assertEqual(self.player.item_count("upgrade_scroll"), 0)
 
     def test_the_consumable_wait_runs_while_the_backpack_is_open(self):
         # The 2 second wait is a UI rule: an open backpack freezes the world but
         # must not stop the clock, or a second scroll needs a close and reopen.
         self.game.show_inventory = True
-        self.use_scroll()
+        self.player.note_consumed("heal_potion")
         self.assertGreater(self.player.use_cooldown, 0.0)
         for _ in range(50):          # 50 * 0.05 s = 2.5 s of panel time
             self.game.update(0.05)

@@ -294,6 +294,7 @@ SPECIAL_ROOM_SOLVER: dict[str, str] = {
     "storage": "liquid_flame",   # wooden barricade -> Liquid Flame
     "summoning": "purity",       # trap ring -> Purity
     "pool": "invisibility",      # piranhas -> Invisibility
+    "weak_floor": "levitation",  # broken floor over the abyss -> Levitation
     "trap_run": "levitation",    # carpet of plates -> Levitation
     "sentry": "haste",           # turret -> Haste
     "hoard": "levitation",       # chasm guarded vault -> Levitation

@@ -214,7 +214,7 @@ class ModelFixTests(unittest.TestCase):
 
 
 class TallGrassCoverTests(unittest.TestCase):
-    """Living tall grass halves sight and hides the hero and enemies."""
+    """Living tall grass blocks sight and hides the hero and enemies."""
 
     def _open_level(self, size: int = 25):
         from game.config import TILE
@@ -244,10 +244,10 @@ class TallGrassCoverTests(unittest.TestCase):
         clump = [(cx + dx, cy + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
         self._grow(level, clump)
         level.update_fov(hero_x, hero_y, radius=10, force=True)
-        # Standing in the untrampled clump halves the FOV radius to 5.
-        self.assertNotIn((cx + 6, cy), level.visible)
+        # The standing blades around him hide whatever is behind them.
+        self.assertNotIn((cx + 2, cy), level.visible)
         self.assertNotIn((cx + 10, cy), level.visible)
-        self.assertIn((cx + 5, cy), level.visible)
+        self.assertIn((cx + 1, cy), level.visible)
         # The clump under the hero's feet is flattened right away.
         own = next(v for v in level.vegetation if (v.tx, v.ty) == (cx, cy))
         self.assertTrue(own.trampled)
@@ -286,7 +286,7 @@ class TallGrassCoverTests(unittest.TestCase):
     def test_enemy_in_living_grass_is_seen_only_within_half_sight(self):
         level, cx, cy, TILE = self._open_level()
         hero_x, hero_y = (cx + 0.5) * TILE, (cy + 0.5) * TILE
-        self._grow(level, [(cx + 8, cy), (cx + 4, cy)])
+        self._grow(level, [(cx + 8, cy), (cx, cy + 4)])
         level.update_fov(hero_x, hero_y, radius=10, force=True)
         # 8 tiles away in grass: inside the FOV, but beyond half sight (5).
         far_x, far_y = (cx + 8.5) * TILE, (cy + 0.5) * TILE
@@ -294,7 +294,7 @@ class TallGrassCoverTests(unittest.TestCase):
         self.assertTrue(level.grass_hides_px(hero_x, hero_y, far_x, far_y))
         self.assertFalse(level.target_visible_px(hero_x, hero_y, far_x, far_y))
         # 4 tiles away in grass: inside the halved limit, so spotted.
-        near_x, near_y = (cx + 4.5) * TILE, (cy + 0.5) * TILE
+        near_x, near_y = (cx + 0.5) * TILE, (cy + 4.5) * TILE
         self.assertFalse(level.grass_hides_px(hero_x, hero_y, near_x, near_y))
         self.assertTrue(level.target_visible_px(hero_x, hero_y, near_x, near_y))
         # An enemy on open floor at 8 tiles stays fully visible.

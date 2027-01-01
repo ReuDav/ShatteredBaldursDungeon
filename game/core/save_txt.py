@@ -602,7 +602,7 @@ def _encode_floor_state(state: dict) -> str:
                  for row in state.get("bookshelves", ())),
         # Field 18: vegetation burn/char/trampled flags (visual state).
         ",".join(f"{int(bool(row[0]))}:{int(bool(row[1]))}:"
-                 f"{int(bool(row[2])) if len(row) > 2 else 0}"
+                 f"{int(row[2]) if len(row) > 2 else 0}"
                  for row in state.get("vegetation", ())),
         # Field 19: player-sold shop resales (index@key@buyback@by_player@cursed);
         # older saves stop at index 18 and decode with an empty resale list.
@@ -624,6 +624,8 @@ def _encode_floor_state(state: dict) -> str:
                  for tx, ty, level, life in state.get("lotuses", ())),
         # Field 26: how far Tengu's prison has changed.
         str(state.get("arena") or ""),
+        # Field 27: doors the hero bolted, with the blows they still stand.
+        ",".join(f"{int(tx)}:{int(ty)}:{int(left)}" for tx, ty, left in state.get("bolts", ())),
     )
     return "FLOOR_STATE=" + ";".join(fields)
 
@@ -753,6 +755,8 @@ def _decode_floor_state(payload: str) -> dict | None:
         lotuses = [(int(tx), int(ty), int(level), float(life)) for tx, ty, level, life in
                    (chunk.split(":") for chunk in
                     (parts[25] if len(parts) > 25 else "").split(",") if chunk)]
+        bolts = [tuple(int(part) for part in chunk.split(":")) for chunk in
+                 (parts[27] if len(parts) > 27 else "").split(",") if chunk]
         backpacks = []
         for chunk in (parts[15] if len(parts) > 15 else "").split("|"):
             if "@" not in chunk:
@@ -782,7 +786,7 @@ def _decode_floor_state(payload: str) -> dict | None:
         **({"vegetation": vegetation} if len(parts) > 18 else {}),
         **({"shop_resales": shop_resales} if len(parts) > 19 else {}),
         "raging": raging, "destroyed_walls": destroyed_walls,
-        "arena": parts[26] if len(parts) > 26 else "",
+        "arena": parts[26] if len(parts) > 26 else "", "bolts": bolts,
     }
 
 
@@ -958,6 +962,13 @@ def parse_save(text: str, source: str = "") -> SaveData:
 
     equipped_armor = raw.get("EQUIPPED_ARMOR", "").strip()
     armor_base, armor_level = split_upgrade(equipped_armor)
+    if armor_base in ARMORS and ARMORS[armor_base].slot == "helm":
+        # 1.10.0 could write an upgraded helmet into the place of the armour.
+        own = [key for key in items if split_upgrade(key)[0] in ARMORS
+               and ARMORS[split_upgrade(key)[0]].slot != "helm"]
+        equipped_armor = max(own, key=lambda key: split_upgrade(key)[1], default=cls.armor) \
+            if cls.key != "kensai" else ""
+        armor_base, armor_level = split_upgrade(equipped_armor)
     if armor_base not in ARMORS:
         if cls.key == "kensai":
             # A Kensai wears no armour at all: an empty slot is correct.
